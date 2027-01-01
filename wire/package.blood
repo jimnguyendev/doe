@@ -1,4 +1,4 @@
-/// The C shim over the system's libcurl and FSEvents, and the one function that sends a request.
+/// The C shim over the system's libcurl and its news of changed files, and the one function that sends a request.
 Package {
     name: "doe.wire"
     src: "."
@@ -7,6 +7,8 @@ Package {
     ffi: Ffi {
         symbols: ["sd_*"]
         common: Link { c_sources: ["wire.c"], include_dirs: ["."], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
-        macos: Link { libs: ["curl"], frameworks: ["CoreServices"] }
+        macos: Link { c_sources: ["mac.c"], libs: ["curl"], frameworks: ["CoreServices"] }
+        // Debian and Ubuntu: libcurl4-openssl-dev, zlib1g-dev, libbrotli-dev.
+        linux: Link { c_sources: ["linux.c", "plain.c"], c_flags: ["-D_GNU_SOURCE", "-O2"], libs: ["curl", "z", "brotlidec"] }
     }
 }

@@ -2,13 +2,12 @@
 namespace doe.wire
 
 priv const CANCELLED: i64 = 42
-priv const REFUSED: i64 = 61 // ECONNREFUSED of macOS
 
 priv fn sentence(h: Handle, o: doe.core.Options) -> str needs { Sys } {
     let why = text(h, R_ERR, LEN_ERR)
     let place = place_of(text(h, R_URL, LEN_URL))
     let host = host_of(place)
-    let refused = Sys.stat(h, ERRNO) == REFUSED
+    let refused = Sys.stat(h, REFUSED) == 1
     let connected = Sys.stat(h, T_TCP) != 0
     match Sys.stat(h, ERR) {
         1 => "Doe speaks only http and https, and ${place} is neither.",

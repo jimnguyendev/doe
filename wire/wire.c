@@ -1,23 +1,24 @@
+#include "sys.h"
 #include "wire.h"
-#include <CommonCrypto/CommonDigest.h>
-#include <CoreServices/CoreServices.h>
-#include <compression.h>
 #include <curl/curl.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <pthread.h>
 #include <stdatomic.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <zlib.h>
 
-// The system's libcurl has no brotli, so bodies are unpacked here.
-__asm__(".linker_option \"-lz\"\n.linker_option \"-lcompression\"");
+#if LIBCURL_VERSION_NUM < 0x075700
+#error "Doe needs libcurl 7.87 or newer."
+#endif
+#if LIBCURL_VERSION_NUM < 0x080d00
+#define CURLFOLLOW_OBEYCODE 1L // on_head changes the verb
+#endif
 
 typedef struct { uint8_t *p; size_t n, cap; } buf;
 
@@ -90,7 +91,7 @@ typedef struct {
   char *method, *jar;
   int coding, unpacking, whole;
   z_stream z;
-  compression_stream br;
+  void *br;
 } job;
 
 #define J(h) ((job *)(uintptr_t)(h))
@@ -103,16 +104,9 @@ static char *cstr(const uint8_t *p, size_t n) {
   return s;
 }
 
-static int64_t now_us(void) { return (int64_t)(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000); }
+static void say(char to[CURL_ERROR_SIZE], const char *s) { snprintf(to, CURL_ERROR_SIZE, "%s", s); }
 
-// Its own copy of a descriptor, so a number the caller closed and reused is never written to.
-static int own_fd(int fd) {
-  int d = fd < 0 ? -1 : fcntl(fd, F_DUPFD_CLOEXEC, 0);
-  if (d >= 0) fcntl(d, F_SETNOSIGPIPE, 1);
-  return d;
-}
-
-void sd_poke(int32_t fd) { if (fd >= 0) { char b = 1; (void)!write(fd, &b, 1); } }
+void sd_poke(int32_t fd) { if (fd >= 0) sys_poke(fd); }
 int64_t sd_drain(int32_t fd) {
   char b[256];
   int64_t all = 0;
@@ -124,7 +118,7 @@ int32_t sd_isatty(int32_t fd) { return isatty(fd); }
 // Pokes when something is new, at most once per POKE_EVERY_MS. Returns how long to sleep at most.
 static int tell(job *j) {
   if (!j->dirty || j->fd < 0) return 1000;
-  int64_t now = now_us() / 1000, left = j->last_poke + POKE_EVERY_MS - now;
+  int64_t now = sys_now_us() / 1000, left = j->last_poke + POKE_EVERY_MS - now;
   if (left > 0) return (int)left;
   j->last_poke = now;
   j->dirty = 0;
@@ -138,7 +132,7 @@ static int keep(job *j, const void *p, size_t n) {
   int ok = tape_add(&j->body, p, n < room ? n : room, (size_t)j->cap);
   pthread_mutex_unlock(&j->mu);
   j->dirty = 1;
-  if (!ok) { strlcpy(j->setup, "There is not enough memory for this body.", sizeof j->setup); return 0; }
+  if (!ok) { say(j->setup, "There is not enough memory for this body."); return 0; }
   if (n > room) { atomic_store(&j->truncated, 1); return 0; }
   return 1;
 }
@@ -181,19 +175,17 @@ static int unpack_zlib(job *j, uint8_t *p, size_t n) {
 
 static int unpack_br(job *j, const uint8_t *p, size_t n) {
   uint8_t out[65536];
-  if (!j->unpacking) {
-    if (compression_stream_init(&j->br, COMPRESSION_STREAM_DECODE, COMPRESSION_BROTLI) != COMPRESSION_STATUS_OK) return garbled(j, "br");
-    j->unpacking = 1;
-  }
-  j->br.src_ptr = p; j->br.src_size = n;
+  size_t room;
+  if (!j->br && !(j->br = sys_br_new())) return garbled(j, "br");
+  j->unpacking = 1;
   do {
     if (j->whole) return 1;
-    j->br.dst_ptr = out; j->br.dst_size = sizeof out;
-    compression_status r = compression_stream_process(&j->br, 0);
-    if (r == COMPRESSION_STATUS_ERROR) return garbled(j, "br");
-    if (r == COMPRESSION_STATUS_END) j->whole = 1;
-    if (!keep(j, out, sizeof out - j->br.dst_size)) return 0;
-  } while (j->br.src_size || j->br.dst_size == 0);
+    room = sizeof out;
+    int r = sys_br(j->br, &p, &n, out, &room);
+    if (r == BR_BAD) return garbled(j, "br");
+    if (r == BR_END) j->whole = 1;
+    if (!keep(j, out, sizeof out - room)) return 0;
+  } while (n || room == 0);
   return 1;
 }
 
@@ -255,8 +247,10 @@ static size_t on_head(char *p, size_t s, size_t n, void *u) {
     char *here = NULL;
     curl_easy_getinfo(j->c, CURLINFO_EFFECTIVE_URL, &here);
     if (!here || !same_origin(here, v)) curl_easy_setopt(j->c, CURLOPT_HTTPHEADER, j->elsewhere);
-    // "See other" is a GET. libcurl sees to it only when there was a body.
-    if (atomic_load(&j->status) == 303) curl_easy_setopt(j->c, CURLOPT_CUSTOMREQUEST, NULL);
+    // "See other" is a GET. libcurl sees to it only when there was a body. Before 8.13 it does not
+    // see to a POST after a 301 or 302 either.
+    int code = atomic_load(&j->status), post = j->method && !strcmp(j->method, "POST");
+    if (code == 303 || (post && (code == 301 || code == 302))) curl_easy_setopt(j->c, CURLOPT_CUSTOMREQUEST, NULL);
     free(v);
   }
   if (len <= 2) j->dirty = 1;
@@ -355,7 +349,7 @@ void sd_text(uint64_t h, uint32_t key, const uint8_t *p, size_t n) {
   if (key == SD_BODY) {
     curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)n);
     if (curl_easy_setopt(c, CURLOPT_COPYPOSTFIELDS, n ? (const char *)p : ""))
-      strlcpy(j->setup, "There is not enough memory to send this body.", sizeof j->setup);
+      say(j->setup, "There is not enough memory to send this body.");
     return;
   }
   char *s = cstr(p, n);
@@ -433,12 +427,9 @@ static int64_t lng(CURL *c, CURLINFO i) { long v = 0; curl_easy_getinfo(c, i, &v
 
 // libcurl signs a text body itself. A streamed file needs its hash in this header.
 static void sign_file(job *j) {
-  uint8_t b[65536], d[CC_SHA256_DIGEST_LENGTH];
+  uint8_t d[32];
   char line[32 + 2 * sizeof d] = "x-amz-content-sha256: ";
-  CC_SHA256_CTX x;
-  CC_SHA256_Init(&x);
-  for (size_t n; (n = fread(b, 1, sizeof b, j->upload)) > 0;) CC_SHA256_Update(&x, b, (CC_LONG)n);
-  CC_SHA256_Final(d, &x);
+  if (sys_sha256(j->upload, d)) { say(j->setup, "The file to send could not be read to its end, so it was not signed."); return; }
   rewind(j->upload);
   for (size_t i = 0, at = strlen(line); i < sizeof d; i++, at += 2) snprintf(line + at, 3, "%02x", d[i]);
   push(&j->head, line);
@@ -521,8 +512,8 @@ static void finish(job *j, int code) {
 
 static int work(job *j) {
   CURL *c = j->c;
-  if (j->setup[0]) { strlcpy(j->err, j->setup, sizeof j->err); finish(j, CURLE_READ_ERROR); return CURLE_READ_ERROR; }
-  if (j->signs && j->upload) sign_file(j);
+  if (!j->setup[0] && j->signs && j->upload) sign_file(j);
+  if (j->setup[0]) { say(j->err, j->setup); finish(j, CURLE_READ_ERROR); return CURLE_READ_ERROR; }
   curl_easy_setopt(c, CURLOPT_HTTPHEADER, j->head);
   if (j->mime) curl_easy_setopt(c, CURLOPT_MIMEPOST, j->mime);
   if (j->method && !strcmp(j->method, "HEAD")) curl_easy_setopt(c, CURLOPT_NOBODY, 1L);
@@ -532,16 +523,18 @@ static int work(job *j) {
   struct curl_slist *before = NULL;
   if (j->jar) { curl_easy_setopt(c, CURLOPT_COOKIELIST, "RELOAD"); before = cookies(c); }
 
-  int64_t t0 = now_us();
+  int64_t t0 = sys_now_us();
   int code = transfer(j);
   char *s = NULL;
   j->dns = off(c, CURLINFO_NAMELOOKUP_TIME_T);
   j->tcp = off(c, CURLINFO_CONNECT_TIME_T);
   j->tls = off(c, CURLINFO_APPCONNECT_TIME_T);
+#if LIBCURL_VERSION_NUM >= 0x080a00
   j->out = off(c, CURLINFO_POSTTRANSFER_TIME_T);
+#endif
   if (!j->out) j->out = off(c, CURLINFO_PRETRANSFER_TIME_T);
   j->first = off(c, CURLINFO_STARTTRANSFER_TIME_T);
-  j->total = code == CURLE_ABORTED_BY_CALLBACK ? now_us() - t0 : off(c, CURLINFO_TOTAL_TIME_T);
+  j->total = code == CURLE_ABORTED_BY_CALLBACK ? sys_now_us() - t0 : off(c, CURLINFO_TOTAL_TIME_T);
   j->wire = off(c, CURLINFO_SIZE_DOWNLOAD_T);
   j->version = lng(c, CURLINFO_HTTP_VERSION);
   j->oserr = lng(c, CURLINFO_OS_ERRNO);
@@ -551,14 +544,14 @@ static int work(job *j) {
   curl_slist_free_all(before);
 
   if (!code && j->unpacking && !j->whole) {
-    strlcpy(j->setup, "The packed body ended too early.", sizeof j->setup);
+    say(j->setup, "The packed body ended too early.");
     code = CURLE_BAD_CONTENT_ENCODING;
   }
   if (j->coding == INFLATE && j->unpacking) inflateEnd(&j->z);
-  if (j->coding == BROTLI && j->unpacking) compression_stream_destroy(&j->br);
+  if (j->br) sys_br_free(j->br);
   if (atomic_load(&j->truncated)) code = CURLE_OK;
-  else if (code && j->setup[0]) { strlcpy(j->err, j->setup, sizeof j->err); code = CURLE_BAD_CONTENT_ENCODING; }
-  else if (code && !j->err[0]) strlcpy(j->err, curl_easy_strerror(code), sizeof j->err);
+  else if (code && j->setup[0]) { say(j->err, j->setup); code = CURLE_BAD_CONTENT_ENCODING; }
+  else if (code && !j->err[0]) say(j->err, curl_easy_strerror(code));
   finish(j, code);
   return code;
 }
@@ -570,7 +563,7 @@ int32_t sd_perform(uint64_t h) {
 
 static void *run(void *u) {
   job *j = u;
-  pthread_setname_np("doe.wire");
+  sys_thread_begin();
   work(j);
   sd_poke(j->fd);
   drop(j);
@@ -580,13 +573,13 @@ static void *run(void *u) {
 int32_t sd_start(uint64_t h, int32_t fd) {
   job *j = J(h);
   if (atomic_exchange(&j->started, 1)) return -1;
-  j->fd = own_fd(fd);
+  j->fd = sys_own_fd(fd);
   atomic_fetch_add(&j->refs, 1);
   pthread_t t;
   pthread_attr_t a;
   pthread_attr_init(&a);
   pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
-  pthread_attr_set_qos_class_np(&a, QOS_CLASS_USER_INITIATED, 0);
+  sys_thread_attr(&a);
   int r = pthread_create(&t, &a, run, j);
   pthread_attr_destroy(&a);
   if (r) {
@@ -631,7 +624,7 @@ int64_t sd_stat(uint64_t h, uint32_t key) {
     case SD_BYTES_WIRE: return j->wire;
     case SD_VERSION: return j->version == CURL_HTTP_VERSION_2_0 ? 20 : j->version == CURL_HTTP_VERSION_1_0 ? 10 : j->version == CURL_HTTP_VERSION_3 ? 30 : 11;
     case SD_ERR: return j->code;
-    case SD_ERRNO: return j->oserr;
+    case SD_REFUSED: return j->oserr == ECONNREFUSED;
     case SD_LEN_HEAD: return (int64_t)j->hdr.n;
     case SD_LEN_SENT: return (int64_t)j->sent.n;
     case SD_LEN_ERR: return (int64_t)strlen(j->err);
@@ -682,51 +675,9 @@ int32_t sd_keep(const uint8_t *path, size_t pn, const uint8_t *p, size_t n) {
 
 int32_t sd_pipe(int32_t *rd, int32_t *wr) {
   int p[2];
-  if (pipe(p)) return -1;
-  for (int i = 0; i < 2; i++) { fcntl(p[i], F_SETFL, O_NONBLOCK); fcntl(p[i], F_SETFD, FD_CLOEXEC); }
-  fcntl(p[1], F_SETNOSIGPIPE, 1);
+  if (sys_pipe(p)) return -1;
   *rd = p[0]; *wr = p[1];
   return 0;
 }
 
-static void changed(ConstFSEventStreamRef s, void *u, size_t n, void *paths, const FSEventStreamEventFlags *f, const FSEventStreamEventId *i) {
-  (void)s; (void)n; (void)paths; (void)f; (void)i;
-  sd_poke((int)(intptr_t)u);
-}
-
-// The stream is made, used and ended on this one queue, so a callback never meets a closed descriptor.
-static dispatch_queue_t watch_q;
-static FSEventStreamRef watching;
-static int watch_fd = -1;
-static pthread_once_t watch_once = PTHREAD_ONCE_INIT;
-static void watch_init(void) { watch_q = dispatch_queue_create("doe.watch", DISPATCH_QUEUE_SERIAL); }
-
-static int rewatch(CFArrayRef folders, int fd) {
-  if (watching) { FSEventStreamStop(watching); FSEventStreamInvalidate(watching); FSEventStreamRelease(watching); watching = NULL; }
-  if (watch_fd >= 0) { close(watch_fd); watch_fd = -1; }
-  if (!CFArrayGetCount(folders)) return 0;
-  watch_fd = own_fd(fd);
-  if (watch_fd < 0) return -1;
-  FSEventStreamContext x = { 0, (void *)(intptr_t)watch_fd, NULL, NULL, NULL };
-  watching = FSEventStreamCreate(NULL, changed, &x, folders, kFSEventStreamEventIdSinceNow, 0.04, kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagFileEvents);
-  if (!watching) return -1;
-  FSEventStreamSetDispatchQueue(watching, watch_q);
-  return FSEventStreamStart(watching) ? 0 : -1;
-}
-
-int32_t sd_watch(const uint8_t *paths, size_t n, int32_t fd) {
-  pthread_once(&watch_once, watch_init);
-  CFMutableArrayRef a = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
-  for (size_t i = 0, from = 0; i <= n; i++)
-    if (i == n || !paths[i]) {
-      if (i > from) {
-        CFStringRef s = CFStringCreateWithBytes(NULL, paths + from, (CFIndex)(i - from), kCFStringEncodingUTF8, false);
-        if (s) { CFArrayAppendValue(a, s); CFRelease(s); }
-      }
-      from = i + 1;
-    }
-  __block int r;
-  dispatch_sync(watch_q, ^{ r = rewatch(a, fd); });
-  CFRelease(a);
-  return r;
-}
+int32_t sd_watch(const uint8_t *paths, size_t n, int32_t fd) { return sys_watch(paths, n, fd); }
