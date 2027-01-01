@@ -94,6 +94,7 @@ fn Chat.keep(mut c: Chat, from: From, text: str, size: u64) needs { std.sys.Cloc
 
 fn Chat.put(mut c: Chat, move line: Line) {
     if line.from == .Server { c.came += 1; c.news_ns = c.heard_ns }
+    line.at_us = time_after(c.lines, line)
     c.bytes += line.text.len()
     c.lines.push(move line)
     let gone = too_many(c.lines, c.bytes)
@@ -101,6 +102,13 @@ fn Chat.put(mut c: Chat, move line: Line) {
     for i in 0..gone { c.bytes -= c.lines[i].text.len() }
     c.lines = c.lines.slice(gone, c.lines.len()).clone()
     c.dropped += gone
+}
+
+/// When `line` came, moved behind the last one where it was overtaken on its way here, for the history is put in order by these times.
+fn time_after(lines: Vec<Line>, line: Line) -> u64 {
+    if lines.is_empty() { return line.at_us }
+    let last = lines[lines.len() - 1]
+    std.num.max(line.at_us, if last.from == .Server && line.from == .You { last.at_us + 1 } else { last.at_us })
 }
 
 /// How many of the first lines have to go. The last one always stays.
