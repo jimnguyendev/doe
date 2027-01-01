@@ -52,7 +52,7 @@ pub fn last(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails { do
     let body = doe.core.history_body(s.state, s.root, run.key)?
     r.failing(run_code(run))
     if ask.args.has("json") && !ask.args.has("pick") {
-        r.say(run_json(run, doe.core.readable(body, run.mime), ask.args.has("full"), [], false, ask.args.has("sent")))
+        r.say(run_json(run, body, ask.args.has("full"), [], false, ask.args.has("sent")))
         return
     }
     report(s, ask, mut r, Shot { run: move run, body: move body, captured: [] })?
@@ -64,7 +64,7 @@ pub fn compare(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails {
     let id = request_id(s, ask.args.word(0))
     if id.is_empty() { fail doe.core.problem("Write it as: doe diff users/create") }
     let runs = doe.core.history_list(s.state, s.root, id, std.u64.MAX)?
-    if runs.len() < 2 { fail doe.core.problem("$id has been sent ${runs.len()} times. A diff takes two.") }
+    if runs.len() < 2 { fail doe.core.problem("$id has been sent ${if runs.is_empty() { "0 times" } else { "once" }}. A diff takes two runs.") }
     let older = if ask.args.words.len() > 1 { run_by_key(runs, ask.args.word(1))? } else { runs[1].clone() }
     let newer = if ask.args.words.len() > 2 { run_by_key(runs, ask.args.word(2))? } else { runs[0].clone() }
     r.say("--- ${older.key}  ${older.status}  ${older.env}")
@@ -81,7 +81,7 @@ pub fn compare(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails {
         let mark = match line.kind { .Same => "  ", .Gone => "- ", .New => "+ " }
         text.push("$mark${line.text}\n")
     }
-    put_body(mut r, std.bytes.of_str(text), ask.args.has("full"), "doe diff $id ${older.key} ${newer.key}")
+    put_body(mut r, std.bytes.of_str(text), "text/plain", ask.args.has("full"), "doe diff $id ${older.key} ${newer.key}")
 }
 
 pub fn open_app(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { doe.core.Problem } {

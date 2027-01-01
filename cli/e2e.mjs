@@ -124,6 +124,7 @@ const commandLine = async () => {
   has(cut, '--full', 'err')
   ok('--full is whole', doe(['last', 'big', '--full']).out.length > 1_000_000)
   doe(['last', 'big', '-o', join(top, 'big.json')])
+  has(doe(['last', 'big', '-o', '/dev/null']), 'body saved to /dev/null')
   ok('-o saves the body', statSync(join(top, 'big.json')).size > 1_000_000)
 
   has(doe(['history', 'users/get']), 'cli')

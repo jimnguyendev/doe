@@ -1,0 +1,81 @@
+# Performance
+
+Measured on 1 January 2027 on a MacBook Pro with an M1 Max and macOS 27.3, with the release build of 0.1.0. Each number is the middle one of three runs. The servers ran on the same Mac.
+
+## Large responses
+
+`lay` is what the window does with a body: find every line of the formatted view, without writing the formatted text. Memory is the whole process.
+
+| Body | Lines | Laid out | Word that is not there | Memory | Memory to only read the file |
+| --- | --- | --- | --- | --- | --- |
+| 1 MB of orders | 89,185 | 1.5 ms | 0.1 ms | 3 MB | 3 MB |
+| 10 MB of orders | 888,872 | 14 ms | 0.9 ms | 12 MB | 12 MB |
+| 100 MB of orders | 8,860,444 | 136 ms | 9 ms | 107 MB | 102 MB |
+| 20 MB of one JSON Schema | 2,161,769 | 24 ms | 2 ms | 22 MB | 22 MB |
+
+The formatted view costs 5% on top of the body, because Doe keeps where the lines are and not the lines.
+
+Closing the whole 100 MB document takes 50 µs. Closing all of its parts at once takes 0.21 s.
+
+```sh
+mkdir /tmp/big
+node bench/json.mjs orders 100 > /tmp/big/orders.json
+node bench/json.mjs schema 20 > /tmp/big/schema.json
+blood build doe.bench.main -o build/bench --release
+/usr/bin/time -l build/bench lay /tmp/big/orders.json
+/usr/bin/time -l build/bench fold /tmp/big/orders.json
+```
+
+## Sending from the terminal
+
+`doe send` keeps the response in the history, runs the checks and writes the body to a file.
+
+| Body | Time | Memory |
+| --- | --- | --- |
+| 1 MB | 0.01 s | 10 MB |
+| 10 MB | 0.02 s | 19 MB |
+| 100 MB | 0.16 s | 109 MB |
+| 20 MB of JSON Schema | 0.03 s | 29 MB |
+
+`curl` takes 0.05 s and 3 MB for the 100 MB, and keeps nothing.
+
+`doe ls` and `doe history` are done in less than 10 ms and use 6 MB.
+
+```sh
+python3 -m http.server 4711 --bind 127.0.0.1 --directory /tmp/big
+doe new big http://127.0.0.1:4711/orders.json
+/usr/bin/time -l doe send big -o /dev/null
+```
+
+## The window
+
+| | |
+| --- | --- |
+| Memory with a workspace of 10 requests open | 77 MB |
+| Processor time in 20 s without input | 0.01 s |
+| Size of the app, with its fonts and the command line | 14 MB |
+
+The aim is 70 MB. Most of it is the GPU's, for the surface of the window.
+
+```sh
+footprint $(pgrep DoeApp)
+```
+
+## Load tests
+
+From one process on one core, against a Node server on the same Mac.
+
+| Users | What each of them repeats | Requests a second | p95 |
+| --- | --- | --- | --- |
+| 300 | One request without a script | 6,447 | 13 ms |
+| 300 | Two requests, one of them with two JavaScript tests | 2,869 | 62 ms |
+| 50 | The same two | 2,094 | 2.2 ms |
+
+All of them pause for 20 ms after each answer. In the second row Doe used 91% of a core and says so in the result: the real times may be shorter.
+
+```sh
+node examples/shop/server.mjs
+cd examples/shop
+doe load 1-sign-in/1-get-token 2-orders/1-create 2-orders/2-list --users 300 --for 15s --pause 20ms
+doe load 1-sign-in/1-get-token 2-orders/1-create 2-orders/2-list --users 300 --for 15s --pause 20ms --once 2-orders/1-create
+```

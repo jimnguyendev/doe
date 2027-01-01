@@ -22,5 +22,27 @@ Jobs (`docs/jobs.md`), journeys (`docs/journeys.md`), `DESIGN.md`, then code.
 | `core/` | Model, files, variables, checks, import, history | `std`, `toml`, `yaml` |
 | `wire/` | The C shim over the system's libcurl, and news of changed files. What each system does its own way is in `mac.c` and `linux.c` | libcurl, CoreServices, zlib, brotli |
 | `script/` | The JavaScript of a request: `jsc.c` on a Mac, `quickjs.c` elsewhere | JavaScriptCore, QuickJS-ng |
-| `cli/` | `doe`, with the MCP server | `core`, `wire` |
-| `app/` | `Doe.app` | `core`, `wire`, `ui` |
+| `load/` | Many users at once: plan, sending, result, report | `core`, `wire`, `script` |
+| `cli/` | `doe`, with the MCP server | the four above |
+| `art/` | Icons, pictures, words in other languages, the logo | |
+| `frame/` | The title bar where the system has none | Wayland |
+| `app/` | `Doe.app`. Read `app/AGENTS.md` first | all of these but `cli`, and `ui` |
+| `bench/` | The measurements in `docs/performance.md` | `core` |
+| `skills/doe/` | What an agent reads to use Doe. It changes with the command line | |
+| `examples/` | A shop with a server, plugins, layouts | |
+
+## Commands
+
+```sh
+export BLOOD_TOOLCHAIN=0.0.30
+blood check
+blood test doe.core                       # also doe.cli, doe.wire, doe.script, doe.load, doe.app
+node tools/bundle.mjs                     # build/Doe.app and build/doe; --zip for a release
+node cli/e2e.mjs build/doe                # the command line against a real server
+node tools/words.mjs                      # every sentence of the window has its Vietnamese
+node app/tools/ui.mjs                     # the layers of the window; `docs` writes app/docs/parts.md
+blood build doe.gallery.main -o build/gallery && build/gallery DIR    # every part and screen as pictures
+node tools/testserver.mjs [PORT] [HTTPS_PORT]    # what e2e.mjs sends to; 0 takes a free port
+```
+
+The test server forwards what it is asked to, so it listens on this machine only. Stop it when you are done.

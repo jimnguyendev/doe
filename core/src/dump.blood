@@ -25,9 +25,6 @@ pub fn dumped(body: [u8], mime: str) -> Option<Vec<u8>> {
     .Some(out.view_of().to_vec())
 }
 
-/// A body as a person wants to read it: a dump without its page, anything else as it came.
-pub fn readable(body: [u8], mime: str) -> Vec<u8> { dumped(body, mime) ?? body.to_vec() }
-
 /// A server that explains its error in a web page, and was not asked for JSON. Laravel, Rails and Django answer either way.
 pub fn is_error_page(run: Run) -> bool {
     run.status >= 400 && run.mime.contains("html") && !std.text.lower(run.request_head).lines().any({ x => x.starts_with("accept:") && x.contains("json") })

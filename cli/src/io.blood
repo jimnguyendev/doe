@@ -18,7 +18,7 @@ pub fn import_from(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.
     for id in kept.made { r.say(id) }
     for line in found.skipped { r.note("not imported: $line") }
     for line in kept.left { r.note("not overwritten: $line") }
-    r.note("${kept.made.len()} requests imported.")
+    r.note(if kept.made.len() == 1 { "1 request imported." } else { "${kept.made.len()} requests imported." })
 }
 
 /// A curl command with its secrets hidden.

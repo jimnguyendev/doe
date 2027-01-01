@@ -42,7 +42,11 @@ pub fn run_code(run: doe.core.Run) -> u8 {
     0
 }
 
-pub fn put_body(mut r: Reply, body: [u8], full: bool, rest: str) {
+pub fn put_body(mut r: Reply, came: [u8], mime: str, full: bool, rest: str) {
+    let dump = doe.core.dumped(came, mime)
+    let as_it_came = dump is .None
+    let values = dump ?? []
+    let body = if as_it_came { came } else { values.view_of() }
     if body.len() == 0 { return }
     let part = if full { body } else { first_part(body) }
     let .Ok(text) = try std.text.from_utf8_slice(part) else {
@@ -65,7 +69,11 @@ priv fn first_part(body: [u8]) -> [u8] {
     body[..end]
 }
 
-pub fn run_json(run: doe.core.Run, body: [u8], full: bool, captured: Vec<str>, skipped: bool, sent: bool) -> str {
+pub fn run_json(run: doe.core.Run, came: [u8], full: bool, captured: Vec<str>, skipped: bool, sent: bool) -> str {
+    let dump = doe.core.dumped(came, run.mime)
+    let as_it_came = dump is .None
+    let values = dump ?? []
+    let body = if as_it_came { came } else { values.view_of() }
     let checks: Vec<str> = []
     let tests: Vec<str> = []
     for c in run.checks {

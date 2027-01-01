@@ -93,12 +93,12 @@ priv fn read(h: Handle, what: u32, at: u64, len: u64) -> Vec<u8> needs { Sys } {
 }
 
 priv fn take_body(h: Handle) -> Vec<u8> needs { Sys } {
-    let out: Vec<u8> = Vec.filled(stat(h, BYTES), 0)
-    let at: u64 = 0
-    while at < out.len() {
-        let n = Sys.read(h, R_TAKE, at, mut out.slice_mut(at, std.num.min(out.len(), at + PART)))
+    let whole = stat(h, BYTES)
+    let out: Vec<u8> = Vec.with_capacity_u8(whole)
+    while out.len() < whole {
+        let at = out.len()
+        let n = out.write_zeroed_u8(std.num.min(PART, whole - at)) { mut room => Sys.read(h, R_TAKE, at, mut room) }
         if n == 0 { break }
-        at += n
     }
     out
 }

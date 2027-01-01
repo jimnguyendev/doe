@@ -34,7 +34,7 @@ What Doe does not do, or does not do well yet.
 ## Load tests
 
 - Each user waits for an answer before sending again, so a slow server also gets fewer requests. There is no fixed rate of requests.
-- All the load comes from this computer. What it can send is a limit too, and the result says when that was reached. On an M-series Mac that was about 5,000 requests a second, or 3,000 when half of them run a script.
+- All the load comes from this computer. What it can send is a limit too, and the result says when that was reached. On an M-series Mac that was about 6,000 requests a second, or 3,000 when half of them run a script.
 - One test at a time from the window, 1 hour and 5,000 users at most.
 - Plugins do not see these requests.
 - There is no export to k6 or JMeter.

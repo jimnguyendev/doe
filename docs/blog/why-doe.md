@@ -4,7 +4,7 @@ My coding agent calls APIs more often than I do now. It writes a curl command, r
 
 Every API call my agent makes through Doe is already in my desktop client, with the response, ready to inspect and replay.
 
-![The window of Doe, with a request an agent made](../pictures/window.png)
+![The window of Doe, with a request an agent made](../pictures/window.jpg)
 
 ## How it works
 
@@ -35,9 +35,9 @@ This guards against a mistake, and against a request file that somebody else cha
 
 ## Fast
 
-There is no browser inside. Doe is written in Blood and draws its window directly on the GPU. The app is 11 MB, and the whole process sits at about 77 MB with a workspace open.
+There is no browser inside. Doe is written in Blood and draws its window directly on the GPU. The app is 14 MB, and the whole process sits at about 77 MB with a workspace open.
 
-A 100 MB JSON response is laid out in 0.13 s, and the formatted view adds about 100 MB of memory. Searching all of it takes 20 ms. These are from my own Mac, and the files and commands to repeat them are in the repo.
+A 100 MB JSON response is laid out in 0.14 s, and the formatted view adds 5 MB to what the response itself takes. Searching all of it takes 9 ms. These are from my own Mac. [performance.md](../performance.md) has the commands to repeat them.
 
 ## Yours to look at all day
 

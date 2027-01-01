@@ -92,7 +92,7 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | Messages float above the page | A row that pushes it down | Nothing may move under the pointer |
 | Every pair of colours in every theme is tested for contrast | Checking by eye | All ten themes failed somewhere |
 | Beautify is a button that can be seen | A shortcut only | A feature nobody sees does not exist |
-| A tab says what it is with a sign: a pencil for edits, an arrow for a request on its way | A coloured dot | Nobody could tell what the dot meant |
+| A tab says what it is with a sign or a word: a pencil for changes that are not saved, "new" for what an agent made | A coloured dot | Nobody could tell what the dot meant |
 | An edited folder or environment stays in its tab until Save or Discard, also over a restart | Saving while you type | The same as a request. A secret that was typed and not saved is not kept, because that would put it on disk |
 | A secret changes only on Save, together with the rest of the environment | At once, as its box loses the keys | One button saves one page, and Discard takes everything back |
 | `dd()` and `dump()` of Laravel are drawn as a tree that folds | Showing their HTML | The page is 90% script and style, and the value is what was asked for |

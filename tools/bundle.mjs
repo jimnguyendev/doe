@@ -22,6 +22,8 @@ copyFileSync(join(root, 'build/doe'), join(out, 'Resources/doe'))
 mkdirSync(join(out, 'Resources/fonts'))
 for (const f of ['OpenMono-Regular.ttf', 'OpenMono-Bold.ttf', 'OpenMono-Italic.ttf', 'OpenMono-OFL.txt']) copyFileSync(join(root, 'app/fonts', f), join(out, 'Resources/fonts', f))
 copyFileSync(join(root, 'art/brand/Doe.icns'), join(out, 'Resources/Doe.icns'))
+mkdirSync(join(out, 'Resources/licenses'))
+for (const [from, to] of [['LICENSE', 'doe'], ['tools/linux/licenses/blood.txt', 'blood']]) copyFileSync(join(root, from), join(out, 'Resources/licenses', `${to}.txt`))
 writeFileSync(join(out, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -33,7 +35,7 @@ writeFileSync(join(out, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>${version}</string>
 <key>CFBundleVersion</key><string>${version}</string>
-<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>ATSApplicationFontsPath</key><string>fonts</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
@@ -41,3 +43,9 @@ writeFileSync(join(out, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
 `)
 run('codesign', ['--force', '--sign', '-', join(root, 'build/Doe.app')])
 console.log('build/Doe.app')
+if (process.argv.includes('--zip')) {
+  const zip = `build/doe-${version}-mac-${{ arm64: 'arm64', x64: 'x86_64' }[process.arch]}.zip`
+  rmSync(join(root, zip), { force: true })
+  run('ditto', ['-c', '-k', '--keepParent', 'build/Doe.app', zip])
+  console.log(zip)
+}
