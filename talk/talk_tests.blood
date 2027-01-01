@@ -32,6 +32,19 @@ test "a kept conversation reads back in the order it went" {
     assert (try read_past(std.bytes.of_str("{}"))) is .Err(_)
 }
 
+test "messages that passed each other stay in the order they were shown in" {
+    let lines: Vec<Line> = []
+    for (from, at, text) in [(From.You, 10u64, "a"), (.You, 30, "b"), (.Server, 20, "A"), (.You, 30, "c"), (.Server, 40, "B")] {
+        let l = line(from.clone(), at, text)
+        l.at_us = time_after(lines, l)
+        lines.push(move l)
+    }
+    let doc = std.bytes.of_str(document(lines, 0, .None))
+    let read: Vec<str> = []
+    for o in read_past(doc)?.said { let (text, _) = o.text(doc); read.push(move text) }
+    assert std.text.join(read, "") == "abAcB" && lines[4].at_us == 40
+}
+
 test "the start of a message is one line without its secrets" {
     assert head_of("{\n  \"a\": 1,\n  \"key\": \"sesame-1\"\n}", ["sesame-1"]) == "{ \"a\": 1, \"key\": \"••••\" }"
     assert std.text.char_count(head_of(std.text.repeat("é", 900), [])) < 302
