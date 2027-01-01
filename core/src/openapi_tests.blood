@@ -32,7 +32,9 @@ test "real documents import whole" {
         assert import_fixture("openapi/httpbin.yaml")?.requests.len() == 78
         assert import_fixture("openapi/yaak-petstore.yaml")?.requests.len() == 19
         assert import_fixture("openapi/nasa-apod.yaml")?.requests[0].query.len() == 2
-        assert import_fixture("openapi/bruno-security-schemes.json")?.requests.len() == 4
+        let schemes = import_fixture("openapi/bruno-security-schemes.json")?
+        assert schemes.requests.len() == 4 && schemes.requests.any({ r => r.auth is .OAuth2 { auth_url: "https://auth.example.com/oauth/authorize", token_url: "https://auth.example.com/oauth/token", client_id: "{{client_id}}", scope: "read write admin", .. } })
+        assert schemes.skipped.any({ x => x.contains("add the callback address http://127.0.0.1:4977/callback") })
         assert import_fixture("openapi/bruno-examples.yaml")?.requests.len() == 3
     }
 }

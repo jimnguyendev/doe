@@ -88,6 +88,9 @@ fn plan_with(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, known: Kn
     Plan { ready: move ready, request: fill_rules(r, scope, now)?, env: move chosen }
 }
 
+/// Hides these in what is kept of the run as well, such as the token it was sent with.
+pub fn Plan.hide(mut p: Plan, more: Vec<str>) { for x in more { add_once(mut p.ready.secrets, x) } }
+
 fn no_such_env(w: Workspace, env: str) -> str {
     for b in w.broken { if b.path == "env/$env.toml" { return "${b.path}:${b.line}: ${b.why}" } }
     let names: Vec<str> = []

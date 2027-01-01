@@ -31,6 +31,27 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | An OpenAPI import is left alone | The same rule | Its values are examples from documentation |
 | Deleting an environment holds its secrets in memory until the undo is gone | Keeping them in the store | Gone means gone, and a slip can still be undone |
 
+## Signing in with a browser
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| A sign-in belongs to its app, the host where the person signed in and the environment, and goes to the hosts they signed in for. Another host is asked about | Trusting any request with the same client | An app often has no secret, so the rule for secrets never asks. A changed request could take the token, or the code, to another host |
+| `localhost` listens on `127.0.0.1` and `::1`, and fails when either is taken | `127.0.0.1` only | A browser may pick either. Another program on the free one would be given the code |
+| Before it listens, Doe tries to connect to the port | Relying on the system to refuse | A Mac lets Doe take the port next to a program that listens on every address, and the callers of that program would come to Doe |
+| A page in the browser before the code is traded | After | The port closes sooner, and the page cannot say anything that turns out wrong. Doe says what came of it |
+| The wait goes on after a wrong callback | Ending it | Any page in any browser can call the port, and could end every sign-in |
+| Nothing waits inside: whoever signs in calls `step` | A thread with a listener | The window and the terminal cancel in the same way, and nothing can hang |
+| The wait is 5 minutes | Longer | Enough for a password and a second factor. Starting again costs one command |
+| A kept sign-in does not depend on the client secret or the callback address | Part of its name, as for other tokens | Changing either does not undo what the person did |
+| A token without `expires_in` is used until the API answers 401 | 5 minutes, as for other tokens | Nobody can be asked to sign in every 5 minutes |
+| A refused renewal first looks whether another Doe renewed it, then says "Sign in again" | Saying so at once | Refresh tokens are often good for one use, and the window and the terminal share them |
+| A wrong client, or a token server in trouble, keeps the sign-in | Forgetting it | Signing in again would not help |
+| An agent cannot sign out either | Letting it | Only the person can undo that |
+| `doe login` sends nothing but the sign-in, runs no script and asks only for the values that the host and the auth need | Planning the whole request | A value captured from an earlier response may be missing until somebody is signed in |
+| A client id may be in the address although it is marked as a secret | Refusing | OAuth2 puts it there, and Bruno marks it as one |
+| An import never takes the callback address of the other product | Keeping it | It leads to that product, or to a page of its maker |
+| On Windows the terminal opens the browser through `rundll32 url.dll` | The call of the window | The call belongs to pkg/ui, which the command line does not carry |
+
 ## Files and order
 
 | Chosen | Instead of | Why |

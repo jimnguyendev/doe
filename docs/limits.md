@@ -10,6 +10,8 @@ What Doe does not do, or does not do well yet.
 - A secret is tied to the name of a host, not to its port.
 - `careful` stops an agent that uses Doe, not one that uses curl or hides what it is. [security.md](security.md) says what does.
 - An OAuth2 token or a Basic value that the server repeats in another form may be shown.
+- OAuth2 tokens, and what renews them, are in files that only you can open, not in the Keychain. A program you run can read them, and so can an agent with a shell.
+- While you sign in, another program on this computer can keep the port busy, and then the browser does not get through. It cannot get the token.
 - `Set-Cookie` can be read in the history.
 - Unsaved edits are kept in plain text in Doe's own folder, which only you can open. A curl pasted in the address keeps its credentials there.
 - A credential typed into a script or into a plain-text body is not recognised when a file is imported.
@@ -19,7 +21,11 @@ What Doe does not do, or does not do well yet.
 
 ## Requests
 
-- OAuth2 gets a token with client credentials or with a name and password, and renews it. It cannot open a sign-in page. [roadmap.md](roadmap.md) says how that will work.
+- Signing in with a browser starts in the terminal, with `doe login`. The window cannot start it yet.
+- The browser has to run on the same computer as `doe login`. Over SSH, forward the port first: `ssh -L 4977:127.0.0.1:4977 HOST`.
+- An API that accepts only `https` callbacks cannot be signed in to. Neither can one that answers with a form instead of an address (`response_mode=form_post`).
+- `doe logout` forgets the token on this computer. It does not tell the API, where the token stays good until it runs out.
+- Two Does that renew the same sign-in at the same moment may both use its refresh token. An API that takes this for theft ends the sign-in, and you sign in again.
 - No JWT helper and no OAuth 1.
 - Cookies are kept and sent, but there is no page to look at them. A proxy and an own authority are set for each request, not once for all.
 - Stopping `doe send --stream` with Ctrl-C leaves no run in the history.

@@ -125,6 +125,24 @@ doe load orders --shape limit --p95 300ms                      # how many users 
 
 Made new each time, in requests and in `pm.variables.replaceIn`: `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`, `{{$randomEmail}}`, `{{$randomFullName}}`, `{{$randomPhoneNumber}}`, `{{$randomPassword}}`, `{{$randomUrl}}`, `{{$randomWord}}`, `{{$randomPrice}}` and most other names of Postman.
 
+## Sign in with a browser
+
+For an API that wants a person to sign in on a web page, the `[auth]` of the request or folder is:
+
+```toml
+[auth]
+type = "oauth2"
+auth_url = "https://id.example.com/authorize"    # with this it is always a code with PKCE
+token_url = "https://id.example.com/token"
+client_id = "{{client_id}}"
+scope = "openid orders"
+```
+
+- You cannot sign in. When a send fails with `Sign in first: doe login ID` or `Sign in again: …`, give the user that command and wait. Then send again.
+- The user has to add `http://127.0.0.1:4977/callback` once at the API, as an allowed callback address. For another one set `redirect`: only `http` on `127.0.0.1`, `[::1]` or `localhost`.
+- Parameters the API wants besides, such as `audience` or `prompt`, go into the query of `auth_url`.
+- A sign-in goes only to the hosts of the request it was made for. Another host fails with the `doe allow sign-in …` command for the user.
+
 ## Import
 
 `doe import FILE --into FOLDER` reads Postman, Insomnia, OpenAPI, HAR (from the browser's network panel), `.http` and a Bruno folder. A curl command goes in quotes: `doe import 'curl …'`.

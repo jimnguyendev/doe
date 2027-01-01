@@ -33,7 +33,7 @@
 
 你的集合、环境和 `pm` 脚本都能带过来：`doe import shop.postman_collection.json`。
 
-如果你需要 mock 服务器、监控、在线发布的文档、团队角色，或者 OAuth2 登录页面，请继续用 Postman，Doe 没有这些。
+如果你需要 mock 服务器、监控、在线发布的文档，或者团队角色，请继续用 Postman，Doe 没有这些。
 
 数据测于 2027 年 1 月 1 日，Postman 版本为 12.42.3，价格取自当天的[官方页面](https://www.postman.com/pricing/)。[测量方法，以及 Doe 并非最小的地方](docs/performance.md#beside-other-clients)
 
@@ -164,7 +164,7 @@ doe add you/my-look        # 别人这样安装
 
 ## 还缺什么
 
-没有 OAuth2 登录页面，没有查看 cookie 的页面。Windows 上暂时没有插件。完整列表见 [limits.md](docs/limits.md)。如果其中某一项让你无法迁移，请[提交 issue](https://github.com/jimnguyendev/doe/issues)，说明你的用途。
+OAuth2 的浏览器登录目前要从终端开始，窗口里还不行。没有查看 cookie 的页面。Windows 上暂时没有插件。完整列表见 [limits.md](docs/limits.md)。如果其中某一项让你无法迁移，请[提交 issue](https://github.com/jimnguyendev/doe/issues)，说明你的用途。
 
 ## 构建
 

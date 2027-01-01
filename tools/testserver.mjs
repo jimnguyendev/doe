@@ -13,12 +13,13 @@ const ports = process.argv.slice(2).filter(word => !word.startsWith('--'))
 const wanted = Number(ports[0] ?? 8787)
 const wantedTls = Number(ports[1] ?? (wanted ? wanted + 1 : 0))
 if (process.argv.includes('--with-parent')) process.stdin.on('end', () => process.exit(0)).resume()
-const count = { connections: 0, requests: 0, tokens: 0, renewed: 0, proxied: 0, paths: {} }
+const count = { connections: 0, requests: 0, tokens: 0, renewed: 0, signed: 0, proxied: 0, paths: {} }
 const users = new Map([[1, { id: 1, name: 'Ada', email: 'ada@example.com' }], [2, { id: 2, name: 'Linus', email: 'linus@example.com' }]])
 let nextUser = 3
 const nonces = new Set()
 const tokens = new Map()
 const refreshes = new Set()
+const apps = new Map(), codes = new Map(), families = new Map(), ended = new Set()
 
 const md5 = text => createHash('md5').update(text).digest('hex')
 const sha256 = data => createHash('sha256').update(data).digest('hex')
@@ -147,6 +148,55 @@ function usersRoute(req, id, data, res) {
   json(res, 405, { error: 'Method not allowed' })
 }
 
+// The browser's half of RFC 6749 4.1 and RFC 7636. `/app` says which one callback an app may use, as a person does at a real API.
+function authorize(req, url, res) {
+  const q = url.searchParams, app = apps.get(q.get('client_id'))
+  if (!app || q.get('redirect_uri') !== app.redirect) return json(res, 400, { error: 'invalid_request', error_description: 'This callback address was not added' })
+  const back = new URL(app.redirect)
+  if (q.has('state')) back.searchParams.set('state', q.get('state'))
+  const refuse = (error, why) => { back.searchParams.set('error', error); back.searchParams.set('error_description', why); res.writeHead(302, { location: back.href }); res.end() }
+  for (const name of ['response_type', 'client_id', 'redirect_uri', 'state', 'code_challenge', 'code_challenge_method', 'scope'])
+    if (q.getAll(name).length > 1) return refuse('invalid_request', `${name} was given twice`)
+  if (q.get('response_type') !== 'code' || q.get('code_challenge_method') !== 'S256' || !/^[\w-]{43}$/.test(q.get('code_challenge') ?? '') || (q.get('state') ?? '').length < 22) return refuse('invalid_request', 'A code with S256 and a state is wanted')
+  if (q.get('answer') === 'denied') return refuse('access_denied', 'The person said no\u001b[2J\u202e\r\nReally')
+  const code = randomBytes(16).toString('hex')
+  codes.set(code, { client: q.get('client_id'), redirect: app.redirect, challenge: q.get('code_challenge'), until: Date.now() + Number(q.get('code_ms') ?? 30000) })
+  back.searchParams.set('code', code)
+  res.writeHead(302, { location: back.href })
+  res.end()
+}
+
+// Hands out a token for a code, once, and a new refresh token each time the last one is used. One used twice ends them all.
+function grant(req, url, data, res) {
+  const form = new URLSearchParams(data.toString()), no = (error, why, status = 400) => json(res, status, { error, error_description: why })
+  const basic = req.headers.authorization?.startsWith('Basic ') ? Buffer.from(req.headers.authorization.slice(6), 'base64').toString().split(':').map(decodeURIComponent) : null
+  const [id, secret] = basic ?? [form.get('client_id'), form.get('client_secret') ?? '']
+  const app = apps.get(id)
+  if (!app || app.secret !== secret) return no('invalid_client', 'Unknown client', 401)
+  if (url.searchParams.has('broken')) return json(res, 503, { error: 'temporarily_unavailable' })
+  let family = randomBytes(8).toString('hex')
+  if (form.get('grant_type') === 'authorization_code') {
+    const given = codes.get(form.get('code'))
+    codes.delete(form.get('code'))
+    if (url.searchParams.has('blames')) return no('invalid_grant', `Not ${form.get('code')} with ${form.get('code_verifier')} of ${secret}`)
+    if (!given || given.until < Date.now() || given.client !== id) return no('invalid_grant', 'This code is unknown, used or too old')
+    if (form.get('redirect_uri') !== given.redirect) return no('invalid_grant', 'Another callback address')
+    if (!/^[\w.~-]{43,128}$/.test(form.get('code_verifier') ?? '') || createHash('sha256').update(form.get('code_verifier')).digest('base64url') !== given.challenge) return no('invalid_grant', 'The verifier does not fit')
+    count.signed++
+  } else if (form.get('grant_type') === 'refresh_token') {
+    const last = families.get(form.get('refresh_token'))
+    if (!last || ended.has(last.family)) return no('invalid_grant', 'Sign in once more')
+    if (last.used) { ended.add(last.family); return no('invalid_grant', 'This refresh token was used before') }
+    last.used = true
+    family = last.family
+    count.renewed++
+  } else return no('unsupported_grant_type', '')
+  const life = Number(url.searchParams.get('life') ?? 3600), made = randomBytes(16).toString('hex'), more = randomBytes(16).toString('hex')
+  tokens.set(made, Date.now() + (life || 3600) * 1000)
+  if (!url.searchParams.has('once')) families.set(more, { family, used: false })
+  json(res, 200, { access_token: made, token_type: 'Bearer', ...(life ? { expires_in: life } : {}), ...(url.searchParams.has('once') ? {} : { refresh_token: more }) }, { 'cache-control': 'no-store' })
+}
+
 async function answer(req, res) {
   const url = new URL(req.url, 'http://localhost')
   const [, first, second] = url.pathname.split('/')
@@ -182,7 +232,11 @@ async function answer(req, res) {
       return json(res, good ? 200 : 401, { good }, good ? {} : { 'www-authenticate': 'Bearer' })
     }
     case 'token': return token(req, url, data, res)
-    case 'forget-refreshes': refreshes.clear(); return json(res, 200, {})
+    case 'app': apps.set(url.searchParams.get('id'), { redirect: url.searchParams.get('redirect'), secret: url.searchParams.get('secret') ?? '' }); return json(res, 200, {})
+    case 'authorize': return authorize(req, url, res)
+    case 'grant': return grant(req, url, data, res)
+    case 'leak': return json(res, 200, { given: (req.headers.authorization ?? '').replace('Bearer ', '') })
+    case 'forget-refreshes': refreshes.clear(); families.clear(); return json(res, 200, {})
     case 'forget-tokens': tokens.clear(); return json(res, 200, {})
     case 'gzip': case 'br': case 'deflate': {
       const text = JSON.stringify({ packed: first, filler: 'doe '.repeat(q('words', 2000)) })

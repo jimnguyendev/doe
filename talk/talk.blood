@@ -121,13 +121,13 @@ fn too_many(lines: Vec<Line>, bytes: u64) -> u64 {
 }
 
 /// Takes in everything new. True when there was something.
-pub fn Chat.hear(mut c: Chat) -> bool needs { doe.wire.Sys, std.sys.Clock } {
+pub fn Chat.hear(mut c: Chat) -> bool needs { doe.wire.Sys, std.sys.Clock, std.sys.Fs } {
     let news = c.talk.heard()
     c.heard_ns = std.sys.Clock.now()
     let greets = false
     for x in news {
         match x {
-            .Open { .. } => { c.open = true; c.opened_ns = c.heard_ns; c.news_ns = c.heard_ns; greets = true },
+            .Open { .. } => { c.hide(c.talk.hides()); c.open = true; c.opened_ns = c.heard_ns; c.news_ns = c.heard_ns; greets = true },
             .Came { bytes, text, at_us } => c.take(bytes, text, at_us),
             .Closed { code, why } => {
                 c.over = true
@@ -222,7 +222,7 @@ pub fn Chat.done_saying(mut c: Chat) needs { doe.wire.Sys } {
 pub fn Chat.hang_up(mut c: Chat) needs { doe.wire.Sys } { c.talk.hang_up() }
 
 /// Waits this long for something to `hear`.
-pub fn Chat.wait(c: Chat, ms: u64) -> bool needs { doe.wire.Sys, std.sys.Clock } { c.talk.wait(ms) }
+pub fn Chat.wait(c: Chat, ms: u64) -> bool needs { doe.wire.Sys, std.sys.Clock, std.sys.Fs } { c.talk.wait(ms) }
 
 /// What is masked besides the secrets of the request, such as one in a message written later.
 pub fn Chat.hide(mut c: Chat, more: Vec<str>) { for x in more { if !c.ready.secrets.contains(x) { c.ready.secrets.push(x.clone()) } } }
@@ -232,9 +232,12 @@ pub fn Chat.head(c: Chat, at: u64) -> str { head_of(c.lines[at].text, c.ready.se
 /// A line as it may be shown.
 pub fn Chat.shown(c: Chat, at: u64) -> str { doe.core.mask(c.lines[at].text, c.ready.secrets) }
 
+/// What has to be hidden in the body of `finish`.
+pub fn Chat.hides(c: Chat) -> Vec<str> needs { doe.wire.Sys, std.sys.Fs } { c.talk.hides() }
+
 /// The run and the body for the history. Hangs up first when it is not over.
 /// A call with one answer has that answer for a body, anything else the whole conversation: see `document`.
-pub fn Chat.finish(move c: Chat) -> (doe.core.Run, Vec<u8>) needs { doe.wire.Sys, std.sys.Random } {
+pub fn Chat.finish(move c: Chat) -> (doe.core.Run, Vec<u8>) needs { doe.wire.Sys, std.sys.Random, std.sys.Fs } {
     let refused = if c.open { [] } else { c.talk.refusal() }
     let (text, mime) = c.document()
     let Chat { talk, ready, .. } = move c

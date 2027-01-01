@@ -34,7 +34,7 @@ test "a slow answer does not hold up the others, and what is left is counted" {
 
 priv fn crowd_get(url: str) -> doe.core.Ready { doe.core.Ready { url: url.clone() } }
 
-priv fn gather(mut c: Crowd, most: u64) -> Vec<(u64, Outcome)> needs { Sys, std.sys.Random } {
+priv fn gather(mut c: Crowd, most: u64) -> Vec<(u64, Outcome)> needs { Sys, std.sys.Random, std.sys.Fs } {
     let out: Vec<(u64, Outcome)> = []
     for _ in 0..50 {
         while out.len() < most && c.next(100) is .Some(one) { out.push(one) }

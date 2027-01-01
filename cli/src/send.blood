@@ -160,10 +160,11 @@ fn shoot(s: Space, ask: Ask, q: doe.core.Request, streamed: bool, pass: doe.scri
     let method = before.plan.ready.method.clone()
     if !doe.core.is_write(q.method) && doe.core.is_write(method) { confirm(s, ask, [doe.core.Request { method: move method, ..q.clone() }])? }
     let jar = doe.core.history_dir(s.state, s.root)
-    let (run, came) = if doe.core.way_of(before.plan.ready.method) != .Http { talk(before.plan.ready, s.root, ask, streamed, jar)? } else {
+    let (run, came, hides) = if doe.core.way_of(before.plan.ready.method) != .Http { talk(before.plan.ready, s.root, ask, streamed, jar)? } else {
         let out = if streamed { stream(before.plan.ready, ask.source, jar)? } else { doe.wire.send(before.plan.ready, ask.source.clone(), jar)? }
-        (out.run, out.body)
+        (out.run, out.body, out.hides)
     }
+    before.plan.hide(hides)
     run.who = ask.who.clone()
     next = doe.script.settle(before, s.w, mut run, came, s.state)?
     let captured: Vec<str> = []
@@ -188,7 +189,7 @@ priv fn stream(ready: doe.core.Ready, source: doe.core.Source, jar: str) -> doe.
         let fresh = flight.so_far(shown)
         let end = if done { fresh.len() } else { std.bytes.rfind_byte(fresh, '\n') ?? 0 }
         if end > 0 {
-            let clean = doe.core.mask_bytes(fresh[..end], ready.secrets)
+            let clean = doe.core.mask_bytes(fresh[..end], flight.hides())
             let wrote = if terminal { try std.sys.Stdio.write_out(visible(clean).view_of()) } else { try std.sys.Stdio.write_out(clean) }
             if wrote is .Err(_) { break }
             shown += end

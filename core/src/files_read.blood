@@ -261,7 +261,7 @@ priv fn auth(s: Source_, top: Node) -> Auth fails { Broken } {
         "bearer" => ["token"],
         "basic" | "digest" | "ntlm" => ["user", "password"],
         "api-key" => ["name", "value", "in"],
-        "oauth2" => ["token_url", "client_id", "client_secret", "scope", "user", "password"],
+        "oauth2" => ["auth_url", "token_url", "redirect", "client_id", "client_secret", "scope", "user", "password"],
         "aws-sigv4" => ["access_key", "secret_key", "session_token", "region", "service"],
         _ => fail broken(s, ["auth", "type"], "`auth.type` must be inherit, none, bearer, basic, digest, ntlm, api-key, oauth2 or aws-sigv4."),
     }
@@ -286,6 +286,8 @@ priv fn auth(s: Source_, top: Node) -> Auth fails { Broken } {
             scope: string(s, t, "scope", "")?,
             user: string(s, t, "user", "")?,
             password: string(s, t, "password", "")?,
+            auth_url: string(s, t, "auth_url", "")?,
+            redirect: string(s, t, "redirect", "")?,
         },
         _ => .AwsSigV4 {
             access_key: string(s, t, "access_key", "")?,

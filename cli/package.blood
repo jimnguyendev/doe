@@ -4,10 +4,10 @@ Package {
     entry: "doe.cli.main"
     deps: [
         Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
-        Dep { name: "doe.wire", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
+        Dep { name: "doe.wire", caps: [.Fs, .Clock, .Random, .Env, .Process, .Net], allow_ffi: true }
         Dep { name: "doe.script", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
-        Dep { name: "doe.load", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
-        Dep { name: "doe.talk", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
+        Dep { name: "doe.load", caps: [.Fs, .Clock, .Random, .Env, .Process, .Net], allow_ffi: true }
+        Dep { name: "doe.talk", caps: [.Fs, .Clock, .Random, .Env, .Process, .Net], allow_ffi: true }
         Dep { name: "doe.graph", caps: [.Fs, .Clock, .Random, .Env, .Process] }
         Dep { name: "doe.proto", caps: [.Fs, .Clock, .Random, .Env, .Process] }
         Dep { name: "mcp", source: .Blood }

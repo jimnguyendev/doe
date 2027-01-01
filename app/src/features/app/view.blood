@@ -125,6 +125,7 @@ priv fn asked(s: App, mut v: ui.View<Msg>) {
             .File { path } => l.say("This sends the file ${homely(path)}, which is outside this workspace."),
             .Shell { name } => l.say("This sends the value of $name from your shell."),
             .Secret { name, host, .. } => l.say("This sends the secret $name to $host, where it has not been before."),
+            .SignIn { from, host, .. } => l.say("This sends your sign-in at $from to $host, where it has not been before."),
         }
         doe.parts.card(mut v, l, "reach", words, true) { mut v =>
             doe.parts.button(mut v, l, "n", l.say("Do not send"), doe.parts.Button {}, .ReachNo)

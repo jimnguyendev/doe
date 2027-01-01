@@ -31,7 +31,7 @@ pub fn Crowd.send(mut c: Crowd, user: u64, ready: doe.core.Ready, source: doe.co
 }
 
 /// The next answer, waiting for it at most this long.
-pub fn Crowd.next(mut c: Crowd, wait_ms: u64) -> Option<(u64, Outcome)> needs { Sys, std.sys.Random } {
+pub fn Crowd.next(mut c: Crowd, wait_ms: u64) -> Option<(u64, Outcome)> needs { Sys, std.sys.Fs, std.sys.Random } {
     let user = if (try c.refused.pop()) is .Ok(u) { u } else {
         let n = Sys.take(c.g, std.num.min(wait_ms, 1000).to_i32())
         if n < 0 { return .None }

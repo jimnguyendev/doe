@@ -809,13 +809,15 @@ fn copy_auth(a: Auth) -> Auth {
         .Digest { user, password } => .Digest { user: user.clone(), password: password.clone() },
         .Ntlm { user, password } => .Ntlm { user: user.clone(), password: password.clone() },
         .ApiKey { name, value, in_query } => .ApiKey { name: name.clone(), value: value.clone(), in_query: in_query },
-        .OAuth2 { token_url, client_id, client_secret, scope, user, password } => .OAuth2 {
+        .OAuth2 { token_url, client_id, client_secret, scope, user, password, auth_url, redirect } => .OAuth2 {
             token_url: token_url.clone(),
             client_id: client_id.clone(),
             client_secret: client_secret.clone(),
             scope: scope.clone(),
             user: user.clone(),
             password: password.clone(),
+            auth_url: auth_url.clone(),
+            redirect: redirect.clone(),
         },
         .AwsSigV4 { access_key, secret_key, session_token, aws_region, service } => .AwsSigV4 {
             access_key: access_key.clone(),
@@ -914,6 +916,7 @@ fn curl_auth(mut w: Writer, r: Ready) -> str {
         .ApiKey { name, value, in_query } => {
             if !in_query { w.arg("-H", "$name: ${w.credential(value)}") }
         }
+        .OAuth2 { auth_url, .. } if !auth_url.is_empty() => return "# OAuth2: first sign in at ${one_line(w.shown(auth_url))} and add the token as a Bearer header.\n",
         .OAuth2 { token_url, .. } => return "# OAuth2: first get a token from ${one_line(w.shown(token_url))} and add it as a Bearer header.\n",
         .AwsSigV4 { access_key, secret_key, session_token, aws_region, service } => {
             w.arg("--aws-sigv4", "aws:amz:$aws_region:$service")

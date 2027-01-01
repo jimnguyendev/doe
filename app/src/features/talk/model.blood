@@ -43,8 +43,11 @@ pub fn talks_turn(mut s: App) needs { doe.core.CredStore, doe.wire.Sys, doe.scri
 
 priv fn talk_over(mut s: App, move t: Talking) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let Talking { chat, tab, before, until, left, .. } = move t
+    let hides = chat.hides()
     let (run, body) = (move chat).finish()
     if left { return }
+    before.plan.hide(hides)
+    hide_more(mut s, hides)
     if until is .Some(_) { tour_landed(mut s, tab, move before, run, body) } else { landed(mut s, tab, move before, run, move body) }
 }
 
@@ -179,7 +182,7 @@ pub fn pick_proto(mut s: App) needs { ui.desktop.Host, std.sys.Env, std.sys.Fs }
     s.ask(.Learn { request: s.draft.clone() })
 }
 
-pub fn stop_learning(move l: Learn) needs { doe.wire.Sys, std.sys.Random } {
+pub fn stop_learning(move l: Learn) needs { doe.wire.Sys, std.sys.Random, std.sys.Fs } {
     let Learn { asking, .. } = move l
     match move asking {
         .Some(.Types(learning)) => (move learning).stop()

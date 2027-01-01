@@ -71,9 +71,10 @@ pub fn auth_fields(a: doe.core.Auth) -> Vec<(str, str)> {
         .Bearer(token) => [("Token", token.clone())]
         .Basic { user, password } | .Digest { user, password } | .Ntlm { user, password } => [("User", user.clone()), ("Password", password.clone())]
         .ApiKey { name, value, in_query } => [("Name", name.clone()), ("Value", value.clone()), ("Sent in", if in_query { "query" } else { "header" })]
-        .OAuth2 { token_url, client_id, client_secret, scope, user, password } => [
+        .OAuth2 { token_url, client_id, client_secret, scope, user, password, auth_url, redirect } => [
             ("Token address", token_url.clone()), ("Client id", client_id.clone()), ("Client secret", client_secret.clone())
             ("Scope", scope.clone()), ("User", user.clone()), ("Password", password.clone())
+            ("Sign-in address", auth_url.clone()), ("Callback address", redirect.clone())
         ]
         .AwsSigV4 { access_key, secret_key, session_token, aws_region, service } => [
             ("Access key", access_key.clone()), ("Secret key", secret_key.clone()), ("Session token", session_token.clone())
@@ -95,7 +96,7 @@ pub fn auth_set(a: doe.core.Auth, ix: u64, text: str) -> doe.core.Auth {
         .Digest { .. } => .Digest { user: f[0].clone(), password: f[1].clone() }
         .Ntlm { .. } => .Ntlm { user: f[0].clone(), password: f[1].clone() }
         .ApiKey { .. } => .ApiKey { name: f[0].clone(), value: f[1].clone(), in_query: f[2] == "query" }
-        .OAuth2 { .. } => .OAuth2 { token_url: f[0].clone(), client_id: f[1].clone(), client_secret: f[2].clone(), scope: f[3].clone(), user: f[4].clone(), password: f[5].clone() }
+        .OAuth2 { .. } => .OAuth2 { token_url: f[0].clone(), client_id: f[1].clone(), client_secret: f[2].clone(), scope: f[3].clone(), user: f[4].clone(), password: f[5].clone(), auth_url: f[6].clone(), redirect: f[7].clone() }
         .AwsSigV4 { .. } => .AwsSigV4 { access_key: f[0].clone(), secret_key: f[1].clone(), session_token: f[2].clone(), aws_region: f[3].clone(), service: f[4].clone() }
     }
 }

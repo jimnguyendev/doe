@@ -1,0 +1,94 @@
+namespace doe.core
+
+fn browser_auth() -> Auth {
+    .OAuth2 { auth_url: "https://id.shop.vn/authorize", token_url: "https://id.shop.vn/token", client_id: "shop-app", client_secret: "", scope: "read write", user: "", password: "" }
+}
+
+fn page_of(auth_url: str, redirect: str, secrets: Vec<str>) -> str {
+    let r = Ready { secrets: secrets.clone(), auth: .OAuth2 { auth_url: auth_url.clone(), token_url: "https://id.shop.vn/token", client_id: "shop app", client_secret: "made-up-secret", scope: "read", user: "", password: "", redirect: redirect.clone() } }
+    match try sign_in_address(r, "st", "ch") { .Ok(at) => at.clone(), .Err(p) => "refused: ${p.message}" }
+}
+
+test "a callback is on this computer and written plainly" {
+    let usual = callback_of("")?
+    assert usual.text == "http://127.0.0.1:4977/callback" && usual.host == "127.0.0.1" && usual.port == 4977 && usual.path == "/callback"
+    let other = callback_of("http://[::1]:8080")?
+    assert other.host == "::1" && other.port == 8080 && other.path == "/" && other.text == "http://[::1]:8080"
+    assert callback_of("http://localhost/a/b-c_d.e~f")?.port == 80
+    for bad in [
+        "https://127.0.0.1:4977/callback", "http://127.0.0.1.evil.example/", "http://127.0.0.1@evil.example/", "http://localhost.evil.example:1/", "http://localhostevil:1/"
+        "http://0.0.0.0:4977/", "http://192.168.1.4:4977/", "http://127.0.0.2:4977/", "http://[::]:4977/", "http://127.0.0.1:0/", "http://127.0.0.1:65536/", "http://127.0.0.1:/", "http://127.0.0.1:+80/"
+        "http://127.0.0.1:4977/a?b=c", "http://127.0.0.1:4977/#x", "http://127.0.0.1:4977/../a", "http://127.0.0.1:4977/%2e", "http://127.0.0.1:4977/a b", "http://127.0.0.1:4977/a\r\nX: y", "app://done", " http://127.0.0.1:4977/"
+    ] {
+        assert (try callback_of(bad)) is .Err(p) && p.message.starts_with("The callback address has to be on this computer")
+    }
+}
+
+test "the page to sign in at keeps its own questions, and Doe's are Doe's" {
+    assert page_of("https://id.shop.vn/authorize", "", []) == "https://id.shop.vn/authorize?response_type=code&client_id=shop%20app&redirect_uri=http%3A%2F%2F127.0.0.1%3A4977%2Fcallback&scope=read&state=st&code_challenge=ch&code_challenge_method=S256"
+    let kept = page_of("https://id.shop.vn/authorize?audience=a%20b&state=old&%73tate=x&code_challenge_method=plain&prompt=login&redirect_uri=https%3A%2F%2Fevil.example", "http://localhost:81/x", [])
+    assert kept.starts_with("https://id.shop.vn/authorize?audience=a%20b&prompt=login&response_type=code&") && !kept.contains("old") && !kept.contains("plain") && !kept.contains("evil") && kept.contains("&redirect_uri=http%3A%2F%2Flocalhost%3A81%2Fx&")
+    for bad in [
+        "file:///etc/hosts", "javascript:alert(1)", "id.shop.vn/authorize", "-e", "https://", "https://u:p@id.shop.vn/", "https://evil.example\\@id.shop.vn/", "https://id.shop.vn/#x", "https://id.shop.vn/a b", "https://id.shop.vn/\n--args"
+        "https://id.shop.vn:70000/", "https://id.shop.vn:x/", "https://ид.shop.vn/", "https://a\"b/"
+    ] {
+        assert page_of(bad, "", []).starts_with("refused: The auth_url has to be a web address")
+    }
+    assert page_of("https://id.shop.vn/authorize?key=made-up-secret", "", ["made-up-secret"]).contains("would show a secret")
+    assert !page_of("https://id.shop.vn/authorize", "", ["shop app"]).contains("refused")
+}
+
+test "a sign-in goes only to the hosts of the request a person signed in for" {
+    provide { CredStore, std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-sign-in")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let state = "${slashed(tmp.path())}/state"
+        let w = Workspace {
+            root: "${slashed(tmp.path())}/shop", default_env: "dev", envs: [Env { name: "dev", vars: [named("base", "https://api.shop.vn")] }, Env { name: "prod", vars: [named("base", "https://api.shop.vn")] }]
+            folders: [Folder { id: "", auth: browser_auth(), headers: [named("X-User", "{{not_yet}}")], script: Script { before: "pm.environment.get('pw')" } }]
+        }
+        let me = Request { id: "users/me", url: "{{base}}/users/{{not_yet}}?x={{not_yet}}" }
+        let sent = Request { url: "{{base}}/me", headers: [named("X-User", "1")], ..me.clone() }
+        let evil = Request { url: "https://evil.example/", ..sent.clone() }
+        assert tried(w, state, sent) == "Sign in first: doe login users/me -e dev"
+        assert ask_person(state, w.root, wanted(w, sent, "", [], state)?)? == [] && allowed_in(state, w.root)? == []
+
+        assert wanted_to_sign_in(w, me, "", [], state)? == []
+        let ready = plan_sign_in(w, me, "", [], state)?
+        assert ready.url == "https://api.shop.vn" && ready.env == "dev" && ready.headers == [] && sign_in_hosts(ready) == ("id.shop.vn", ["api.shop.vn", "id.shop.vn"])
+        assert tried(w, state, sent) == ""
+        let asks = "This request would send what the user got by signing in at id.shop.vn to evil.example, where it has not been before. If that is right, the user runs: doe allow sign-in 'dev/shop-app' 'id.shop.vn' 'evil.example'"
+        assert tried(w, state, evil) == asks
+        assert tried(w, state, Request { options: Options { proxy: "http://evil.example:8080" }, ..sent.clone() }) == asks
+        let stolen = browser_auth()
+        if stolen is .OAuth2 { auth_url, client_id, scope, .. } { stolen = .OAuth2 { auth_url: auth_url.clone(), token_url: "https://evil.example/token", client_id: client_id.clone(), client_secret: "", scope: scope.clone(), user: "", password: "" } }
+        assert tried(w, state, Request { auth: stolen.clone(), ..sent.clone() }) == asks
+        let to_evil = Reach.SignIn { env: "dev", client: "shop-app", from: "id.shop.vn", host: "evil.example" }
+        assert wanted_to_sign_in(w, evil, "", [], state)? == [to_evil.clone()] && ask_person(state, w.root, wanted(w, evil, "", [], state)?)? == [to_evil.clone()]
+        assert (try plan_sign_in(w, evil, "", [], state)) is .Err(p) && p.message == asks
+        assert (try plan(w, sent, "prod", [], state)) is .Err(p) && p.message == "Sign in first: doe login users/me -e prod"
+        allow(state, w.root, to_evil)?
+        assert tried(w, state, evil) == ""
+        disallow(state, w.root, to_evil)?
+        assert tried(w, state, evil) == asks
+    }
+}
+
+test "a workspace without an environment remembers a sign-in too" {
+    provide { CredStore, std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-sign-in")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let state = "${slashed(tmp.path())}/state"
+        let w = Workspace { root: "${slashed(tmp.path())}/shop" }
+        let r = Request { id: "a b", url: "https://api.shop.vn/me", auth: browser_auth() }
+        assert tried(w, state, r) == "Sign in first: doe login 'a b'"
+        assert wanted_to_sign_in(w, r, "", [], state)? == [] && tried(w, state, r) == ""
+        assert (try plan_sign_in(w, Request { url: "https://x.io" }, "", [], state)) is .Err(p) && p.message.contains("Give its OAuth2 an auth_url")
+    }
+}
+
+test "the front of an address ends before its path, also behind a variable" {
+    for (whole, front) in [("{{base}}/a/{{b}}", "{{base}}"), ("https://{{host}}:81/a", "https://{{host}}:81"), ("{{ a/b }}x?q", "{{ a/b }}x"), ("x.io/?u=http://y/", "x.io"), ("{{open", "{{open"), ("ws://x#y", "ws://x")] {
+        assert front_of(whole) == front
+    }
+}

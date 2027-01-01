@@ -198,6 +198,7 @@ fn insomnia_auth(mut p: Intake, label: str, x: std.json.Value) -> Auth {
             "in" => if text_of(a, "addTo") == "queryParams" { "query" } else { "header" },
             "accessKey" => text_of(a, "accessKeyId"),
             "secretKey" => text_of(a, "secretAccessKey"),
+            "authUrl" => text_of(a, "authorizationUrl"),
             "grant_type" => text_of(a, "grantType").replace("password", "password_credentials"),
             _ => text_of(a, name),
         }

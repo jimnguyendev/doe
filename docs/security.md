@@ -28,6 +28,21 @@ An agent that has a shell can run `curl`, or the system's own tool for secrets. 
 | On Windows, Digest and NTLM without a user are refused. The system would log in as the person who is signed in | `wire_tests`: "what cannot be a request is refused before anything is sent" |
 | A credential found in an import is not written to disk | `cli/e2e.mjs`: "no credential of an import is on disk" |
 
+## Signing in with a browser
+
+| Rule | Held by |
+| --- | --- |
+| Only the person signs in or out. Nothing else opens a browser, and an agent is told to ask | `cli/e2e.mjs`: "Only the user can sign in", "Sign in first" |
+| The browser can come back only to this computer: `127.0.0.1`, `[::1]` or `localhost`, and no other address is listened on | `sign_in_tests`: "a callback is on this computer and written plainly"; `cli/e2e.mjs`: "another address of this computer is not listened on" |
+| A callback without the right `state`, on another path, with another method, too long or half done is refused, and the wait goes on | `cli/e2e.mjs`: "a wrong state is answered 400" and those after it |
+| A callback counts once. The port closes before the code is traded, and after a cancel, a refusal and the time limit | `cli/e2e.mjs`: "a second callback finds nobody"; `sign_in_tests` of `wire`: "a cancel and the time limit both free the port" |
+| The code is of no use without the verifier, which never leaves Doe but for the token server | `cli/e2e.mjs` against `/grant`, which checks it |
+| The page in the browser repeats nothing, has no script and is not kept | `cli/e2e.mjs`: "the page says it can be closed and holds nothing else" |
+| Only an `http` or `https` address is opened, as one argument and never through a shell, and no secret is in it | `sign_in_tests`: "the page to sign in at keeps its own questions, and Doe's are Doe's"; `cli/e2e.mjs`: "the browser gets the address, and only that" |
+| What came of signing in goes to the hosts of the request the person signed in for. Another host, also another `token_url`, needs a yes | `sign_in_tests`: "a sign-in goes only to the hosts of the request a person signed in for" |
+| A sign-in in one environment is not used in another | `sign_in_tests`, the same |
+| No code, verifier, token or client secret on screen, in `--json`, in the history or on disk, but for the file of tokens, which only the person can open | `cli/e2e.mjs`: "a token that is echoed stays hidden", "nothing of a sign-in in", "only the person can read the token" |
+
 ## Writing where it hurts
 
 | Rule | Held by |

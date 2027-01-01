@@ -36,6 +36,13 @@ test "auth of every kind, on the collection and on requests" {
         assert aws.auth is .AwsSigV4 { .. }
         assert request_named(i, "OAuth 2 Client Credentials").auth is .OAuth2 { .. }
         assert request_named(i, "OAuth 2 Password").auth is .OAuth2 { .. }
+        let signs: Vec<Request> = i.requests.filter({ r => r.auth is .OAuth2 { auth_url, .. } && !auth_url.is_empty() })
+        assert signs.len() == 2
+        for r in signs {
+            assert r.auth is .OAuth2 { auth_url, token_url, client_id, client_secret, scope, redirect, .. } && auth_url == "https://github.com/login/oauth/authorize" && token_url == "https://github.com/login/oauth/access_token" && client_id == "cliend id" && client_secret.starts_with("{{") && scope == "scope" && redirect.is_empty()
+            assert skipped_has(i, "${r.name}: OAuth2: add the callback address http://127.0.0.1:4977/callback to your app at the API")
+        }
+        assert skipped_has(i, "unsupported auth: OAuth2 implicit")
         assert request_named(i, "JWT").auth == .None
         assert skipped_has(i, "JWT: unsupported auth jwt")
     }
