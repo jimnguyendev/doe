@@ -18,7 +18,6 @@ test "off the Mac no default key is one that edits text, and none types a letter
     for b in system_keys(doe.core.keymap(""), false).binds {
         let c = b.chord
         let act = ui.edit_key_on(key_in(c), mods_of(c), false)
-        // The edges move with the arrows, which move by words in a text here as they do on the Mac.
         if b.act.starts_with("edge-") { continue }
         assert act is .Pass
         assert c.cmd || c.key.len() > 1

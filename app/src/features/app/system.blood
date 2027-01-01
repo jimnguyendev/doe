@@ -3,12 +3,10 @@
 /// the window: one that is waited for would freeze it.
 namespace doe.app
 
-/// A program to start, and what to do when it ends.
 pub struct Errand {
     pub run: Vec<str>
     /// Asked again with the file chosen in `s.chosen`. `.None` for a program that answers nothing.
     pub job: Option<Job> = .None
-    /// What the person reads when it fails.
     pub fault: str
 }
 
@@ -18,7 +16,6 @@ linear struct Running { child: std.sys.IoChild, errand: Errand }
 
 pub fn no_errands() -> Errands { Errands { live: [] } }
 
-/// Starts what was asked and takes in what ended. True when something did.
 pub fn errands_turn(mut s: App, mut all: Errands) -> bool needs { std.sys.Process, std.sys.Clock } {
     let news = false
     for e in std.mem.replace(mut s.errands, []) {
@@ -58,7 +55,6 @@ pub fn errands_turn(mut s: App, mut all: Errands) -> bool needs { std.sys.Proces
     news
 }
 
-/// Programs still open stay open: they are the person's, not Doe's.
 pub fn leave_errands(move all: Errands) needs { std.sys.Process } {
     let Errands { live } = move all
     for r in move live {
@@ -73,7 +69,6 @@ priv fn program(names: Vec<str>) -> Option<str> needs { std.sys.Env, std.sys.Fs 
     .None
 }
 
-/// Opens a link or a file with whatever the person uses for it.
 pub fn open_outside(mut s: App, what: str, as_text: bool) needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
     let fault = "$what could not be opened."
     if doe.tokens.on_mac() {

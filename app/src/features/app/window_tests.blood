@@ -365,7 +365,6 @@ test "a title bar drawn by Doe moves, sizes and closes the window and leaves the
             let w = d.s.w_pt
             let h = d.s.h_pt
             d.s.frame_asks = []
-            // Free space of the strip, or of the picture above it.
             d.drag(700.0, 9.0, 720.0, 60.0)
             assert d.s.frame_asks == [doe.frame.Act.Move]
             d.s.frame_asks = []
@@ -377,12 +376,10 @@ test "a title bar drawn by Doe moves, sizes and closes the window and leaves the
             for (x, y) in [(600.0f32, 2.0f32), (600.0, h - 2.0), (2.0, 300.0), (2.0, 2.0), (2.0, h - 2.0), (w - 2.0, 300.0), (w - 2.0, 2.0), (w - 2.0, h - 2.0)] { d.drag(x, y, x + 5.0, y + 5.0) }
             assert d.s.frame_asks == [.Resize { side: .Top }, .Resize { side: .Bottom }, .Resize { side: .Left }, .Resize { side: .TopLeft }, .Resize { side: .BottomLeft }, .Resize { side: .Right }, .Resize { side: .TopRight }, .Resize { side: .BottomRight }]
             d.s.frame_asks = []
-            // What lies under the title bar and the edges still works.
             d.s.tab = .Body
             d.rest()
             d.drag(work_x(d.s) + 82.0, panes_y(d.s) + 16.0, work_x(d.s) + 82.0, panes_y(d.s) + 16.0)
             assert d.s.tab == .Params && d.s.frame_asks.is_empty()
-            // Two presses on a button of the strip are two presses on that button.
             d.twice(d.s.w_pt - 60.0 - frame_w(d.s), title_y(d.s) - 23.0)
             assert d.s.frame_asks.is_empty()
             d.key("escape")

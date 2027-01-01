@@ -10,7 +10,6 @@ priv fn plain_app() -> App fails { doe.core.Problem } {
     App { look: doe.tokens.look_of(theme), theme, half_color: ("", "") }
 }
 
-/// Starts one program and waits until it has been taken in.
 priv fn ran(mut s: App, script: str, move job: Option<Job>) needs { std.sys.Process, std.sys.Clock } {
     let all = no_errands()
     s.errands.push(Errand { run: ["/bin/sh", "-c", script.clone()], job, fault: "It did not open." })

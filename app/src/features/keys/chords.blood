@@ -33,7 +33,6 @@ priv const KEY_WORDS: [(str, str); 11] = [
 /// "⇧⌘P" on the Mac, "Ctrl+Shift+P" elsewhere.
 pub fn chord_sign(c: doe.core.Chord, mac: bool) -> str {
     if mac { return doe.core.chord_sign(c) }
-    // Shift is part of the sign people know.
     let asks = c.shift && c.key == "/"
     let out = "${if c.cmd { "Ctrl+" } else { "" }}${if c.opt { "Alt+" } else { "" }}${if c.shift && !asks { "Shift+" } else { "" }}"
     if asks { out.push("?"); return out }
@@ -47,10 +46,8 @@ pub fn sign_in(m: doe.core.Keymap, act: str) -> str {
     ""
 }
 
-/// How the first key of an action is drawn, "" when it has none.
 pub fn App.sign(s: App, act: str) -> str { sign_in(s.keymap, act) }
 
-/// The keys every text field has.
 pub fn edit_sign(key: str) -> str { chord_sign(doe.core.Chord { cmd: true, key: key.clone() }, doe.tokens.on_mac()) }
 
 /// The file a person starts from, saying what its names mean on this system.

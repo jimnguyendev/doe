@@ -116,7 +116,6 @@ pub enum Msg {
     Plugged, PlugSwitch { ix: u64 }, PlugAllow { id: str }, PlugCommand { plugin: str, command: str }, PanelEvent { plugin: str, name: str, value: str }, LinkOpen, LinkNo
     UrlFocus, CopyAll, NextRequest { by: i64 }, TabAt { ix: u64 }, Reopen
     UseLanguage { code: str }
-    /// The title bar Doe draws where the system has none.
     Frame { act: doe.frame.Act }, Quit
     DeskBar, Wide { wide: Wide }
 }
