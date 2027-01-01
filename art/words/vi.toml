@@ -595,6 +595,7 @@ language = "Tiếng Việt"
 "Show in the list" = "Tìm trong danh sách"
 "Closed {} requests that were not saved" = "Đã đóng {} request chưa lưu"
 
+"This sends the secret {} to {}, where it has not been before." = "Request này gửi secret {} tới {}. Secret này chưa từng được gửi tới đó."
 "Edit" = "Sửa"
 "View" = "Hiển thị"
 "Go" = "Đi tới"

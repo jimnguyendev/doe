@@ -81,13 +81,13 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         }
         .Clip(text) => { let _ = ui.WindowHost.clipboard_write(window, text) }
         .Curl(request) => {
-            let plan = doe.core.plan(s.w, request, s.env, [], s.state)?
+            let plan = doe.core.plan_to_show(s.w, request, s.env, [], s.state)?
             let curl = doe.core.to_curl(plan.ready, true)
             let _ = ui.WindowHost.clipboard_write(window, curl)
             s.say("Copied as curl. Secrets are left out.", false)
         }
         .Story { run, request } => {
-            let plan = doe.core.plan(s.w, request, s.env, [], s.state)?
+            let plan = doe.core.plan_to_show(s.w, request, s.env, [], s.state)?
             let hidden = s.hide.clone()
             for x in plan.ready.secrets { if !hidden.contains(x) { hidden.push(x.clone()) } }
             let story = doe.core.retell(run, doe.core.to_curl(plan.ready, true), doe.core.history_body(s.state, s.w.root, run.key)?, hidden)
@@ -225,7 +225,7 @@ priv fn show(mut s: App, run: doe.core.Run, move body: Vec<u8>) {
 
 priv fn launch(mut s: App, r: doe.core.Request, sure: bool, p: Pipes)
     needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
-    let reach = doe.core.wanted(s.w, r, s.env, [], s.state)?
+    let reach = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, s.env, [], s.state)?)?
     if !reach.is_empty() { s.reach = .Some(reach[0].clone()); s.reach_sure = sure; return }
     let before = doe.script.plan(s.w, r, s.env, [], s.state, doe.script.Pass {})?
     if before.skip { s.say("Not sent: its script skipped it.", false); return }

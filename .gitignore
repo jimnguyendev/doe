@@ -4,3 +4,4 @@
 *.app/
 /docs/prototype/
 /docs/packets/
+.openidea
