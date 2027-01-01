@@ -48,7 +48,7 @@ pub fn entry<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, e: Entry, mo
             square(mut v, l, "i", e.name, e.tone)
             doe.parts.text_line(mut v, l, "n", e.name, .Body)
             if e.failed > 0 { chip(mut v, l, "f", l.say("${e.failed} failed")) }
-            v.system_symbol("c", if e.open { "chevron.down" } else { "chevron.right" }, 10.0, 8.0, ui.FACE_SEMIBOLD, .Color { color: l.faint })
+            doe.parts.icon(mut v, "c", if e.open { "chevron.down" } else { "chevron.right" }, 10.0, 8.0, ui.FACE_SEMIBOLD, l.faint)
         } else {
             if !e.act { doe.parts.method_tag(mut v, l, "m", e.method) }
             doe.parts.text_line(mut v, l, "n", e.name, if e.on || e.marked { .Body } else { .Quiet })
@@ -97,13 +97,13 @@ pub fn agent_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, who: str
     }
 }
 
-/// A file that could not be read as a request, and why. A press shows it in Finder.
+/// A file that could not be read as a request, and why. A press shows it in its folder.
 pub fn broken_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, id: str, why: str, move msg: Msg) {
     let st = v.style(l.pressable(ui.Style { radius: l.corner(), pad: ui.Insets.xy(8.0, 6.0), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) }))
     v.col_at("broken", ix, ui.Box { gap: 2.0, style: st }) { mut v =>
         v.on_click(move msg)
         v.cursor(.Pointer)
-        v.describe_label(l.say("Show $id in Finder"))
+        v.describe_label(if doe.tokens.on_mac() { l.say("Show $id in Finder") } else { l.say("Show $id in its folder") })
         doe.parts.text(mut v, l, "n", id, .Bad)
         doe.parts.text(mut v, l, "w", why, .Faint)
     }

@@ -36,7 +36,7 @@ priv fn begin_part(s: App, mut v: ui.View<Msg>) {
     step(mut v, l, "begin", l.say("Bring your requests")) { mut v =>
         v.row("b", ui.Box { gap: 8.0 }) { mut v =>
             doe.parts.button(mut v, l, "i", l.say("Import a file"), doe.parts.Button { kind: .Primary, large: true }, .Import)
-            doe.parts.button(mut v, l, "o", l.say("Open a folder"), doe.parts.Button { kind: .Framed, large: true, hint: s.keymap.sign("open") }, .PickSpace)
+            doe.parts.button(mut v, l, "o", l.say("Open a folder"), doe.parts.Button { kind: .Framed, large: true, hint: s.sign("open") }, .PickSpace)
             doe.parts.button(mut v, l, "s", l.say("Try the sample"), doe.parts.Button { kind: .Framed, large: true }, .Sample)
         }
         doe.parts.para(mut v, l, "w", l.say("Import reads Postman, Insomnia, Bruno, OpenAPI, HAR and .http files. A curl command goes straight into the address."), .Faint)
@@ -63,7 +63,7 @@ priv fn looks_part(s: App, mut v: ui.View<Msg>) {
                 for i in row * CARDS / 2..std.num.min<u64>(s.themes.len(), (row + 1) * CARDS / 2) { doe.blocks.theme_card(mut v, l, i, s.themes[i], s.themes[i].name == s.theme.name, .UseTheme { ix: i }) }
             }
         }
-        v.row("more", ui.Box { gap: 4.0, align: .Center }) { mut v => doe.parts.button(mut v, l, "b", l.say("All settings"), doe.parts.Button { icon: "gearshape", hint: s.keymap.sign("yours") }, .Yours) }
+        v.row("more", ui.Box { gap: 4.0, align: .Center }) { mut v => doe.parts.button(mut v, l, "b", l.say("All settings"), doe.parts.Button { icon: "gearshape", hint: s.sign("yours") }, .Yours) }
     }
 }
 
@@ -72,12 +72,12 @@ priv fn keys_part(s: App, mut v: ui.View<Msg>) {
     step(mut v, l, "keys", l.say("Four shortcuts cover most of the day")) { mut v =>
         for (id, words) in [("send", "Send the request"), ("go", "Find a request, a workspace or an action"), ("environment", "Switch environment"), ("new", "New request")] {
             v.row(id, ui.Box { h: .Fixed { pt: 24.0 }, align: .Center }) { mut v =>
-                v.row("k", ui.Box { w: .Fixed { pt: 64.0 } }) { mut v => doe.parts.text(mut v, l, "s", s.keymap.sign(id), .Sign) }
+                v.row("k", ui.Box { w: .Fixed { pt: 64.0 } }) { mut v => doe.parts.text(mut v, l, "s", s.sign(id), .Sign) }
                 doe.parts.text(mut v, l, "w", l.say(words), .Body)
             }
         }
-        doe.parts.para(mut v, l, "m", l.say("In the list, hold ⌘ or ⇧ and click to select several requests, then run, move or delete them together."), .Faint)
-        v.row("all", ui.Box {}) { mut v => doe.parts.button(mut v, l, "b", l.say("All shortcuts"), doe.parts.Button { icon: "keyboard", hint: s.keymap.sign("keys") }, .KeySheet) }
+        doe.parts.para(mut v, l, "m", if doe.tokens.on_mac() { l.say("In the list, hold ⌘ or ⇧ and click to select several requests, then run, move or delete them together.") } else { l.say("In the list, hold Ctrl or Shift and click to select several requests, then run, move or delete them together.") }, .Faint)
+        v.row("all", ui.Box {}) { mut v => doe.parts.button(mut v, l, "b", l.say("All shortcuts"), doe.parts.Button { icon: "keyboard", hint: s.sign("keys") }, .KeySheet) }
     }
 }
 

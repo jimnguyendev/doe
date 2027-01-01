@@ -18,6 +18,8 @@ pub fn update(mut s: App, move m: Msg) {
         }
         .LinkOpen => { s.ask(.OpenLink { url: s.link.clone() }); s.link = "" }
         .LinkNo => s.link = ""
+        .Frame(act) => s.frame_asks.push(act)
+        .Quit => {}
         .Tick => { s.landed = s.landed || !s.flying.is_empty(); if !s.toast.is_empty() && s.now_ms >= s.toast_until { s.toast = ""; s.undo_env = .None } }
         .Sized { w, h } => { s.w_pt = w; s.h_pt = h }
         .Type { slot, text } => typed(mut s, slot, text)
@@ -360,7 +362,7 @@ pub fn update(mut s: App, move m: Msg) {
 
 /// Says how to get back what a key just took away.
 priv fn hidden(mut s: App, act: str, words: str) {
-    let sign = s.keymap.sign(act)
+    let sign = s.sign(act)
     s.say(if sign.is_empty() { words.clone() } else { "$words. $sign brings it back." }, false)
 }
 
@@ -735,8 +737,8 @@ priv fn spot(s: App, m: Menu) -> (f32, f32) {
     let panes = panes_y(s)
     match m {
         .Methods => (left, title_y(s) + doe.tokens.CONTROL_L + 2.0)
-        .Spaces => (if band(s) > 0.0 { 8.0 } else { 78.0 }, title_y(s) - 8.0)
-        .Envs => (s.w_pt - 210.0, title_y(s) - 8.0)
+        .Spaces => (if band(s) > 0.0 || !doe.tokens.on_mac() { 8.0 } else { 78.0 }, title_y(s) - 8.0)
+        .Envs => (s.w_pt - 210.0 - frame_w(s), title_y(s) - 8.0)
         .BodyKinds | .AuthKinds => (left + ask_w(s) - 190.0, panes + doe.tokens.BAR)
         .Snippets => (left + ask_w(s) - 220.0, panes + upper_h(s) + GAP + doe.tokens.BAR)
         .FolderAuthKinds => (left + 20.0, panes + 110.0)

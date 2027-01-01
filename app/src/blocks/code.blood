@@ -68,7 +68,7 @@ priv fn number_cell<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, line: Line, ma
     let left = match line.mark { .Same => if line.no == 0 { "" } else { "${line.no}" }, .Gone => "−", .New => "+" }
     v.row("no", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { right: if mark.is_empty() { 14.0 } else { 1.0 } } }) { mut v =>
         v.text("t", left, v.style(ui.Style { font: l.data(), color: .Some(l.thin(l.faint, 0.75)) }))
-        if !mark.is_empty() { v.row("m", ui.Box { w: .Fixed { pt: 13.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v => v.system_symbol("i", mark, 10.0, 7.0, ui.FACE_SEMIBOLD, .Color { color: l.faint }) } }
+        if !mark.is_empty() { v.row("m", ui.Box { w: .Fixed { pt: 13.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v => doe.parts.icon(mut v, "i", mark, 10.0, 7.0, ui.FACE_SEMIBOLD, l.faint) } }
     }
 }
 

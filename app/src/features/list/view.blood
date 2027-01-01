@@ -4,7 +4,7 @@ namespace doe.app
 pub fn list_view(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     v.col("side", ui.Box { w: .Fixed { pt: s.side - 1.0 }, h: .Fill, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 8.0 } }) { mut v =>
-        v.row("top", ui.Box { h: .Fixed { pt: doe.tokens.TITLE }, align: .Center, pad: ui.Insets { left: if band(s) > 0.0 { 0.0 } else { 68.0 } } }) { mut v =>
+        v.row("top", ui.Box { h: .Fixed { pt: doe.tokens.TITLE }, align: .Center, pad: ui.Insets { left: if band(s) > 0.0 || !doe.tokens.on_mac() { 0.0 } else { 68.0 } } }) { mut v =>
             v.row("name", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v => doe.parts.button(mut v, l, "space", if s.w.root.is_empty() { "Doe" } else { s.w.name }, doe.parts.Button { strong: true, opens: true }, .Show { menu: .Spaces }) }
             doe.parts.icon_button(mut v, l, "find", "magnifyingglass", named(s, "Go to a request", "go"), s.going, .GoOpen { acts: false })
             doe.parts.icon_button(mut v, l, "side", "sidebar.left", named(s, "Hide the list", "list"), false, .SideBar)

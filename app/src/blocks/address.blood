@@ -27,7 +27,7 @@ pub fn address<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, l: doe.tokens
             v.cursor(.Pointer)
             v.describe_label(l.say("Method, ${a.method}"))
             v.text("t", a.method, v.style(ui.Style { font: l.data_strong(), color: .Some(l.method(a.method)) }))
-            v.system_symbol("o", "chevron.down", 9.0, 7.5, ui.FACE_SEMIBOLD, .Color { color: l.faint })
+            doe.parts.icon(mut v, "o", "chevron.down", 9.0, 7.5, ui.FACE_SEMIBOLD, l.faint)
         }
         v.stack("url", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             mark_names(mut v, l, a.url)

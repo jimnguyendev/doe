@@ -15,7 +15,7 @@ pub fn bar<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, words: str, b
 }
 
 priv fn sign<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, bad: bool) {
-    v.system_symbol("i", if bad { "exclamationmark.triangle" } else { "arrow.triangle.2.circlepath" }, 18.0, 12.5, ui.FACE_MEDIUM, .Color { color: if bad { l.bad } else { l.live } })
+    icon(mut v, "i", if bad { "exclamationmark.triangle" } else { "arrow.triangle.2.circlepath" }, 18.0, 12.5, ui.FACE_MEDIUM, if bad { l.bad } else { l.live })
 }
 
 pub const CARD_W: f32 = 400.0

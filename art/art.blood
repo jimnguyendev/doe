@@ -11,8 +11,8 @@ pub shareable extern service Shelf {
     fn menu_next() -> i32 = "doe_art_menu_next"
 }
 
-/// The language the Mac is set to, such as "vi-VN".
-pub fn mac_language() -> str needs { Shelf } {
+/// The language the computer is set to, such as "vi-VN".
+pub fn system_language() -> str needs { Shelf } {
     let out: Vec<u8> = std.Vec.zeroed_u8(63)
     let n = Shelf.language(mut out)
     std.text.from_utf8_lossy(out[0..n])

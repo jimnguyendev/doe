@@ -1,11 +1,16 @@
 // Pictures compiled into the program, so that a theme works wherever the app is put.
+#ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
 #include <mach-o/dyld.h>
-#include <stdlib.h>
-#include <unistd.h>
+#else
+#define _GNU_SOURCE
+#endif
+#include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static const uint8_t TU_TIEN[] = {
 #embed "tu-tien.jpg"
@@ -61,6 +66,7 @@ void doe_art_read(const uint8_t *name, size_t n, uint8_t *out, size_t room) {
     if (i >= 0) memcpy(out, SHELF[i].at, room < SHELF[i].size ? room : SHELF[i].size);
 }
 
+#ifdef __APPLE__
 // The first of the languages chosen in System Settings, such as "vi-VN". 0 when it does not fit.
 uint64_t doe_art_language(uint8_t *out, size_t room) {
     CFArrayRef all = CFLocaleCopyPreferredLanguages();
@@ -90,8 +96,36 @@ uint64_t doe_art_tool(uint8_t *out, size_t room) {
     memcpy(out, real, n);
     return n;
 }
+#else
+// The language of the messages, "vi-VN" for "vi_VN.UTF-8", by the order POSIX gives its variables.
+uint64_t doe_art_language(uint8_t *out, size_t room) {
+    const char *const names[] = {"LC_ALL", "LC_MESSAGES", "LANG"};
+    const char *set = "";
+    for (size_t i = 0; i < sizeof names / sizeof *names && !*set; i++) {
+        const char *v = getenv(names[i]);
+        if (v) set = v;
+    }
+    size_t n = strcspn(set, ".@");
+    if (n > room) return 0;
+    for (size_t i = 0; i < n; i++) out[i] = set[i] == '_' ? '-' : (uint8_t)set[i];
+    return n;
+}
 
-#ifndef __APPLE__
+// The command is in the folder of the app, and both are installed under these names.
+uint64_t doe_art_tool(uint8_t *out, size_t room) {
+    char real[PATH_MAX];
+    ssize_t got = readlink("/proc/self/exe", real, sizeof real - 1);
+    if (got <= 0) return 0;
+    real[got] = 0;
+    char *cut = strrchr(real, '/');
+    if (!cut || (size_t)(cut - real) + sizeof "/doe" > sizeof real) return 0;
+    strcpy(cut, "/doe");
+    size_t n = strlen(real);
+    if (n > room || access(real, X_OK) != 0) return 0;
+    memcpy(out, real, n);
+    return n;
+}
+
 // Elsewhere the window has no menu bar.
 void doe_art_menu(const uint8_t *spec, size_t n, int fd) { (void)spec; (void)n; (void)fd; }
 void doe_art_menu_on(const uint8_t *on, size_t n) { (void)on; (void)n; }

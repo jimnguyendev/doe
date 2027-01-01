@@ -68,6 +68,9 @@ pub struct Look {
     pub mono_strong: u8
 }
 
+/// The Mac has icons, signs for its keys and a bar for its window buttons. Elsewhere Doe brings its own.
+pub fn on_mac() -> bool { std.os.target() is .MacOs }
+
 priv fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
 
 /// Our own words in the person's language. Never for what a person or a server wrote.
@@ -162,8 +165,8 @@ pub fn Look.title(l: Look) -> ui.Font { ui.Font.sized(l.size + 7.0, l.strong) }
 pub fn Look.data(l: Look) -> ui.Font { ui.Font.sized(l.data_size, l.mono) }
 pub fn Look.tag(l: Look) -> ui.Font { ui.Font.sized(l.data_size - 1.5, l.mono_strong) }
 pub fn Look.data_strong(l: Look) -> ui.Font { ui.Font.sized(l.data_size + 0.5, l.mono_strong) }
-/// Shortcuts. Always the Mac's own face, whose ⇧ and ⌘ people know from every menu.
-pub fn Look.sign(l: Look) -> ui.Font { ui.Font.sized(l.size - 1.0, ui.FACE_REGULAR) }
+/// Shortcuts. On the Mac its own face, whose ⇧ and ⌘ people know from every menu.
+pub fn Look.sign(l: Look) -> ui.Font { if on_mac() { ui.Font.sized(l.size - 1.0, ui.FACE_REGULAR) } else { l.small() } }
 /// The letter in a square.
 pub fn Look.letter(l: Look) -> ui.Font { ui.Font.aligned(10.0, l.strong, .Center) }
 /// Height of one line of data.

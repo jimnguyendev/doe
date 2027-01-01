@@ -1,0 +1,49 @@
+/// The title bar of a window the system gives none, which is GNOME on Wayland. Three buttons at the
+/// top right, edges to size the window by, and a line around it.
+/// - It lies over the strip of open requests, which keeps `BUTTONS_W` free for it.
+namespace doe.blocks
+
+priv const EDGE: f32 = 5.0
+priv const CORNER: f32 = 14.0
+pub const BUTTONS_W: f32 = 96.0
+
+/// `over_picture` puts a ground under the buttons, so they read on any picture.
+pub fn window_buttons<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, maximized: bool, over_picture: bool, move minimize: Msg, move maximize: Msg, move close: Msg) {
+    let ground = if over_picture { l.chrome.scale_alpha(0.72) } else { ui.Color.clear() }
+    v.row(key, ui.Box { w: .Hug, h: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: v.style(ui.Style { radius: l.corner() + 2.0, bg: .Some(ground) }) }) { mut v =>
+        doe.parts.icon_button(mut v, l, "min", "minus", l.say("Minimize"), false, move minimize)
+        doe.parts.icon_button(mut v, l, "max", if maximized { "square.on.square" } else { "square" }, if maximized { l.say("Restore the size") } else { l.say("Maximize") }, false, move maximize)
+        doe.parts.icon_button(mut v, l, "close", "xmark", l.say("Close the window"), false, move close)
+    }
+}
+
+/// Makes the free space in the top `h` points of the open container the place to take the window by.
+pub fn window_grip<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, h: f32, drag: Msg) {
+    v.cursor(.Default)
+    v.describe_label(l.say("Move the window"))
+    v.on_drag { e => if e.kind is .Move && e.start_y < h && std.f32.abs(e.dx) + std.f32.abs(e.dy) > 3.0 { .Some(drag.clone()) } else { .None } }
+}
+
+/// The same free space pressed twice. It goes after the container, where `window_grip` goes inside.
+pub fn window_twice<Msg: std.Clone>(mut v: ui.View<Msg>, h: f32, twice: Msg) {
+    v.on_input_masked(ui.InputMask.of(.Down)) { move e => if e.y < h && e.kind is .Down { clicks: 2, .. } { .Send(twice.clone()) } else { .Pass } }
+}
+
+/// `take` gets 0 to 7: top, bottom, left, top left, bottom left, right, top right, bottom right.
+pub fn window_edges<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, take: |u64| -> Msg) {
+    let thin: ui.Sizing = .Fixed { pt: EDGE }
+    let corner: ui.Sizing = .Fixed { pt: CORNER }
+    v.stack("$key line", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { border_w: 1.0, border: .Some(l.edge) }) }) { mut v => v.decorative() }
+    v.col(key, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("top", ui.Box { w: .Fill, h: thin }) { mut v => edge(mut v, l, "l", corner, .Fill, .ResizeNS, take(3)); edge(mut v, l, "m", .Fill, .Fill, .ResizeNS, take(0)); edge(mut v, l, "r", corner, .Fill, .ResizeNS, take(6)) }
+        v.row("mid", ui.Box { w: .Fill, h: .Fill }) { mut v => edge(mut v, l, "l", thin, .Fill, .ResizeEW, take(2)); v.space(); edge(mut v, l, "r", thin, .Fill, .ResizeEW, take(5)) }
+        v.row("foot", ui.Box { w: .Fill, h: thin }) { mut v => edge(mut v, l, "l", corner, .Fill, .ResizeNS, take(4)); edge(mut v, l, "m", .Fill, .Fill, .ResizeNS, take(1)); edge(mut v, l, "r", corner, .Fill, .ResizeNS, take(7)) }
+    }
+}
+
+priv fn edge<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, w: ui.Sizing, h: ui.Sizing, cursor: ui.PointerCursor, msg: Msg) {
+    v.rect(key, ui.Box { w, h })
+    v.cursor(cursor)
+    v.describe_label(l.say("Resize the window"))
+    v.on_drag { e => if e.kind is .Start { .Some(msg.clone()) } else { .None } }
+}

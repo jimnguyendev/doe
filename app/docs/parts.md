@@ -49,6 +49,27 @@ splitter(mut v, key: str, label: str, across: bool, size: f32, moved: |f32, bool
 tells_held(mut v, on: Msg, off: Msg)
 ```
 
+### components/icon.blood
+
+Icon. A small picture beside a word, or alone in a button. All icons of the window are drawn here.
+- `name` is an SF Symbol, which is what the Mac draws. Other systems have none, so there it is the
+  shape from `icon_shapes.blood`; add yours in `tools/icons.mjs`.
+- `size` is the size of the text it stands beside, `weight` a face such as `ui.FACE_MEDIUM`.
+
+```blood
+icon(mut v, key: str, name: str, box: f32, size: f32, weight: u8, ink: ui.Color)
+shape(mut v, key: str, name: str, box: f32, size: f32, weight: u8, ink: ui.Color)
+```
+
+### components/icon_shapes.blood
+
+The icons of systems without SF Symbols, from Lucide 1.98.0. Its licence is in `art/icons/LICENSE`.
+Written by `node tools/icons.mjs`; add an icon there, not here.
+
+```blood
+
+```
+
 ### components/menu.blood
 
 Menu. Choices or actions that belong to the thing it opened from.
@@ -207,4 +228,17 @@ A theme to pick, shown in its own colours, and one of its colours to change.
 theme_row(mut v, l: doe.tokens.Look, ix: u64, t: doe.core.Theme, on: bool, move msg: Msg)
 color_row(mut v, l: doe.tokens.Look, ix: u64, name: str, now: u32, text: str, wrong: bool, send: |move str| -> Msg)
 theme_card(mut v, l: doe.tokens.Look, ix: u64, t: doe.core.Theme, on: bool, move msg: Msg)
+```
+
+### blocks/titlebar.blood
+
+The title bar of a window the system gives none, which is GNOME on Wayland. Three buttons at the
+top right, edges to size the window by, and a line around it.
+- It lies over the strip of open requests, which keeps `BUTTONS_W` free for it.
+
+```blood
+window_buttons(mut v, l: doe.tokens.Look, key: str, maximized: bool, over_picture: bool, move minimize: Msg, move maximize: Msg, move close: Msg)
+window_grip(mut v, l: doe.tokens.Look, h: f32, drag: Msg)
+window_twice(mut v, h: f32, twice: Msg)
+window_edges(mut v, l: doe.tokens.Look, key: str, take: |u64| -> Msg)
 ```

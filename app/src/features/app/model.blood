@@ -1,4 +1,4 @@
-/// The window's only way to files, the network and the Mac. It does the jobs the controller asked
+/// The window's only way to files, the network and the system. It does the jobs the controller asked
 /// for and puts what came back into the state.
 namespace doe.app
 
@@ -80,10 +80,10 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         .Send { request, sure } => launch(mut s, request, sure, p)?
         .Allow { reach, request, sure } => { doe.core.allow(s.state, s.w.root, reach)?; launch(mut s, request, sure, p)? }
         .Cancel => for f in s.flying { if f.touring == (s.page is .Runner) && (f.touring || f.tab == s.open) { f.flight.cancel() } }
-        .ChangeKeys => change_keys(s)?
+        .ChangeKeys => change_keys(mut s)?
         .KeepPlugins(ids) => keep_plugins(s, ids)?
         .AllowPlugin(id) => agree_to(mut s, id)?
-        .OpenLink(url) => { let _ = std.sys.Process.run(std.sys.Command { args: [url.clone()], ..std.sys.command("/usr/bin/open") }) catch { _ => fail doe.core.problem("$url could not be opened.") } }
+        .OpenLink(url) => open_outside(mut s, url, false)?
         .Language(code) => { write_state(s, "language", code)?; speak(mut s) }
         .KeepEdges => write_state(s, "edges", "${s.side} ${s.across} ${s.down}")?
         .TourData => tour_data(mut s)?
@@ -118,26 +118,16 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         }
         .Reveal(path) => {
             let at = if there(path) { path.clone() } else if there("$path.toml") { "$path.toml" } else { s.w.root.clone() }
-            let shown = try ui.desktop.reveal_file(at)
-            if shown is .Err(_) { fail doe.core.problem("Finder could not show $at.") }
+            show_in_folder(mut s, at)?
         }
         .SaveBody(name) => save_body(mut s, name)?
-        .ShowPage => show_page(s)?
+        .ShowPage => show_page(mut s)?
         .Paste(which) => if ui.engine.host_clipboard_read(window) is .Some(text) { put_in(mut s, which, text) }
-        .PickSpace => if pick(true, s.look.say("Open"))? is .Some(root) { open_space(mut s, root, p)? }
+        .PickSpace => if pick(mut s, .PickSpace, .Folder, s.look.say("Open"))? is .Some(root) { open_space(mut s, root, p)? }
         .Import => import(mut s, p)?
         .Theme(name) => keep_theme(mut s, name)?
         .SaveTheme(theme) => save_theme(mut s, theme)?
-        .PickPicture(place) => if pick(false, s.look.say("Use"))? is .Some(path) { take_picture(mut s, path, place)? }
-    }
-}
-
-priv fn pick(folder: bool, prompt: str) -> Option<str> needs { ui.desktop.Host } fails { doe.core.Problem } {
-    let o = ui.desktop.OpenFileOptions { prompt: .Some(prompt.clone()), can_choose_files: !folder, can_choose_directories: folder }
-    match try ui.desktop.open_files(o) {
-        .Ok(.Some(paths)) => if paths.is_empty() { .None } else { .Some(paths[0].clone()) }
-        .Ok(.None) => .None
-        .Err(_) => fail doe.core.problem("The file chooser did not open.")
+        .PickPicture(place) => if pick(mut s, .PickPicture { place }, .File, s.look.say("Use"))? is .Some(path) { take_picture(mut s, path, place)? }
     }
 }
 
@@ -313,7 +303,7 @@ priv fn import(mut s: App, p: Pipes) needs { doe.wire.Sys, ui.desktop.Host, std.
         }
         return
     }
-    let .Some(path) = pick(false, s.look.say("Import"))? else { return }
+    let .Some(path) = pick(mut s, .Import, .File, s.look.say("Import"))? else { return }
     let got = doe.core.from_path(path)?
     if s.w.root.is_empty() { let name = if got.name.is_empty() { leaf(path) } else { got.name.clone() }; open_space(mut s, new_space(name)?, p)? }
     let kept = doe.core.keep_import(s.w.root, got, "", true)?
@@ -355,8 +345,8 @@ pub fn speak(mut s: App) needs { doe.art.Shelf, std.sys.Fs } {
             if own_talk(mut s, dir, code) is .Some(t) { let name = t.say("language"); s.languages.push((code.clone(), if name == "language" { code.clone() } else { name })) }
         }
     }
-    let mac = if s.language.is_empty() { doe.art.mac_language() } else { s.language.clone() }
-    let code = mac.split("-")[0].clone()
+    let set = if s.language.is_empty() { doe.art.system_language() } else { s.language.clone() }
+    let code = set.split("-")[0].clone()
     s.speaks = code.clone()
     let theirs = own_talk(mut s, dir, code)
     s.look.talk = if theirs is .Some(t) { t } else if doe.art.file("$code.toml") is .Some(b) { (try doe.core.read_talk(std.text.from_utf8_lossy(b))).ok() ?? doe.core.english() } else { doe.core.english() }
@@ -370,7 +360,7 @@ priv fn own_talk(mut s: App, dir: str, code: str) -> Option<doe.core.Talk> needs
 /// Reads what the person, or an agent for them, keeps in the config folder: keys and themes.
 pub fn at_home(mut s: App) needs { std.sys.Fs } fails { doe.core.Problem } {
     let text = match try std.sys.Fs.read("${s.home}/keys.toml") { .Ok(b) => std.text.from_utf8_lossy(b), .Err(_) => "" }
-    s.keymap = doe.core.keymap(text)
+    s.keymap = system_keys(doe.core.keymap(text), doe.tokens.on_mac())
     load_themes(mut s)?
     load_plugins(mut s)?
     follow_look(mut s)
@@ -378,10 +368,10 @@ pub fn at_home(mut s: App) needs { std.sys.Fs } fails { doe.core.Problem } {
     if s.keymap.wrong.len() > 0 { s.problem = s.keymap.wrong[0].clone() }
 }
 
-priv fn change_keys(s: App) needs { std.sys.Fs, std.sys.Process } fails { doe.core.Problem } {
+priv fn change_keys(mut s: App) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let path = "${s.home}/keys.toml"
-    if !there(path) { if try { std.sys.Fs.make_dir_all(s.home)?; std.sys.Fs.write_atomic(path, doe.core.keys_file())? } is .Err(_) { fail doe.core.problem("$path cannot be written.") } }
-    let _ = std.sys.Process.run(std.sys.Command { args: ["-t", path.clone()], ..std.sys.command("/usr/bin/open") }) catch { _ => fail doe.core.problem("$path could not be opened.") }
+    if !there(path) { if try { std.sys.Fs.make_dir_all(s.home)?; std.sys.Fs.write_atomic(path, keys_start())? } is .Err(_) { fail doe.core.problem("$path cannot be written.") } }
+    open_outside(mut s, path, true)?
 }
 
 /// Bundled themes, then every `themes/*.toml` in the config folder.

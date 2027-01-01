@@ -49,10 +49,10 @@ pub fn button<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str
             v.describe(ui.DISABLED, "")
         } else { v.on_click(move msg); v.cursor(.Pointer) }
         v.describe_label(if b.says.is_empty() { label } else { b.says })
-        if !b.icon.is_empty() { v.system_symbol("i", b.icon, 16.0, 12.0, ui.FACE_MEDIUM, .Color { color: ink }) }
+        if !b.icon.is_empty() { icon(mut v, "i", b.icon, 16.0, 12.0, ui.FACE_MEDIUM, ink) }
         v.text("t", label, v.style(ui.Style { font: if b.strong { l.heading() } else { l.label() }, color: .Some(if b.strong { l.ink } else { ink }) }))
         if !b.hint.is_empty() { v.text("h", b.hint, v.style(ui.Style { font: l.sign(), color: .Some(if b.kind is .Primary { ui.Color.mix_srgb(ink, l.go, 0.3) } else { l.faint }), pad: ui.Insets { left: 2.0 } })) }
-        if b.opens { v.system_symbol("o", "chevron.down", 9.0, 8.0, ui.FACE_SEMIBOLD, .Color { color: ink.scale_alpha(0.7) }) }
+        if b.opens { icon(mut v, "o", "chevron.down", 9.0, 8.0, ui.FACE_SEMIBOLD, ink.scale_alpha(0.7)) }
     }
 }
 
@@ -67,7 +67,7 @@ pub fn icon_button<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, symbo
         v.on_click(move msg)
         v.cursor(.Pointer)
         v.describe_label(label)
-        v.system_symbol("i", symbol, 18.0, 12.5, ui.FACE_MEDIUM, .Color { color: if on { l.ink } else { l.quiet } })
+        icon(mut v, "i", symbol, 18.0, 12.5, ui.FACE_MEDIUM, if on { l.ink } else { l.quiet })
     }
 }
 
@@ -78,6 +78,6 @@ pub fn icon_small<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, symbol
         v.on_click(move msg)
         v.cursor(.Pointer)
         v.describe_label(label)
-        v.system_symbol("i", symbol, 14.0, 8.5, ui.FACE_MEDIUM, .Color { color: l.faint })
+        icon(mut v, "i", symbol, 14.0, 8.5, ui.FACE_MEDIUM, l.faint)
     }
 }

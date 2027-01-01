@@ -65,5 +65,5 @@ pub fn rule_v<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str) {
 }
 
 pub fn symbol<Msg>(mut v: ui.View<Msg>, key: str, name: str, ink: ui.Color) {
-    v.system_symbol(key, name, 16.0, 11.0, ui.FACE_SEMIBOLD, .Color { color: ink })
+    icon(mut v, key, name, 16.0, 11.0, ui.FACE_SEMIBOLD, ink)
 }

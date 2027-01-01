@@ -1,0 +1,152 @@
+/// What the window asks of the system around it: open a link, show a file in its folder, choose a
+/// file, find a font. The Mac answers at once. Elsewhere small programs do it, and they run beside
+/// the window: one that is waited for would freeze it.
+namespace doe.app
+
+pub struct Errand {
+    pub run: Vec<str>
+    /// Asked again with the file chosen in `s.chosen`. `.None` for a program that answers nothing.
+    pub job: Option<Job> = .None
+    pub fault: str
+}
+
+pub linear struct Errands { priv live: Vec<Running> }
+
+linear struct Running { child: std.sys.IoChild, errand: Errand }
+
+pub fn no_errands() -> Errands { Errands { live: [] } }
+
+pub fn errands_turn(mut s: App, mut all: Errands) -> bool needs { std.sys.Process, std.sys.Clock } {
+    let news = false
+    for e in std.mem.replace(mut s.errands, []) {
+        let how = std.sys.SpawnOptions { stdin: .Null, stderr: .Null, detached: true, ..std.sys.SpawnOptions.piped() }
+        let args: Vec<str> = []
+        for i in 1..e.run.len() { args.push(e.run[i].clone()) }
+        match try std.sys.spawn_io(std.sys.Command { args, ..std.sys.command(e.run[0]) }, how) {
+            .Ok(child) => all.live.push(Running { child: move child, errand: e.clone() })
+            .Err(_) => { s.problem = e.fault.clone(); news = true }
+        }
+    }
+    let left = std.mem.take(mut all.live)
+    s.choosing = false
+    for r in move left {
+        let Running { child, errand } = move r
+        let ended = try child.try_wait()
+        if ended is .Ok(.None) {
+            if errand.job is .Some(_) { s.choosing = true }
+            all.live.push(Running { child: move child, errand })
+            continue
+        }
+        news = true
+        let said = std.bytes.Bytes.new()
+        loop { let n = (try child.read_stdout_within(mut said, 0)).ok() ?? 0; if n == 0 { break } }
+        std.sys.IoChild.abort(move child)
+        let code: i64 = if ended is .Ok(.Some(.Code(c))) { c.to_i64() } else { -1 }
+        match errand.job {
+            .None => if code != 0 { s.problem = errand.fault.clone() }
+            .Some(job) => {
+                let path = (std.text.from_utf8_lossy(said).split("\n"))[0].clone()
+                // 1 is how zenity and kdialog say that the person changed their mind.
+                if code == 0 && !path.is_empty() { s.chosen = path; s.ask(job.clone()) } else if code != 1 { s.problem = errand.fault.clone() }
+            }
+        }
+    }
+    s.errand_runs = !all.live.is_empty()
+    news
+}
+
+pub fn leave_errands(move all: Errands) needs { std.sys.Process } {
+    let Errands { live } = move all
+    for r in move live {
+        let Running { child, errand } = move r
+        if errand.job is .Some(_) { std.sys.IoChild.abort(move child); continue }
+        match std.sys.IoChild.detach(move child) { .Ok(_) => {}, .Err(e) => { let std.sys.IoDetachError { child, .. } = move e; std.sys.IoChild.abort(move child) } }
+    }
+}
+
+priv fn program(names: Vec<str>) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    for n in names { if std.sys.which(n, .BinaryOnly) is .Some(at) { return .Some(at) } }
+    .None
+}
+
+pub fn open_outside(mut s: App, what: str, as_text: bool) needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
+    let fault = "$what could not be opened."
+    if doe.tokens.on_mac() {
+        let args: Vec<str> = if as_text { ["-t", what.clone()] } else { [what.clone()] }
+        let _ = std.sys.Process.run(std.sys.Command { args, ..std.sys.command("/usr/bin/open") }) catch { _ => fail doe.core.problem(fault) }
+        return
+    }
+    let .Some(at) = program(["xdg-open"]) else { fail doe.core.problem("$fault Install xdg-utils, which has the program xdg-open.") }
+    s.errands.push(Errand { run: [at, what.clone()], fault })
+}
+
+/// File managers that know how are asked to select the file; the others open its folder.
+priv const SHOW: str = "dbus-send --session --print-reply --reply-timeout=3000 --dest=org.freedesktop.FileManager1 /org/freedesktop/FileManager1 org.freedesktop.FileManager1.ShowItems array:string:\"$1\" string:\"\" || exec xdg-open \"$2\""
+
+pub fn show_in_folder(mut s: App, at: str) needs { ui.desktop.Host } fails { doe.core.Problem } {
+    let fault = if doe.tokens.on_mac() { "Finder could not show $at." } else { "The file manager could not show $at." }
+    if doe.tokens.on_mac() { if (try ui.desktop.reveal_file(at)) is .Err(_) { fail doe.core.problem(fault) }; return }
+    s.errands.push(Errand { run: ["/bin/sh", "-c", SHOW.clone(), "doe", file_uri(at), parent(at)], fault })
+}
+
+/// `dbus-send` splits a list at commas, so a comma is written as its number too.
+fn file_uri(path: str) -> str {
+    let out = "file://"
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        let plain = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 47 || b == 45 || b == 46 || b == 95 || b == 126
+        if plain { out.push_byte(b) } else { out.push("%${hex(b / 16)}${hex(b % 16)}") }
+    }
+    out
+}
+
+priv fn hex(n: u8) -> str { "0123456789ABCDEF"[n.to_u64()..n.to_u64() + 1].clone() }
+
+pub enum Want { Folder, File, Save { name: str } }
+
+/// The file or folder the person chose. On the Mac the panel answers here. Elsewhere the first call
+/// starts a chooser and gives `.None`; when the person has chosen, `job` runs again and gets it.
+pub fn pick(mut s: App, job: Job, want: Want, prompt: str) -> Option<str> needs { ui.desktop.Host, std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
+    if doe.tokens.on_mac() { return panel(want, prompt)? }
+    if !s.chosen.is_empty() { return .Some(std.mem.replace(mut s.chosen, "")) }
+    if s.choosing { s.say("A file chooser is already open.", false); return .None }
+    let kde = (std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "").contains("KDE")
+    let .Some(at) = program(if kde { ["kdialog", "zenity"] } else { ["zenity", "kdialog"] }) else { fail doe.core.problem("There is no file chooser. Install zenity, or kdialog on KDE.") }
+    let home = std.sys.Env.var("HOME") ?? "/"
+    // zenity 4 opens with an empty name whatever `--filename` says, so the title says it too.
+    let title = if want is .Save(name) { "$prompt: $name" } else { prompt.clone() }
+    let run: Vec<str> = if at.ends_with("zenity") { [at, "--file-selection", "--title=$title"] } else { [at, "--title", title] }
+    for a in chooser_args(want, run[0].ends_with("zenity"), home) { run.push(a.clone()) }
+    s.errands.push(Errand { run, job: .Some(job.clone()), fault: "The file chooser did not open." })
+    .None
+}
+
+priv fn chooser_args(want: Want, zenity: bool, home: str) -> Vec<str> {
+    match want {
+        .Folder => if zenity { ["--directory"] } else { ["--getexistingdirectory", home.clone()] }
+        .File => if zenity { [] } else { ["--getopenfilename", home.clone()] }
+        .Save(name) => if zenity { ["--save", "--filename=$home/$name"] } else { ["--getsavefilename", "$home/$name"] }
+    }
+}
+
+priv fn panel(want: Want, prompt: str) -> Option<str> needs { ui.desktop.Host } fails { doe.core.Problem } {
+    if want is .Save(name) { return ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(name.clone()), prompt: .Some(prompt.clone()) }) catch { _ => fail doe.core.problem("The file chooser did not open.") } }
+    let folder = want is .Folder
+    let o = ui.desktop.OpenFileOptions { prompt: .Some(prompt.clone()), can_choose_files: !folder, can_choose_directories: folder }
+    match try ui.desktop.open_files(o) {
+        .Ok(.Some(paths)) => if paths.is_empty() { .None } else { .Some(paths[0].clone()) }
+        .Ok(.None) => .None
+        .Err(_) => fail doe.core.problem("The file chooser did not open.")
+    }
+}
+
+/// A font that comes with Doe, as its file beside the program; any other name is the system's to
+/// find. The Mac finds both by name, since the app's Info.plist says where its fonts are.
+pub fn font_named(name: str, strong: bool) -> str needs { std.sys.Process, std.sys.Fs } {
+    if doe.tokens.on_mac() || name != "OpenMono" { return name.clone() }
+    let .Ok(me) = try std.sys.Process.self_path() else { return name.clone() }
+    let file = "OpenMono-${if strong { "Bold" } else { "Regular" }}.ttf"
+    let bin = parent(me)
+    for dir in ["${parent(bin)}/share/doe/fonts", "$bin/fonts"] { if there("$dir/$file") { return "$dir/$file" } }
+    name.clone()
+}

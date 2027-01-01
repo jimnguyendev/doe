@@ -281,7 +281,7 @@ pub fn reply_items(s: App, line: u64) -> Vec<doe.parts.Item<Msg>> {
     let out: Vec<doe.parts.Item<Msg>> = []
     let .Some(x) = s.shown else { return out }
     let taken = ordered(s.sel).is_some()
-    if taken { out.push(doe.parts.Item { label: l.say("Copy the selection"), note: "⌘C", msg: .Copy }) }
+    if taken { out.push(doe.parts.Item { label: l.say("Copy the selection"), note: edit_sign("c"), msg: .Copy }) }
     let text = line_text(s, line)
     let header = (s.mode == .Headers || (s.mode == .Sent && line < x.sent_head)) && line > 0 && text.contains(":")
     if header {
@@ -295,7 +295,7 @@ pub fn reply_items(s: App, line: u64) -> Vec<doe.parts.Item<Msg>> {
         out.push(doe.parts.Item { label: l.say("Take it as a variable"), msg: .Read { act: .Capture { line } } })
     }
     out.push(doe.parts.Item { label: l.say("Copy all"), apart: !out.is_empty(), msg: .CopyAll })
-    if s.mode == .Body { out.push(doe.parts.Item { label: l.say("Save to a file"), note: s.keymap.sign("save-response"), msg: .Read { act: .Save } }) }
+    if s.mode == .Body { out.push(doe.parts.Item { label: l.say("Save to a file"), note: s.sign("save-response"), msg: .Read { act: .Save } }) }
     if taken && !selected(s).contains("\n") { out.push(doe.parts.Item { label: l.say("Find the selection"), msg: .Read { act: .FindTaken } }) }
     out
 }

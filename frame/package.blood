@@ -1,0 +1,11 @@
+/// Moving, sizing and closing the window where the system draws no title bar: GNOME on Wayland.
+Package {
+    name: "doe.frame"
+    src: "."
+    deps: []
+    ffi: Ffi {
+        symbols: ["doe_frame_*"]
+        common: Link { c_sources: ["frame.c"], include_dirs: ["."], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
+        linux: Link { libs: ["wayland-client"] }
+    }
+}

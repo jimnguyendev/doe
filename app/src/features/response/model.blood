@@ -86,19 +86,18 @@ priv fn is_events(b: [u8]) -> bool {
     false
 }
 
-pub fn save_body(mut s: App, name: str) needs { ui.desktop.Host, std.sys.Fs } fails { doe.core.Problem } {
+pub fn save_body(mut s: App, name: str) needs { ui.desktop.Host, std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
     let .Some(x) = s.shown else { return }
-    let to = ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(name.clone()), prompt: .Some(s.look.say("Save")) }) catch { _ => fail doe.core.problem("The file chooser did not open.") }
-    let .Some(path) = to else { return }
+    let .Some(path) = pick(mut s, .SaveBody { name: name.clone() }, .Save { name: name.clone() }, s.look.say("Save"))? else { return }
     std.sys.Fs.write_atomic(path, x.lines.body) catch { _ => fail doe.core.problem("$path cannot be written.") }
     let words = if x.run.truncated { "Saved ${leaf(path)}, as far as it came" } else { "Saved ${leaf(path)}" }
     s.say(words, false)
 }
 
-pub fn show_page(s: App) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+pub fn show_page(mut s: App) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let .Some(x) = s.shown else { return }
     let dir = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/doe-pages"
     let path = "$dir/${if x.run.key.is_empty() { "page" } else { x.run.key.clone() }}.html"
     if try { if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, 448)? }; std.sys.Fs.write_atomic(path, x.lines.body)? } is .Err(_) { fail doe.core.problem("$path cannot be written.") }
-    let _ = std.sys.Process.run(std.sys.Command { args: [path.clone()], ..std.sys.command("/usr/bin/open") }) catch { _ => fail doe.core.problem("$path could not be opened.") }
+    open_outside(mut s, path, false)?
 }

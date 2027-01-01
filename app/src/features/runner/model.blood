@@ -59,20 +59,18 @@ priv fn tour_note(mut s: App, e: doe.script.Entry, next: Option<str>) {
 }
 
 /// A CSV or JSON file: each of its rows is one round through the folder.
-pub fn tour_data(mut s: App) needs { ui.desktop.Host, std.sys.Fs } fails { doe.core.Problem } {
-    let .Some(path) = pick(false, s.look.say("Use"))? else { return }
+pub fn tour_data(mut s: App) needs { ui.desktop.Host, std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
+    let .Some(path) = pick(mut s, .TourData, .File, s.look.say("Use"))? else { return }
     let bytes = std.sys.Fs.read(path) catch { _ => fail doe.core.problem("$path could not be read.") }
     let rows = doe.script.rows_from(leaf(path), bytes)?
     with_tour(mut s) { mut t => { t.times = rows.len(); t.rows = rows.clone(); t.data = leaf(path) } }
 }
 
 /// JUnit for a build server when the name ends in .xml, else a page to read.
-pub fn tour_report(mut s: App) needs { ui.desktop.Host, std.sys.Fs } fails { doe.core.Problem } {
+pub fn tour_report(mut s: App) needs { ui.desktop.Host, std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
     let .Some(t) = s.tour else { return }
     let title = if t.folder.is_empty() { s.w.name.clone() } else { leaf(t.folder) }
-    let opts = ui.desktop.SaveFileOptions { default_name: .Some("$title report.html") }
-    let chosen = ui.desktop.save_file(opts) catch { _ => fail doe.core.problem("The save panel did not open.") }
-    let .Some(path) = chosen else { return }
+    let .Some(path) = pick(mut s, .TourReport, .Save { name: "$title report.html" }, s.look.say("Save"))? else { return }
     let text = if std.text.lower(path).ends_with(".xml") { doe.script.junit(title, t.entries.clone()) } else { doe.script.html(title, tour_words(t), t.entries.clone()) }
     if try { std.sys.Fs.write_atomic(path, text)? } is .Err(_) { fail doe.core.problem("$path cannot be written.") }
     s.say("Saved ${leaf(path)}", false)

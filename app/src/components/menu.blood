@@ -31,10 +31,10 @@ pub fn menu<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, w
                 v.describe_label(it.label)
                 if ticks {
                     v.row("k", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                        if it.on { v.system_symbol("c", "checkmark", 12.0, 9.5, ui.FACE_SEMIBOLD, .Color { color: l.ink }) }
+                        if it.on { icon(mut v, "c", "checkmark", 12.0, 9.5, ui.FACE_SEMIBOLD, l.ink) }
                     }
                 }
-                if !it.icon.is_empty() { v.system_symbol("i", it.icon, 16.0, 12.0, ui.FACE_REGULAR, .Color { color: if it.bad { l.bad } else { l.quiet } }) }
+                if !it.icon.is_empty() { icon(mut v, "i", it.icon, 16.0, 12.0, ui.FACE_REGULAR, if it.bad { l.bad } else { l.quiet }) }
                 v.text("t", it.label, v.style(ui.Style { font: l.body(), color: .Some(ink) }))
                 v.space()
                 if !it.note.is_empty() { text(mut v, l, "n", it.note, if is_sign(it.note) { .Sign } else { .Faint }) }
@@ -44,8 +44,8 @@ pub fn menu<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, w
     }
 }
 
-/// "⇧⌘P" or "F2", not words.
+/// "⇧⌘P", "Ctrl+Shift+P" or "F2", not words.
 pub fn is_sign(words: str) -> bool {
-    for s in ["⌃", "⌥", "⇧", "⌘"] { if words.starts_with(s) { return true } }
+    for s in ["⌃", "⌥", "⇧", "⌘", "Ctrl+", "Alt+", "Shift+"] { if words.starts_with(s) { return true } }
     words.len() <= 3 && words.starts_with("F")
 }

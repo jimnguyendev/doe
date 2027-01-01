@@ -116,6 +116,7 @@ pub enum Msg {
     Plugged, PlugSwitch { ix: u64 }, PlugAllow { id: str }, PlugCommand { plugin: str, command: str }, PanelEvent { plugin: str, name: str, value: str }, LinkOpen, LinkNo
     UrlFocus, CopyAll, NextRequest { by: i64 }, TabAt { ix: u64 }, Reopen
     UseLanguage { code: str }
+    Frame { act: doe.frame.Act }, Quit
     DeskBar, Wide { wide: Wide }
 }
 
@@ -349,6 +350,12 @@ pub struct App {
     pub reach_sure: bool = false
     pub menu: Menu = .None
     pub menu_x: f32 = 0.0
+    /// Doe draws the title bar, and what it was asked to do.
+    pub framed: bool = false
+    pub maximized: bool = false
+    pub frame_asks: Vec<doe.frame.Act> = []
+    /// The window has been open once. Its first title names the program to Wayland.
+    pub seen: bool = false
     pub menu_y: f32 = 0.0
     /// The row the arrow keys are on.
     pub menu_at: Option<u64> = .None
@@ -399,6 +406,12 @@ pub struct App {
     pub panels: Vec<Drawn> = []
     /// An address a plugin wants to open. It may carry what the plugin saw, so it is shown first.
     pub link: str = ""
+    /// Programs of the system to start, whether one of them still runs, and whether it is a file
+    /// chooser; then the file chosen in it.
+    pub errands: Vec<Errand> = []
+    pub errand_runs: bool = false
+    pub choosing: bool = false
+    pub chosen: str = ""
     /// Values hidden from plugins: every secret sent or taken since the app started.
     pub hide: Vec<str> = []
     pub changed: bool = false

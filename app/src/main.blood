@@ -4,13 +4,13 @@ namespace doe.app
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let code: u8 = 0
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.frame.Frame, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
         code = try { run()? } catch { doe.core.Problem { message } => { std.sys.Stdio.eprintln(message); 1 } }
     }
     code
 }
 
-priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.frame.Frame, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let (out, into) = doe.wire.wake_pipe()?
     let (saw, watch) = doe.wire.wake_pipe()?
     let (picked, pick) = doe.wire.wake_pipe()?
@@ -35,9 +35,14 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.W
     let dressed = s.theme.clone()
     s.now_ms = wall_ms()
     let crew = no_crew()
+    let errands = no_errands()
     let bar = ("", "")
     while r.next(mut s, shell, view, turn) {
         s.now_ms = wall_ms()
+        s.seen = true
+        for a in std.mem.replace(mut s.frame_asks, []) { doe.frame.act(a) }
+        let (framed, maximized) = (doe.frame.own(), doe.frame.maximized())
+        if framed != s.framed || maximized != s.maximized { s.framed = framed; s.maximized = maximized; r.invalidate_all() }
         if s.picked { s.picked = false; let _ = doe.wire.Sys.drain(picked); from_bar(mut s); r.invalidate_all() }
         let busy = s.landed || s.changed || s.jobs.len() > 0 || touring(s)
         if s.landed { s.landed = false; let _ = doe.wire.Sys.drain(out); landed(mut s) }
@@ -57,6 +62,10 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.W
             if crew_turn(mut s, mut crew) { r.invalidate_all() }
             if s.jobs.len() > 0 { work(mut s, p, r.window_handle(.Main)); r.invalidate_all() }
         }
+        if !s.errands.is_empty() || s.errand_runs {
+            if errands_turn(mut s, mut errands) { r.invalidate_all() }
+            if s.jobs.len() > 0 { work(mut s, p, r.window_handle(.Main)); r.invalidate_all() }
+        }
         keep_session(mut s, false)
         fill_bar(s, mut bar, pick)
         if dressed.font != s.theme.font || dressed.mono != s.theme.mono { dressed = s.theme.clone(); fonts(mut r, dressed) }
@@ -64,6 +73,7 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.W
     }
     keep_session(mut s, true)
     dismiss(move crew)
+    leave_errands(move errands)
     0
 }
 
@@ -74,9 +84,8 @@ pub fn wall_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_0
 pub fn begin(args: Vec<str>) -> App needs { doe.art.Shelf, std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
     let theme = doe.core.parse_theme(doe.core.NIGHT)?
     let s = App { look: doe.tokens.look_of(theme), theme, half_color: ("", "") }
-    let user = std.sys.Env.var("HOME") ?? ""
-    s.state = flag(args, "--state") ?? std.sys.Env.var("DOE_STATE") ?? "$user/Library/Application Support/Doe"
-    s.home = flag(args, "--home") ?? std.sys.Env.var("DOE_HOME") ?? "$user/.config/doe"
+    s.state = flag(args, "--state") ?? doe.core.state_dir()?
+    s.home = flag(args, "--home") ?? doe.core.doe_home()?
     let _ = try std.sys.Fs.make_dir_all("${s.home}/themes")
     at_home(mut s)?
     // Before look.toml named the theme, a file of its own did.
@@ -123,15 +132,15 @@ priv fn look_up(s: App) -> (str, str) needs { std.sys.Fs } {
     } catch { _ => ("", "") }
 }
 
-priv fn fonts(mut r: ui.app.Runner<Win, Msg>, t: doe.core.Theme) needs { ui.WindowHost } {
+priv fn fonts(mut r: ui.app.Runner<Win, Msg>, t: doe.core.Theme) needs { ui.WindowHost, std.sys.Process, std.sys.Fs } {
     if !t.font.is_empty() {
-        r.font(doe.tokens.SANS, t.font, 0)
-        r.font(doe.tokens.SANS_MEDIUM, t.font, 1)
-        r.font(doe.tokens.SANS_STRONG, t.font, 2)
+        r.font(doe.tokens.SANS, font_named(t.font, false), 0)
+        r.font(doe.tokens.SANS_MEDIUM, font_named(t.font, false), 1)
+        r.font(doe.tokens.SANS_STRONG, font_named(t.font, true), 2)
     }
     if !t.mono.is_empty() {
-        r.font(doe.tokens.MONO, t.mono, 0)
-        r.font(doe.tokens.MONO_STRONG, t.mono, 2)
+        r.font(doe.tokens.MONO, font_named(t.mono, false), 0)
+        r.font(doe.tokens.MONO_STRONG, font_named(t.mono, true), 2)
     }
 }
 
@@ -142,7 +151,7 @@ priv fn dress(mut s: App, mut r: ui.app.Runner<Win, Msg>) -> bool needs { doe.ar
 }
 
 priv fn shell(s: App, mut sh: ui.app.Shell<Win, Msg>) {
-    sh.window_with(.Main, if s.w.name.is_empty() { "Doe" } else { s.w.name }, ui.app.WindowSpec {
+    sh.window_with(.Main, if s.w.name.is_empty() || (!s.seen && !doe.tokens.on_mac()) { "Doe" } else { s.w.name }, ui.app.WindowSpec {
         kind: .Standard { initial_size: ui.Size { w: 1280.0, h: 800.0 }, min: .Some(ui.Size { w: 940.0, h: 560.0 }), toolbar: .Unified {} }
         theme: if s.look.dark { .Dark } else { .Light }, capacity: 4096
     })
@@ -151,6 +160,7 @@ priv fn shell(s: App, mut sh: ui.app.Shell<Win, Msg>) {
     sh.fd(s.files_fd, .Changed)
     sh.fd(s.bar_fd, .Picked)
     for fd in s.plug_fds { sh.fd(fd, .Plugged) }
+    if s.choosing || !s.errands.is_empty() { sh.every("chooser", std.time.millis(150), .Tick) }
     if s.plug_wait { sh.every("plugins", std.time.millis(50), .Plugged) }
     if s.now_ms < s.patient_until { sh.every("patience", std.time.millis(300), .Tick) }
     // Every tick draws the window again, so at rest it only comes often enough for "5 min ago".
@@ -158,6 +168,7 @@ priv fn shell(s: App, mut sh: ui.app.Shell<Win, Msg>) {
 }
 
 fn turn(mut s: App, move m: Msg, mut c: ui.Cmds<Msg>) {
+    if m is .Quit { c.quit() }
     update(mut s, move m)
     let win = ui.key("window")
     match s.focus {

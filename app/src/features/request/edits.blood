@@ -60,12 +60,12 @@ pub fn text_items(s: App, which: u64) -> Vec<doe.parts.Item<Msg>> {
     let l = s.look
     let out: Vec<doe.parts.Item<Msg>> = []
     if !taken_in(s, which).is_empty() {
-        out.push(doe.parts.Item { label: l.say("Cut"), note: "⌘X", msg: .Edit { which, act: .Cut } })
-        out.push(doe.parts.Item { label: l.say("Copy"), note: "⌘C", msg: .Edit { which, act: .Copy } })
+        out.push(doe.parts.Item { label: l.say("Cut"), note: edit_sign("x"), msg: .Edit { which, act: .Cut } })
+        out.push(doe.parts.Item { label: l.say("Copy"), note: edit_sign("c"), msg: .Edit { which, act: .Copy } })
     }
-    out.push(doe.parts.Item { label: l.say("Paste"), note: "⌘V", msg: .Edit { which, act: .Paste } })
-    out.push(doe.parts.Item { label: l.say("Select all"), note: "⌘A", msg: .Edit { which, act: .All } })
-    if can_tidy(s, which) { out.push(doe.parts.Item { label: l.say("Beautify"), note: s.keymap.sign("beautify"), apart: true, msg: .Edit { which, act: .Tidy } }) }
+    out.push(doe.parts.Item { label: l.say("Paste"), note: edit_sign("v"), msg: .Edit { which, act: .Paste } })
+    out.push(doe.parts.Item { label: l.say("Select all"), note: edit_sign("a"), msg: .Edit { which, act: .All } })
+    if can_tidy(s, which) { out.push(doe.parts.Item { label: l.say("Beautify"), note: s.sign("beautify"), apart: true, msg: .Edit { which, act: .Tidy } }) }
     out
 }
 

@@ -16,7 +16,7 @@ pub fn pairs<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: st
             v.row_ix(i, ui.Box { h: .Fixed { pt: 32.0 }, align: .Center }) { mut v =>
                 if ghost {
                     v.row("plus", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                        v.system_symbol("p", "plus", 14.0, 10.5, ui.FACE_MEDIUM, .Color { color: l.faint })
+                        doe.parts.icon(mut v, "p", "plus", 14.0, 10.5, ui.FACE_MEDIUM, l.faint)
                     }
                 } else {
                     v.row("on", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
