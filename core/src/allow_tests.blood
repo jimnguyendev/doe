@@ -36,6 +36,11 @@ test "a file outside the workspace is sent only after a yes" {
         assert allowed_in(state, "$at/other")? == []
         disallow(state, w.root, .File { path: "$at/key" })?
         assert said(w, posts("../key"), state) != ""
+
+        allow_chosen(state, w.root, "${w.root}/files/innocent.txt")?
+        assert said(w, posts("files/innocent.txt"), state) != ""
+        allow_chosen(state, w.root, "$at/key")?
+        assert said(w, posts("$at/key"), state) == ""
     }
 }
 
