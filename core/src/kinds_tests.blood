@@ -1,0 +1,23 @@
+namespace doe.core
+
+test "a body is text unless its bytes or its type say otherwise" {
+    assert binary_name(b"{\"a\":1}", "application/json") is .None
+    assert binary_name(b"", "application/pdf") is .None
+    assert binary_name(b"plain words", "application/octet-stream") is .None
+    // Latin-1, as old servers send it.
+    assert binary_name(b"caf\xe9 au lait", "text/plain; charset=iso-8859-1") is .None
+    assert binary_name(b"%PDF-1.7\n", "application/pdf") == .Some("PDF")
+    assert binary_name(b"PK\x03\x04\x00\x00", "") == .Some("ZIP")
+    assert binary_name(b"\x00\x01\x02\xff", "application/x-thing") == .Some("application/x-thing")
+    assert binary_name(b"\x00\x01\x02\xff", "text/plain") == .Some("Binary data")
+    let long = ""
+    for _ in 0..4000u64 { long.push("aờ") }
+    assert binary_name(std.bytes.of_str(long), "") is .None
+}
+
+test "a saved file ends as its type says" {
+    assert file_ending(b"{}", "application/problem+json; charset=utf-8") == ".json"
+    assert file_ending(b"\x89PNG\r\n\x1a\n", "") == ".png"
+    assert file_ending(b"x", "text/plain") == ".txt"
+    assert file_ending(b"\x00\x01\x02\xff", "application/x-thing") == ""
+}

@@ -18,7 +18,15 @@ struct Spot { at: u64 = 0, depth: u32 = 0, rest: Rest = .None }
 enum Rest { None, Text, Bare }
 
 /// Goes through the lines in order. `line` is the one `next` stopped at.
-pub struct LineWalk { priv spot: Spot, priv left: u64, pub line: std.bytes.Bytes }
+pub struct LineWalk {
+    priv spot: Spot
+    priv left: u64
+    pub line: std.bytes.Bytes
+    /// This line was too long and goes on in the next.
+    pub cut: bool = false
+    /// An object or array starts at the end of this line and has lines of its own.
+    pub opens: bool = false
+}
 
 const WRAP: u64 = 4000
 const DEEPEST_INDENT: u64 = 64
@@ -39,6 +47,11 @@ pub fn raw_lines(move body: Vec<u8>) -> Lines {
     l
 }
 
+/// Gives the body back, to lay it out another way.
+pub fn Lines.into_body(move l: Lines) -> Vec<u8> { let Lines { body, .. } = move l; body }
+
+pub fn Lines.is_json(l: Lines) -> bool { l.json }
+
 pub fn Lines.len(l: Lines) -> u64 { l.count }
 
 /// A walk whose first `next` gives line `i`.
@@ -55,7 +68,11 @@ pub fn LineWalk.next(mut w: LineWalk, l: Lines) -> bool {
     if w.left == 0 { return false }
     w.left -= 1
     w.line.clear()
+    let depth = w.spot.depth
     if l.json { put_json(l.body, mut w.spot, mut w.line) } else { put_raw(l.body, mut w.spot, mut w.line) }
+    let at = w.spot.at
+    w.cut = w.left > 0 && (if l.json { w.spot.rest != .None } else { l.body[at - 1] != '\n' })
+    w.opens = w.spot.depth > depth
     true
 }
 
@@ -63,6 +80,76 @@ pub fn Lines.at(l: Lines, i: u64) -> Vec<u8> {
     let w = l.from(i)
     let _ = w.next(l)
     w.line.view_of().to_vec()
+}
+
+/// Goes on with a body that is still arriving, one laid out by `raw_lines`.
+pub fn Lines.add(mut l: Lines, more: [u8]) {
+    let s = Spot { at: l.body.len() }
+    if l.count > 0 && l.body[s.at - 1] != '\n' {
+        s = l.from(l.count - 1).spot
+        l.count -= 1
+        if l.count % EVERY == 0 { let _ = try l.marks.pop() }
+    }
+    l.body.push_bytes(more)
+    l.mark_raw_from(s)
+}
+
+/// The line that closes what opens at the end of line `i`. Reads one mark in 64 lines on the way.
+pub fn Lines.block_end(l: Lines, i: u64) -> Option<u64> {
+    if !l.json || i >= l.count { return .None }
+    let w = l.from(i)
+    let depth = w.spot.depth
+    if !(w.next(l) && w.opens) { return .None }
+    let part = i / EVERY + 1
+    while part < l.marks.len() && l.marks[part].depth > depth { part += 1 }
+    let at = std.num.max(i + 1, (part - 1) * EVERY)
+    w = l.from(at)
+    while w.spot.depth > depth { let _ = w.next(l); at += 1 }
+    .Some(at)
+}
+
+/// Both ends, as line and byte, of the string, number or word at a place. A string gives what is
+/// between its quotes, also when it was cut over several lines.
+pub fn Lines.value_at(l: Lines, line: u64, col: u64) -> Option<((u64, u64), (u64, u64))> {
+    if !l.json || line >= l.count { return .None }
+    let first = l.chain_start(line)
+    let w = l.from(first)
+    let whole = std.bytes.Bytes.new()
+    let starts: Vec<u64> = []
+    while w.next(l) { starts.push(whole.len()); whole.push_bytes(w.line.view_of()); if !w.cut { break } }
+    let s = whole.view_of()
+    let want = starts[line - first] + col
+    let at: u64 = 0
+    loop {
+        while at < s.len() && is_gap(s[at]) { at += 1 }
+        if at >= s.len() || at > want { return .None }
+        let (from, to) = if s[at] == '"' { (at + 1, text_part(s, at + 1, s.len()).0) } else { (at, bare_part(s, at, s.len()).0) }
+        if want < to {
+            return .Some((spot_in(starts, first, from), spot_in(starts, first, if from > at { to - 1 } else { to })))
+        }
+        at = to
+    }
+}
+
+fn spot_in(starts: Vec<u64>, first: u64, at: u64) -> (u64, u64) {
+    let n = starts.len() - 1
+    while starts[n] > at { n -= 1 }
+    (first + n, at - starts[n])
+}
+
+fn is_gap(c: u8) -> bool { c <= ' ' || c == ',' || c == ':' || c == '{' || c == '}' || c == '[' || c == ']' }
+
+/// The line where the long one that holds line `i` begins.
+fn Lines.chain_start(l: Lines, i: u64) -> u64 {
+    let part = i / EVERY
+    loop {
+        let first = part * EVERY
+        let w = l.from(first)
+        let start: Option<u64> = if l.marks[part].rest == .None { .Some(first) } else { .None }
+        for k in first..i { let _ = w.next(l); if k < i && !w.cut { start = .Some(k + 1) } }
+        if start is .Some(at) { return at }
+        part -= 1
+    }
 }
 
 /// The first of the `EVERY`-line parts from `from` on whose bytes hold the word.
@@ -103,7 +190,11 @@ fn mark_raw(mut l: Lines) {
     l.json = false
     l.marks = []
     l.count = 0
-    let s = Spot {}
+    l.mark_raw_from(Spot {})
+}
+
+fn Lines.mark_raw_from(mut l: Lines, from: Spot) {
+    let s = from
     while s.at < l.body.len() {
         l.note(s)
         s.at = raw_end(l.body, s.at).1

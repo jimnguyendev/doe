@@ -1,0 +1,44 @@
+/// What a body is: text to read, a picture, or something for another program.
+namespace doe.core
+
+fn plain_mime(mime: str) -> str { std.text.ascii_lower_str(mime[0..mime.find(";") ?? mime.len()].trim().clone()) }
+
+fn says_text(kind: str) -> bool {
+    kind.starts_with("text/") || ["json", "xml", "javascript", "yaml", "graphql", "urlencoded", "event-stream"].any({ w => kind.contains(w) })
+}
+
+/// What to call a body that is not for reading, or nothing when it is text.
+pub fn binary_name(body: [u8], mime: str) -> Option<str> {
+    let n = std.num.min<u64>(body.len(), 4096)
+    let kind = plain_mime(mime)
+    let holed = std.bytes.find_byte(body, 0, n, 0) < n
+    let readable = !holed && (says_text(kind) || std.bytes.is_valid_utf8(body[0..if n < body.len() { whole_char(body, n) } else { n }]))
+    if n == 0 || (readable && kind != "application/pdf") { return .None }
+    let name = if kind.is_empty() || says_text(kind) || kind.contains("octet-stream") { std.mime.sniff(body) } else { kind }
+    .Some(match name {
+        "application/pdf" => "PDF", "application/zip" => "ZIP", "application/gzip" | "application/x-gzip" => "gzip", "application/octet-stream" => "Binary data"
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => "Excel"
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => "Word"
+        n => n.clone()
+    })
+}
+
+/// A picture's format and size, read from its first bytes.
+pub fn picture_about(bytes: [u8]) -> Option<(str, u32, u32)> {
+    let h = image.probe(bytes, image.Caps { max_pixels: MOST_PIXELS })?
+    let what = match h.format { .Png => "PNG", .Jpeg => "JPEG", .Gif => "GIF", .Webp => "WebP", .Bmp => "BMP", .Tiff => "TIFF", .Qoi => "QOI", .Ppm => "PPM", .Tga => "TGA" }
+    .Some((what.clone(), h.w, h.h))
+}
+
+/// The ending of a file with this in it, with its dot, or "".
+pub fn file_ending(body: [u8], mime: str) -> str {
+    let kind = plain_mime(mime)
+    if kind.is_empty() || kind.contains("octet-stream") { kind = std.mime.sniff(body) }
+    let known: [(str, str); 20] = [
+        ("json", ".json"), ("html", ".html"), ("svg", ".svg"), ("xml", ".xml"), ("csv", ".csv"), ("javascript", ".js"), ("text/css", ".css"), ("yaml", ".yaml"), ("markdown", ".md")
+        ("image/png", ".png"), ("image/jpeg", ".jpg"), ("image/gif", ".gif"), ("image/webp", ".webp"), ("pdf", ".pdf"), ("gzip", ".gz"), ("zip", ".zip")
+        ("spreadsheetml", ".xlsx"), ("wordprocessingml", ".docx"), ("audio/mpeg", ".mp3"), ("text/", ".txt"),
+    ]
+    for k in known { if kind.contains(k.0) { return k.1.clone() } }
+    ""
+}
