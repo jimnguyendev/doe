@@ -15,7 +15,7 @@ fn login() -> Request {
 }
 
 test "a login is planned, judged, captured and stored without its secrets" {
-    provide { std.sys.Host } {
+    provide { CredStore, std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("session")?
         defer tmp.close_quiet()
         let root = tmp.path().clone()
@@ -64,7 +64,7 @@ test "a value given by hand is used and the Keychain is not asked" {
 }
 
 test "an unknown environment is named with those there are" {
-    provide { std.sys.Host } {
+    provide { CredStore, std.sys.Host } {
         let said = match try plan(login_workspace("/w"), login(), "staging", [], "/nowhere") { .Ok(_) => "", .Err(p) => p.message.clone() }
         assert said == "There is no environment named staging. Use dev, prod, or add env/staging.toml."
     }

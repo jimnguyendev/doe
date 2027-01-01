@@ -3,7 +3,7 @@ Package {
     src: "."
     caps: [.Fs, .Clock, .Random, .Env, .Process]
     deps: [
-        Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process] }
+        Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
         Dep { name: "csv", source: .Blood }
     ]
     ffi: Ffi {
@@ -11,5 +11,6 @@ Package {
         common: Link { include_dirs: ["."] }
         macos: Link { c_sources: ["jsc.c"], c_flags: ["-std=c23", "-Wall", "-Wextra"], frameworks: ["JavaScriptCore", "CoreFoundation"] }
         linux: Link { c_sources: ["quickjs.c", "quickjs/quickjs-amalgam.c"], c_flags: ["-std=c23", "-D_GNU_SOURCE", "-O2"], libs: ["m"] }
+        windows: Link { c_sources: ["quickjs.c", "quickjs/quickjs-amalgam.c"], include_dirs: ["windows"], c_flags: ["-std=c23", "-O2", "-D_CRT_SECURE_NO_WARNINGS"] }
     }
 }

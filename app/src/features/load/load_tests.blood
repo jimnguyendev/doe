@@ -1,7 +1,7 @@
 namespace doe.app
 
 test "a load test of a request is set up from its menu, and says which field is wrong" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         update(mut d.s, .LoadTest { id: "2-orders/2-list" })
         work(mut d.s, d.p, 0)
@@ -33,7 +33,7 @@ test "what was typed stays with another kind of load, and only untouched numbers
 }
 
 test "the whole workspace logs in once for each user, and a person can change that" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         update(mut d.s, .LoadTest { id: "" })
         work(mut d.s, d.p, 0)
@@ -49,7 +49,7 @@ test "the whole workspace logs in once for each user, and a person can change th
 }
 
 test "a folder that needs a token takes the login in front, once for each user" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         update(mut d.s, .LoadTest { id: "2-orders" })
         work(mut d.s, d.p, 0)
@@ -65,7 +65,7 @@ test "a folder that needs a token takes the login in front, once for each user" 
 }
 
 test "a load test starts once, fails aloud when the program is missing, and can be read while it runs" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         update(mut d.s, .LoadTest { id: "2-orders/2-list" })
         work(mut d.s, d.p, 0)
@@ -120,7 +120,7 @@ test "many points are put together and the worst of each stretch stays" {
 }
 
 test "the command line takes every flag the window gives it" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         update(mut d.s, .LoadTest { id: "" })
         work(mut d.s, d.p, 0)

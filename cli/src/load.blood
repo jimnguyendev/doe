@@ -1,6 +1,6 @@
 namespace doe.cli
 
-pub fn load(ask: Ask, mut r: Reply) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { doe.core.Problem } {
+pub fn load(ask: Ask, mut r: Reply) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { doe.core.Problem } {
     let s = open_space(ask)?
     if ask.args.has("last") {
         let all = doe.load.kept(s.state, s.root)

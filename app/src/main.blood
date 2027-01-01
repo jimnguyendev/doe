@@ -2,13 +2,13 @@ namespace doe.app
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let code: u8 = 0
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.frame.Frame, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+    provide { doe.wire.Sys, doe.core.CredStore, doe.script.Engine, doe.art.Shelf, doe.frame.Frame, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
         code = try { run()? } catch { doe.core.Problem { message } => { std.sys.Stdio.eprintln(message); 1 } }
     }
     code
 }
 
-priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.frame.Frame, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+priv fn run() -> u8 needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.frame.Frame, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let (out, into) = doe.wire.wake_pipe()?
     let (saw, watch) = doe.wire.wake_pipe()?
     let (picked, pick) = doe.wire.wake_pipe()?

@@ -67,8 +67,8 @@ fn is_known_yaml(text: str) -> bool {
 pub fn from_path(path: str) -> Imported needs { std.sys.Fs } fails { Problem } {
     let about = std.sys.Fs.stat(path) catch { _ => fail problem("There is no file $path.") }
     if about.kind is .Dir { return without_secrets(from_bruno_folder(path)?) }
-    let name = std.path.file_name(path) ?? ""
-    if name == "bruno.json" { return without_secrets(from_bruno_folder(std.path.parent(path) ?? ".")?) }
+    let name = std.path.file_name(slashed(path)) ?? ""
+    if name == "bruno.json" { return without_secrets(from_bruno_folder(std.path.parent(slashed(path)) ?? ".")?) }
     let bytes = std.sys.Fs.read(path) catch { e => fail problem("$path cannot be read: $e") }
     let text = std.text.from_utf8_lossy(bytes[bom_len(bytes)..])
     if name.ends_with(".bru") { return without_secrets(from_bru(text, name[..name.len() - 4])?) }

@@ -33,7 +33,7 @@ fn Sat.find_button(d: Sat, name: str) -> Option<(f32, f32)> {
 }
 
 test "a press on the number of a line folds it, and another brings it back" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.s.language = "en"
         speak(mut d.s)
@@ -61,7 +61,7 @@ test "a press on the number of a line folds it, and another brings it back" {
 }
 
 test "what was sent names the last address, and keeps the body of this window" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.lay("{}", "application/json")
         d.key("ctrl+shift+6")
@@ -79,7 +79,7 @@ test "what was sent names the last address, and keeps the body of this window" {
 }
 
 test "long lines wrap, and the text can be had as it came" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let body = "{\"a\":\"${"xy ".repeat(900)}\",\"z\":1}"
         d.lay(body, "application/json")
@@ -99,7 +99,7 @@ test "long lines wrap, and the text can be had as it came" {
 }
 
 test "what dd of Laravel sends is read, folded and kept as it came" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.s.language = "en"
         speak(mut d.s)
@@ -117,7 +117,7 @@ test "what dd of Laravel sends is read, folded and kept as it came" {
 }
 
 test "an error that came as a web page can be asked for as JSON, and a write is not sent again" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.s.language = "en"
         speak(mut d.s)
@@ -144,7 +144,7 @@ priv fn labels(items: Vec<doe.parts.Item<Msg>>) -> str {
 }
 
 test "a right click on a value copies it, checks it or takes it" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.s.language = "en"
         speak(mut d.s)
@@ -173,7 +173,7 @@ test "a right click on a value copies it, checks it or takes it" {
 }
 
 test "rows and editors have a menu of their own, and an edit from it can be undone" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.s.language = "en"
         speak(mut d.s)
@@ -198,7 +198,7 @@ test "rows and editors have a menu of their own, and an edit from it can be undo
 }
 
 test "a press anywhere in the text of the response gives it the keys" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.s.language = "en"
         speak(mut d.s)
@@ -224,7 +224,7 @@ test "a press anywhere in the text of the response gives it the keys" {
 }
 
 test "end and home reach the last and the first line of wrapped text" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.lay("${"words that wrap ".repeat(60)}\n".repeat(300), "text/plain")
         d.key("cmd+opt+z")

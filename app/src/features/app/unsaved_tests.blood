@@ -1,7 +1,7 @@
 namespace doe.app
 
 /// Lets what was sent come to its end.
-fn Sat.land(mut d: Sat) needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+fn Sat.land(mut d: Sat) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     for _ in 0..400u64 {
         if d.s.flying.is_empty() && !touring(d.s) { break }
         on_pipe_ready(mut d.s)
@@ -12,7 +12,7 @@ fn Sat.land(mut d: Sat) needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, 
 }
 
 /// As when the news of a changed file comes.
-fn Sat.reread(mut d: Sat) needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+fn Sat.reread(mut d: Sat) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     d.s.ask(.Reload)
     work(mut d.s, d.p, 0)
 }
@@ -21,7 +21,7 @@ fn in_file(path: str) -> str needs { std.sys.Fs } { match try std.sys.Fs.read(pa
 fn url_to(text: str) -> Msg { .Type { slot: .Url, text: text.clone() } }
 
 test "what was saved last is what the tab shows, whatever was typed before it" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let root = d.own_space()?
         d.say(.Open { id: "a" })
@@ -43,7 +43,7 @@ test "what was saved last is what the tab shows, whatever was typed before it" {
 }
 
 test "a file that cannot be read is not written over from the window" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let root = d.own_space()?
         std.sys.Fs.write_atomic("$root/bad.toml", "<<<<<<< ours\n")?
@@ -66,7 +66,7 @@ test "a file that cannot be read is not written over from the window" {
 }
 
 test "a request on its way is given up when its workspace is closed" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let root = d.own_space()?
         d.say(.Open { id: "a" })
@@ -81,7 +81,7 @@ test "a request on its way is given up when its workspace is closed" {
 }
 
 test "a folder runs to its end in the environment it began in" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let root = d.own_space()?
         for (name, port) in [("one", "9"), ("two", "19")] { doe.core.save_env(root, doe.core.Env { name: name.clone(), careful: true, vars: [doe.core.Pair { name: "base", value: "http://127.0.0.1:$port" }] })? }
@@ -98,7 +98,7 @@ test "a folder runs to its end in the environment it began in" {
 }
 
 test "a deleted folder comes back with all its files, and an empty one by the key too" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let root = d.own_space()?
         std.sys.Fs.write_atomic("$root/box/people.csv", "who\nAn\n")?
@@ -116,7 +116,7 @@ test "a deleted folder comes back with all its files, and an empty one by the ke
 }
 
 test "a new name for an edited request is no change by somebody else" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let root = d.own_space()?
         d.say(.Open { id: "a" })
@@ -135,7 +135,7 @@ test "a new name for an edited request is no change by somebody else" {
 }
 
 test "a request that is saved keeps the responses it got before" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let root = d.own_space()?
         d.say(.New { folder: "" })
@@ -159,7 +159,7 @@ test "a request that is saved keeps the responses it got before" {
 }
 
 test "what was typed on the page of a folder or an environment waits there until it is saved or discarded" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let root = d.own_space()?
         d.say(.NewEnv)
@@ -184,7 +184,7 @@ test "what was typed on the page of a folder or an environment waits there until
 }
 
 test "the page of a folder goes along when the folder is renamed" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let root = d.own_space()?
         d.say(.FolderPage { id: "box" })
@@ -199,7 +199,7 @@ test "the page of a folder goes along when the folder is renamed" {
 }
 
 test "the keys go back to where they were when something that floated closes" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let panes = ui.key("window").child("cols").child("work").child("panes").child("ask")
         d.say(.UrlFocus)
@@ -223,7 +223,7 @@ test "the keys go back to where they were when something that floated closes" {
 }
 
 test "the newest value of a secret is the one that is kept, and none is removed before saving" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let root = d.own_space()?
         if (try doe.core.secret_set(root, "old", "probe", "made-up-0")) is .Err(_) { return }
@@ -247,7 +247,7 @@ test "the newest value of a secret is the one that is kept, and none is removed 
 }
 
 test "edits of a request can be thrown away, and the undo brings them back" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let _ = d.own_space()?
         for elsewhere in [false, true] {
@@ -266,7 +266,7 @@ test "edits of a request can be thrown away, and the undo brings them back" {
 }
 
 test "a request that lacks a value says where it comes from, and offers the next step" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let root = d.own_space()?
         doe.core.save_request(root, doe.core.Request { id: "login", name: "Sign in", url: "http://127.0.0.1:9/", capture: [doe.core.Pair { name: "pass", value: "json.t" }] })?

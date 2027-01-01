@@ -20,7 +20,7 @@ pub fn Known.learn(mut k: Known, kept: Vec<Pair>, dropped: Vec<str>) {
 }
 
 /// Reads every secret these requests may use, so that nobody waits for one later.
-pub fn Known.read_secrets(mut k: Known, w: Workspace, env: str, requests: Vec<Request>) needs { std.sys.Process } fails { Problem } {
+pub fn Known.read_secrets(mut k: Known, w: Workspace, env: str, requests: Vec<Request>) needs { CredStore, std.sys.Process } fails { Problem } {
     let .Some(e) = w.env(env_or_default(w, env)) else { return }
     let named: Vec<str> = []
     for r in requests {
@@ -32,7 +32,7 @@ pub fn Known.read_secrets(mut k: Known, w: Workspace, env: str, requests: Vec<Re
     let _ = k.secrets_of(w.root, Env { secrets: move wanted, ..e.clone() })?
 }
 
-fn Known.secrets_of(mut k: Known, root: str, e: Env) -> Vec<Pair> needs { std.sys.Process } fails { Problem } {
+fn Known.secrets_of(mut k: Known, root: str, e: Env) -> Vec<Pair> needs { CredStore, std.sys.Process } fails { Problem } {
     let fresh: Vec<str> = []
     for n in e.secrets { if !k.asked.contains(n) { fresh.push(n.clone()) } }
     if !fresh.is_empty() {
@@ -51,19 +51,19 @@ pub struct Plan { pub ready: Ready, pub request: Request, pub env: str }
 
 /// The first of three steps: `plan`, send its `ready`, then `settle`. Fills the request in, or says what is missing. `env` "" is the workspace's default.
 pub fn plan(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str) -> Plan
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
+    needs { CredStore, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
     let known = known_in(w, env, state)?
     plan_known(w, r, env, overrides, mut known)?
 }
 
 pub fn plan_known(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, mut known: Known) -> Plan
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
+    needs { CredStore, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
     plan_with(w, r, env, overrides, known.clone(), false) { e => known.secrets_of(w.root, e)? }?
 }
 
 /// The same for looking at it only: nothing leaves, so nobody is asked where a secret may go.
 pub fn plan_to_show(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str) -> Plan
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
+    needs { CredStore, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
     plan_with(w, r, env, overrides, known_in(w, env, state)?, true) { e => secrets_for(w.root, e)? }?
 }
 
@@ -109,7 +109,7 @@ pub struct Said {
 /// Everything a script of `r` may look up: the scope's names and values, with only those secrets
 /// that the script or the request names.
 pub fn names_for_script(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, mut known: Known, code: str) -> (str, Scope)
-    needs { std.sys.Process } fails { Problem } {
+    needs { CredStore, std.sys.Process } fails { Problem } {
     let chosen = env_or_default(w, env)
     let secrets: Vec<Pair> = []
     if !chosen.is_empty() {

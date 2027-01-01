@@ -4,7 +4,7 @@ Package {
     src: "src"
     entry: "doe.app.main"
     deps: [
-        Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process] }
+        Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
         Dep { name: "doe.wire", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
         Dep { name: "doe.art", allow_ffi: true }
         Dep { name: "doe.frame", allow_ffi: true }

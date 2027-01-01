@@ -103,7 +103,7 @@ pub fn open_app(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys
         std.sys.Process.run(launch) catch { _ => fail doe.core.problem("Doe.app did not open. Install it, then open it yourself: it will show what you asked for.") }
     } else {
         if doe.core.window_is_open(s.state)? { r.note("Doe is open and shows ${if id.is_empty() { s.root.clone() } else { id.clone() }}."); return }
-        if (std.sys.Env.var("WAYLAND_DISPLAY") ?? "").is_empty() && (std.sys.Env.var("DISPLAY") ?? "").is_empty() { fail doe.core.problem(doe.core.NO_DISPLAY) }
+        if !std.os.windows() && (std.sys.Env.var("WAYLAND_DISPLAY") ?? "").is_empty() && (std.sys.Env.var("DISPLAY") ?? "").is_empty() { fail doe.core.problem(doe.core.NO_DISPLAY) }
         start_window()?
     }
     r.note("Opening Doe${if id.is_empty() { "" } else { " at $id" }}.")
@@ -112,10 +112,11 @@ pub fn open_app(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys
 priv fn start_window() needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let fault = "The window did not open. Install doe-app beside doe, then open it yourself: it will show what you asked for."
     let places: Vec<str> = []
-    if (try std.path.resolve("/proc/self/exe")) is .Ok(own) { places.push(std.path.parent(own) ?? "/usr/bin") }
-    for f in (std.sys.Env.var("PATH") ?? "").split(":") { if f.starts_with("/") { places.push(f.clone()) } }
+    let windows = std.os.windows()
+    if (try doe.core.resolved(if windows { std.sys.Process.self_path() ?? "" } else { "/proc/self/exe" })) is .Ok(own) { places.push(std.path.parent(own) ?? "/usr/bin") }
+    for f in (std.sys.Env.var("PATH") ?? "").split(if windows { ";" } else { ":" }) { if doe.core.is_full_path(doe.core.slashed(f)) { places.push(doe.core.slashed(f)) } }
     for folder in places {
-        let program = std.path.join(folder, "doe-app")
+        let program = std.path.join(folder, if windows { "doe-app.exe" } else { "doe-app" })
         if !(std.sys.Fs.exists(program) ?? false) { continue }
         let alone = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, detached: true, ..std.sys.SpawnOptions.piped() }
         let child = std.sys.spawn_io(std.sys.command(program), alone) catch { _ => fail doe.core.problem(fault) }

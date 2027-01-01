@@ -224,7 +224,7 @@ const ATTACKER_TOML: str = "id = \"attacker\"\nrun = [\"python3\", \"main.py\", 
 
 priv struct Field_ { home: str, state: str, plugin: Plugin, service: str, listener: std.sys.IoChild }
 
-priv fn battlefield(tmp: str, walls: bool) -> Field_ needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random } fails { Problem, std.sys.IoError } {
+priv fn battlefield(tmp: str, walls: bool) -> Field_ needs { CredStore, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random } fails { Problem, std.sys.IoError } {
     let home = std.path.resolve(tmp)?
     let state = "$home/state"
     std.sys.Fs.make_dir_all("$home/workspace")?
@@ -248,7 +248,7 @@ priv fn battlefield(tmp: str, walls: bool) -> Field_ needs { std.sys.Fs, std.sys
     Field_ { home, state, plugin: p, service, listener: move listener }
 }
 
-priv fn leave(move f: Field_) needs { std.sys.Process, std.sys.Fs } {
+priv fn leave(move f: Field_) needs { CredStore, std.sys.Process, std.sys.Fs } {
     let Field_ { service, listener, .. } = move f
     std.sys.IoChild.abort(move listener)
     forget_trial(service, "made-up")
@@ -261,7 +261,7 @@ priv fn rows_that(report: str, wrong: str -> bool) -> Vec<str> {
     out
 }
 
-priv fn attacked_freely(tmp: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random } fails { Problem, std.sys.IoError } {
+priv fn attacked_freely(tmp: str) -> str needs { CredStore, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random } fails { Problem, std.sys.IoError } {
     let f = battlefield(tmp, false)?
     defer leave(move f)
     let env: Vec<str> = ["HOME=${f.home}", "PATH=/usr/bin:/bin"]
@@ -270,7 +270,7 @@ priv fn attacked_freely(tmp: str) -> str needs { std.sys.Fs, std.sys.Process, st
 }
 
 priv fn attacked_from_inside(tmp: str, more: str) -> str
-    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random, std.sys.Clock } fails { Problem, std.sys.IoError } {
+    needs { CredStore, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random, std.sys.Clock } fails { Problem, std.sys.IoError } {
     let f = battlefield(tmp, true)?
     defer leave(move f)
     let p = plugin_made(f.home, "attacker", "$more$ATTACKER_TOML", [])?
@@ -282,7 +282,7 @@ priv fn attacked_from_inside(tmp: str, more: str) -> str
     match r.wait_for(id) { .Copy { text } => text.clone(), .Failed { why } => why.clone(), _ => "no answer" }
 }
 
-priv fn attacked_with_children(tmp: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random } fails { Problem, std.sys.IoError } {
+priv fn attacked_with_children(tmp: str) -> str needs { CredStore, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random } fails { Problem, std.sys.IoError } {
     let f = battlefield(tmp, true)?
     defer leave(move f)
     let data = "${plugin_folders(f.state, f.plugin.id)?}/data"
@@ -302,7 +302,7 @@ priv fn got_through(report: str) -> Vec<str> {
 }
 
 test "without the walls every attack works, so the next test means something" {
-    provide { std.sys.Host } {
+    provide { CredStore, std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("walls")?
         defer tmp.close_quiet()
         let report = attacked_freely(tmp.path())?
@@ -313,7 +313,7 @@ test "without the walls every attack works, so the next test means something" {
 }
 
 test "behind the walls every attack is refused, and so is a child to make it" {
-    provide { std.sys.Host } {
+    provide { CredStore, std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("walls")?
         defer tmp.close_quiet()
         let report = attacked_from_inside(tmp.path(), "")?
@@ -326,7 +326,7 @@ test "behind the walls every attack is refused, and so is a child to make it" {
 }
 
 test "the walls hold for a child too" {
-    provide { std.sys.Host } {
+    provide { CredStore, std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("walls")?
         defer tmp.close_quiet()
         let report = attacked_with_children(tmp.path())?
@@ -365,7 +365,7 @@ test "the walls are refused to none: no profile, no plugin" {
 }
 
 test "a network plugin reaches the network and still nothing else" {
-    provide { std.sys.Host } {
+    provide { CredStore, std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("walls")?
         defer tmp.close_quiet()
         let report = attacked_from_inside(tmp.path(), "network = true\n")?

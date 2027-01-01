@@ -2,7 +2,7 @@ namespace doe.app
 
 struct Sat { s: App, scene: ui.Scene<Msg>, shell: ui.FakeShell, p: Pipes, at: u64 }
 
-fn desk() -> Sat needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+fn desk() -> Sat needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let (out, into) = doe.wire.wake_pipe()?
     let (saw, watch) = doe.wire.wake_pipe()?
     let p = Pipes { out, into, saw, watch }
@@ -40,7 +40,7 @@ fn draw_it(s: App, mut v: ui.View<Msg>) { view(.Main, s, mut v) }
 fn hear_it(mut s: App, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> { turn(mut s, move m, mut c); c }
 
 test "escape and the arrows work in whatever floats over the window" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.key("cmd+k")
         assert d.s.going && d.s.go_in == .All
@@ -60,7 +60,7 @@ test "escape and the arrows work in whatever floats over the window" {
 }
 
 test "the keyboard alone reaches the method, the tabs, the panes and another request" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.key("cmd+k")
         d.type_in("list orders")
@@ -106,7 +106,7 @@ fn Sat.nameless(d: Sat) -> Vec<str> {
 }
 
 test "everything that can be pressed has a name, in both languages and every place" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         for code in ["en", "vi"] {
             d.s.language = code.clone()
@@ -123,7 +123,7 @@ test "everything that can be pressed has a name, in both languages and every pla
 }
 
 test "a command copied from a browser becomes the request" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.key("cmd+n")
         d.key("cmd+l")
@@ -137,7 +137,7 @@ test "a command copied from a browser becomes the request" {
 }
 
 test "text of a response can be taken with the pointer and copied" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.s.shown = .Some(Shown { run: doe.core.Run { status: 200, mime: "application/json" }, lines: doe.core.lay_out(std.bytes.of_str("{\"id\":42,\"name\":\"An Nguyen\"}"), "application/json") })
         ui.dispatch_with(mut d.scene, mut d.s, .Mode { mode: .Body }, draw_it, hear_it)
@@ -159,7 +159,7 @@ test "text of a response can be taken with the pointer and copied" {
     }
 }
 
-fn Sat.own_space(mut d: Sat) -> str needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+fn Sat.own_space(mut d: Sat) -> str needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let root = "${d.s.state}-space"
     doe.core.init_workspace(root, "Own")?
     for id in ["a", "b", "bb", "box/d", "box/e"] { doe.core.save_request(root, doe.core.Request { id: id.clone(), name: id.clone(), url: "https://x.io/$id" })? }
@@ -167,7 +167,7 @@ fn Sat.own_space(mut d: Sat) -> str needs { doe.wire.Sys, doe.script.Engine, doe
     d.s.w.root.clone()
 }
 
-fn Sat.say(mut d: Sat, move m: Msg) needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+fn Sat.say(mut d: Sat, move m: Msg) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     ui.dispatch_with(mut d.scene, mut d.s, move m, draw_it, hear_it)
     for _ in 0..3u64 { work(mut d.s, d.p, 0) }
     d.rest()
@@ -176,7 +176,7 @@ fn Sat.say(mut d: Sat, move m: Msg) needs { doe.wire.Sys, doe.script.Engine, doe
 priv fn ids(s: App) -> str { let out: Vec<str> = []; for r in s.w.requests { out.push(r.id.clone()) }; std.text.join(out, " ") }
 
 test "several requests are moved, deleted and brought back together" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let root = d.own_space()?
         assert d.s.open == "a"
@@ -208,7 +208,7 @@ test "several requests are moved, deleted and brought back together" {
 }
 
 test "lines, marks and presses stand on the same place however far the response has moved" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let body = ""
         for i in 0..200 { body.push("line $i\n") }
@@ -236,7 +236,7 @@ test "every action is in the menu bar, or left to the palette on purpose" {
 }
 
 test "a request that is moved keeps its tab, its edits and its history" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let _ = d.own_space()?
         let root = d.s.w.root.clone()
@@ -262,7 +262,7 @@ priv fn Sat.carry(mut d: Sat, from: u64, to: u64, part: f32) {
 }
 
 test "a click on a row opens its request, or folds its folder" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let _ = d.own_space()?
         for ix in [1u64, 2u64, 0u64] {
@@ -276,7 +276,7 @@ test "a click on a row opens its request, or folds its folder" {
 }
 
 test "rows are carried to another place, into a folder and back" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let root = d.own_space()?
         d.say(.Type { slot: .Url, text: "https://x.io/edited" })
@@ -308,7 +308,7 @@ test "rows are carried to another place, into a folder and back" {
 }
 
 test "open tabs and unsaved edits are there again in each workspace" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let root = d.own_space()?
         d.say(.Open { id: "box/d" })
@@ -329,7 +329,7 @@ test "open tabs and unsaved edits are there again in each workspace" {
 }
 
 test "the pictures are switched off for every theme, and the theme keeps its own" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         for i in 0..d.s.themes.len() { if d.s.themes[i].name == "Sakura" { d.say(.UseTheme { ix: i }); break } }
         assert d.s.theme.name == "Sakura" && band(d.s) > 0.0
@@ -344,7 +344,7 @@ test "the pictures are switched off for every theme, and the theme keeps its own
 }
 
 test "a theme named in look.toml from a terminal is put on" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         doe.core.save_look(d.s.home, doe.core.LookFile { theme: "tokyo-night" })?
         at_home(mut d.s)?
@@ -353,7 +353,7 @@ test "a theme named in look.toml from a terminal is put on" {
 }
 
 test "the first run offers a way in without a folder" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.say(.OpenSpace { root: "examples/shop" })
         d.s.w = doe.core.Workspace {}
@@ -364,7 +364,7 @@ test "the first run offers a way in without a folder" {
 }
 
 test "a right click on a tab closes the others, those to its right, or the saved ones" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let _ = d.own_space()?
         for id in ["b", "bb", "box/d"] { d.say(.Open { id: id.clone() }) }
@@ -401,7 +401,7 @@ priv fn Sat.twice(mut d: Sat, x: f32, y: f32) {
 }
 
 test "a title bar drawn by Doe moves, sizes and closes the window and leaves the rest alone" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.s.framed = true
         d.scene = ui.Scene.open<Msg>(8192, d.s.w_pt, d.s.h_pt)
@@ -446,7 +446,7 @@ fn Sat.press(mut d: Sat, at: ui.Rect) {
 }
 
 test "the frame that is coloured is the one the keys go to, and the response takes them too" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let lines: Vec<str> = []
         for i in 0..400u64 { lines.push("line $i") }
@@ -473,7 +473,7 @@ test "the frame that is coloured is the one the keys go to, and the response tak
 }
 
 test "with more tabs than fit, the rest are counted and one press away" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         for _ in 0..12u64 { d.say(.New { folder: "" }) }
         d.say(.Show { menu: .Opened })
@@ -488,7 +488,7 @@ test "a long name keeps its start and its end" {
 }
 
 test "a body is called wrong when typing pauses, not at every key" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.s.now_ms = 10_000
         d.say(.Tab { tab: .Body })
@@ -509,7 +509,7 @@ test "a body is called wrong when typing pauses, not at every key" {
 }
 
 test "nothing moves when a tab is edited or a question comes up" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let work = ui.key("window").child("cols").child("work")
         let places = [work.child("strip").child("tabs").child("new"), work.child("panes")]
@@ -525,7 +525,7 @@ test "nothing moves when a tab is edited or a question comes up" {
 }
 
 test "a JSON body is beautified from its button and its keys, and undone" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.s.draft.body = .Json { text: "{\"a\":{{n}},\"b\":[1,2]}" }
         lay_texts(mut d.s)
@@ -546,7 +546,7 @@ test "a JSON body is beautified from its button and its keys, and undone" {
 }
 
 test "the tabs of a request stand still when another opens" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.s.draft.body = .Json { text: "{}" }
         d.s.draft.auth = .Bearer { token: "{{token}}" }
@@ -562,7 +562,7 @@ test "the tabs of a request stand still when another opens" {
 }
 
 test "an environment is copied, renamed, deleted and brought back, and never written over another" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let root = d.own_space()?
         d.say(.NewEnv)
@@ -599,7 +599,7 @@ test "an environment is copied, renamed, deleted and brought back, and never wri
 }
 
 test "the address gives its query to Params, and a variable is put where the menu was opened" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let root = d.own_space()?
         d.say(.Type { slot: .Url, text: "https://x.io/a?size=10&q=a%20b#end" })
@@ -626,7 +626,7 @@ test "the address gives its query to Params, and a variable is put where the men
 }
 
 test "a name typed after two braces is offered, and typing goes on behind it" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let _ = d.own_space()?
         d.s.w.vars = [doe.core.Pair { name: "host", value: "https://x.io" }, doe.core.Pair { name: "order_id", value: "7" }, doe.core.Pair { name: "old_host", value: "" }]
@@ -652,7 +652,7 @@ test "a name typed after two braces is offered, and typing goes on behind it" {
 }
 
 test "the list of actions finds a theme, a font and a request, and what is only tried on goes back" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.say(.UseLanguage { code: "vi" })
         d.say(.Tick)

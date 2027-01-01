@@ -1,7 +1,7 @@
 namespace doe.app
 
 pub fn tour_step(mut s: App, p: Pipes)
-    needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let step: Option<doe.script.Step> = .None
     with_tour(mut s) { mut t => { step = t.walk.next(); if step is .None { t.going = false } } }
     let .Some(now) = step else { return }
@@ -29,7 +29,7 @@ pub fn tour_step(mut s: App, p: Pipes)
     }
 }
 
-pub fn tour_came(mut s: App, move f: Flying) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+pub fn tour_came(mut s: App, move f: Flying) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let Flying { flight, tab: id, before, .. } = move f
     let out = (move flight).finish()
     let run = out.run

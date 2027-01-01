@@ -1,0 +1,51 @@
+namespace doe.core
+
+/// A path as Doe keeps and shows it: with `/`, which Windows takes too. The same text on other systems.
+pub fn slashed(path: str) -> str {
+    if !std.os.windows() { return path.clone() }
+    let out = path.replace("\\", "/")
+    if out.starts_with("//?/UNC/") { out = "/${out[7..]}" } else if out.starts_with("//?/") { out = "${out[4..]}" }
+    if !has_drive(out) { return out }
+    let drive = std.text.ascii_upper_str(out[..1].clone())
+    "$drive${out[1..].clone()}"
+}
+
+priv fn has_drive(path: str) -> bool {
+    if path.len() < 2 || path.byte(1) != ':' { return false }
+    let letter = path.byte(0) | 32
+    letter >= 'a' && letter <= 'z'
+}
+
+/// For a path that `slashed` gave.
+pub fn is_full_path(path: str) -> bool { path.starts_with("/") || (std.os.windows() && has_drive(path) && path.len() > 2 && path.byte(2) == '/') }
+
+/// `path` seen from `folder`.
+pub fn path_from(folder: str, path: str) -> str {
+    let at = slashed(path)
+    if is_full_path(at) { at } else { std.path.join(folder, at) }
+}
+
+/// The path with every link followed. Fails when nothing is there.
+pub fn resolved(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { slashed(std.path.resolve(path)?) }
+
+pub fn user_folder() -> Option<str> needs { std.sys.Env } {
+    let .Some(home) = std.sys.home_dir() else { return .None }
+    .Some(slashed(home))
+}
+
+/// `%APPDATA%` and the like. "" when it is not a full path.
+fn windows_folder(variable: str) -> str needs { std.sys.Env } {
+    let at = slashed(std.sys.Env.var(variable) ?? "")
+    if is_full_path(at) { std.path.normalize(at) } else { "" }
+}
+
+/// What Windows keeps for itself, whatever comes after the first dot.
+fn windows_reserves(segment: str) -> bool {
+    let stem = segment.split(".")[0]
+    let port = stem.len() == 4 && (stem.starts_with("com") || stem.starts_with("lpt")) && stem.byte(3) >= '1' && stem.byte(3) <= '9'
+    port || ["con", "prn", "aux", "nul"].to_vec().contains(stem) || segment.ends_with(".")
+}
+
+fn not_full(variable: str, given: str) -> Problem {
+    problem("$variable is $given, which is not a full path. Start it with a ${if std.os.windows() { "drive, such as C:\\" } else { "slash" }}.")
+}

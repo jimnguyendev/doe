@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -8,12 +8,13 @@ import { fileURLToPath } from 'node:url'
 
 const binary = resolve(process.argv[2] ?? 'build/doe')
 const here = dirname(fileURLToPath(import.meta.url))
-const top = mkdtempSync(join(tmpdir(), 'doe-e2e-'))
+const windows = process.platform === 'win32'
+const top = mkdtempSync(join(windows ? realpathSync.native(tmpdir()) : tmpdir(), 'doe-e2e-'))
 const ws = join(top, 'shop')
 const state = join(top, 'state')
 const secret = `made-up-${randomBytes(8).toString('hex')}`
 
-const env = { ...process.env, DOE_STATE: state, DOE_HOME: join(top, 'home'), DOE_OPEN: '/usr/bin/true' }
+const env = { ...process.env, DOE_STATE: state, DOE_HOME: join(top, 'home'), DOE_OPEN: windows ? join(process.env.SystemRoot, 'System32/whoami.exe') : '/usr/bin/true' }
 for (const name of ['DOE_AGENT', 'CLAUDECODE', 'CODEX_SANDBOX', 'CURSOR_AGENT', 'GEMINI_CLI', 'OPENCODE', 'AI_AGENT']) delete env[name]
 
 let checks = 0
@@ -36,6 +37,10 @@ const doe = (args, code = 0, options = {}) => {
   return { out: ran.stdout ?? '', err: ran.stderr ?? '', shown }
 }
 const has = (ran, text, where = 'out') => ok(`${where} has ${text}`, ran[where].includes(text), ran.shown)
+
+const wellFormed = path => windows
+  ? spawnSync('powershell', ['-NoProfile', '-Command', '$x = New-Object Xml.XmlDocument; $x.Load($env:XML_FILE)'], { env: { ...process.env, XML_FILE: path } }).status === 0
+  : spawnSync('/usr/bin/xmllint', ['--noout', path]).status === 0
 
 const everyFile = folder => readdirSync(folder).flatMap(name => {
   const path = join(folder, name)
@@ -124,7 +129,8 @@ const commandLine = async () => {
   has(cut, '--full', 'err')
   ok('--full is whole', doe(['last', 'big', '--full']).out.length > 1_000_000)
   doe(['last', 'big', '-o', join(top, 'big.json')])
-  has(doe(['last', 'big', '-o', '/dev/null']), 'body saved to /dev/null')
+  const nowhere = windows ? 'NUL' : '/dev/null'
+  has(doe(['last', 'big', '-o', nowhere]), `body saved to ${nowhere}`)
   ok('-o saves the body', statSync(join(top, 'big.json')).size > 1_000_000)
 
   has(doe(['history', 'users/get']), 'cli')
@@ -366,7 +372,7 @@ pm.test('token ' + pm.environment.get('api_token'), () => pm.expect('y'.repeat(5
   const xml = join(top, 'r.xml'), html = join(top, 'r.html')
   doe(['run', 'rep', '-n', '2', '--report', xml, '--report', html], 2)
   const junit = readFileSync(xml, 'utf8'), page = readFileSync(html, 'utf8')
-  ok('the XML report is well formed', spawnSync('/usr/bin/xmllint', ['--noout', xml]).status === 0, junit.slice(0, 900))
+  ok('the XML report is well formed', wellFormed(xml), junit.slice(0, 900))
   ok('one suite for each iteration', junit.split('<testsuite ').length === 3 && junit.includes('tests="5" failures="1" errors="2"') === false && junit.includes('tests="4" failures="1" errors="2"'), junit.slice(0, 900))
   ok('titles are escaped in XML', junit.includes('name="a &lt;b&gt; &amp; &quot;c&quot; &#39;d&#39;"'), junit.slice(0, 900))
   ok('titles are escaped in HTML', page.includes('a &lt;b&gt; &amp; &quot;c&quot; &#39;d&#39;') && !page.includes('<b>'), page.slice(0, 900))
@@ -469,12 +475,19 @@ const sharing = async () => {
   has(run(['plugin']), 'guard  on, approved')
   run(['new', 'guarded/ok', '{{base}}/echo'])
   run(['new', 'guarded/no', '{{base}}/echo?forbidden=1'])
-  ok('a plugin changes the request', run(['send', 'guarded/ok', '--pick', 'json.headers.x-guard']).out === 'yes\n')
   let count = (await stats()).requests
-  has(run(['send', 'guarded/no'], 2), 'Guard stopped this request: that address is not allowed', 'err')
-  has(run(['run', 'guarded'], 2), 'Guard stopped this request')
-  ok('a stopped request is not sent', (await stats()).requests === count + 1)
-  has(run(['plugin', 'log', 'guard']), 'saw a request')
+  if (windows) {
+    for (const args of [['send', 'guarded/ok'], ['send', 'guarded/no']]) has(run(args, 2), 'Doe has no sandbox for plugins on Windows yet, so the plugin Guard was not run.', 'err')
+    has(run(['run', 'guarded'], 2), 'no sandbox for plugins on Windows')
+    ok('nothing is sent without the plugin', (await stats()).requests === count)
+  } else {
+    ok('a plugin changes the request', run(['send', 'guarded/ok', '--pick', 'json.headers.x-guard']).out === 'yes\n')
+    count = (await stats()).requests
+    has(run(['send', 'guarded/no'], 2), 'Guard stopped this request: that address is not allowed', 'err')
+    has(run(['run', 'guarded'], 2), 'Guard stopped this request')
+    ok('a stopped request is not sent', (await stats()).requests === count + 1)
+    has(run(['plugin', 'log', 'guard']), 'saw a request')
+  }
 
   writeFileSync(join(guard, 'main.js'), `${readFileSync(join(guard, 'main.js'), 'utf8')}// changed\n`)
   has(run(['plugin', 'ls']), 'guard  on, changed since approval')
@@ -483,7 +496,7 @@ const sharing = async () => {
   ok('a changed plugin sends nothing', (await stats()).requests === count)
   has(run(['plugin', 'approve', 'guard'], 2), '--yes', 'err')
   has(run(['plugin', 'approve', 'guard', '--yes']), 'Approved.')
-  run(['send', 'guarded/ok'])
+  run(['send', 'guarded/ok'], windows ? 2 : 0)
   run(['plugin', 'off', 'guard'])
   has(run(['plugin', 'ls']), 'guard  off, approved')
   ok('a plugin that is off is not asked', run(['send', 'guarded/no', '--json']).out.includes('"status":200'))
@@ -500,7 +513,7 @@ const sharing = async () => {
   writeFileSync(join(bad, 'themes/Bad Name.toml'), 'name = "x"\n')
   has(run(['add', bad, '--yes'], 2), 'cannot name a file', 'err')
   mkdirSync(join(linked, 'themes'), { recursive: true })
-  symlinkSync('/etc/hosts', join(linked, 'themes/hosts.toml'))
+  symlinkSync(windows ? join(process.env.SystemRoot, 'System32/drivers/etc/hosts') : '/etc/hosts', join(linked, 'themes/hosts.toml'))
   has(run(['add', linked, '--yes'], 2), 'is a link', 'err')
   ok('a refused pack installs nothing', !existsSync(join(home, 'themes')))
 
@@ -632,8 +645,35 @@ const linux = async () => {
   }
 }
 
+const onWindows = async () => {
+  const local = join(top, 'local'), roaming = join(top, 'roaming'), bin = join(top, 'bin')
+  const own = { env: { DOE_STATE: undefined, DOE_HOME: undefined, DOE_OPEN: undefined, LOCALAPPDATA: local, APPDATA: roaming } }
+  doe(['send', 'users/get'], 0, own)
+  ok('state is kept under LOCALAPPDATA', everyFile(join(local, 'Doe')).length > 0)
+  doe(['theme', 'new', 'kept', '--from', 'Night'], 0, own)
+  ok('settings are kept under APPDATA', existsSync(join(roaming, 'Doe/themes/kept.toml')))
+  ok('a secret is in the Credential Manager', spawnSync('cmdkey', ['/list'], { encoding: 'utf8' }).stdout.includes(`Doe:${accounts()[0]}`))
+
+  has(doe(['ls'], 0, { cwd: join(ws, 'users') }), 'users/get')
+  for (const id of ['con', 'users/nul', 'aux/one']) has(doe(['new', id, 'x'], 2), 'Windows', 'err')
+  writeFileSync(join(ws, 'crlf.toml'), 'url = "{{base}}/echo"\r\nmethod = "POST"\r\n[headers]\r\nX-Trace = "abc"\r\n')
+  has(doe(['send', 'crlf', '--sent']), '> X-Trace: abc\n')
+  doe(['rm', 'crlf'])
+
+  mkdirSync(bin)
+  const path = `${bin};${process.env.SystemRoot}\\System32`
+  if (!existsSync(join(dirname(binary), 'doe-app.exe'))) {
+    has(doe(['open', 'me'], 2, { env: { ...own.env, PATH: path, Path: undefined } }), 'Install doe-app beside doe', 'err')
+    copyFileSync(join(process.env.SystemRoot, 'System32/whoami.exe'), join(bin, 'doe-app.exe'))
+    has(doe(['open', 'me'], 0, { env: { ...own.env, PATH: path, Path: undefined } }), 'Opening Doe at me', 'err')
+  }
+}
+
+const accounts = () => [ws, join(realpathSync(top), 'shop')].map(root => `${createHash('sha256').update(root.replaceAll('\\', '/')).digest('hex').slice(0, 16)}/dev/api_token`)
+
 try {
   await commandLine()
+  if (windows) await onWindows()
   if (process.platform === 'linux') await linux()
   await walls()
   await scripts()
@@ -642,15 +682,15 @@ try {
   await sharing()
 } finally {
   doe(['secret', 'rm', 'api_token'])
-  for (const root of [ws, join(realpathSync(top), 'shop')]) {
-    const account = `${createHash('sha256').update(root).digest('hex').slice(0, 16)}/dev/api_token`
+  for (const account of accounts()) {
     const mac = process.platform === 'darwin'
     const found = mac ? spawnSync('/usr/bin/security', ['find-generic-password', '-s', 'Doe', '-a', account])
+      : windows ? spawnSync('cmdkey', ['/list'])
       : spawnSync('/usr/bin/secret-tool', ['search', 'service', 'Doe', 'account', account])
-    ok('no secret is left', mac ? found.status === 44 : found.status === 0 && !`${found.stdout}${found.stderr}`, `status ${found.status}`)
+    ok('no secret is left', mac ? found.status === 44 : found.status === 0 && (windows ? !`${found.stdout}`.includes(account) : !`${found.stdout}${found.stderr}`), `status ${found.status}`)
   }
   server.stdin.end()
-  rmSync(top, { recursive: true, force: true })
+  rmSync(top, { recursive: true, force: true, maxRetries: 10 })
 }
 console.log(failures.length ? `${failures.join('\n\n')}\n\n${failures.length} of ${checks} checks failed` : `${checks} checks passed`)
 process.exit(failures.length ? 1 : 0)

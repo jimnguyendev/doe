@@ -1,0 +1,14 @@
+namespace doe.core
+
+/// What git is started with. Its folder comes from PATH, and it finds its own parts from there.
+fn windows_git_env() -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = ["GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=NUL", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "GCM_INTERACTIVE=never"]
+    for name in ["SystemRoot", "SystemDrive", "ComSpec", "PATH", "PATHEXT", "TEMP", "TMP"] { if std.sys.Env.var(name) is .Some(v) { out.push("$name=$v") } }
+    out
+}
+
+/// The `.exe` alone: a `.cmd` or `.bat` would read its arguments as a command line.
+fn windows_program(name: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    let .Some(found) = std.sys.which(name, .BinaryOnly) else { return .None }
+    .Some(slashed(found))
+}

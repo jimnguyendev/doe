@@ -218,7 +218,7 @@ process.on('exit', () => rmSync(folder, { recursive: true, force: true }))
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(0))
 const [keyFile, certFile, settings] = ['key.pem', 'cert.pem', 'openssl.cnf'].map(name => join(folder, name))
 writeFileSync(settings, '[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=localhost\n[ext]\nsubjectAltName=DNS:localhost,IP:127.0.0.1\n')
-execFileSync('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-keyout', keyFile, '-out', certFile, '-config', settings], { stdio: 'ignore' })
+execFileSync(process.platform === 'win32' ? 'openssl' : '/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-keyout', keyFile, '-out', certFile, '-config', settings], { stdio: 'ignore' })
 
 const safe = (req, res) => answer(req, res).catch(error => { if (!res.headersSent) json(res, 500, { error: String(error) }); else res.destroy() })
 const plain = http.createServer({ maxHeaderSize: 1 << 20 }, safe)

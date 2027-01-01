@@ -48,7 +48,7 @@ pub fn add(ask: Ask, mut r: Reply)
 
 priv fn private_folder() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Random } fails { doe.core.Problem } {
     let bytes = std.sys.Random.bytes(12) catch { e => fail doe.core.problem("${doe.core.system_name()} gave no random bytes: ${e}") }
-    let path = std.path.join(std.sys.temp_dir(), "doe-add-${std.enc.hex_str(bytes)}")
+    let path = std.path.join(doe.core.slashed(std.sys.temp_dir()), "doe-add-${std.enc.hex_str(bytes)}")
     std.sys.Fs.create_dir_mode(path, 0o700) catch { e => fail doe.core.problem("Could not make $path: ${e}") }
     path
 }

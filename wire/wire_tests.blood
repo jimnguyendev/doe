@@ -584,7 +584,7 @@ test "a body stops at 256 MB and says that it was cut" {
 }
 
 test "a request planned by core is sent as meant, and settles into the history" {
-    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+    provide { doe.core.CredStore, Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
         let s = serve()?
         defer stop(move s)
         let w = doe.core.Workspace { root: std.r#test.TempDir.path(s.tmp).clone(), default_env: "dev", envs: [doe.core.Env { name: "dev", vars: [row("base", s.at(""))] }] }

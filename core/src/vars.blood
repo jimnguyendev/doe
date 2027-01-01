@@ -571,8 +571,8 @@ fn ready_body(root: str, b: Body) -> Body needs { std.sys.Env } fails { Problem 
 
 fn workspace_path(root: str, path: str) -> str needs { std.sys.Env } {
     if path.is_empty() { return "" }
-    if path.starts_with("~/") { return std.path.join(std.sys.home_dir() ?? "", path[2..].clone()) }
-    std.path.join(root, path)
+    if path.starts_with("~/") { return std.path.join(user_folder() ?? "", path[2..].clone()) }
+    path_from(root, path)
 }
 
 fn graphql_json(query: str, variables: str) -> str fails { Problem } {

@@ -123,6 +123,7 @@ fn check_reach(i: Interpreter, name: str) needs { std.sys.Env } fails { Problem 
 }
 
 fn program_named(name: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    if std.os.windows() { return windows_program(name) }
     let folders: Vec<str> = []
     for f in (std.sys.Env.var("PATH") ?? "").split(":") { if f.starts_with("/") { folders.push(f.clone()) } }
     let home = std.sys.home_dir() ?? ""

@@ -1,6 +1,6 @@
 namespace doe.gallery
 
-fn window_shots(dir: str, args: Vec<str>) -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+fn window_shots(dir: str, args: Vec<str>) -> u8 needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let root = word(args, "--open")
     let id = word(args, "--id")
     let only = word(args, "--theme")
@@ -45,7 +45,7 @@ fn window_shots(dir: str, args: Vec<str>) -> u8 needs { doe.wire.Sys, doe.script
     0
 }
 
-fn play(mut s: doe.app.App, p: doe.app.Pipes, act: str) needs { std.sys.Stdio, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+fn play(mut s: doe.app.App, p: doe.app.Pipes, act: str) needs { doe.core.CredStore, std.sys.Stdio, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     if act.is_empty() { return }
     if act == "wait" || act == "pause" {
         for i in 0..200u64 {

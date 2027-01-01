@@ -2,12 +2,18 @@ Package {
     name: "doe.wire"
     src: "."
     caps: [.Fs, .Clock, .Random, .Env, .Process]
-    deps: [Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process] }]
+    deps: [Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }]
     ffi: Ffi {
         symbols: ["sd_*"]
         common: Link { c_sources: ["wire.c"], include_dirs: ["."], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
         macos: Link { c_sources: ["mac.c"], libs: ["curl"], frameworks: ["CoreServices"] }
         // Debian and Ubuntu: libcurl4-openssl-dev, zlib1g-dev, libbrotli-dev.
         linux: Link { c_sources: ["linux.c", "plain.c"], c_flags: ["-D_GNU_SOURCE", "-O2"], libs: ["curl", "z", "brotlidec"] }
+        // tools/windows/setup.mjs makes windows/vcpkg.
+        windows: Link {
+            c_sources: ["windows.c", "plain.c"], include_dirs: ["windows", "windows/vcpkg/include"], lib_dirs: ["windows/vcpkg/lib"]
+            c_flags: ["-DCURL_STATICLIB", "-D_CRT_RAND_S", "-D_CRT_SECURE_NO_WARNINGS", "-D_CRT_NONSTDC_NO_WARNINGS", "-DWIN32_LEAN_AND_MEAN", "-O2"]
+            libs: ["libcurl", "nghttp2", "zlib", "brotlidec", "brotlicommon", "ws2_32", "crypt32", "bcrypt", "advapi32", "secur32", "iphlpapi", "normaliz"]
+        }
     }
 }

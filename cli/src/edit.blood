@@ -5,7 +5,7 @@ pub fn init(ask: Ask, mut r: Reply) needs { std.sys.Fs } fails { doe.core.Proble
     let dir = if !given.is_empty() { given } else if ask.args.has("workspace") { ask.args.one("workspace") } else { "." }
     let made = try std.sys.Fs.make_dir_all(dir)
     if made is .Err(e) { fail doe.core.problem("Could not make $dir: ${e}") }
-    let root = std.path.resolve(dir) catch { e => fail doe.core.problem("Could not open $dir: ${e}") }
+    let root = doe.core.resolved(dir) catch { e => fail doe.core.problem("Could not open $dir: ${e}") }
     let name = if ask.args.has("name") { ask.args.one("name") } else { std.path.file_name(root) ?? "workspace" }
     doe.core.init_workspace(root, name)?
     r.say(root)
