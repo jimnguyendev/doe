@@ -29,7 +29,7 @@ What does not work yet is in [limits.md](limits.md).
 On Ubuntu 24.04, with Blood 0.0.30 and Node 18 or later:
 
 ```sh
-sudo apt install clang-19 lld-19 curl unzip pkg-config libcurl4-openssl-dev zlib1g-dev libbrotli-dev \
+sudo apt install git clang-19 lld-19 curl unzip pkg-config libcurl4-openssl-dev zlib1g-dev libbrotli-dev \
   libwayland-dev wayland-protocols libxcb1-dev libxcb-randr0-dev libxkbcommon-dev \
   libfreetype-dev libharfbuzz-dev libfontconfig-dev
 sh tools/linux/setup.sh

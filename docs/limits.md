@@ -42,6 +42,7 @@ What Doe does not do, or does not do well yet.
 - Ubuntu 24.04 and later may stop `bubblewrap` with AppArmor. Plugins do not run until it is allowed.
 - `doe open` shows the request in the window that is open, but cannot bring that window to the front.
 - Under X11 no input method works, so Vietnamese cannot be typed with one. Under Wayland it can.
+- The x86_64 build has only run under emulation on a Mac.
 - No screen reader, no pictures on the clipboard, no scrolling sideways.
 - zenity 4.0 leaves the name of a file to save empty. The title of its window says the name.
 
