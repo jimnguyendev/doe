@@ -136,3 +136,27 @@ test "a command copied from a browser becomes the request" {
         assert d.s.draft.headers.any({ h => h.name == "accept" })
     }
 }
+
+test "text of a response can be taken with the pointer and copied" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.s.shown = .Some(Shown { run: doe.core.Run { status: 200, mime: "application/json" }, lines: doe.core.lay_out(std.bytes.of_str("{\"id\":42,\"name\":\"An Nguyen\"}"), "application/json") })
+        ui.dispatch_with(mut d.scene, mut d.s, .Mode { mode: .Body }, draw_it, hear_it)
+        d.rest()
+        // Down every line, from its left edge to past its end.
+        let got: Vec<str> = []
+        let y: f32 = 120.0
+        while y < 500.0 {
+            d.scene.input_with(mut d.s, .Down { x: 860.0, y }, draw_it, hear_it)
+            d.scene.input_with(mut d.s, .Move { x: 1250.0, y }, draw_it, hear_it)
+            d.scene.input_with(mut d.s, .Up { x: 1250.0, y }, draw_it, hear_it)
+            if d.s.sel is .Some(z) { got.push("$y:${z.a_line},${z.a_col}-${z.b_line},${z.b_col}") }
+            y += 10.0
+        }
+        assert got.any({ g => g.contains(":2,") && g.ends_with("-2,21") })
+        d.scene.input_with(mut d.s, .Wheel { x: 1000.0, y: 300.0, dy: 30.0, dx: 0.0 }, draw_it, hear_it)
+        d.key("cmd+a")
+        d.key("cmd+c")
+        assert d.s.sel is .Some(_)
+    }
+}

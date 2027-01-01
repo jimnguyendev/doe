@@ -39,10 +39,6 @@ pub fn entry<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, e: Entry, mo
     })
     let left = 8.0 + e.depth.to_f32() * 12.0
     v.row_ix(ix, ui.Box { h: .Fixed { pt: doe.tokens.ROW }, align: .Center, gap: 8.0, pad: ui.Insets { left, right: 8.0 }, style: st }) { mut v =>
-        v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind {
-            .Down { button: .Right, .. } => .Send(on_menu(e.rect.x + e.x, e.rect.y + e.y))
-            _ => .Pass
-        } }
         v.on_click(move on_click)
         v.cursor(.Pointer)
         v.describe_label(e.name)
@@ -61,6 +57,10 @@ pub fn entry<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, e: Entry, mo
             else if !e.last.is_empty() { v.text("l", e.last, v.style(ui.Style { font: l.small(), color: .Some(if e.bad { l.bad } else { l.faint }) })) }
         }
     }
+    v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind {
+        .Down { button: .Right, .. } => .Send(on_menu(e.rect.x + e.x, e.rect.y + e.y))
+        _ => .Pass
+    } }
 }
 
 /// The first letter of a name on one of six colours.

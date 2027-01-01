@@ -47,3 +47,5 @@ Go through this list for everything that can be pressed, typed in or dragged. `u
 `src/features/app/window_tests.blood` opens the real window without a screen and presses real keys. Add to it when a screen gains something to press.
 
 A screen is done when the real app was opened, used and photographed.
+
+`v.on_input` and `v.on_input_masked` belong to the node that was just closed: write them after the container, never first inside it, where they silently do nothing. `v.on_click`, `v.cursor` and `v.describe_*` are the other way round.

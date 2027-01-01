@@ -104,13 +104,6 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
     while seen.len() < many && walk.next(x.lines) { seen.push(walk.line.view_of().to_vec()) }
     v.spacer("air", .Fill, .Fixed { pt: AIR })
     doe.parts.clipped(mut v, "text") { mut v =>
-        v.on_input { move e => match e.kind {
-            .Wheel { dx, dy, .. } => .Send(Msg.Scroll { dx, dy })
-            .Down { button, clicks } => if button is .Left { .Send(Msg.SelectFrom { x: (e.x - doe.blocks.GUTTER + left) / adv, y: (e.y + top) / h, clicks: clicks.to_u64() }) } else { .Pass }
-            .Move => .Send(Msg.SelectTo { x: (e.x - doe.blocks.GUTTER + left) / adv, y: (e.y + top) / h })
-            .Up { .. } | .Cancel => .Send(Msg.SelectEnd)
-            _ => .Pass
-        } }
         for k in 0..seen.len() {
             let i = first + k
             let y = i.to_f32() * h - top
@@ -130,6 +123,15 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
             }
         }
     }
+    // It belongs to the node just closed, so it stands after it.
+    v.cursor(.Text)
+    v.on_input { move e => match e.kind {
+        .Wheel { dx, dy, .. } => .Send(Msg.Scroll { dx, dy })
+        .Down { button, clicks } => if button is .Left { .Send(Msg.SelectFrom { x: (e.x - doe.blocks.GUTTER + left) / adv, y: (e.y + top) / h, clicks: clicks.to_u64() }) } else { .Pass }
+        .Move => .Send(Msg.SelectTo { x: (e.x - doe.blocks.GUTTER + left) / adv, y: (e.y + top) / h })
+        .Up { .. } | .Cancel => .Send(Msg.SelectEnd)
+        _ => .Pass
+    } }
 }
 
 priv fn mark_hits(s: App, mut v: ui.View<Msg>, line: [u8], i: u64, y: f32, adv: f32, left: f32) {
