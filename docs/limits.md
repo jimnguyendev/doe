@@ -20,10 +20,22 @@ What Doe does not do, or does not do well yet.
 
 - OAuth2 is client credentials only. There is no sign-in page, no PKCE and no refresh.
 - No NTLM, JWT helper or OAuth 1.
-- No GraphQL explorer, WebSocket or gRPC.
+- Cookies are kept and sent, but there is no page to look at them. A proxy and an own authority are set for each request, not once for all.
 - Stopping `doe send --stream` with Ctrl-C leaves no run in the history.
 - `doe rm` deletes at once and has no undo. What the window deletes stays in Doe's state folder for a week.
 - `doe set` drops the comments of the TOML file it changes.
+
+## WebSocket and gRPC
+
+- One message is 64 MB at most. When more than 64 MB wait to be read, the conversation ends and says so.
+- The window and the history keep the last 20,000 messages and count the rest.
+- Digest, NTLM and AWS logins work for HTTP only.
+- A conversation that broke is not taken up again by itself.
+- gRPC speaks protobuf. There is no gRPC-Web and no compression of what is sent.
+- With libcurl before 8.5 the last message may be lost when a WebSocket server closes at once after it.
+- GraphQL subscriptions use `graphql-transport-ws`, and not the older `graphql-ws`.
+- A load test sends HTTP only.
+- WebSocket and gRPC requests of Insomnia and Bruno are not imported. The import names them.
 
 ## Scripts
 

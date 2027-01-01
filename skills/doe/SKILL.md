@@ -94,6 +94,22 @@ doe run users --data users.csv --report result.xml    # once for each row
 - `--report` writes `.xml` (JUnit) or `.html`. Give it twice for both.
 - `pm.execution.setNextRequest('name or id')` jumps inside the folder, `null` ends the iteration, `pm.execution.skipRequest()` skips. One iteration stops at 1000 requests.
 
+## WebSocket, gRPC and GraphQL
+
+```sh
+doe new live/follow 'ws://localhost:4000/orders' --message '{"type":"follow","order":"{{order}}"}' --stop-after 3
+doe send live/follow --for 10s                 # leaves after 5 s of silence, or --count N, --for, --quiet
+doe send live/follow --say '{"type":"note"}'   # says this instead of what the file holds
+doe schema shop/orders --find order            # what a GraphQL or gRPC server can do; --type NAME for one type
+doe schema shop/orders --example orders        # a query, or a message, ready to send
+doe new courier/get grpc://localhost:50051 --call shop.v1.Orders/Get --message '{"id":"7"}'
+```
+
+- Look with `doe schema` before you write a query or a message. It is shorter than the documentation.
+- The response of a conversation is `{"received": […], "sent": […], "closed": …}`, so a check is `json.received[0].status == "packed"`.
+- gRPC is read from the server, or from a file in the workspace with `--proto FILE`. `grpcs://` is with TLS. Its outcome is the HTTP status that goes with the gRPC code: `status == 200` for OK, `status == 404` for NOT_FOUND.
+- A GraphQL subscription goes over `ws://`.
+
 ## Load test
 
 ```sh

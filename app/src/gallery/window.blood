@@ -66,7 +66,7 @@ fn play(mut s: doe.app.App, p: doe.app.Pipes, act: str) needs { doe.core.CredSto
         "menu-calls" => .Some(.Show { menu: .Calls }), "menu-messages" => .Some(.Show { menu: .Messages }), "menu-methods" => .Some(.Show { menu: .Methods }), "menu-kinds" => .Some(.Show { menu: .BodyKinds })
         _ if act.starts_with("said-") => .Some(.PickSaid { ix: (try std.num.parse_u64(act[5..])).ok() })
         _ if act.starts_with("open-") => .Some(.Branch { act: .Open { key: act[5..].clone() } })
-        _ if act.starts_with("about-") => .Some(.Branch { act: .About { name: act[6..].clone(), key: "" } })
+        _ if act.starts_with("about-") => .Some(.Branch { act: .About { name: act[6..].clone(), key: act[6..].clone() } })
         _ => doe.app.act_msg(s, act)
     }
     if msg is .Some(m) { doe.app.update(mut s, m.clone()) } else { std.sys.Stdio.eprintln("no action $act here") }
