@@ -1,4 +1,3 @@
-/// The workspace a command works on, and who asked for it.
 namespace doe.cli
 
 pub struct Ask {
@@ -36,7 +35,6 @@ pub fn env_of(s: Space, name: str) -> doe.core.Env fails { doe.core.Problem } {
     e
 }
 
-/// A file that cannot be read is the reason something in it is not found.
 pub fn fail_broken(s: Space, id: str) fails { doe.core.Problem } {
     for b in s.w.broken { if b.id == id { fail doe.core.problem(broken_line(b)) } }
 }
@@ -60,7 +58,6 @@ pub fn folder_of(s: Space, id: str) -> Option<doe.core.Folder> {
     .None
 }
 
-/// The repeated `--var name=value`, for this run only.
 pub fn overrides(a: Args) -> Vec<doe.core.Pair> fails { doe.core.Problem } {
     let out: Vec<doe.core.Pair> = []
     for text in a.all("var") {
@@ -70,7 +67,6 @@ pub fn overrides(a: Args) -> Vec<doe.core.Pair> fails { doe.core.Problem } {
     out
 }
 
-/// What `--file -`, `-d @-` and `import -` read.
 pub fn input(ask: Ask) -> str needs { std.sys.Stdio } fails { doe.core.Problem } {
     if ask.given is .Some(text) { return text.clone() }
     let bytes = std.sys.Stdio.read_all_bytes(64 * 1024 * 1024) catch { e => fail doe.core.problem("Standard input could not be read: ${e}") }

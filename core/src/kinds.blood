@@ -1,4 +1,3 @@
-/// What a body is: text to read, a picture, or something for another program.
 namespace doe.core
 
 fn plain_mime(mime: str) -> str { std.text.ascii_lower_str(mime[0..mime.find(";") ?? mime.len()].trim().clone()) }

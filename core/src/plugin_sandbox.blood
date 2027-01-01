@@ -1,8 +1,3 @@
-/// The walls around a plugin: which program really runs, and the Seatbelt profile it runs under on a Mac.
-///
-/// The profile denies by default, so what is not written here is refused: the home folder, other
-/// programs' sockets, the Keychain, the clipboard, launchd, Apple events, the screen. It cannot start
-/// another program either, so there is no child to outlive it and no fork bomb.
 namespace doe.core
 
 /// The program behind a name such as `node`, and the paths outside the system it has to read.
@@ -26,9 +21,7 @@ const NETWORK_READS: [str; 7] = [
 /// What `deny default` alone leaves open on macOS. `process-info*` shows what every other program of
 /// this person was started with, tokens in its environment included.
 const LEFT_OPEN: str = "process-info* file-map-executable iokit-get-properties nvram* mach-priv-host-port socket-ioctl darwin-notification-post"
-/// The name of the pipe beside the data folder that carries the answers.
 const STDOUT_PIPE: str = "out"
-/// Names and sizes of this machine.
 const SYSTEM_FACTS: [str; 8] = ["hw.*", "machdep.cpu.*", "kern.os*", "kern.version", "kern.hostname", "kern.maxfilesperproc", "kern.argmax", "vm.loadavg"]
 
 /// The rules for `sandbox-exec -p`. `data` is the one folder it may write, without links in the path.
@@ -66,7 +59,6 @@ fn rule_paths(kind: str, paths: Vec<str>) -> str {
     out
 }
 
-/// The folders above these paths. A program may see that they exist, and nothing that is in them.
 fn folders_on_the_way(own: Vec<str>, data: str) -> Vec<str> {
     let out: Vec<str> = ["/etc", "/var", "/tmp", "/private", "/private/etc", "/private/var", "/private/var/select"]
     let all = own.clone()
@@ -123,7 +115,6 @@ fn asked_where(name: str, program: str, args: Vec<str>) -> Vec<str> needs { std.
     said
 }
 
-/// What an interpreter asks to read must be its own, never the home folder or a folder above it.
 fn check_reach(i: Interpreter, name: str) needs { std.sys.Env } fails { Problem } {
     let home = std.sys.home_dir() ?? ""
     for path in i.reads {

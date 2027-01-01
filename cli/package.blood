@@ -1,4 +1,3 @@
-/// `doe`, the command line and the MCP server.
 Package {
     name: "doe.cli"
     src: "src"

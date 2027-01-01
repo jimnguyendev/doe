@@ -1,15 +1,11 @@
-/// Reading the TOML files back. Anything not understood makes the file `Broken`, so that a typo
-/// is never silently ignored.
 namespace doe.core
 
-/// The file being read, for saying where it went wrong.
 priv struct Source_ {
     id: str
     path: str
     text: str
 }
 
-/// One table of the file and the keys that lead to it.
 priv struct Node {
     at: Vec<str>
     entries: Vec<toml.Entry>
@@ -88,7 +84,6 @@ priv fn broken(s: Source_, at: Vec<str>, why: str) -> Broken {
     Broken { id: s.id.clone(), path: s.path.clone(), line: line_of(s.text, at), why: why.clone() }
 }
 
-/// The line of the key or header that matches the most of `at`.
 priv fn line_of(text: str, at: Vec<str>) -> u64 {
     let .Ok(doc) = try toml.parse_cst_bytes_with(text, .V1_1) else { return 0 }
     let best: u64 = 0
@@ -122,7 +117,6 @@ priv fn line_of(text: str, at: Vec<str>) -> u64 {
     line
 }
 
-/// The length of `path` when `at` starts with all of it, else 0.
 priv fn matching(path: Vec<str>, at: Vec<str>) -> u64 {
     if path.len() > at.len() { return 0 }
     for i in 0..path.len() {
@@ -154,7 +148,6 @@ priv fn only(s: Source_, n: Node, known: Vec<str>) fails { Broken } {
     }
 }
 
-/// A number or a boolean is as good as a string.
 priv fn scalar(v: toml.Value) -> Option<str> {
     match v {
         .Str { v: text } => .Some(text.clone()),
@@ -195,7 +188,6 @@ priv fn strings(s: Source_, n: Node, key: str) -> Vec<str> fails { Broken } {
     out
 }
 
-/// The table under `key`, empty when the key is absent.
 priv fn table(s: Source_, n: Node, key: str) -> Node fails { Broken } {
     let at = below_key(n.at, key)
     let .Some(v) = find(n, key) else { return Node { at, entries: [] } }
@@ -203,7 +195,6 @@ priv fn table(s: Source_, n: Node, key: str) -> Node fails { Broken } {
     Node { at, entries: entries.clone() }
 }
 
-/// Rows written as `name = value` or `name = [value, value]`.
 priv fn grouped(s: Source_, n: Node, key: str, file: bool, on: bool, mut out: Vec<Part>) fails { Broken } {
     let t = table(s, n, key)?
     for e in t.entries {
@@ -219,7 +210,6 @@ priv fn grouped(s: Source_, n: Node, key: str, file: bool, on: bool, mut out: Ve
     }
 }
 
-/// Rows written as `[[key]]` tables, for what `grouped` cannot say.
 priv fn listed(s: Source_, at: Vec<str>, items: Vec<toml.Value>, files: bool, mut out: Vec<Part>) fails { Broken } {
     for i in 0..items.len() {
         let here = below_key(at, "${i}")
@@ -237,7 +227,6 @@ priv fn listed(s: Source_, at: Vec<str>, items: Vec<toml.Value>, files: bool, mu
     }
 }
 
-/// The rows under `key`, whether it is one table or a list of them.
 priv fn rows(s: Source_, n: Node, key: str, files: bool, mut out: Vec<Part>) fails { Broken } {
     if find(n, key) is .Some(v) {
         if v is .Array { items } {
@@ -370,7 +359,6 @@ priv fn count(s: Source_, n: Node, key: str, missing: u64) -> u64 fails { Broken
     fail broken(s, at, "`${label(at)}` must be a whole number, 0 or more.")
 }
 
-/// Milliseconds, from `1500` or from `"1500ms"`, `"30s"` or `"2m"`.
 priv fn timeout(s: Source_, t: Node, missing: u64) -> u64 fails { Broken } {
     let .Some(v) = find(t, "timeout") else { return missing }
     if v is .Str { v: text } {

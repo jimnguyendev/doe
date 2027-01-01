@@ -48,13 +48,12 @@ void sys_thread_begin(void) {
 enum { REST_MS = 40 };
 static const uint32_t CHANGES = IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_MODIFY | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR;
 
-// A root that is not there yet is waited for: `next` has to appear in the folder with watch `number`.
 typedef struct { char *path, *next; int number; } root;
 
 typedef struct {
   int in, fd, stop[2];
   root *roots;
-  char **names; // the folder behind each watch number
+  char **names;
   int root_n, name_n;
   atomic_int ending;
   pthread_t thread;
@@ -80,8 +79,6 @@ static int named(watcher *w, int number, const char *path) {
   return (w->names[number] = strdup(path)) ? 0 : -1;
 }
 
-// Watches a folder and all that are in it. -1 when the system has no room for more; a folder that is
-// gone or closed to this user is no reason to give up on the others.
 static int add_tree(watcher *w, const char *path, uint32_t more) {
   if (atomic_load(&w->ending)) return 0;
   int number = inotify_add_watch(w->in, path, CHANGES | more);
@@ -121,7 +118,6 @@ static void forget_names(watcher *w) {
   w->names = NULL; w->name_n = 0;
 }
 
-// Begins anew from the roots, for when folders moved or the system lost count.
 static int begin(watcher *w) {
   if (w->in >= 0) close(w->in);
   forget_names(w);
@@ -170,7 +166,7 @@ static void *watching(void *u) {
     if (poll(p, 2, w->in < 0 ? 1000 : -1) < 0 && errno != EINTR) break;
     if (take_events(w)) {
       sys_poke(w->fd);
-      poll(p, 1, REST_MS); // what comes in the meantime is told in one byte
+      poll(p, 1, REST_MS);
     }
   }
   return NULL;

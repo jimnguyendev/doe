@@ -1,4 +1,3 @@
-/// What every importer shares, and the choice between them.
 namespace doe.core
 
 pub struct Imported {
@@ -11,7 +10,6 @@ pub struct Imported {
     pub order: Vec<str> = []
     /// What did not carry over, each as a sentence the user can act on.
     pub skipped: Vec<str> = []
-    /// Read from OpenAPI, whose values are samples and nobody's credentials.
     from_description: bool = false
 }
 
@@ -116,11 +114,9 @@ fn swap_calls(text: str, table: Vec<(str, str)>) -> str {
     out
 }
 
-/// The id of a new request or folder below `parent`, unlike any in `taken`.
 fn unique_id(parent: str, name: str, mut taken: Set<str>) -> str {
     let plain = name.replace("/", " ").replace("\\", " ").replace(".", " ")
     let short = if plain.len() > 60 { plain[0..plain.floor_char_boundary(60)].clone() } else { plain }
-    // A name that is reserved for a file, such as `folder`, gets a number.
     let base = clean_id(short.clone()) ?? if short.trim().is_empty() { "request" } else { clean_id("$short-1") ?? "request" }
     let stem = if parent.is_empty() { base } else { "$parent/$base" }
     let id = stem.clone()
@@ -138,7 +134,6 @@ struct Intake {
     taken: Set<str> = Set.new<str>()
 }
 
-/// Says which fields of `node` are neither read nor empty.
 fn Intake.leave(mut p: Intake, label: str, node: std.json.Value, known: str) {
     let read = known.split(" ")
     for key in keys_of(node) {
@@ -152,7 +147,6 @@ fn Intake.skip(mut p: Intake, label: str, what: str) {
     p.out.skipped.push("$label: $what")
 }
 
-/// `of` gives a setting by the name Postman has for it.
 fn Intake.auth(mut p: Intake, label: str, kind: str, of: str -> str) -> Auth {
     match kind {
         "" => .Inherit,
@@ -175,7 +169,6 @@ fn Intake.auth(mut p: Intake, label: str, kind: str, of: str -> str) -> Auth {
         },
         "oauth2" => p.oauth(label, of),
         _ => {
-            // Not `Inherit`: that would send the folder's credential in its place.
             p.skip(label, "unsupported auth $kind")
             .None
         }

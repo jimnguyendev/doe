@@ -1,4 +1,3 @@
-/// The canonical TOML of requests, folders, environments and `doe.toml`.
 namespace doe.core
 
 pub fn format_request(r: Request) -> str {
@@ -53,8 +52,6 @@ priv fn quoted(text: str) -> str {
     out.to_str() ?? ""
 }
 
-/// A multi-line string that reads back byte for byte: literal when TOML lets the text stand as it
-/// is, escaped otherwise.
 priv fn long_text(text: str) -> str {
     if text == "" { return "\"\"" }
     if stands_literally(text) { return "'''\n${text}'''" }
@@ -119,15 +116,12 @@ priv fn write_pairs(mut out: str, key: str, pairs: Vec<Pair>) {
     write_rows(mut out, [key.clone(), "", "${key}_off", ""], rows)
 }
 
-/// The table a row belongs in: text on, file on, text off, file off.
 priv fn kind_of(row: Part) -> u64 {
     let off: u64 = if row.on { 0 } else { 2 }
     let file: u64 = if row.file { 1 } else { 0 }
     off + file
 }
 
-/// Whether tables of `name = value` can hold the rows in this order: the tables follow each other,
-/// and one name's rows are neighbours, since TOML has one key per table.
 priv fn fits_tables(rows: Vec<Part>) -> bool {
     let seen: std.Set<str> = std.Set.new()
     for i in 0..rows.len() {
@@ -139,7 +133,6 @@ priv fn fits_tables(rows: Vec<Part>) -> bool {
     true
 }
 
-/// `tables` names the table of each `kind_of`. Rows that do not fit are a `[[tables[0]]]` list.
 priv fn write_rows(mut out: str, tables: [str; 4], rows: Vec<Part>) {
     if !fits_tables(rows) {
         for row in rows {

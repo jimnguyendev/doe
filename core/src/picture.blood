@@ -1,12 +1,8 @@
-/// The picture behind the window, and a whole theme made from one. Whatever the picture is, text on
-/// it stays readable: what is too bright for a dark theme, or too dark for a light one, is bent
-/// towards the colour of the window, and the rest is left as it was.
 namespace doe.core
 
 /// Pixels as they go to the screen: RGBA, 8 bits each.
 pub struct Picture { pub w: u32 = 0, pub h: u32 = 0, pub pixels: Vec<u8> = [] }
 
-/// Wider than any window this is stretched over needs.
 priv const MOST_ACROSS: u32 = 2560
 priv const MOST_PIXELS: u64 = 60_000_000
 
@@ -28,7 +24,6 @@ pub fn picture_name(path: str) -> str {
     if dot > slash { path[slash..dot].clone() } else { "Picture" }
 }
 
-/// The name a picture gets beside the themes.
 pub fn picture_file(path: str) -> str fails { Problem } {
     let dot = path.rfind(".") ?? path.len()
     let slash = if path.contains("/") { (path.rfind("/") ?? 0) + 1 } else { 0 }
@@ -44,15 +39,12 @@ pub fn keep_picture(themes: str, path: str) -> (str, Picture) needs { std.sys.Fs
     (file, p)
 }
 
-/// Mixes the picture with the window's colour and bends what would make text hard to read.
 pub fn Picture.fit(mut p: Picture, t: Theme) {
-    // Linear light for every byte, and back again.
     let lin: Vec<f32> = []
     for i in 0..256u32 { lin.push(channel(i).to_f32()) }
     let back: Vec<u8> = []
     for i in 0..4097u64 { back.push(from_light(i.to_f64() / 4096.0)) }
     let faint = luminance(t.faint())
-    // The most light a dark theme's ground may have, or the most darkness a light one's.
     let most = if t.dark { (faint + 0.05) / 4.6 - 0.05 } else { 1.0 - (4.6 * (faint + 0.05) - 0.05) }
     let limit = std.f64.max(most, 0.002).to_f32()
     let knee = limit * 0.45
@@ -105,14 +97,12 @@ priv fn from_light(v: f64) -> u8 {
     std.f64.round(c * 255.0).to_u8()
 }
 
-/// A theme in the colours of a picture: dark for a dark one, light for a light one.
 pub fn theme_from(p: Picture, name: str, file: str) -> Theme fails { Problem } {
     let n = p.pixels.len() / 4
     if n == 0 { fail problem("The picture is empty.") }
     let step = std.num.max<u64>(1, n / 20_000)
     let light = 0.0f64
     let seen = 0.0f64
-    // Twenty-four hues, each with how much there is of it.
     let hues: Vec<f64> = []
     for _ in 0..24u64 { hues.push(0.0) }
     let ground: (f64, f64) = (0.0, 0.0)
@@ -155,7 +145,6 @@ pub fn theme_from(p: Picture, name: str, file: str) -> Theme fails { Problem } {
     t
 }
 
-/// The hue with the most in it, at least 45 degrees away from `not`.
 priv fn top_hue(hues: Vec<f64>, not: f64) -> f64 {
     let best = if not > 360.0 { 210.0 } else { (not + 150.0) % 360.0 }
     let most = 0.0
@@ -168,7 +157,6 @@ priv fn top_hue(hues: Vec<f64>, not: f64) -> f64 {
     best
 }
 
-/// A hue as strong as it can be while it still reads as text on every ground of the theme.
 priv fn Theme.readable(t: Theme, hue: f64, s: f64) -> u32 {
     let l = if t.dark { 0.58 } else { 0.48 }
     let c = from_hsl(hue, s, l)

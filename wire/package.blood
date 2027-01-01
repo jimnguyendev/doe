@@ -1,4 +1,3 @@
-/// The C shim over the system's libcurl and its news of changed files, and the one function that sends a request.
 Package {
     name: "doe.wire"
     src: "."

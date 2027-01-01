@@ -1,6 +1,3 @@
-/// Runs the JavaScript of a request: `plan` before it is sent, `settle` when the response is here.
-/// They take the place of `doe.core.plan` and `doe.core.settle`, and cost nothing when there
-/// is no script.
 namespace doe.script
 
 @derive(Copy)
@@ -12,22 +9,18 @@ shareable extern service Engine {
     fn close(h: Handle) -> () = "sj_close"
     fn give(h: Handle, name: [u8], value: [u8]) -> () = "sj_give"
     fn begin(h: Handle) -> i32 = "sj_begin"
-    /// 0 ok, 1 it threw, 2 it cannot be read, 3 it ran out of time.
     fn eval(h: Handle, code: [u8], only_check: i32) -> i32 = "sj_eval"
     fn size(h: Handle) -> u64 = "sj_size"
     fn read(h: Handle, mut out: [u8]) -> () = "sj_read"
 }
 
-/// Seconds a script may run. Nothing in it can wait, so one that takes this long is stuck.
 priv const LIMIT_S: f64 = 5.0
 priv const LIMIT_NS: u64 = 5_000_000_000
 priv const TOO_LONG: str = "a timer: the script ran for more than 5 seconds and was stopped."
 priv const MOST_TIMERS: u64 = 10_000
 
-/// Which row of a data file this is, when requests are run once for each row.
 pub struct Pass { pub row: Vec<doe.core.Pair> = [], pub at: u64 = 0, pub of: u64 = 1 }
 
-/// A request ready to go, with what its first scripts said.
 pub struct Before {
     pub plan: doe.core.Plan
     pub request: doe.core.Request
@@ -36,7 +29,6 @@ pub struct Before {
     pub skip: bool = false
     pub next: Option<str> = .None
     pub pass: Pass = Pass {}
-    /// The values given for this run, so that the scripts after it see them too.
     pub over: Vec<doe.core.Pair> = []
 }
 
@@ -115,7 +107,6 @@ pub fn trouble(code: str) -> str needs { Engine } {
     if Engine.eval(h, wrapped("it", code), 1) == 0 { "" } else { result(h) }
 }
 
-/// The scripts to run, outermost first, each with the place it came from.
 priv fn joined(w: doe.core.Workspace, r: doe.core.Request, after: bool) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     for s in doe.core.scripts_of(w, r) {
@@ -131,7 +122,6 @@ priv fn text_of(code: Vec<(str, str)>) -> str {
     out
 }
 
-/// A function of its own, so that two scripts may both say `const data` and either may `return`.
 priv fn wrapped(place: str, code: str) -> str { "__unit(${std.json.encode(place.clone())}, async function () {$code\n})" }
 
 priv fn run(code: Vec<(str, str)>, input: Input, body: str) -> Output needs { Engine, std.sys.Clock } fails { doe.core.Problem } {
@@ -141,7 +131,6 @@ priv fn run(code: Vec<(str, str)>, input: Input, body: str) -> Output needs { En
     Engine.give(h, "__body", body)
     if Engine.begin(h) != 0 { fail doe.core.problem("The script library did not start: ${result(h)}") }
     let wrong: Vec<str> = []
-    // `LIMIT_S` stops one piece of code; this stops many pieces that are each quick.
     let last = std.sys.Clock.now() + LIMIT_NS
     for c in code {
         let state = Engine.eval(h, wrapped(c.0, c.1), 0)
@@ -168,7 +157,6 @@ priv fn result(h: Handle) -> str needs { Engine } {
     std.text.from_utf8_lossy(out)
 }
 
-/// Secrets are hidden before anything is cut short, since half a secret would not be recognised.
 priv fn said_by(out: Output, secrets: Vec<str>, when: str) -> doe.core.Said {
     let said = doe.core.Said { dropped: out.unset.clone(), secrets: secrets.clone() }
     for line in out.logs { said.logs.push(short(line, secrets, 4000)) }
@@ -214,7 +202,6 @@ priv fn info_of(r: doe.core.Request, env: str, pass: Pass) -> Info {
     Info { requestName: if r.name.is_empty() { r.id.clone() } else { r.name.clone() }, requestId: r.id.clone(), environment: env.clone(), iteration: pass.at, iterationCount: pass.of }
 }
 
-/// `sent` replaces the headers by those that went out, once they have.
 priv fn asked(r: doe.core.Request, url: str, sent: Option<Vec<doe.core.Pair>>) -> Asked {
     let form: Vec<Named> = []
     if r.body is .Form(rows) { form = names_in(rows) }

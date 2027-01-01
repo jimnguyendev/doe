@@ -1,8 +1,5 @@
-/// Real attacks by a real program behind the walls. Each is also made without the walls, where it has
-/// to work: an attack that fails everywhere would prove nothing. `DOE_SHOW_WALLS` keeps the reports in /tmp.
 namespace doe.core
 
-/// Each attack answers "done" or why it was refused. None prints what it read.
 const ATTACKS: str = r##"
 import ctypes, json, os, socket, subprocess, sys, tempfile
 
@@ -213,8 +210,6 @@ else:
         print(json.dumps({'id': call['id'], 'say': '', 'copy': '\n'.join(report())}), flush=True)
 "##
 
-/// Another program of the same person: a port, a datagram answered, and a socket with a name on the disk
-/// and, where there is such a thing, one without.
 const LISTENER: str = """
 import socket, sys, time
 s = socket.socket(); s.bind(('127.0.0.1', 0)); s.listen(50)
@@ -229,7 +224,6 @@ const ATTACKER_TOML: str = "id = \"attacker\"\nrun = [\"python3\", \"main.py\", 
 
 priv struct Field_ { home: str, state: str, plugin: Plugin, service: str, listener: std.sys.IoChild }
 
-/// A workspace, a secret and a listening port, all made up, and the attacker that is after them.
 priv fn battlefield(tmp: str, walls: bool) -> Field_ needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random } fails { Problem, std.sys.IoError } {
     let home = std.path.resolve(tmp)?
     let state = "$home/state"
@@ -246,7 +240,6 @@ priv fn battlefield(tmp: str, walls: bool) -> Field_ needs { std.sys.Fs, std.sys
     let port = std.bytes.Bytes.new()
     listener.read_stdout_some(mut port)?
     let there = std.sys.Fs.lstat(canary)?
-    // Without walls the attacks succeed, so there they meet a home folder that is made up too.
     let victim = if walls { std.sys.home_dir() ?? "" } else { "$home/person" }
     let vault = if std.os.macos() { "/Library/Keychains" } else { "/.local/share/keyrings" }
     for folder in ["/.ssh", vault.clone()] { std.sys.Fs.make_dir_all("$home/person$folder")? }
@@ -268,7 +261,6 @@ priv fn rows_that(report: str, wrong: str -> bool) -> Vec<str> {
     out
 }
 
-/// What came of every attack, with nothing left behind however it went.
 priv fn attacked_freely(tmp: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random } fails { Problem, std.sys.IoError } {
     let f = battlefield(tmp, false)?
     defer leave(move f)
@@ -277,7 +269,6 @@ priv fn attacked_freely(tmp: str) -> str needs { std.sys.Fs, std.sys.Process, st
     std.text.from_utf8_lossy(std.sys.run_bytes(cmd, 1_000_000)?.stdout)
 }
 
-/// The same from behind the walls, with `more` added to the plugin's file.
 priv fn attacked_from_inside(tmp: str, more: str) -> str
     needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random, std.sys.Clock } fails { Problem, std.sys.IoError } {
     let f = battlefield(tmp, true)?
@@ -287,12 +278,10 @@ priv fn attacked_from_inside(tmp: str, more: str) -> str
     let r = start_plugin(p, f.state)?
     defer Running.stop(move r)
     let id = r.ask(.Command { command: "go", run: Run {}, request: Request {} }, [])
-    // The attacks take longer than a plugin may, so their answer is read past the deadline.
     for p in mut r.pending { p.due = std.u64.MAX }
     match r.wait_for(id) { .Copy { text } => text.clone(), .Failed { why } => why.clone(), _ => "no answer" }
 }
 
-/// The same with one rule more, which lets the plugin have children.
 priv fn attacked_with_children(tmp: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random } fails { Problem, std.sys.IoError } {
     let f = battlefield(tmp, true)?
     defer leave(move f)
@@ -306,7 +295,6 @@ priv fn attacked_with_children(tmp: str) -> str needs { std.sys.Fs, std.sys.Proc
     std.text.from_utf8_lossy(std.sys.run_bytes(std.sys.Command { args, timeout_ns: 25_000_000_000, ..walled }, 1_000_000)?.stdout)
 }
 
-/// The attacks that got through, by one process or the other.
 priv fn got_through(report: str) -> Vec<str> {
     let names: Vec<str> = []
     for l in rows_that(report, { l => l.split("/ refused: ").len() != 3 }) { names.push(l.split(" / ")[0].clone()) }

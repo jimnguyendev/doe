@@ -1,6 +1,3 @@
-// A real HTTP server to try Doe against: node tools/testserver.mjs [port] [https port]
-// Prints one line of JSON with both ports when it listens. Port 0 takes a free one.
-// With --with-parent it ends when its standard input does, so a test that dies leaves nothing behind.
 import { execFileSync } from 'node:child_process'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -19,7 +16,7 @@ const count = { connections: 0, requests: 0, tokens: 0, proxied: 0, paths: {} }
 const users = new Map([[1, { id: 1, name: 'Ada', email: 'ada@example.com' }], [2, { id: 2, name: 'Linus', email: 'linus@example.com' }]])
 let nextUser = 3
 const nonces = new Set()
-const tokens = new Map() // token -> when it ends
+const tokens = new Map()
 
 const md5 = text => createHash('md5').update(text).digest('hex')
 const sha256 = data => createHash('sha256').update(data).digest('hex')
@@ -54,7 +51,6 @@ function digest(req, url, res) {
   json(res, 401, { error: 'digest wanted' }, { 'www-authenticate': `Digest realm="Doe", qop="auth", nonce="${nonce}"` })
 }
 
-// Only the shape: a real type 2 message, and the user name read back from type 3. The password is not checked.
 function ntlm(req, res) {
   const message = Buffer.from((req.headers.authorization ?? '').replace('NTLM ', ''), 'base64')
   if (message.length < 12) return json(res, 401, {}, { 'www-authenticate': 'NTLM', connection: 'keep-alive' })
@@ -69,7 +65,6 @@ function ntlm(req, res) {
   json(res, 200, { user: message.readUInt32LE(60) & 1 ? raw.toString('utf16le') : raw.toString('latin1') })
 }
 
-// Signs the request again from what arrived, as AWS does, with the made-up pair AKMADEUP / made-up-secret.
 function sigv4(req, url, data, res) {
   const given = fields(req.headers.authorization ?? '')
   const [key, day, area, service] = (given.Credential ?? '').split('/')
@@ -86,7 +81,6 @@ function sigv4(req, url, data, res) {
   json(res, good ? 200 : 403, { good, scope, signed: names, session: req.headers['x-amz-security-token'] ?? '' })
 }
 
-// ?body_only=1 is a server that refuses a client in the Authorization header. Secrets are made up.
 function token(req, url, data, res) {
   count.tokens++
   const form = new URLSearchParams(data.toString())
@@ -229,7 +223,6 @@ execFileSync('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes
 const safe = (req, res) => answer(req, res).catch(error => { if (!res.headersSent) json(res, 500, { error: String(error) }); else res.destroy() })
 const plain = http.createServer({ maxHeaderSize: 1 << 20 }, safe)
 plain.on('connection', () => count.connections++)
-// As a proxy: GET http://host/ is answered above and counted, CONNECT is a tunnel.
 plain.on('connect', (req, socket, head) => {
   count.proxied++
   const [host, port] = req.url.split(':')
@@ -241,7 +234,6 @@ const secure = http2.createSecureServer({ key: readFileSync(keyFile), cert: read
 secure.on('secureConnection', () => count.connections++)
 secure.on('sessionError', () => {})
 
-// This machine only: it is also an open proxy.
 plain.listen(wanted, '127.0.0.1', () => secure.listen(wantedTls, '127.0.0.1', () => {
   console.log(JSON.stringify({ http: plain.address().port, https: secure.address().port, cert: certFile, key: keyFile }))
 }))

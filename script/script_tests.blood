@@ -97,14 +97,11 @@ test "scripts that go wrong say where, and nothing outlives them" {
         let input = ask(false, [], "")
         assert bad(run([("it", "const a = 1\nnope()")], input, "")?).contains(if std.os.macos() { "Can't find variable: nope (line 2)" } else { "nope is not defined (line 2)" })
         assert bad(run([("it", "const a = 1\nconst b = ;")], input, "")?).contains("(line 2)")
-        // A line of the library is not a line of the script.
         assert !bad(run([("it", "pm.response.json()")], ask(true, [], "<"), "<")?).contains("(line")
         assert bad(run([("it", "function f() { return f() + 1 }\nf()")], input, "")?).contains("RangeError")
         assert bad(run([("it", "while (true) {}")], input, "")?).contains("more than 5 seconds")
-        // Each script is its own function, run in order, sharing what they set.
         let two = run([("folder", "const d = 1; pm.variables.set('a', d); return"), ("it", "const d = 2; console.log(pm.variables.get('a'), d)")], input, "")?
         assert bad(two) == "" && two.logs[0] == "1 2"
-        // No file, process or network from inside.
         let out = run([("it", "console.log(typeof fetch, typeof process, typeof XMLHttpRequest, typeof importScripts, typeof load, typeof readFile, typeof std, typeof os, typeof print)")], input, "")?
         assert out.logs[0] == "undefined undefined undefined undefined undefined undefined undefined undefined undefined"
         assert run([("it", "await import('os').catch(() => console.log('refused'))")], input, "")?.logs == ["refused"]

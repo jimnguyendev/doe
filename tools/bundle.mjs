@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Builds build/Doe.app with the command line tool inside it.
-//   node tools/bundle.mjs [--debug]
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

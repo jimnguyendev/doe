@@ -1,5 +1,3 @@
-// Checks the window's translations: every sentence the window says is in each file of art/words,
-// the {} match, and no line is left from a sentence that is gone. Run: node tools/words.mjs
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -7,7 +5,6 @@ const ROOT = new URL('..', import.meta.url).pathname;
 const blood = (dir) => readdirSync(join(ROOT, dir), { recursive: true })
   .filter((f) => /\.(blood|c)$/.test(f) && !f.endsWith('_tests.blood') && !f.startsWith('gallery')).map((f) => join(ROOT, dir, f));
 
-/** String literals of a source, `${…}` and `$name` turned into {}; `said` marks those right after `say(`. */
 function literals(src) {
   const out = [];
   let i = 0;
@@ -51,13 +48,10 @@ for (const file of ['app/src', 'core/src', 'script', 'wire', 'art'].flatMap(bloo
   }
 }
 
-// "$words. $sign brings it back." is said as "The tests are hidden. {} brings it back.", so a sentence
-// also counts when a longer text of the code has its shape.
 const shapes = [...all.keys()].filter((t) => t.includes('{}') && t.replaceAll('{}', '').length >= 8)
   .map((t) => new RegExp(`^${t.split('{}').map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^]*')}$`));
 const isSaid = (t) => all.has(t) || shapes.some((s) => s.test(t)) || (/^(Tab|ran)\b/.test(t) && [...all.keys()].some((k) => k.startsWith(t.split('{}')[0].trim())));
 
-// Words kept in a table and said from there: the names of colours, snippets and actions.
 for (const [file, from] of [['core/src/theme.blood', 'const COLORS'], ['app/src/features/request/controller.blood', 'const SNIPPETS:'], ['app/src/features/request/controller.blood', 'const SNIPPETS_BEFORE']]) {
   const src = readFileSync(join(ROOT, file), 'utf8'), at = src.indexOf(from), table = src.slice(at, src.indexOf('\n]', at));
   const which = from.includes('COLORS') ? 2 : 1;
@@ -65,7 +59,6 @@ for (const [file, from] of [['core/src/theme.blood', 'const COLORS'], ['app/src/
 }
 
 let bad = 0;
-// Its parts are sentences of their own: "Imported {} requests{}" is there as two whole shapes.
 const built = (t, words) => t === 'language' || (t.endsWith('{}') && words.has(t.slice(0, -2)));
 const holes = (t) => t.split('{}').length;
 for (const file of readdirSync(join(ROOT, 'art/words')).filter((f) => f.endsWith('.toml'))) {

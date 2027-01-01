@@ -1,6 +1,3 @@
-/// The order people chose for what is in a folder: `order = ["login", "create"]` in its
-/// `folder.toml`. A name stands for the request and the folder called so. What the list leaves out
-/// follows by name, so a file that a person, an agent or a merge adds needs no entry.
 namespace doe.core
 
 /// Where an item goes. The folder "" is the workspace itself.
@@ -23,7 +20,6 @@ pub fn place(root: str, id: str, slot: Slot) -> str needs { std.sys.Fs } fails {
     if beside == id { return id.clone() }
     if beside != "" { existing(root, beside)? }
     if folder != "" && !existing(root, folder)?.1 { fail problem("`$folder` is a request, not a folder.") }
-    // Read before anything moves, so that a file nobody can read stops it here.
     let _ = folder_at(root, folder)?
     let name = leaf_of(id)
     let to = id_in(folder, name)
@@ -46,7 +42,6 @@ fn leaf_of(id: str) -> str { match std.bytes.rfind_byte(id, '/') { .Some(at) => 
 
 fn id_in(folder: str, name: str) -> str { if folder == "" { name.clone() } else { "$folder/$name" } }
 
-/// The folder as its file says, or a new one when it has none.
 fn folder_at(root: str, id: str) -> Folder needs { std.sys.Fs } fails { Problem } {
     let w = Workspace {}
     if id != "" || present(std.path.join(root, "folder.toml"))? { let _ = read_folder(root, id, mut w) }
@@ -54,7 +49,6 @@ fn folder_at(root: str, id: str) -> Folder needs { std.sys.Fs } fails { Problem 
     if w.folders.is_empty() { Folder { id: id.clone() } } else { w.folders[0].clone() }
 }
 
-/// The names of what is in the folder, in display order, each once.
 fn names_in_folder(root: str, f: Folder) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
     let w = Workspace {}
     let out: Vec<str> = []
@@ -63,15 +57,12 @@ fn names_in_folder(root: str, f: Folder) -> Vec<str> needs { std.sys.Fs } fails 
     out
 }
 
-/// Keeps the lists right after `from` became `to`, or went away when `to` is "". A list that cannot
-/// be read is left as it is: `broken` already names that file.
 fn reorder(root: str, from: str, to: str) needs { std.sys.Fs } fails { Problem } {
     let dir = parent_of(from)
     let f = match try folder_at(root, dir) { .Ok(f) => f, .Err(_) => return }
     let at = place_in_list(f.order, leaf_of(from))
     if at == f.order.len() { return }
     let order: Vec<str> = []
-    // A folder and a request may share the name, and only one of them went.
     let stays = names_in_folder(root, f)?.contains(leaf_of(from))
     for i in 0..f.order.len() {
         if i != at || stays { order.push(f.order[i].clone()) }

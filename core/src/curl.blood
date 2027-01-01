@@ -1,4 +1,3 @@
-/// curl commands, in both directions.
 namespace doe.core
 
 pub fn looks_like_curl(text: str) -> bool {
@@ -9,7 +8,6 @@ pub fn looks_like_curl(text: str) -> bool {
     false
 }
 
-// Past blank lines, comment lines and a copied shell prompt.
 fn command_start(text: str) -> str {
     let t = text.trim()
     while t.starts_with("#") {
@@ -22,7 +20,6 @@ fn command_start(text: str) -> str {
 
 struct Words {
     words: Vec<str> = []
-    /// More commands followed the first.
     more: bool = false
 }
 
@@ -98,7 +95,6 @@ fn starts_command(s: [u8], from: u64) -> bool {
     word_end(s, at, "curl ") is .Some(_)
 }
 
-// Past the newline when only blanks stand between a backslash and the end of its line, else `from`.
 fn continuation_end(s: [u8], from: u64) -> u64 {
     let at = from
     while at < s.len() && (s[at] == ' ' || s[at] == '\t' || s[at] == '\r') { at += 1 }
@@ -164,7 +160,6 @@ fn ansi_quoted(s: [u8], from: u64, mut word: std.bytes.Bytes) -> u64 fails { Pro
     fail problem("A quote is opened and never closed in this command.")
 }
 
-// Reads up to `most` digits and appends the byte or the character they name.
 fn push_code(s: [u8], from: u64, base: u32, most: u64, raw: bool, mut word: std.bytes.Bytes) -> u64 {
     let at = from
     let value: u32 = 0
@@ -273,7 +268,6 @@ struct Command {
     method: str = ""
     headers: Vec<Pair> = []
     data: Vec<str> = []
-    /// A `-d @file`.
     data_file: str = ""
     parts: Vec<Part> = []
     query: Vec<str> = []
@@ -307,7 +301,6 @@ fn takes_value(flag: str) -> bool {
     }
 }
 
-// Flags that change only what curl prints or how it talks, not the request.
 fn is_silent(flag: str) -> bool {
     match flag {
         "-s" | "-S" | "-v" | "-i" | "-f" | "-g" | "-N" | "-n" | "-#" | "-q" | "-4" | "-6" => true,
@@ -381,7 +374,6 @@ fn is_plain_flag(flag: str) -> bool {
     }
 }
 
-// An unknown flag's value, as far as it can be told apart from the URL.
 fn looks_like_value(word: str) -> bool {
     !word.starts_with("-") && !word.contains(".") && !word.contains("/") && !word.contains("localhost") && !word.contains("{{")
 }
@@ -533,7 +525,6 @@ fn add_part(mut cmd: Command, value: str, literal: bool) {
     }
 }
 
-/// One request from a curl command as a shell or a browser writes it.
 pub fn from_curl(text: str) -> Imported fails { Problem } {
     let start = command_start(text)
     if !looks_like_curl(start) { fail problem("This does not start with curl. Paste the whole command.") }
@@ -653,7 +644,6 @@ fn form_decode(text: str) -> str {
     out
 }
 
-// Percent-encodes, leaving `{{name}}` for the variables to fill.
 fn form_encode(text: str) -> str {
     let out = ""
     std.url.encode_form(mut out, text)
@@ -688,7 +678,6 @@ fn set_data(mut r: Request, mut cmd: Command, joined: str) {
     } else if !mime.is_empty() && !lower.starts_with("application/x-www-form-urlencoded") {
         r.body = .Text { text: text, mime: mime }
     } else if is_form(text) {
-        // Only the bare default is left out; a charset typed or copied stays.
         if std.text.eq_ignore_ascii_case(mime, "application/x-www-form-urlencoded") { drop_header(mut r.headers, "Content-Type") }
         let rows: Vec<Pair> = []
         add_query(mut rows, text)
@@ -707,7 +696,6 @@ fn is_form(text: str) -> bool {
     true
 }
 
-// Only a body that is exactly a query with its variables; anything more stays JSON.
 fn graphql_body(url: str, text: str) -> Option<Body> {
     if !url.contains("graphql") { return .None }
     let doc = try { std.json.Value.parse(text)? } catch { _ => return .None }
@@ -723,7 +711,6 @@ fn graphql_body(url: str, text: str) -> Option<Body> {
     .Some(.GraphQL { query: query_text, variables: variables })
 }
 
-// The body a browser copies for a multipart form: parts between lines of the boundary.
 fn multipart_rows(text: str, mime: str, mut skipped: Vec<str>) -> Vec<Part> {
     let rows: Vec<Part> = []
     let at = mime.find("boundary=") catch { NotFound {} => return rows }
@@ -790,7 +777,6 @@ fn set_auth(mut r: Request, mut cmd: Command) {
     }
 }
 
-// `Bearer x` and a readable `Basic x`; any other scheme stays a header.
 fn auth_from_header(header: str) -> Option<Auth> {
     let space = header.find(" ") catch { NotFound {} => return .None }
     let scheme = header[0..space]
@@ -842,7 +828,6 @@ fn Writer.shown(w: Writer, text: str) -> str {
     if w.hide { mask(text, w.secrets) } else { text.clone() }
 }
 
-// A credential is hidden whole, however short.
 fn Writer.credential(w: Writer, text: str) -> str {
     if w.hide && !text.is_empty() { "••••" } else { text.clone() }
 }
@@ -865,7 +850,6 @@ fn Writer.flag(mut w: Writer, flag: str) {
     w.args.push(flag.clone())
 }
 
-/// A command that does what `r` does, one argument to a line.
 pub fn to_curl(r: Ready, mask_secrets: bool) -> str {
     let w = Writer { secrets: copy_strs(r.secrets), hide: mask_secrets }
     let url = r.url.clone()

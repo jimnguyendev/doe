@@ -1,5 +1,3 @@
-/// One way to run a request, the same for the window, the command line and agents:
-/// `plan`, then send `ready`, then `settle`.
 namespace doe.core
 
 /// `request` has its checks and captures filled in, so it may hold secrets: show `Run.checks` instead.
@@ -17,8 +15,6 @@ pub fn plan_to_show(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, st
     plan_with(w, r, env, overrides, state, true) { e => secrets_for(w.root, e)? }?
 }
 
-/// `ask` gets the environment with only the secrets this request reaches, so others are neither
-/// read nor asked about.
 fn plan_with(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str, showing: bool, ask: Env -> Vec<Pair> fails E) -> Plan
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } fails { Problem, E } {
     let chosen = if env.is_empty() { w.default_env.clone() } else { env.clone() }
@@ -49,7 +45,6 @@ fn no_such_env(w: Workspace, env: str) -> str {
     "There is no environment named $env. $have, or add env/$env.toml."
 }
 
-/// What the scripts around a request had to say.
 pub struct Said {
     pub tests: Vec<Check> = []
     pub logs: Vec<str> = []

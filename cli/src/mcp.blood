@@ -1,7 +1,5 @@
-/// The same commands as tools over stdio. Runs made here are marked as an agent's.
 namespace doe.cli
 
-/// Every tool's arguments; each tool's schema names the ones it reads.
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
 struct ToolInput {
@@ -69,7 +67,6 @@ priv fn catalog() -> mcp.Catalog fails { mcp.Error } {
     ] })?
 }
 
-/// The command a tool stands for, with its words and flags.
 priv fn command_for(tool_name: str, given: ToolInput) -> (str, Args, str) fails { doe.core.Problem } {
     let a = Args {}
     if !given.workspace.is_empty() { flag(mut a, "workspace", given.workspace) }
@@ -175,7 +172,6 @@ priv fn answer(event: mcp.Tool.Call, client: str) -> mcp.Tool.Result
     let text = std.text.from_utf8_lossy(r.out.view_of())
     text.push(std.text.from_utf8_lossy(r.notes.view_of()))
     if text.is_empty() { text = "ok" }
-    // A failed check is an answer, not a broken call.
     if r.code == CODE_SETUP || r.code == CODE_SILENT { mcp.Tool.Result.error(text) } else { mcp.Tool.Result.text(text) }
 }
 
@@ -183,7 +179,6 @@ pub fn serve() -> u8 needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sy
     try {
         let session = mcp.Session.new(mcp.Session.Config.new("doe", VERSION.clone()), catalog()?)?
         let runner = mcp.stdio.Runner.new()
-        // The client says its name once, when it connects.
         let client_name = ""
         while runner.next(mut session)? is .Some(event) {
             match move event {

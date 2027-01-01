@@ -1,4 +1,3 @@
-/// Words and flags. A command names the flags it takes, so a flag that would do nothing is refused.
 namespace doe.cli
 
 pub struct Args {
@@ -93,7 +92,6 @@ pub fn Args.all(a: Args, name: str) -> Vec<str> {
 
 pub fn Args.word(a: Args, i: u64) -> str { if i < a.words.len() { a.words[i].clone() } else { "" } }
 
-/// `name=value`, split at the first `sep`.
 pub fn split_pair(text: str, sep: str, what: str) -> (str, str) fails { doe.core.Problem } {
     match try std.text.split_once(text, sep) {
         .Ok(halves) => {

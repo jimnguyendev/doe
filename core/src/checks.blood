@@ -1,10 +1,7 @@
-/// Checks on a response, one line each: `status == 201`, `json.items[0].id exists`.
 namespace doe.core
 
 pub fn check_all(expect: Vec<str>, run: Run, body: [u8]) -> Vec<Check> { judge_all(expect, run, body, []) }
 
-/// `check_all` with secrets hidden in what was found. That comes before shortening it, since half a
-/// secret would no longer be recognised.
 fn judge_all(expect: Vec<str>, run: Run, body: [u8], secrets: Vec<str>) -> Vec<Check> {
     let out: Vec<Check> = []
     for text in expect {
@@ -39,8 +36,6 @@ pub fn capture_all(capture: Vec<Pair>, run: Run, body: [u8]) -> Vec<Pair> fails 
     out
 }
 
-// ---- reading a rule
-
 enum CheckPlace { Status, Time, Size, Body, Header { name: str }, Json { steps: Vec<JsonStep> } }
 
 enum JsonStep { Key { name: str }, Index { at: u64, from_end: bool } }
@@ -48,7 +43,6 @@ enum JsonStep { Key { name: str }, Index { at: u64, from_end: bool } }
 @derive(std.Eq)
 enum CheckOp { Equal, NotEqual, Less, LessEqual, More, MoreEqual, Contains, Matches, Exists, Missing, Is }
 
-/// What a rule compares with. A bare word is text, a number or `true`, `false`, `null`, whichever the other side is.
 struct CheckWant { text: str = "", is_quoted: bool = false }
 
 struct CheckRule { subject: CheckPlace, op: CheckOp, want: CheckWant }
@@ -59,7 +53,6 @@ fn next_byte(s: RuleText) -> u8 { if s.at < s.text.len() { s.text.byte(s.at) } e
 
 fn skip_spaces(mut s: RuleText) { while next_byte(s) == ' ' || next_byte(s) == '\t' { s.at += 1 } }
 
-/// The bytes up to a space or an operator.
 fn take_word(mut s: RuleText, stops: str) -> str {
     let from = s.at
     while s.at < s.text.len() {
@@ -128,7 +121,6 @@ fn read_subject(mut s: RuleText) -> CheckPlace fails { Problem } {
     }
 }
 
-/// `.name`, `["any name"]`, `[0]`, `[-1]`, as many as follow.
 fn read_steps(mut s: RuleText) -> Vec<JsonStep> fails { Problem } {
     let steps: Vec<JsonStep> = []
     while next_byte(s) == '.' || next_byte(s) == '[' {
@@ -157,7 +149,6 @@ fn read_steps(mut s: RuleText) -> Vec<JsonStep> fails { Problem } {
 
 fn bad_bracket(text: str) -> Problem { problem("The brackets in ${in_quotes(text)} must hold a place such as [0] or [-1], or a name such as [\"x y\"].") }
 
-/// A JSON string standing at the cursor.
 fn read_quoted(mut s: RuleText) -> str fails { Problem } {
     let c = std.json.Cursor.new(s.text[s.at..])
     let text = c.as_str() catch { _ => fail problem("The quotes in ${in_quotes(s.text)} are not closed, or hold a bad escape.") }
@@ -192,15 +183,11 @@ fn read_want(text: str) -> CheckWant fails { Problem } {
     CheckWant { text: inner, is_quoted: true }
 }
 
-/// A regular expression keeps its backslashes, so quotes around it only mark its ends.
 fn read_pattern(text: str) -> CheckWant {
     let is_quoted = text.len() > 1 && text.starts_with("\"") && text.ends_with("\"")
     CheckWant { text: if is_quoted { text[1..text.len() - 1].clone() } else { text.clone() }, is_quoted }
 }
 
-// ---- finding a value
-
-/// A value in the response: one JSON value as the server wrote it, a measure, a header or the body.
 enum Finding {
     Json { raw: [u8] }
     Measure { text: str, unit: str }
@@ -226,7 +213,6 @@ fn milliseconds(us: u64) -> str {
     "${us / 1000}.${digits[1..]}"
 }
 
-/// A header of the last response in `head`, its values joined when it comes more than once.
 fn header_value(head: str, name: str) -> Option<str> {
     let values: Vec<str> = []
     for line in head.lines() {
@@ -267,7 +253,6 @@ fn json_enter(c: std.json.Cursor, step: JsonStep) -> Option<std.json.Cursor> fro
     }
 }
 
-/// `.length` at the end of a path, where no key has that name: entries of an array, characters of a string.
 fn length_of(c: std.json.Cursor, step: JsonStep) -> Option<Finding> from {} fails { std.json.Bad } {
     if !(step is .Key { name } && name == "length") { return .None }
     match c.kind()? {
@@ -326,9 +311,6 @@ fn string_of(raw: [u8]) -> str fails { Problem } {
     std.json.Cursor.new(raw).as_str() catch { _ => fail problem("The response holds text with a bad escape.") }
 }
 
-// ---- judging
-
-/// What was found when the rule does not hold, or nothing when it holds.
 fn found_wrong(rule: CheckRule, run: Run, body: [u8], secrets: Vec<str>) -> Option<str> {
     if run.status == 0 { return .Some(if run.error.is_empty() { "nothing came back" } else { "nothing came back: ${run.error}" }) }
     let found = place_in(rule.subject, run, body) catch { Problem { message } => return .Some(message) }
@@ -423,7 +405,6 @@ fn pattern_of(pattern: str) -> regex.Matcher fails { Problem } {
     }
 }
 
-/// JSON without the white space between its parts.
 fn packed_json(json: [u8]) -> str {
     let out = std.bytes.Bytes.with_capacity(json.len)
     let inside = false
@@ -450,8 +431,6 @@ fn show_found(f: Finding, secrets: Vec<str>) -> str {
     }
 }
 
-/// The start of a value. What is masked reaches past the part shown, by enough for every mask that
-/// fits there and one secret cut off at the end.
 fn clipped_bytes(b: [u8], secrets: Vec<str>) -> str {
     let longest: u64 = 0
     for s in secrets { longest = std.num.max(longest, s.len()) }
@@ -465,9 +444,6 @@ fn clipped(text: str) -> str {
     "${line[..line.floor_char_boundary(SHOWN_BYTES)]}…"
 }
 
-// ---- numbers, compared digit by digit so that none is rounded
-
-/// 0.`digits` × 10^`point`, without zeros at either end. Zero has no digits.
 struct Decimal { negative: bool, digits: str, point: i64 }
 
 fn same_number(a: Option<Decimal>, b: Option<Decimal>) -> bool {
@@ -493,7 +469,6 @@ fn number_found(f: Finding) -> Option<Decimal> {
     }
 }
 
-/// The number a rule names, with its unit taken into account: `2s` is 2000, `1.5kb` is 1500.
 fn number_of(text: str, subject: CheckPlace) -> Option<Decimal> {
     let units: Vec<(str, i64)> = match subject {
         .Time => [("ms", 0), ("s", 3)],

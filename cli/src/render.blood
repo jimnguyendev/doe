@@ -1,7 +1,5 @@
-/// Turns a run into a few lines, since an agent pays for each byte.
 namespace doe.cli
 
-/// The most body printed without `--full`.
 pub const BODY_LIMIT: u64 = 8192
 
 pub fn size_text(bytes: u64) -> str {
@@ -37,7 +35,6 @@ pub fn check_line(c: doe.core.Check) -> str {
     if c.got.is_empty() { "✗ ${c.text}" } else if c.scripted { "✗ ${c.text}: ${c.got}" } else { "✗ ${c.text}   got ${c.got}" }
 }
 
-/// What the scripts wrote, each line marked.
 pub fn console_lines(run: doe.core.Run) -> Vec<str> {
     let out: Vec<str> = []
     for log in run.logs { for line in log.split("\n") { out.push("console: $line") } }
@@ -51,7 +48,6 @@ pub fn run_code(run: doe.core.Run) -> u8 {
     0
 }
 
-/// Writes the body to the reply: whole with `full`, else its first `BODY_LIMIT` bytes and a note.
 pub fn put_body(mut r: Reply, body: [u8], full: bool, rest: str) {
     if body.len() == 0 { return }
     let part = if full { body } else { first_part(body) }
@@ -68,8 +64,6 @@ pub fn put_body(mut r: Reply, body: [u8], full: bool, rest: str) {
     r.note("… first ${size_text(part.len())} of ${size_text(body.len())}. The rest: $rest --full, --pick PATH or -o FILE")
 }
 
-/// The first `BODY_LIMIT` bytes, less when that would cut a character. A large body is not read
-/// further than that.
 priv fn first_part(body: [u8]) -> [u8] {
     if body.len() <= BODY_LIMIT { return body }
     let end = BODY_LIMIT
@@ -77,7 +71,6 @@ priv fn first_part(body: [u8]) -> [u8] {
     body[..end]
 }
 
-/// One object. A body that is JSON and short is put in as it is.
 pub fn run_json(run: doe.core.Run, body: [u8], full: bool, captured: Vec<str>, skipped: bool, sent: bool) -> str {
     let checks: Vec<str> = []
     let tests: Vec<str> = []

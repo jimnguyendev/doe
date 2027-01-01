@@ -1,4 +1,3 @@
-// The same functions as jsc.c, over QuickJS-ng, for systems that come without a JavaScript engine.
 #include "quickjs/quickjs.h"
 #include <stdint.h>
 #include <stdlib.h>
@@ -16,14 +15,13 @@ extern const uint8_t PM[] __asm__("sj_pm"), PM_END[] __asm__("sj_pm_end");
 #define PM_LEN ((size_t)(PM_END - PM))
 #endif
 
-// A response body is at most 256 MB, and a script holds it as text and again as values.
 // Blood gives its threads 8 MB of stack, and so does Linux to the first one.
 enum : size_t { MEMORY_MOST = 1u << 30, STACK_MOST = 6u << 20 };
 
 typedef struct {
     JSRuntime *engine;
     JSContext *js;
-    double limit_s, last; // seconds for each evaluation, and when this one has to end
+    double limit_s, last;
     bool late;
     char *out;
     size_t out_len;
@@ -42,8 +40,6 @@ static int past_last(JSContext *js, void *data) {
     return r->late;
 }
 
-// Errors tell their line as they do in JavaScriptCore: `line`, and `sourceURL` when the file has a name.
-// What JavaScriptCore does not have goes, so that a script written here runs on a Mac too.
 static const char LIKE_A_MAC[] =
     "for (const name of ['performance', 'queueMicrotask', 'DOMException', 'SharedArrayBuffer']) delete globalThis[name];"
     "{ const at = e => /^ *at (?:.*\\()?([^()\\s]+?):(\\d+):\\d+\\)?$/m.exec(e.stack);"
@@ -102,7 +98,6 @@ uint64_t sj_open(double limit_s) {
     return (uint64_t)(uintptr_t)r;
 }
 
-// Puts text under a global name, so that no value is ever pasted into code.
 void sj_give(uint64_t h, const uint8_t *name, uint64_t name_len, const uint8_t *value, uint64_t value_len) {
     run *r = (run *)(uintptr_t)h;
     JSValue global = JS_GetGlobalObject(r->js);
@@ -112,9 +107,8 @@ void sj_give(uint64_t h, const uint8_t *name, uint64_t name_len, const uint8_t *
     JS_FreeValue(r->js, global);
 }
 
-// 0 ok, 1 it threw, 2 it cannot be read, 3 it ran out of time. The result or the error is then in `sj_read`.
 static int32_t eval_named(run *r, const char *code, size_t n, bool only_check, const char *name) {
-    bool stopped = r->late; // what waits in a script that was stopped is never run
+    bool stopped = r->late;
     r->late = false;
     r->last = now() + r->limit_s;
     JSValue f = eval(r, code, n, name, JS_EVAL_FLAG_COMPILE_ONLY);
@@ -145,8 +139,6 @@ int32_t sj_eval(uint64_t h, const uint8_t *code, uint64_t code_len, int32_t only
     return state;
 }
 
-// Puts `pm` and its helpers in place, from what was given before. It has a name, so that a line
-// number of its own is not told as a line of the user's script.
 int32_t sj_begin(uint64_t h) { return eval_named((run *)(uintptr_t)h, (const char *)PM, PM_LEN, false, "pm.js"); }
 
 uint64_t sj_size(uint64_t h) { return ((run *)(uintptr_t)h)->out_len; }

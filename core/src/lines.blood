@@ -1,5 +1,3 @@
-/// A body as lines to draw. Nothing is copied: the body stays as it came, and a line is written out
-/// when it is asked for. All that is kept beside it is where every 64th line starts.
 namespace doe.core
 
 pub struct Lines {
@@ -9,11 +7,9 @@ pub struct Lines {
     priv count: u64 = 0
 }
 
-/// Where a line starts in the body.
 @derive(std.Copy)
 struct Spot { at: u64 = 0, depth: u32 = 0, rest: Rest = .None }
 
-/// What a line goes on with when the one before it was cut for being too long.
 @derive(std.Copy, std.Eq)
 enum Rest { None, Text, Bare }
 
@@ -29,7 +25,6 @@ pub struct LineWalk {
 const WRAP: u64 = 4000
 const DEEPEST_INDENT: u64 = 64
 const EVERY: u64 = 64
-/// More than what laying out can add to a line: indent, a space, brackets.
 const ADDED: u64 = 2 * DEEPEST_INDENT + 8
 
 /// Pretty JSON with the digits kept, else the body split at newlines.
@@ -144,7 +139,6 @@ fn Lines.chain_start(l: Lines, i: u64) -> u64 {
     }
 }
 
-/// The first of the `EVERY`-line parts from `from` on whose bytes hold the word.
 fn Lines.next_part(l: Lines, word: Probe, from: u64) -> Option<u64> {
     if from >= l.marks.len() { return .None }
     if word.word.is_empty() { return .Some(from) }
@@ -158,7 +152,6 @@ fn Lines.next_part(l: Lines, word: Probe, from: u64) -> Option<u64> {
     .Some(low)
 }
 
-/// Adds the hits of one part, and gives the part to go on with.
 fn Lines.find_in_part(l: Lines, part: u64, word: Probe, limit: u64, mut hits: Vec<(u64, u64)>) -> u64 {
     let walk = l.from(part * EVERY)
     for i in part * EVERY..std.num.min(l.count, (part + 1) * EVERY) {
@@ -193,7 +186,6 @@ fn Lines.mark_raw_from(mut l: Lines, from: Spot) {
     }
 }
 
-/// Where a raw line ends, and where the next one starts.
 fn raw_end(s: [u8], from: u64) -> (u64, u64) {
     let most = std.num.min(s.len(), from + WRAP)
     let end = std.bytes.find_byte(s, from, most, '\n')
@@ -210,7 +202,6 @@ fn put_raw(s: [u8], mut spot: Spot, mut out: std.bytes.Bytes) {
     spot.at = next
 }
 
-/// At most three bytes back, so that no character is cut in two.
 fn whole_char(s: [u8], cut: u64) -> u64 {
     let at = cut
     while at > cut - 3 && s[at] & 0xC0 == 0x80 { at -= 1 }
@@ -233,8 +224,6 @@ fn skip_ws(s: [u8], from: u64) -> u64 {
     at
 }
 
-// Reads the whole body once, with its own stack, so no depth of nesting can overflow ours. False
-// means it is not JSON.
 fn mark_json(mut l: Lines) -> bool {
     l.json = true
     let open: Vec<u8> = []
@@ -242,7 +231,6 @@ fn mark_json(mut l: Lines) -> bool {
     let line = Spot { at }
     let n = l.body.len()
     loop {
-        // `at` is where a value starts.
         if at >= n { return false }
         let c = l.body[at]
         if c == '{' || c == '[' {
@@ -260,7 +248,6 @@ fn mark_json(mut l: Lines) -> bool {
             let .Some(next) = scalar_end(l.body, at) else { return false }
             at = next
         }
-        // A value has ended: close what ends here, or go on to the next one.
         loop {
             at = skip_ws(l.body, at)
             if open.is_empty() {
@@ -287,8 +274,6 @@ fn mark_json(mut l: Lines) -> bool {
     }
 }
 
-/// Counts the line that started at `line` and ends before `to`. One that may be too long is written
-/// out to see where it is cut.
 fn Lines.close_line(mut l: Lines, mut line: Spot, to: u64) {
     if to - line.at + ADDED <= WRAP { l.note(line); return }
     let out = std.bytes.Bytes.with_capacity(WRAP + 16)
@@ -300,7 +285,6 @@ fn Lines.close_line(mut l: Lines, mut line: Spot, to: u64) {
     }
 }
 
-/// Writes one line of a body known to be JSON and moves on to the next.
 fn put_json(s: [u8], mut spot: Spot, mut out: std.bytes.Bytes) {
     let at = spot.at
     if spot.rest == .None {
@@ -325,7 +309,6 @@ fn put_json(s: [u8], mut spot: Spot, mut out: std.bytes.Bytes) {
             spot.depth += 1
             return
         }
-        // A string or a bare word, or what is left of one.
         let text = spot.rest == .Text || (spot.rest == .None && c == '"')
         let most = std.num.min(s.len(), at + WRAP - std.num.min(out.len(), WRAP - 8))
         let (end, whole) = if text { text_part(s, if spot.rest == .None { at + 1 } else { at }, most) } else { bare_part(s, at, most) }
@@ -340,7 +323,6 @@ fn put_json(s: [u8], mut spot: Spot, mut out: std.bytes.Bytes) {
     }
 }
 
-/// After a value: its comma belongs to the same line.
 fn end_value(s: [u8], from: u64, mut spot: Spot, mut out: std.bytes.Bytes) {
     let at = skip_ws(s, from)
     if at < s.len() && s[at] == ',' { out.push_byte(','); at = skip_ws(s, at + 1); spot.at = at; return }
@@ -348,8 +330,6 @@ fn end_value(s: [u8], from: u64, mut spot: Spot, mut out: std.bytes.Bytes) {
     if at < s.len() { spot.depth -= 1 }
 }
 
-/// How far a string goes, its closing quote included, and whether that was all of it. Cuts at `most`,
-/// but never inside a character or an escape.
 fn text_part(s: [u8], from: u64, most: u64) -> (u64, bool) {
     let at = from
     while at < most {
@@ -373,7 +353,6 @@ fn bare_part(s: [u8], from: u64, most: u64) -> (u64, bool) {
     (at, at == s.len())
 }
 
-/// Past the colon after the name that starts at `at`, where its value starts.
 fn key_end(s: [u8], at: u64) -> Option<u64> {
     if at >= s.len() || s[at] != '"' { return .None }
     let .Some(end) = string_end(s, at) else { return .None }
@@ -391,12 +370,9 @@ fn scalar_end(s: [u8], at: u64) -> Option<u64> {
     else { word_end(s, at, "null") }
 }
 
-// Which bytes end a plain stretch of a string: a quote, a backslash, or a control character. A byte
-// is one when the bits of its low and its high half meet.
 const STOP_LOW: [u8; 16] = [1, 1, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 5, 1, 1, 1]
 const STOP_HIGH: [u8; 16] = [1, 1, 2, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
-// Past the closing quote of the string that opens at `from`.
 fn string_end(s: [u8], from: u64) -> Option<u64> {
     let at = from + 1
     let n = s.len()

@@ -1,4 +1,3 @@
-// What a Mac has built in and other systems do not: brotli from libbrotlidec, and SHA-256.
 #include "sys.h"
 #include <brotli/decode.h>
 #include <string.h>

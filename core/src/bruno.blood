@@ -1,4 +1,3 @@
-/// Bruno: `.bru` files, one for each request, and the folder they live in.
 namespace doe.core
 
 const BRUNO_CALLS: [(str, str); 24] = [
@@ -179,7 +178,6 @@ fn bru_scripts(mut p: Intake, blocks: Vec<BruBlock>, label: str) -> Script {
     }
 }
 
-/// `collection.bru` or `folder.bru`.
 fn bru_settings(mut p: Intake, blocks: Vec<BruBlock>, id: str, name: str, label: str) {
     let mode = bru_field(blocks, "auth", "mode")
     let f = Folder {
@@ -310,7 +308,6 @@ fn bru_body(mut p: Intake, mut r: Request, label: str, blocks: Vec<BruBlock>, mo
     }
 }
 
-/// `@file(a.png|b.png)`
 fn bru_files(value: str) -> Vec<str> {
     if !value.starts_with("@file(") { return [] }
     let end = value.find(")") ?? value.len()

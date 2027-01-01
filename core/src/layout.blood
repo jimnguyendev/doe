@@ -1,11 +1,8 @@
-/// How the window is arranged, and `look.toml`, which names the layout, the theme and the plugins in use.
 namespace doe.core
 
 @derive(Copy, std.Eq)
 pub enum LayoutKind {
-    /// Request and response next to each other.
     SideBySide,
-    /// Runs in one column with the request below.
     Stream,
 }
 
@@ -16,12 +13,10 @@ pub enum Side { Left, Right, Hidden }
 pub struct Layout {
     pub name: str = ""
     pub kind: LayoutKind = .SideBySide
-    /// Where the list of requests stands.
     pub side: Side = .Left
     pub side_w: u64 = 248
     /// The request's share of the room beside the list, in percent. The response has the rest.
     pub split: u64 = 40
-    /// Height of the row above the response.
     pub header_h: u64 = 44
     /// The parts of a request in the order they are shown. A part left out is still sent, and is
     /// shown at the end when it is not empty.
@@ -108,8 +103,6 @@ priv fn check_plugin_ids(s: Source_, key: str, ids: Vec<str>) fails { Broken } {
     }
 }
 
-// ---- look.toml
-
 @derive(std.Eq)
 pub struct LookFile {
     /// The name of a file in `layouts` without `.toml`, or of a layout that comes with Doe.
@@ -135,7 +128,6 @@ pub fn parse_look(text: str) -> LookFile fails { Broken } {
     only(s, top, ["layout", "theme", "plugins"])?
     let l = LookFile { layout: string(s, top, "layout", "side-by-side")?, theme: string(s, top, "theme", "night")?, plugins: strings(s, top, "plugins")? }
     if !is_plain_name(l.layout) { fail broken(s, ["layout"], "`layout` must be the name of a file without .toml, in lower-case letters, digits and dashes.") }
-    // Themes are named by people, in any alphabet: tu-tiên.toml. It may still not leave its folder.
     if !(try clean_id(l.theme)).is_ok() || l.theme.contains("/") || l.theme.len() > 128 { fail broken(s, ["theme"], "`theme` must be the name of a file in themes, without .toml.") }
     check_plugin_ids(s, "plugins", l.plugins)?
     l
@@ -173,10 +165,8 @@ pub fn load_theme(home: str, name: str) -> Theme needs { std.sys.Fs } fails { Br
     parse_theme(text) catch { Problem { message } => fail Broken { id: name.clone(), path, why: message } }
 }
 
-// "tokyo-night" for the theme called Tokyo Night.
 priv fn file_name_of(theme: str) -> str { try { clean_id(parse_theme(theme)?.name)? } catch { Problem { .. } => "" } }
 
-/// A small text file of the home folder, or nothing when it is not there.
 priv fn home_text(home: str, path: str) -> Option<str> needs { std.sys.Fs } fails { Broken } {
     let bytes = std.sys.Fs.read_regular_bounded("$home/$path", 1_048_576) catch {
         std.sys.IoError { kind, .. } if kind is .NotFound || kind is .NotDir => return .None,

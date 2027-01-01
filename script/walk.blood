@@ -1,5 +1,3 @@
-/// The order a folder is run in, once for each row of data. It sends nothing, so the command line
-/// loops over it and the window can take one step in each turn of its event loop.
 namespace doe.script
 
 /// The most requests one iteration may go through, so a `setNextRequest` loop ends.
@@ -66,7 +64,6 @@ pub fn Walk.came(mut w: Walk, jump: Option<str>, failed: bool, skipped: bool) fa
     if !wrong.is_empty() { fail doe.core.problem(wrong) }
 }
 
-/// Iterations started so far.
 pub fn Walk.iterations(w: Walk) -> u64 { w.started }
 
 priv fn Walk.place(w: Walk, name: str) -> Option<u64> {

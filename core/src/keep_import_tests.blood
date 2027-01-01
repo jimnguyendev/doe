@@ -20,7 +20,6 @@ test "an import keeps the order of its file and changes nothing that is there" {
         keep_import(root, got, "in/side", false)?
         assert ids(open_workspace(root)?.below("in")) == "in/side/login in/side/do/2 in/side/do/1 in/side/a"
 
-        // In order by name already, so no list is written.
         let plain = from_postman("{\"info\":{},\"item\":[{\"name\":\"a\",\"request\":\"x.test\"},{\"name\":\"b\",\"request\":\"x.test\"}]}")?
         keep_import(root, plain, "plain", false)?
         assert !present("$root/plain/folder.toml")?

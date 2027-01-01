@@ -1,4 +1,3 @@
-/// The shape of a request, a workspace and a run. Every other file reads and writes these.
 namespace doe.core
 
 /// One row of a query, header or form table. `on: false` keeps the row in the file without sending it.
@@ -52,7 +51,6 @@ pub struct Options {
     pub proxy: str = ""
     pub cert: str = ""
     pub key: str = ""
-    /// Send and keep cookies in the workspace's jar.
     pub cookies: bool = true
 }
 
@@ -107,7 +105,6 @@ pub struct Env {
     pub careful: bool = false
 }
 
-/// A file that could not be read, with the parser's own reason. It is shown, never skipped in silence.
 @derive(std.Eq)
 pub struct Broken {
     pub id: str
@@ -116,7 +113,6 @@ pub struct Broken {
     pub why: str
 }
 
-/// A request or a folder, by its id.
 @derive(std.Eq)
 pub struct Item { pub id: str, pub folder: bool }
 
@@ -158,7 +154,6 @@ pub struct Timing {
     pub total: u64 = 0
 }
 
-/// Who asked for a run.
 @derive(std.Eq)
 pub enum Source { App, Cli, Agent }
 
@@ -202,7 +197,6 @@ pub struct Run {
     pub request_body: str = ""
     /// What was expected, then the tests of the scripts.
     pub checks: Vec<Check> = []
-    /// What the scripts wrote to the console.
     pub logs: Vec<str> = []
 }
 

@@ -1,9 +1,5 @@
-/// Values that are new each time, under the names people know from Postman: `{{$$randomEmail}}`.
-/// Scripts get the same table, so `pm.variables.replaceIn` says the same.
 namespace doe.core
 
-/// How each is made: `[a|b]` is one of these, `%d` a digit, `%a` a letter or digit, `%h` a hex digit
-/// and `%b` 0 to 255. Times and ids are made in `fill_name`.
 const MADE_UP: [(str, str); 33] = [
     ("$$randomBoolean", "[true|false]"),
     ("$$randomAlphaNumeric", "%a"),
@@ -40,7 +36,6 @@ const MADE_UP: [(str, str); 33] = [
     ("$$randomFileName", "{{$$randomWord}}_{{$$randomWord}}.[csv|jpg|pdf|png|txt]"),
 ]
 
-/// Names that `fill_name` knows by itself. Those of Postman come first.
 const MADE_BY_CODE: [str; 8] = ["$$guid", "$$timestamp", "$$isoTimestamp", "$$randomInt", "$$randomUUID", "$$uuid", "$$timestamp_ms", "$$iso"]
 
 /// Every generated name with its `$`, for completing and for help. `$env.NAME` is not among them.
@@ -51,7 +46,6 @@ pub fn made_up_names() -> Vec<str> {
     out
 }
 
-/// The table, for scripts.
 pub fn made_up_rows() -> Vec<Pair> {
     let out: Vec<Pair> = []
     for row in MADE_UP { out.push(Pair { name: row.0.clone(), value: row.1.clone() }) }
@@ -65,10 +59,8 @@ fn recipe_of(name: str) -> Option<str> {
 
 fn random_below(n: u64) -> u64 needs { std.sys.Random } fails { Problem } { std.bytes.load_u32_le(random_bytes(4)?, 0).to_u64() % n }
 
-/// The first 10 are digits, the first 16 hex digits.
 const ALPHABET: str = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
-/// `recipe` with a value in each place, and any `{{name}}` left for the caller to fill.
 fn make_up(recipe: str) -> str needs { std.sys.Random } fails { Problem } {
     let out = ""
     let at: u64 = 0

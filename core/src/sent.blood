@@ -1,9 +1,7 @@
-/// What really went out, for a person who asks why a server answered as it did.
 namespace doe.core
 
 const SENT_KEPT: u64 = 16 * 1024
 
-/// The body of `r` as text, with `secrets` hidden and cut to `SENT_KEPT`.
 fn body_sent(r: Ready, secrets: Vec<str>) -> str {
     let text = mask(body_text(r.body), secrets)
     if text.len() <= SENT_KEPT { return text }
