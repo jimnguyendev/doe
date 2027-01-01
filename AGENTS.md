@@ -28,7 +28,7 @@ Jobs (`docs/jobs.md`), journeys (`docs/journeys.md`), `DESIGN.md`, then code.
 | `talk/` | Conversations over WebSocket and gRPC, and asking a server for its schema | `core`, `wire`, `graph`, `proto` |
 | `cli/` | `doe`, with the MCP server | all of the above |
 | `art/` | Icons, pictures, words in other languages, the logo | |
-| `frame/` | The title bar where the system has none | Wayland |
+| `frame/` | The title bar where Doe has to see to it | Wayland, user32 |
 | `app/` | `Doe.app`. Read `app/AGENTS.md` first | all of these but `cli`, and `ui` |
 | `bench/` | The measurements in `docs/performance.md` | `core` |
 | `skills/doe/` | What an agent reads to use Doe. It changes with the command line | |

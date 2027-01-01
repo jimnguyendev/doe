@@ -161,6 +161,7 @@ fn more(mut v: ui.View<Ev>, s: Shot) {
     shelf(mut v, l, "Title bar") { mut v =>
         doe.blocks.window_buttons(mut v, l, "w", false, false, .Nothing, .Nothing, .Nothing)
         doe.blocks.window_buttons(mut v, l, "p", true, true, .Nothing, .Nothing, .Nothing)
+        v.stack("sys", ui.Box { w: .Fixed { pt: 180.0 }, h: .Fixed { pt: 34.0 } }) { mut v => doe.blocks.system_buttons_ground(mut v, l, "s") }
         v.stack("e", ui.Box { w: .Fixed { pt: 120.0 }, h: .Fixed { pt: 34.0 } }) { mut v =>
             v.row("g", ui.Box { w: .Fill, h: .Fill }) { mut v => doe.blocks.window_grip(mut v, l, 34.0, Ev.Nothing) }
             doe.blocks.window_twice(mut v, 34.0, Ev.Nothing)

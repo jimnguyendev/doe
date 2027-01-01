@@ -1,7 +1,7 @@
 namespace doe.frame
 
 pub shareable extern service Frame {
-    fn own() -> i32 = "doe_frame_own"
+    fn bar(host: u64) -> u32 = "doe_frame_bar"
     fn maximized() -> i32 = "doe_frame_maximized"
     fn move_window() -> () = "doe_frame_move"
     fn resize(edge: u32) -> () = "doe_frame_resize"
@@ -15,8 +15,13 @@ pub enum Side { Top, Bottom, Left, TopLeft, BottomLeft, Right, TopRight, BottomR
 @derive(std.Copy, std.Eq)
 pub enum Act { Move, Resize { side: Side }, Minimize, Maximize }
 
-/// Known once the window is open.
-pub fn own() -> bool needs { Frame } { Frame.own() == 1 }
+/// Who draws the buttons and the edges of the window. Without a title bar above the window, Doe
+/// keeps the room for the buttons and moves the window itself.
+@derive(std.Copy, std.Eq)
+pub enum Bar { Above, Drawn, Buttons }
+
+/// Known once the window is open. `host` is what `Runner.window_handle` gives.
+pub fn bar(host: u64) -> Bar needs { Frame } { match Frame.bar(host) { 1 => .Drawn, 2 => .Buttons, _ => .Above } }
 
 pub fn maximized() -> bool needs { Frame } { Frame.maximized() == 1 }
 

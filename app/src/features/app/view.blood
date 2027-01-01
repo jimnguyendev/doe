@@ -6,18 +6,24 @@ pub fn view(_win: Win, s: App, mut v: ui.View<Msg>) {
         keys(s, mut v)
         v.row("cols", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: band(s) } }) { mut v =>
             // pkg/ui does not notice a grip that appears later, and who draws the frame is known only after the first picture.
-            if s.framed || !doe.tokens.on_mac() { doe.blocks.window_grip(mut v, l, if s.framed { title_y(s) } else { 0.0 }, .Frame { act: .Move }) }
+            if !doe.tokens.on_mac() || s.frame != .Above { doe.blocks.window_grip(mut v, l, grip_h(s), .Frame { act: .Move }) }
             if !s.side_hidden { list_view(s, mut v); doe.parts.splitter(mut v, "side edge", l.say("Resize the list"), true, GAP) { to, done => Msg.Split { edge: .Side, to, done } } }
             v.col("work", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: if s.side_hidden { GAP } else { 0.0 }, right: GAP, bottom: GAP } }) { mut v =>
                 strip_row(s, mut v)
                 work_view(s, mut v)
             }
         }
-        if s.framed || !doe.tokens.on_mac() { doe.blocks.window_twice(mut v, if s.framed { title_y(s) } else { 0.0 }, .Frame { act: .Maximize }) }
-        if s.framed { frame_view(s, mut v) }
+        if !doe.tokens.on_mac() || s.frame != .Above { doe.blocks.window_twice(mut v, grip_h(s), .Frame { act: .Maximize }) }
+        match s.frame {
+            .Above => {}
+            .Drawn => frame_view(s, mut v)
+            .Buttons => if band(s) > 0.0 { doe.blocks.system_buttons_ground(mut v, l, "title bar") }
+        }
         floats(s, mut v)
     }
 }
+
+priv fn grip_h(s: App) -> f32 { if s.frame == .Above { 0.0 } else { title_y(s) } }
 
 priv const SIDES: [doe.frame.Side; 8] = [.Top, .Bottom, .Left, .TopLeft, .BottomLeft, .Right, .TopRight, .BottomRight]
 

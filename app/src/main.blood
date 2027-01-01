@@ -44,8 +44,8 @@ priv fn run() -> u8 needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine,
         if !s.seen && !doe.tokens.on_mac() && r.window_handle(.Main) == 0 { nowhere = true; break }
         s.seen = true
         for a in std.mem.replace(mut s.frame_asks, []) { doe.frame.act(a) }
-        let (framed, maximized) = (doe.frame.own(), doe.frame.maximized())
-        if framed != s.framed || maximized != s.maximized { s.framed = framed; s.maximized = maximized; r.invalidate_all() }
+        let (bar_of, maximized) = (doe.frame.bar(r.window_handle(.Main)), doe.frame.maximized())
+        if bar_of != s.frame || maximized != s.maximized { s.frame = bar_of; s.maximized = maximized; r.invalidate_all() }
         look_at_pipes(mut s)
         if s.picked { s.picked = false; let _ = doe.wire.Sys.drain(picked); from_bar(mut s); r.invalidate_all() }
         let busy = s.on_pipe_ready || s.changed || s.jobs.len() > 0 || touring(s)
@@ -169,7 +169,7 @@ priv fn dress(mut s: App, mut r: ui.app.Runner<Win, Msg>) -> bool needs { doe.ar
 
 priv fn shell(s: App, mut sh: ui.app.Shell<Win, Msg>) {
     sh.window_with(.Main, if s.w.name.is_empty() || (!s.seen && !doe.tokens.on_mac()) { "Doe" } else { s.w.name }, ui.app.WindowSpec {
-        kind: .Standard { initial_size: ui.Size { w: 1280.0, h: 800.0 }, min: .Some(ui.Size { w: 940.0, h: 560.0 }), toolbar: if std.os.windows() { .None } else { .Unified {} } }
+        kind: .Standard { initial_size: ui.Size { w: 1280.0, h: 800.0 }, min: .Some(ui.Size { w: 940.0, h: 560.0 }), toolbar: .Unified {} }
         theme: if s.look.dark { .Dark } else { .Light }, capacity: 4096
     })
     sh.on_change() { i => Msg.Sized { w: i.w, h: i.h } }

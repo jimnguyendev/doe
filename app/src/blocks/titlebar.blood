@@ -1,11 +1,13 @@
 /// The title bar of a window the system gives none, which is GNOME on Wayland. Three buttons at the
 /// top right, edges to size the window by, and a line around it.
 /// - It lies over the strip of open requests, which keeps `BUTTONS_W` free for it.
+/// - On Windows pkg/ui draws the buttons and the edges. They take `SYSTEM_BUTTONS`.
 namespace doe.blocks
 
 priv const EDGE: f32 = 5.0
 priv const CORNER: f32 = 14.0
 pub const BUTTONS_W: f32 = 96.0
+pub const SYSTEM_BUTTONS: ui.Size = ui.Size { w: 138.0, h: 32.0 }
 
 pub fn window_buttons<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, maximized: bool, over_picture: bool, move minimize: Msg, move maximize: Msg, move close: Msg) {
     let ground = if over_picture { l.chrome.scale_alpha(0.72) } else { ui.Color.clear() }
@@ -13,6 +15,14 @@ pub fn window_buttons<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, ma
         doe.parts.icon_button(mut v, l, "min", "minus", l.say("Minimize"), false, move minimize)
         doe.parts.icon_button(mut v, l, "max", if maximized { "square.on.square" } else { "square" }, if maximized { l.say("Restore the size") } else { l.say("Maximize") }, false, move maximize)
         doe.parts.icon_button(mut v, l, "close", "xmark", l.say("Close the window"), false, move close)
+    }
+}
+
+/// Under the buttons Windows draws, so that they can be read over a picture.
+pub fn system_buttons_ground<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str) {
+    v.row(key, ui.Box { w: .Fill, h: .Hug, justify: .End }) { mut v =>
+        v.decorative()
+        v.rect("ground", ui.Box { w: .Fixed { pt: SYSTEM_BUTTONS.w }, h: .Fixed { pt: SYSTEM_BUTTONS.h }, style: v.style(ui.Style { radii: .Some(ui.CornerRadii { bl: l.corner() + 2.0 }), bg: .Some(l.chrome.scale_alpha(0.72)) }) })
     }
 }
 

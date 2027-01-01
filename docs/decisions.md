@@ -121,7 +121,7 @@ A Mac has what Doe needs. Linux and Windows get a replacement for each part.
 | Walls around a plugin | sandbox-exec | bubblewrap | None yet, so plugins do not run |
 | Icons | SF Symbols | Shapes from Lucide, which Doe draws | The same shapes |
 | Keys | ⌘ | Ctrl, from the same `keys.toml`. `ctrl` in it is Ctrl+Alt, or Alt with an arrow | As on Linux. AltGr types letters and is never Ctrl+Alt |
-| Title bar | The system's | The system's, or Doe's own on GNOME, which draws none | The system's |
+| Title bar | The system's | The system's, or Doe's own on GNOME, which draws none | None. The three buttons lie in the top of Doe |
 | Choosing a file | The system's panel | `zenity` or `kdialog`, beside the window | The system's panel |
 | `doe open` | `open -b` | A lock in the state folder says whether a window is open. If not, `doe-app` beside `doe` starts | As on Linux |
 | Package | `Doe.app` | One archive with `install.sh`, for one person and without sudo | One zip with `install.ps1`, for one person and without an administrator |

@@ -92,8 +92,11 @@ jobs:
           Pop-Location
           Start-Sleep 4
           node tools/windows/shot.mjs window-2.png
+          node tools/windows/frame.mjs
+          $frame = $LASTEXITCODE
           Get-Content app.log, app-err.log
-          Stop-Process -Name doe-app; $server | Stop-Process
+          Stop-Process -Name doe-app -ErrorAction SilentlyContinue; $server | Stop-Process
+          exit $frame
       - name: Pack
         id: pack
         if: always() && steps.app.outcome == 'success'
