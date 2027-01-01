@@ -159,6 +159,7 @@ priv fn inherited(s: App) -> str {
 priv fn body_form(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let l = s.look
     match s.draft.body {
+        .Messages { .. } => {}
         .Empty => padded(mut v, "none") { mut v => doe.parts.para(mut v, l, "t", l.say("Nothing is sent after the headers. Choose JSON or another kind on the right."), .Quiet) }
         .Json(text) => {
             let why = if s.now_ms < s.json_error_quiet_until_ms { "" } else { l.say(json_trouble(text)) }

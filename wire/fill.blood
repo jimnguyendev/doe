@@ -128,6 +128,7 @@ priv fn fill_body(h: Handle, r: doe.core.Ready) needs { Sys } fails { doe.core.P
             text_body(h, r, out, "application/x-www-form-urlencoded")
         },
         .GraphQL { query, variables } => { text_body(h, r, graphql(query, variables)?, "application/json") },
+        .Messages { .. } => fail doe.core.problem("These messages need a connection that stays open. Set the method to WS or GRPC."),
         .Multipart { rows } => { for row in rows { if row.on { part(h, row)? } } },
         .File { path, mime } => {
             if path == "" { fail doe.core.problem("The body is a file, but no file is chosen.") }

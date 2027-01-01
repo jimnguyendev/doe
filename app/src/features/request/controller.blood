@@ -24,7 +24,7 @@ pub fn folder_auth_kind(s: App) -> u64 { let k = auth_kind(s.folder.auth); if k 
 pub const AUTH_KINDS: [str; 9] = ["From folder", "None", "Bearer token", "Basic", "Digest", "NTLM", "API key", "OAuth 2", "AWS signature"]
 
 pub fn body_kind(b: doe.core.Body) -> u64 {
-    match b { .Empty => 0, .Json { .. } => 1, .Text { .. } => 2, .Form { .. } => 3, .Multipart { .. } => 4, .File { .. } => 5, .GraphQL { .. } => 6 }
+    match b { .Empty => 0, .Json { .. } => 1, .Text { .. } => 2, .Form { .. } => 3, .Multipart { .. } => 4, .File { .. } => 5, .GraphQL { .. } => 6, .Messages { .. } => 7 }
 }
 
 pub fn body_as(b: doe.core.Body, kind: u64) -> doe.core.Body {

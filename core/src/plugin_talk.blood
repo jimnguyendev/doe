@@ -182,6 +182,10 @@ fn body_json(b: Body) -> str {
             json_text_field(mut out, "query", query)
             json_text_field(mut out, "variables", variables)
         },
+        .Messages { rows } => {
+            json_text_field(mut out, "type", "messages")
+            json_add(mut out, "messages", pairs_json(rows))
+        },
     }
     out.push("}")
     out

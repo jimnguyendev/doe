@@ -72,6 +72,7 @@ pub fn body_words(b: doe.core.Body) -> str {
         .Form(rows) => for r in rows { if r.on { if !out.is_empty() { out.push("&") }; std.url.push_query(mut out, r.name, r.value) } }
         .Multipart(rows) => for r in rows { if r.on { if !out.is_empty() { out.push("\n") }; out.push("${r.name}: ${if r.file { "@" } else { "" }}${r.value}") } }
         .File { path, .. } => out.push("@$path")
+        .Messages { rows } => { for p in rows { out.push("${p.value}\n") } }
         .GraphQL { query, variables } => { out.push(query); if !variables.trim().is_empty() { out.push("\n\n$variables") } }
     }
     out

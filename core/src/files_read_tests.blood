@@ -117,13 +117,14 @@ priv fn some_auth(mut rng: std.rand.Rng) -> Auth {
 priv fn some_body(mut rng: std.rand.Rng) -> Body {
     let a = some_text(mut rng)
     let b = some_text(mut rng)
-    match rng.below(7) {
+    match rng.below(8) {
         0 => .Empty,
         1 => .Json { text: a },
         2 => .Text { text: a, mime: b },
         3 => .Form { rows: some_pairs(mut rng) },
         4 => .Multipart { rows: some_parts(mut rng) },
         5 => .File { path: a, mime: b },
+        6 => .Messages { rows: some_pairs(mut rng) },
         _ => .GraphQL { query: a, variables: b },
     }
 }
@@ -151,6 +152,8 @@ priv fn some_request(mut rng: std.rand.Rng) -> Request {
         name: some_text(mut rng),
         method: if rng.below(2) == 0 { "GET" } else { some_text(mut rng) },
         url: some_text(mut rng),
+        call: some_text(mut rng),
+        proto: some_text(mut rng),
         notes: some_text(mut rng),
         query: some_pairs(mut rng),
         headers: some_pairs(mut rng),

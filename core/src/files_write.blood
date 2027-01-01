@@ -5,6 +5,8 @@ pub fn format_request(r: Request) -> str {
     if r.name != "" { entry(mut out, "name", quoted(r.name)) }
     if r.method != "GET" { entry(mut out, "method", quoted(r.method)) }
     if r.url != "" { entry(mut out, "url", quoted(r.url)) }
+    if r.call != "" { entry(mut out, "call", quoted(r.call)) }
+    if r.proto != "" { entry(mut out, "proto", quoted(r.proto)) }
     if r.notes != "" { entry(mut out, "notes", long_text(r.notes)) }
     if !r.expect.is_empty() { entry(mut out, "expect", list(r.expect)) }
     write_pairs(mut out, "path", r.path)
@@ -250,6 +252,15 @@ priv fn write_body(mut out: str, body: Body) {
             body_head(mut out, "graphql")
             entry(mut out, "query", long_text(query))
             if variables != "" { entry(mut out, "variables", long_text(variables)) }
+        },
+        .Messages { rows } => {
+            body_head(mut out, "messages")
+            for row in rows {
+                section(mut out, "[[body.messages]]")
+                field(mut out, "name", row.name)
+                entry(mut out, "text", long_text(row.value))
+                if row.on { entry(mut out, "on_connect", "true") }
+            }
         },
     }
 }

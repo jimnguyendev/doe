@@ -75,7 +75,7 @@ fn beyond(w: Workspace, r: Request, used: Vec<str>, scope: Scope) -> Vec<Reach> 
         for host in hosts_of(r) { for name in secrets_reached(w, r, used, scope) { ask_once(mut out, .Secret { env: scope.env.clone(), name: name.clone(), host: host.clone() }, allowed) } }
     }
     for name in used { if name.starts_with(ENV_PREFIX) { ask_once(mut out, .Shell { name: name[ENV_PREFIX.len()..].clone() }, allowed) } }
-    let files = [r.options.cert.clone(), r.options.key.clone()].to_vec()
+    let files = [r.options.cert.clone(), r.options.key.clone(), r.proto.clone()].to_vec()
     match r.body {
         .File { path, .. } => files.push(path.clone()),
         .Multipart { rows } => for p in rows { if p.file { files.push(p.value.clone()) } },

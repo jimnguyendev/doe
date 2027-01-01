@@ -221,10 +221,19 @@ pub fn effective(w: Workspace, r: Request) -> Request {
             for p in rows { if p.on && !p.name.is_empty() { kept.push(p.clone()) } }
             Body.Multipart { rows: move kept }
         },
+        .Messages { rows } => Body.Messages { rows: first_said(r.method, rows) },
         _ => r.body.clone(),
     }
     let names = path_names(r.url)
     Request { path: rows_on(r.path).filter({ p => names.contains(p.name) }), query: rows_on(r.query), headers: move headers, auth: move auth, body: move body, ..r.clone() }
+}
+
+/// What goes out as soon as the connection is there. A call of gRPC always says something, so it says its first message when none is chosen.
+fn first_said(method: str, rows: Vec<Pair>) -> Vec<Pair> {
+    let kept: Vec<Pair> = []
+    for p in rows { if p.on { kept.push(p.clone()) } }
+    if kept.is_empty() && way_of(method) == .Grpc && !rows.is_empty() { kept.push(rows[0].clone()) }
+    kept
 }
 
 fn rows_on(rows: Vec<Pair>) -> Vec<Pair> {
@@ -243,6 +252,8 @@ fn has_header(rows: Vec<Pair>, name: str) -> bool {
 fn rewrite_texts(r: Request, f: str -> str fails E) -> Request fails E {
     Request {
         url: f(r.url)?,
+        call: f(r.call)?,
+        proto: f(r.proto)?,
         headers: rewrite_rows(r.headers, f)?,
         auth: rewrite_auth(r.auth, f)?,
         body: rewrite_body(r.body, f)?,
@@ -290,6 +301,11 @@ fn rewrite_body(b: Body, f: str -> str fails E) -> Body fails E {
         },
         .File { path, mime } => .File { path: f(path)?, mime: f(mime)? },
         .GraphQL { query, variables } => .GraphQL { query: f(query)?, variables: f(variables)? },
+        .Messages { rows } => {
+            let out: Vec<Pair> = []
+            for p in rows { out.push(Pair { value: f(p.value)?, ..p.clone() }) }
+            .Messages { rows: move out }
+        },
     }
 }
 
@@ -352,8 +368,9 @@ fn resolve_at(w: Workspace, r: Request, env: str, scope: Scope, now: std.time.Ti
         },
         other => other.clone(),
     }
-    let body = ready_body(w.root, full.body)?
-    let mime = mime_of(full.body)
+    let way = way_of(r.method)
+    let body = if way == .Http { ready_body(w.root, full.body)? } else { full.body.clone() }
+    let mime = if way == .Http { mime_of(full.body) } else { "" }
     if !mime.is_empty() && !has_header(headers, "content-type") { headers.push(Pair { name: "Content-Type", value: move mime }) }
     for h in headers {
         check_header(h)?
@@ -363,9 +380,9 @@ fn resolve_at(w: Workspace, r: Request, env: str, scope: Scope, now: std.time.Ti
         }
     }
     let options = Options { cert: workspace_path(w.root, full.options.cert), key: workspace_path(w.root, full.options.key), ..full.options.clone() }
-    let url = build_url(full.url, rows) catch { Problem { message } => fail problem(mask(message, secrets)) }
+    let url = build_url(way, full.url, rows) catch { Problem { message } => fail problem(mask(message, secrets)) }
     Ready {
-        id: r.id.clone(), env: env.clone(), method: clean_method(r.method)?, url: move url,
+        id: r.id.clone(), env: env.clone(), method: clean_method(r.method)?, url: move url, call: full.call.clone(), proto: workspace_path(w.root, full.proto),
         headers: move headers, auth: move auth, body: move body, options: move options, secrets: move secrets,
     }
 }
@@ -552,7 +569,7 @@ fn mime_of(b: Body) -> str {
         .Json { .. } | .GraphQL { .. } => "application/json",
         .Form { .. } => "application/x-www-form-urlencoded",
         .Text { mime, .. } | .File { mime, .. } => mime.clone(),
-        .Empty | .Multipart { .. } => "",
+        .Empty | .Multipart { .. } | .Messages { .. } => "",
     }
 }
 
@@ -663,11 +680,11 @@ fn is_escape(text: str, at: u64) -> bool {
     at + 2 < text.len() && text.byte(at) == '%' && std.enc.hex_nibble(text.byte(at + 1)).is_some() && std.enc.hex_nibble(text.byte(at + 2)).is_some()
 }
 
-fn build_url(typed: str, rows: Vec<str>) -> str fails { Problem } {
+fn build_url(way: Way, typed: str, rows: Vec<str>) -> str fails { Problem } {
     let url = typed.trim().clone()
     url = url[..url.find("#") ?? url.len()].clone()
     if url.is_empty() { fail problem("This request has no address. Type one such as https://example.com/users.") }
-    url = ascii_host(with_scheme(url)?)?
+    url = ascii_host(with_scheme(way, url)?)?
     let out = ""
     push_legal(mut out, url)
     for row in rows {
@@ -677,18 +694,25 @@ fn build_url(typed: str, rows: Vec<str>) -> str fails { Problem } {
     out
 }
 
-fn with_scheme(url: str) -> str fails { Problem } {
+fn with_scheme(way: Way, url: str) -> str fails { Problem } {
     let at: u64 = 0
     while at < url.len() && is_scheme_byte(url.byte(at)) { at += 1 }
     if at > 0 && url[at..].starts_with("://") {
         let scheme = std.text.ascii_lower_str(url[..at].clone())
-        if scheme != "http" && scheme != "https" { fail problem("Doe sends http and https, not ${in_quotes(scheme)}. Change the start of the address.") }
-        return url.clone()
+        let rest = url[at..]
+        return match (way, scheme) {
+            (.Http, "http" | "https") | (.Socket, "ws" | "wss") | (.Grpc, "http" | "https") => url.clone(),
+            (.Http, "ws" | "wss") => fail problem("$scheme is for connections that stay open. Set the method to WS."),
+            (.Socket, "http") | (.Grpc, "grpc") => "${if way == .Socket { "ws" } else { "http" }}$rest",
+            (.Socket, "https") | (.Grpc, "grpcs") => "${if way == .Socket { "wss" } else { "https" }}$rest",
+            _ => fail problem("Doe sends ${match way { .Http => "http and https", .Socket => "ws and wss", .Grpc => "grpc and grpcs" }}, not ${in_quotes(scheme)}. Change the start of the address."),
+        }
     }
     let bare = if url.starts_with("//") { url[2..].clone() } else { url.clone() }
     let host = host_of(bare)
     if host.is_empty() { fail problem("The address ${in_quotes(url)} has no host. Put one in front, such as {{base_url}}.") }
-    "${if is_local_host(host) { "http" } else { "https" }}://$bare"
+    let plain = is_local_host(host)
+    "${if way == .Socket { if plain { "ws" } else { "wss" } } else if plain { "http" } else { "https" }}://$bare"
 }
 
 fn is_scheme_byte(b: u8) -> bool { is_alnum(b) || b == '+' || b == '-' || b == '.' }

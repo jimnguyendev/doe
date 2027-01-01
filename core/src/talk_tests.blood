@@ -1,0 +1,47 @@
+namespace doe.core
+
+fn talk_of(method: str, url: str, rows: Vec<Pair>) -> Request {
+    Request { method: method.clone(), url: url.clone(), auth: .None, body: .Messages { rows: rows.clone() } }
+}
+
+test "a connection takes an address of its own kind" {
+    provide { std.sys.Host } {
+        for (method, typed, sent) in [
+            ("WS", "localhost:3000/live", "ws://localhost:3000/live"), ("WS", "chat.example.com", "wss://chat.example.com"),
+            ("WS", "https://a.io/x", "wss://a.io/x"), ("WS", "ws://a.io", "ws://a.io"),
+            ("GRPC", "localhost:50051", "http://localhost:50051"), ("GRPC", "grpcs://a.io", "https://a.io"), ("GRPC", "a.io:443", "https://a.io:443"),
+        ] { assert resolved_in(talk_of(method, typed, []), "dev")?.url == sent }
+        assert refusal_of(Request { url: "ws://a.io" }, "dev").ends_with("Set the method to WS.")
+        assert refusal_of(talk_of("WS", "ftp://a.io", []), "dev").contains("ws and wss")
+    }
+}
+
+test "only the messages for the start are filled in" {
+    provide { std.sys.Host } {
+        let later = Pair { name: "later", value: "{{not_known_yet}}", on: false }
+        let rows = [Pair { name: "hello", value: "I am {{who}}" }, later.clone()].to_vec()
+        let hello: Body = .Messages { rows: [Pair { name: "hello", value: "I am dev" }] }
+        assert resolved_in(talk_of("WS", "a.io", rows), "dev")?.body == hello
+        assert resolved_in(talk_of("WS", "a.io", [later.clone()]), "dev")?.body == Body.Messages { rows: [] }
+        assert refusal_of(talk_of("GRPC", "a.io", [later.clone()]), "dev").contains("not_known_yet")
+        assert is_write("WS") && is_write("grpc")
+    }
+}
+
+test "messages and a call keep their form in the file" {
+    let r = Request { id: "a", call: "shop.Orders/Create", proto: "protos/shop.proto", ..talk_of("GRPC", "{{host}}", [Pair { name: "one", value: "{\n  \"id\": 1\n}" }, Pair { name: "", value: "x", on: false }]) }
+    let text = format_request(r)
+    assert parse_request("a", text)? == r
+    assert text.contains("call = \"shop.Orders/Create\"") && text.split("on_connect = true").len() == 2
+}
+
+test "a talk is shown as a command of the tool for it" {
+    provide { std.sys.Host } {
+        let ws = Request { headers: [named("X-Api-Key", "sesame-1")], ..talk_of("WS", "a.io", [named("", "it's me")]) }
+        let line = to_curl(resolved_in(ws, "dev")?, true)
+        assert line.starts_with("echo 'it'\\''s me' | websocat") && line.contains("'wss://a.io'") && !line.contains("sesame")
+        let call = Request { call: "shop.Orders/Create", proto: "protos/shop.proto", ..talk_of("GRPC", "localhost:50051", [named("", "{\"id\":1}")]) }
+        let asked = to_curl(resolved_in(call, "dev")?, true)
+        assert asked.contains("-plaintext") && asked.contains("-proto 'shop.proto'") && asked.contains("-d '{\"id\":1}'") && asked.ends_with("'localhost:50051' 'shop.Orders/Create'")
+    }
+}

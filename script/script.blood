@@ -236,7 +236,7 @@ priv fn asked(r: doe.core.Request, url: str, sent: Option<Vec<doe.core.Pair>>) -
         .GraphQL { query, .. } => ("graphql", query.clone())
         .Multipart { .. } => ("formdata", "")
         .File { .. } => ("file", "")
-        .Empty => ("none", "")
+        .Messages { .. } | .Empty => ("none", "")
     }
     let gone = sent is .Some(_)
     Asked { method: r.method.clone(), url: url.clone(), query: if gone { [] } else { names_in(r.query) }, headers: names_in(sent ?? r.headers.clone()), mode, raw, form }
