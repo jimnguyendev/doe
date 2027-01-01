@@ -49,7 +49,7 @@ jobs:
         run: |
           dbus-run-session -- bash -ec '
             printf "\n" | gnome-keyring-daemon --unlock --components=secrets > /dev/null
-            for p in core cli wire script load app; do echo "== doe.$p"; blood test "doe.$p"; done'
+            for p in core cli wire script load graph proto talk app; do echo "== doe.$p"; blood test "doe.$p"; done'
       - name: Pack
         run: node tools/linux/package.mjs
       - name: Install the archive and test the command in it
