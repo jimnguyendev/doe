@@ -775,7 +775,7 @@ int64_t sd_stat(uint64_t h, uint32_t key) {
     }
     case SD_NEWS: {
       pthread_mutex_lock(&j->mu);
-      int64_t n = (int64_t)j->talk->news;
+      int64_t n = j->talk ? (int64_t)j->talk->news : 0;
       pthread_mutex_unlock(&j->mu);
       return n;
     }

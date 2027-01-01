@@ -215,7 +215,7 @@ test "a WebSocket signs in, sends cookies and uses a subprotocol as an ordinary 
         assert !got.contains("permessage")
         let run = t.finish()
         assert !"${run.url}${run.request_head}${run.response_head}${run.error}".contains("made-up") && run.request_head.contains("Authorization: ••••\r\n") && run.request_head.contains("Cookie: ••••\r\n")
-        assert run.response_head.contains("Sec-WebSocket-Protocol: chat") && run.error == "Cancelled."
+        assert run.response_head.contains("Sec-WebSocket-Protocol: chat") && run.error == ""
         first.url = s.at("/cookies")
         assert has_all(said(s.ask(first)?), ["\"seen\":\"yes\"", "\"session\":\"made-up\""])
         let gone = s.ws("refuse?code=403&cookie=${encoded("session=; Path=/; Max-Age=0")}")
@@ -397,10 +397,26 @@ test "hanging up works at every stage and returns at once" {
         }
         let t = s.open(s.ws("echo"))?
         let _ = listen(mut t, 1)
+        t.done_saying()
         t.hang_up()
-        assert listen(mut t, ALL) == "fell Cancelled."
+        assert listen(mut t, ALL).starts_with("closed 100")
         let run = t.finish()
-        assert run.status == 101 && run.error == "Cancelled."
+        assert run.status == 101 && run.error == ""
+        let u = s.open(s.ws("echo"))?
+        let _ = listen(mut u, 1)
+        u.hang_up()
+        assert listen(mut u, ALL) == "closed 1006" && u.finish().error == ""
+        let g = s.call("Both")?
+        let _ = listen(mut g, 1)
+        g.hang_up()
+        assert listen(mut g, ALL) == "closed 1"
+        let called = g.finish()
+        assert called.status == 200 && called.error == "" && grpc_said(called.response_head) is .None
+        let early = s.open(s.ws("silent"))?
+        early.hang_up()
+        assert listen(mut early, ALL) == "fell Cancelled."
+        let none = early.finish()
+        assert none.status == 0 && none.error == "Cancelled."
     }
 }
 
@@ -466,6 +482,7 @@ test "gRPC: what it is told besides messages, and how it ends badly" {
         ]
         for (method, want, status) in cases {
             let t = s.call(method)?
+            t.done_saying()
             let got = listen(mut t, ALL)
             dbg(got.clone())
             assert got.starts_with(want)
@@ -476,10 +493,12 @@ test "gRPC: what it is told besides messages, and how it ends badly" {
         let r = get("http://${place}/?x=1")
         r.secrets = ["made-up-secret"]
         let t = call_grpc(r, "/shop.Echo/Fail", .Cli, s.state, -1)?
+        t.done_saying()
         assert listen(mut t, ALL) == "open 200 | closed 5 no user \"Ngọc\"\nhere, ••••"
         let run = t.finish()
-        assert run.status == 404 && run.error == "" && has_all(run.response_head, ["grpc-status: 5\r\n", "grpc-message: no user \"Ngọc\" here, ••••\r\n"])
+        assert run.status == 404 && run.error == "" && grpc_said(run.response_head) is .Some(5) && has_all(run.response_head, ["grpc-status: 5\r\n", "grpc-message: no user \"Ngọc\" here, ••••\r\n"])
         let z = s.call("Zip")?
+        z.done_saying()
         assert listen(mut z, ALL) == "open 200 | bytes 7000 | bytes plain | closed 0"
         let _ = z.finish()
         assert grpc_word(5) == "NOT_FOUND" && grpc_word(0) == "OK" && grpc_word(16) == "UNAUTHENTICATED" && grpc_word(99) == "99"
@@ -497,22 +516,23 @@ test "gRPC: metadata, signing in, TLS, a proxy, and servers that do not speak it
         for proxy in ["", s.at("")] {
             r.options.proxy = proxy.clone()
             let t = call_grpc(r, "/shop.Echo/About", .Cli, s.state, -1)?
-            assert has_all(listen(mut t, 2), ["\"te\":\"trailers\"", "\"content-type\":\"application/grpc\"", "\"authorization\":\"Bearer ", "\"x-trace-bin\":\"AAEC\"", "\"grpc-timeout\":\"5S\"", "\"user-agent\":\"Doe\"", "\"grpc-accept-encoding\":\"gzip\""])
-            assert listen(mut t, ALL) == "closed 0"
+            t.done_saying()
+            assert has_all(listen(mut t, ALL), ["| closed 0", "\"te\":\"trailers\"", "\"content-type\":\"application/grpc\"", "\"authorization\":\"Bearer ", "\"x-trace-bin\":\"AAEC\"", "\"grpc-timeout\":\"5S\"", "\"user-agent\":\"Doe\"", "\"grpc-accept-encoding\":\"gzip\""])
             let run = t.finish()
             assert run.http == 20 && run.timing.tls > 0 && run.response_head.contains("x-after: seen") && run.request_head.contains("••••")
         }
         r.auth = .Basic { user: "ada", password: "made-up-pass" }
         r.url = "http://127.0.0.1:${s.grpc}"
         let t = call_grpc(r, "/shop.Echo/About", .Cli, s.state, -1)?
+        t.done_saying()
         assert has_all(listen(mut t, ALL), ["\"authorization\":\"Basic "])
         let _ = t.finish()
         assert s.get("/stats")?.contains("\"proxied\":2,")
         r.options.proxy = ""
         for (url, want) in [
             ("https://localhost:${s.old}", "fell localhost:${s.old} speaks only HTTP/1.1, and gRPC needs HTTP/2. Check the port."),
-            (s.at(""), "fell 127.0.0.1:${s.http} does not speak HTTP/2 without TLS"),
-            ("http://localhost:${s.https}", "fell localhost:${s.https} does not speak HTTP/2 without TLS"),
+            (s.at(""), "fell 127.0.0.1:${s.http} broke off before it answered. "),
+            ("http://localhost:${s.https}", "fell localhost:${s.https} broke off before it answered. "),
             ("http://127.0.0.1:1", "fell Nothing is listening on 127.0.0.1:1."),
         ] {
             r.url = url.clone()
@@ -534,6 +554,7 @@ test "gRPC: a token the server no longer takes is asked for anew the next time, 
         for (status, tokens) in [("7", "1"), ("16", "1"), ("0", "2"), ("0", "2")] {
             r.headers = [row("X-Status", status)]
             let t = call_grpc(r, "/shop.Echo/Refuse", .Cli, s.state, -1)?
+            t.done_saying()
             assert listen(mut t, ALL).starts_with("open 200 | closed ${status}")
             let _ = t.finish()
             assert s.get("/stats")?.contains("\"tokens\":${tokens},")
@@ -541,6 +562,7 @@ test "gRPC: a token the server no longer takes is asked for anew the next time, 
         r.auth = .None
         r.headers = [row("X-Mb", "150")]
         let t = call_grpc(r, "/shop.Echo/Flood", .Cli, s.state, -1)?
+        t.done_saying()
         pause(1500)
         let n = t.heard().len()
         dbg("heard at once of 150: ${n}")
@@ -548,6 +570,33 @@ test "gRPC: a token the server no longer takes is asked for anew the next time, 
         let last = ""
         while t.wait(8000) { for h in t.heard() { n += 1; last = brief(h) } }
         assert n == 152 && last == "closed 0"
+        let _ = t.finish()
+    }
+}
+
+test "gRPC: a limit holds until the server agrees, or for the whole of one answer" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let late = "fell 127.0.0.1:${s.grpc} did not finish within 300 ms. Raise timeout_ms for this request to wait longer."
+        let r = get("http://127.0.0.1:${s.grpc}")
+        r.options.timeout_ms = 300
+        for (method, once, want) in [("Never", false, late.clone()), ("Slow", false, "open 200 | bytes late | closed 0"), ("Slow", true, "open 200 | ${late}")] {
+            let t = call_grpc(r, "/shop.Echo/${method}", .Cli, s.state, -1)?
+            if once { t.one_answer() }
+            assert t.say("hello", false)
+            t.done_saying()
+            assert listen(mut t, ALL) == want
+            assert t.finish().status == if want.ends_with("closed 0") { 200 } else { 0 }
+        }
+        let open = call_grpc(r, "/shop.Echo/Never", .Cli, s.state, -1)?
+        assert !open.wait(700)
+        let _ = open.finish()
+        let ws = s.ws("echo")
+        ws.options.timeout_ms = 300
+        let t = s.open(ws)?
+        assert listen(mut t, 1) == "open 101" && !t.wait(600)
+        assert t.say("still here", true) && listen(mut t, 1) == "text still here"
         let _ = t.finish()
     }
 }

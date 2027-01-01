@@ -37,7 +37,7 @@ priv fn sentence(h: Handle, o: doe.core.Options) -> str needs { Sys } {
         205 => "${place} answered ${stat(h, STATUS)}${kind_of(h)}, which is not gRPC. Check the address and the port.",
         206 => "${place} ended the call without a grpc-status${if why == "" { "" } else { ": ${why}" }}.",
         207 => "${place} sent a message that cannot be read: ${why}.",
-        208 => "${place} does not speak HTTP/2 without TLS, which gRPC needs here. Check the port, and whether the address should begin with https.",
+        208 => "${place} broke off before it answered. Check that it speaks gRPC without TLS, or whether the address should begin with https.",
         _ => "${place} could not be asked: ${why}.",
     }
 }

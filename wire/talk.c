@@ -1,6 +1,7 @@
 // A conversation over a job of wire.c, which includes this file: a WebSocket (RFC 6455) or a gRPC call.
 
 enum { WS = 1, GRPC };
+enum { GRPC_CANCELLED = 1 };
 enum { MOST = 64 << 20, REFUSAL = 16384, HEAD_MOST = 256 << 10, KEPT = 1 << 20 };
 enum { HOUR_MS = 3600000, CLOSE_US = 5000000, LEAVE_US = 1000000, LAST_US = 300000, REFUSAL_US = 2000000 };
 enum { MORE = 0, TEXT = 1, BINARY = 2, CLOSE = 8, PING = 9, PONG = 10 };
@@ -23,7 +24,8 @@ struct talk {
   heard *first, *last;
   size_t waiting, news, out_at;
   buf out;
-  int stuffed, closing, asked;
+  int stuffed, closing, asked, once;
+  int64_t asked_at;
 
   // Of the thread that asks.
   heard *now;
@@ -38,7 +40,7 @@ struct talk {
   int op, mute, moved;
   utf8 u;
   int64_t sent, head;
-  int head_done, is_grpc, packed, rx_paused, tx_paused;
+  int head_done, is_grpc, packed, rx_paused, tx_paused, came;
   int64_t status;
   char *encoding;
 };
@@ -613,6 +615,7 @@ static int talk_ws(job *j) {
     frames(j, rest.p, rest.n);
     free(rest.p); rest = (buf){ 0 };
     code = chat(j);
+    if (code == CURLE_ABORTED_BY_CALLBACK) { hear(j, SD_H_CLOSED, 1006, 1, NULL, 0); code = 0; }
   }
   free(rest.p);
   site_free(&a);
@@ -661,6 +664,7 @@ static size_t on_call_head(char *p, size_t s, size_t n, void *u) {
   job *j = u;
   talk *t = j->talk;
   size_t len = s * n;
+  t->came = 1;
   buf line = { 0 };
   char *v;
   if (len > 5 && !memcmp(p, "HTTP/", 5)) t->head_done = 0;
@@ -738,6 +742,7 @@ static size_t on_call_body(char *p, size_t s, size_t n, void *u) {
   t->rx_paused = t->stuffed;
   pthread_mutex_unlock(&j->mu);
   if (t->rx_paused) return CURL_WRITEFUNC_PAUSE;
+  t->came = 1;
   while (at < len || (t->inside && !t->left)) {
     if (!t->inside) {
       t->hd[t->hd_n++] = (uint8_t)p[at++];
@@ -755,21 +760,34 @@ static size_t on_call_body(char *p, size_t s, size_t n, void *u) {
   return len;
 }
 
+// The way out is opened before every round, also with nothing to send: around 8.5 libcurl hands over nothing
+// of what came in for as long as sending is paused. What it holds back then it does not wake us for, so there
+// is no waiting before two rounds brought nothing.
 static void resume(job *j) {
   talk *t = j->talk;
   pthread_mutex_lock(&j->mu);
-  int rx = t->rx_paused && !t->stuffed, tx = t->tx_paused && (unsent(t) || t->closing);
-  if (rx) t->rx_paused = 0;
-  if (tx) t->tx_paused = 0;
-  int still = (t->rx_paused ? CURLPAUSE_RECV : 0) | (t->tx_paused ? CURLPAUSE_SEND : 0);
+  int rx = t->rx_paused && !t->stuffed, tx = t->tx_paused;
   pthread_mutex_unlock(&j->mu);
-  if (rx || tx) curl_easy_pause(j->c, still);
+  if (rx) t->rx_paused = 0;
+  t->tx_paused = t->came = 0;
+  if (rx || tx) curl_easy_pause(j->c, t->rx_paused ? CURLPAUSE_RECV : CURLPAUSE_CONT);
+}
+
+// When to give up: a while after our last word, until the server agrees, or until the end when it owes one answer.
+static int64_t due(job *j) {
+  talk *t = j->talk;
+  pthread_mutex_lock(&j->mu);
+  int counts = j->limit_ms > 0 && t->asked && (t->once || !t->head_done);
+  int64_t from = t->asked_at > j->t0 ? t->asked_at : j->t0;
+  pthread_mutex_unlock(&j->mu);
+  return counts ? from + j->limit_ms * 1000 : 0;
 }
 
 static int drive_call(job *j) {
   talk *t = j->talk;
   int running = 1, left, code = CURLE_ABORTED_BY_CALLBACK;
-  for (int64_t until = 0; !atomic_load(&j->cancel);) {
+  int64_t until = 0;
+  for (int quiet = 0; !atomic_load(&j->cancel);) {
     resume(j);
     if (curl_multi_perform(j->m, &running)) { code = CURLE_OUT_OF_MEMORY; break; }
     int64_t now = sys_now_us();
@@ -783,13 +801,23 @@ static int drive_call(job *j) {
       until = now + LAST_US;
       continue;
     }
+    int64_t last = until ? until : due(j);
+    if (last && now >= last) { code = CURLE_OPERATION_TIMEDOUT; break; }
     int ms = to_wait(j);
     if (!j->dirty || j->fd < 0) ms = HOUR_MS;
-    if (until && (until - now) / 1000 + 1 < ms) ms = (int)((until - now) / 1000) + 1;
-    curl_multi_poll(j->m, NULL, 0, ms, NULL);
+    if (last && (last - now) / 1000 + 1 < ms) ms = (int)((last - now) / 1000) + 1;
+    quiet = t->came ? 0 : quiet + 1;
+    if (quiet > 1) { curl_multi_poll(j->m, NULL, 0, ms, NULL); quiet = 0; }
   }
   for (CURLMsg *m; (m = curl_multi_info_read(j->m, &left));) if (m->msg == CURLMSG_DONE) code = m->data.result;
   return code;
+}
+
+// What libcurl calls it when the other side does not understand HTTP/2 differs from one version to the next.
+static int broke_off(CURL *c, int code) {
+  int64_t proxy = lng(c, CURLINFO_HTTP_CONNECTCODE);
+  if (proxy && proxy / 100 != 2) return 0;
+  return code == CURLE_HTTP2 || code == CURLE_UNSUPPORTED_PROTOCOL || code == CURLE_PARTIAL_FILE || code == CURLE_SEND_ERROR || code == CURLE_RECV_ERROR;
 }
 
 static int talk_grpc(job *j) {
@@ -819,8 +847,9 @@ static int talk_grpc(job *j) {
     hear(j, SD_H_CLOSED, t->status, 1, t->why.p, t->why.n);
     return 0;
   }
-  if (atomic_load(&j->cancel)) return CURLE_ABORTED_BY_CALLBACK;
-  if (!t->head_done && !tls && (code == CURLE_HTTP2 || code == CURLE_UNSUPPORTED_PROTOCOL)) { wrong(j, SD_E_NOT_HTTP2, ""); return t->code; }
+  if (atomic_load(&j->cancel)) return t->is_grpc && hear(j, SD_H_CLOSED, GRPC_CANCELLED, 1, NULL, 0) ? 0 : CURLE_ABORTED_BY_CALLBACK;
+  if (code == CURLE_OPERATION_TIMEDOUT) return code;
+  if (!t->head_done && !tls && broke_off(c, code)) { wrong(j, SD_E_NOT_HTTP2, ""); return t->code; }
   if (!t->head_done) return code ? code : CURLE_GOT_NOTHING;
   wrong(j, t->is_grpc ? SD_E_NO_STATUS : SD_E_NOT_GRPC, !code ? "" : j->err[0] ? j->err : curl_easy_strerror(code));
   return t->code;
@@ -864,8 +893,18 @@ void sd_close(uint64_t h, uint32_t code, const uint8_t *why, size_t n) {
   pthread_mutex_lock(&j->mu);
   if (!t->closing) {
     t->closing = t->asked = 1;
+    t->asked_at = sys_now_us();
     if (t->kind == WS) put_close(t, (int)(code & 0xffff), why, n);
   }
+  pthread_mutex_unlock(&j->mu);
+  wake(j);
+}
+
+void sd_once(uint64_t h) {
+  job *j = J(h);
+  if (!j->talk) return;
+  pthread_mutex_lock(&j->mu);
+  j->talk->once = 1;
   pthread_mutex_unlock(&j->mu);
   wake(j);
 }

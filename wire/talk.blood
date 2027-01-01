@@ -18,6 +18,7 @@ pub enum Heard {
     Came { bytes: Vec<u8>, text: bool, at_us: u64 }
     /// The code of a WebSocket, 1005 when the server gave none and 1006 when it never answered our close.
     /// For gRPC the grpc-status and grpc-message, also when that is 0.
+    /// After our own `hang_up` of an open talk it is 1006, and 1, which is CANCELLED, for gRPC.
     Closed { code: u64, why: str }
     Fell { why: str }
 }
@@ -29,6 +30,7 @@ priv const WEBSOCKET: u32 = 1
 priv const GRPC: u32 = 2
 
 /// Opens a WebSocket. `ready.url` may be ws, wss, http or https. `fd` is as for `start`, -1 for none.
+/// `timeout_ms` holds until the server agrees or refuses. An open one has no end.
 pub fn call_ws(ready: doe.core.Ready, source: doe.core.Source, state: str, fd: i32) -> Talk needs { Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
     let r = plain_talk(ready, "WebSocket", ["Connection", "Upgrade", "Sec-WebSocket-Key", "Sec-WebSocket-Version", "Sec-WebSocket-Extensions", "Content-Length", "Transfer-Encoding"])?
     r.method = "GET"
@@ -43,6 +45,8 @@ pub fn call_ws(ready: doe.core.Ready, source: doe.core.Source, state: str, fd: i
 
 /// Calls a method. `path` is `/pkg.Service/Method`; headers are its metadata, a deadline is `grpc-timeout` among them.
 /// `say` takes one message at a time, without the five bytes that go before it.
+/// `timeout_ms` begins with `done_saying` and holds until the server agrees; with `one_answer`, until the call is over.
+/// Before `done_saying` only connecting has a limit.
 pub fn call_grpc(ready: doe.core.Ready, path: str, source: doe.core.Source, state: str, fd: i32) -> Talk needs { Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
     let r = plain_talk(ready, "gRPC call", ["TE", "Content-Length", "Transfer-Encoding", "Connection", "grpc-accept-encoding", "grpc-encoding"])?
     r.method = "POST"
@@ -141,6 +145,9 @@ pub fn Talk.say(mut t: Talk, bytes: [u8], text: bool) -> bool needs { Sys } { Sy
 /// The last words of the server still have to be heard.
 pub fn Talk.done_saying(mut t: Talk) needs { Sys } { t.close(1000, "") }
 
+/// For a method that answers with one message: `timeout_ms` holds for the whole of its answer.
+pub fn Talk.one_answer(mut t: Talk) needs { Sys } { Sys.once(t.f.main) }
+
 /// `done_saying` with a code and a reason of one's own, cut at 123 bytes. They matter to a WebSocket only.
 pub fn Talk.close(mut t: Talk, code: u64, why: str) needs { Sys } { Sys.leave(t.f.main, std.num.min(code, 65_535).to_u32(), why) }
 
@@ -150,7 +157,7 @@ pub fn Talk.hang_up(mut t: Talk) needs { Sys } { t.f.cancel() }
 /// What a server sent in place of a WebSocket or of gRPC, such as a page that says 404: its first 16 KB, as they came. Empty until the talk fell.
 pub fn Talk.refusal(t: Talk) -> Vec<u8> needs { Sys } { if t.f.done() { read(t.f.main, R_BODY, 0, stat(t.f.main, BYTES)) } else { [] } }
 
-/// The run for the history. A talk that is not over is hung up first. For gRPC `status` is the HTTP status that goes with
+/// The run for the history. A talk that is not over is hung up first, which is an error only before it was open. For gRPC `status` is the HTTP status that goes with
 /// the grpc-status, 0 when none came; the real one is at the end of `response_head`.
 pub fn Talk.finish(move t: Talk) -> doe.core.Run needs { Sys, std.sys.Random } {
     let Talk { f, url, grpc, .. } = move t
@@ -164,6 +171,12 @@ pub fn Talk.finish(move t: Talk) -> doe.core.Run needs { Sys, std.sys.Random } {
     run.url = shown
     run.status = if said >= 0 { http_status(said.to_u64()) } else if grpc && fell && status == 200 && is_grpc(run.mime) { 0 } else { status }
     run
+}
+
+/// The grpc-status in the `response_head` of a run.
+pub fn grpc_said(head: str) -> Option<u64> {
+    let code: Option<u64> = try std.num.parse_u64(header_value(head, "grpc-status"))
+    code
 }
 
 priv fn is_grpc(mime: str) -> bool { std.text.ascii_lower_str(mime).starts_with("application/grpc") }
