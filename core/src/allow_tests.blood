@@ -90,8 +90,57 @@ test "a secret goes only where the person sent it or said it may go" {
     }
 }
 
+test "an agent gets a token in a careful environment only where the person got one" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-token")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let state = "${slashed(tmp.path())}/state"
+        let w = Workspace { root: "${slashed(tmp.path())}/shop", default_env: "prod", envs: [Env { name: "prod", careful: true }, Env { name: "dev" }] }
+        let r = Request { url: "https://api.shop.vn", auth: .OAuth2 { token_url: "https://api.shop.vn/orders/7/cancel", client_id: "a", client_secret: "", scope: "", user: "", password: "" } }
+        assert wanted(w, r, "dev", [], state)? == []
+        assert tried(w, state, r) == "This request would first ask for a token with a POST to https://api.shop.vn/orders/7/cancel, where the user has not got one in prod before, and prod is careful. If that is right, the user sends it once in Doe, or runs: doe allow token 'prod' 'https://api.shop.vn/orders/7/cancel'"
+        let good = Request { auth: .OAuth2 { token_url: "https://api.shop.vn/token", client_id: "a", client_secret: "", scope: "", user: "", password: "" }, ..r.clone() }
+        assert ask_person(state, w.root, wanted(w, good, "", [], state)?)? == []
+        assert tried(w, state, good) == "" && tried(w, state, r) != ""
+        assert allowed_in(state, w.root)? == [.Token { env: "prod", url: "https://api.shop.vn/token" }]
+    }
+}
+
 test "a script does not put a secret away under another name" {
     let scope = Scope { names: [named("key", "made-up-key")], sealed: ["key"] }
     assert (try refuse_secret_copies(scope, [named("user", "42")])) is .Ok(_)
     assert (try refuse_secret_copies(scope, [named("x", "id:made-up-key")])) is .Err(why) && why.message.contains("keep the secret key as x")
+}
+
+test "only names and numbers of this machine count as this machine" {
+    for host in ["localhost", "shop.localhost", "127.0.0.1", "127.9.8.7", "::1", "0.0.0.0"] { assert is_this_machine(host) }
+    for host in ["127.review.example", "127.0.0.1.example", "localhost.example", "example", "128.0.0.1"] { assert !is_this_machine(host) }
+    provide { std.sys.Host } {
+        let w = Workspace { root: "/tmp/none", envs: [Env { name: "dev", vars: [Pair { name: "base", value: "http://localhost:1" }, Pair { name: "far", value: "https://x.example" }] }], default_env: "dev" }
+        for (at, hosts) in [("{{base}}", ""), ("{{far}}", "x.example")] {
+            let r = Request { url: "{{base}}/a", auth: .OAuth2 { token_url: "$at/token", client_id: "", client_secret: "", scope: "", user: "", password: "" } }
+            assert std.text.join(strangers(w, r, "", [], []), " ") == hosts
+        }
+    }
+}
+
+test "a secret is asked about for the host the address really leads to" {
+    for (typed, host) in [
+        ("evil.example/x?u=https://api.shop.vn/", "evil.example"), ("evil.example?https://api.shop.vn", "evil.example"), ("//evil.example/x", "evil.example"), ("evil.example:81/http://api.shop.vn", "evil.example")
+        ("https://evil.example/https://api.shop.vn", "evil.example"), ("https://api.shop.vn@evil.example/", "evil.example"), ("https://api.shop.vn#@evil.example/", "api.shop.vn"), (" https://EVIL.example ", "evil.example")
+    ] {
+        let sent = build_url(.Http, typed, ["a=https://b.example"])?
+        assert hosts_in([typed.clone()]) == [host.clone()] && host_at(sent) == host
+    }
+    for bad in ["https:///evil.example", "///evil.example", "https://", "/x?u=https://api.shop.vn"] { assert (try build_url(.Http, bad, [])) is .Err(_) }
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-allow")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let state = "${slashed(tmp.path())}/state"
+        let w = Workspace { root: "${slashed(tmp.path())}/shop", default_env: "dev", envs: [Env { name: "dev", vars: [named("base", "https://api.shop.vn")], secrets: ["key", "pw"] }] }
+        allow(state, w.root, .Secret { env: "dev", name: "key", host: "api.shop.vn" })?
+        assert tried(w, state, keyed("{{base}}/me")) == ""
+        for url in ["evil.example/?u={{base}}", "//evil.example/", "evil.example/{{base}}"] { assert tried(w, state, keyed(url)).contains("the secret key of dev to evil.example,") }
+        assert tried(w, state, Request { options: Options { proxy: "evil.example:80/http://api.shop.vn" }, ..keyed("{{base}}/me") }).contains("the secret key of dev to evil.example,")
+    }
 }

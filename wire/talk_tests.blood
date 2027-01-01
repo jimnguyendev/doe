@@ -11,7 +11,7 @@ priv fn brief(h: Heard) -> str {
 }
 
 /// Until `n` more were heard, or the last.
-priv fn listen(mut t: Talk, n: u64) -> str needs { Sys, std.sys.Clock } {
+priv fn listen(mut t: Talk, n: u64) -> str needs { Sys, std.sys.Clock, std.sys.Fs } {
     let out: Vec<str> = []
     while out.len() < n && t.wait(8000) { for h in t.heard() { out.push(brief(h)) } }
     std.text.join(out, " | ")

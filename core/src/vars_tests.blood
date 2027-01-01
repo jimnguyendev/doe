@@ -291,3 +291,15 @@ test "a :name in the path takes its value as one part of the address" {
         assert (try parse_request("a", format_request(r))) == .Ok(r)
     }
 }
+
+test "a request writes by its method, by a header that names another, or by a mutation" {
+    let none: Vec<Pair> = []
+    assert writes("POST", none, .Empty) && writes("propfind", none, .Empty) && !writes("GET", none, .Empty) && !writes(" head ", none, .Empty)
+    for name in ["X-HTTP-Method-Override", "x-http-method", "X-Method-Override"] {
+        assert writes("GET", [Pair { name: name.clone(), value: "DELETE" }], .Empty)
+        assert !writes("GET", [Pair { name: name.clone(), value: "GET" }], .Empty)
+        assert !writes("GET", [Pair { name: name.clone(), value: "DELETE", on: false }], .Empty)
+    }
+    assert writes("GET", none, .GraphQL { query: "mutation { pay }", variables: "" })
+    assert !writes("GET", none, .GraphQL { query: "# no mutation here\nquery { orders }", variables: "" })
+}

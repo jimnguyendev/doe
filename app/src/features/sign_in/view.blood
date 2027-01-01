@@ -1,0 +1,33 @@
+namespace doe.app
+
+pub fn sign_card(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    let .Some(w) = s.sign.wait else { return }
+    if w.held_back {
+        doe.parts.card(mut v, l, "browser", l.say("You sign in at ${w.from}. The token will go to ${w.to}."), false) { mut v =>
+            doe.parts.button(mut v, l, "b", l.say("Open in the browser"), doe.parts.Button { kind: .Primary }, .OpenSignIn)
+            doe.parts.button(mut v, l, "x", l.say("Cancel"), doe.parts.Button { kind: .Framed }, .SignStop)
+        }
+        return
+    }
+    doe.parts.card(mut v, l, "browser", l.say("Waiting for you to sign in at ${w.from}, in your browser. The token will go to ${w.to}."), false) { mut v =>
+        doe.parts.button(mut v, l, "c", l.say("Copy the address"), doe.parts.Button {}, .CopySignIn)
+        doe.parts.button(mut v, l, "x", l.say("Cancel"), doe.parts.Button { kind: .Framed }, .SignStop)
+    }
+}
+
+pub fn sign_row(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    let auth = doe.core.effective(s.w, s.draft).auth
+    if !with_browser(auth) { return }
+    form_row(mut v, l, 90, "") { mut v =>
+        if s.sign.wait.is_some() { doe.parts.button(mut v, l, "x", l.say("Cancel"), doe.parts.Button { kind: .Framed }, .SignStop) }
+        else if s.sign.held {
+            doe.parts.button(mut v, l, "o", l.say("Sign out"), doe.parts.Button { kind: .Framed }, .SignOut)
+            doe.parts.text(mut v, l, "t", l.say("Signed in"), .Good)
+        } else {
+            doe.parts.button(mut v, l, "i", l.say("Sign in"), doe.parts.Button { kind: .Framed }, .SignIn)
+            doe.parts.button(mut v, l, "b", l.say("Copy the callback"), doe.parts.Button {}, .CopyCallback)
+        }
+    }
+}

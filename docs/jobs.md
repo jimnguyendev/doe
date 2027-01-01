@@ -55,7 +55,7 @@ Doe answers worry with an import that reports what it could not bring, a secret 
 | 5 | The window follows a file that changed on disk, and keeps unsaved edits | Window |
 | 6 | Turn a pasted curl into a request | Address, `doe import` |
 | 7 | Query, headers, and a body: JSON, text, form, multipart, file, GraphQL | Window, files |
-| 8 | Auth: bearer, basic, digest, API key, OAuth2 client credentials, AWS SigV4, or the folder's | Window, files |
+| 8 | Auth: bearer, basic, digest, API key, OAuth2 client credentials or a sign-in with a browser, AWS SigV4, or the folder's | Window, files |
 | 9 | Variables of the workspace, a folder or an environment, and made-up values | Window, files |
 | 10 | Keep secrets out of files, logs and history | Keychain, Secret Service, Credential Manager |
 | 11 | Send nothing while a variable has no value | Everywhere |
@@ -74,6 +74,6 @@ Doe answers worry with an import that reports what it could not bring, a secret 
 | 24 | Read a `dd()` of Laravel without a browser | Window, CLI |
 | 25 | Talk to a WebSocket: say something, read what comes, keep the conversation | Window, `doe send` |
 | 26 | Call a gRPC method, also a streaming one, without writing its message from memory | Window, `doe send`, `doe schema` |
-| 27 | Find out what a GraphQL or gRPC server can do, and have the query written | Window, `doe schema` |
+| 27 | Find out what a GraphQL or gRPC server or an OpenAPI file offers, and have the request written | Window for a server, `doe schema` |
 
 Left out on purpose: accounts, cloud sync, mock servers, Kafka, MQTT and SOAP. Each is a product of its own.

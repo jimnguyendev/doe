@@ -78,9 +78,23 @@ test "the folder of a Bruno collection, also by its bruno.json" {
         let token = i.requests.filter({ r => r.id == "auth/oauth2/client_credentials/token" })[0].clone()
         assert token.auth is .OAuth2 { client_secret: "{{client_credentials_client_secret}}", .. }
         assert token.capture == [Pair { name: "client_credentials_access_token", value: "json.access_token" }]
+        let signs = i.requests.filter({ r => r.id.ends_with("/token-with-authorize") })[0].clone()
+        assert signs.auth is .OAuth2 { auth_url: "{{authorization_code_authorize_url}}", token_url: "{{authorization_code_access_token_url}}", client_id: "{{client_id}}", redirect: "", .. }
+        assert skipped_has(i, "add the callback address http://127.0.0.1:4977/callback")
         assert i.envs.any({ e => e.name == "prod" && e.vars.any({ v => v.value == "{{$$env.PROC_ENV_VAR}}" }) && e.secrets.contains("bearer_auth_token") })
         assert !all_text(i).contains("your_secret_token") && !all_text(i).contains("client_secret_1")
         assert from_fixture("bruno/oauth2/bruno.json")?.requests.len() == 8
+    }
+}
+
+test "Insomnia's own export of every way to sign in" {
+    provide { std.sys.SystemFs } {
+        let i = from_fixture("insomnia/insomnia-oauth.yaml")?
+        let signs = i.requests.filter({ r => r.name == "PKCE SHA256" })[0].clone()
+        assert signs.auth is .OAuth2 { auth_url: "http://127.0.0.1:4010/oidc/auth", token_url: "http://127.0.0.1:4010/oidc/token", client_id: "authorization_code_pkce", scope: "openid offline_access", redirect: "", client_secret, .. } && client_secret.starts_with("{{")
+        assert i.folders.any({ f => f.name == "Folder Level Auth Code" && f.auth is .OAuth2 { client_id: "authorization_code", .. } })
+        assert skipped_has(i, "add the callback address http://127.0.0.1:4977/callback") && skipped_has(i, "unsupported auth: OAuth2 implicit")
+        assert i.requests.any({ r => r.auth is .OAuth2 { auth_url: "", user: "foo", .. } })
     }
 }
 

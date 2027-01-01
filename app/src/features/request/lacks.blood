@@ -51,7 +51,7 @@ pub fn send_first(mut s: App) {
 priv fn take_from_queue(mut s: App) {
     let id = s.queue[0].clone()
     let .Some(r) = s.w.request(id) else { s.queue = []; return }
-    if asks_first(s, r.method) { s.queue = []; open_request(mut s, id); send(mut s, false); return }
+    if asks_first(s, r) { s.queue = []; open_request(mut s, id); send(mut s, false); return }
     s.say("Sending ${shown_name(r, r.id)} first", false)
     s.ask(.Send { request: r.clone(), sure: false })
 }

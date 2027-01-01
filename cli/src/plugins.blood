@@ -35,7 +35,7 @@ priv fn list_plugins(ask: Ask, home: str, state: str, mut r: Reply) needs { std.
     for p in good {
         rows.push(Listing { id: p.id.clone(), name: p.name.clone(), hooks: p.hooks.clone(), network: p.network, secrets: p.secrets, approval: approval(state, p)?, on: look.plugins.contains(p.id), problem: "" })
     }
-    for b in bad { rows.push(Listing { id: b.id.clone(), name: b.id.clone(), hooks: [], network: false, secrets: false, approval: "not approved", on: look.plugins.contains(b.id), problem: plain(broken_line(b)) }) }
+    for b in bad { rows.push(Listing { id: b.id.clone(), name: b.id.clone(), hooks: [], network: false, secrets: false, approval: "not approved", on: look.plugins.contains(b.id), problem: doe.core.plain(broken_line(b)) }) }
     for id in look.plugins {
         if !rows.any({ x => x.id == id }) { rows.push(Listing { id: id.clone(), name: id.clone(), hooks: [], network: false, secrets: false, approval: "not approved", on: true, problem: "It is in look.toml and not in $home/plugins." }) }
     }
@@ -58,15 +58,16 @@ priv fn list_plugins(ask: Ask, home: str, state: str, mut r: Reply) needs { std.
 priv fn installed_plugin(home: str, id: str) -> doe.core.Plugin needs { std.sys.Fs } fails { doe.core.Problem } {
     let (good, bad) = doe.core.plugins_in(home)?
     for p in good { if p.id == id { return p.clone() } }
-    for b in bad { if b.id == id { fail doe.core.problem(plain(broken_line(b))) } }
+    for b in bad { if b.id == id { fail doe.core.problem(doe.core.plain(broken_line(b))) } }
     fail doe.core.problem("There is no plugin `$id` in $home/plugins. doe plugin lists them.")
 }
 
 priv fn approve_one(ask: Ask, home: str, state: str, id: str, mut r: Reply) needs { std.sys.Fs, std.sys.Stdio } fails { doe.core.Problem } {
     let p = installed_plugin(home, id)?
     let shown = doe.core.folder_hash(p.folder)?
-    let text = plain(doe.core.what_it_runs(p).trim())
+    let text = doe.core.plain(doe.core.what_it_runs(p).trim())
     if !ask.args.has("yes") && can_ask(ask) { std.sys.Stdio.eprintln(text) } else if !ask.args.has("json") { r.say(text) }
+    if ask.source == .Agent { fail doe.core.problem("Only the user can approve a plugin. Show them the above, and ask them to run it in their own terminal: doe plugin approve $id") }
     agreed(ask, "Approve it?", "Nothing was approved.", "doe plugin approve $id")?
     if doe.core.folder_hash(p.folder)? != shown { fail doe.core.problem("The plugin ${p.name} changed while you were looking at it. Look again, then approve it.") }
     doe.core.approve(state, p)?
@@ -95,7 +96,7 @@ priv fn show_log(ask: Ask, state: str, id: str, mut r: Reply) needs { std.sys.Fs
     let text = ""
     if std.sys.Fs.exists(path) ?? false {
         let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, 1_048_576) catch { e => fail doe.core.problem("Could not read $path: ${e}") }
-        text = plain(std.text.from_utf8_lossy(bytes))
+        text = doe.core.plain(std.text.from_utf8_lossy(bytes))
     }
     if ask.args.has("json") { r.say("{\"id\":${quoted(id)},\"log\":${quoted(text)}}") }
     else if text.is_empty() { r.note("$id has written nothing to its log.") }
@@ -121,8 +122,8 @@ pub fn pass_plugins(state: str, ready: doe.core.Ready) -> doe.core.Ready
         }
         if found { continue }
         let why = "it is not in $home/plugins"
-        for b in bad { if b.id == id { why = plain(broken_line(b)) } }
+        for b in bad { if b.id == id { why = doe.core.plain(broken_line(b)) } }
         fail doe.core.problem("The plugin $id is on and cannot be used: $why. The request was not sent. Fix it, or switch it off with: doe plugin off $id")
     }
-    doe.core.ask_before_send(chosen, state, ready) catch { e => fail doe.core.problem(plain(doe.core.mask(e.message, ready.secrets))) }
+    doe.core.ask_before_send(chosen, state, ready) catch { e => fail doe.core.problem(doe.core.plain(doe.core.mask(e.message, ready.secrets))) }
 }

@@ -89,6 +89,16 @@ pub fn is_write(method: str) -> bool {
     }
 }
 
+/// Headers by which some servers take a request for another method than the one it came with.
+fn names_a_method(header: str) -> bool { ["x-http-method", "x-http-method-override", "x-method-override"].to_vec().contains(std.text.ascii_lower_str(header.trim())) }
+
+/// Whether this can change something at the server: by its method, a header that names another, or a mutation sent with GET.
+pub fn writes(method: str, headers: Vec<Pair>, body: Body) -> bool {
+    if is_write(method) { return true }
+    for h in headers { if h.on && names_a_method(h.name) && is_write(h.value) { return true } }
+    if body is .GraphQL { query, .. } { query.split("\n").any({ line => !line.trim().starts_with("#") && line.contains("mutation") }) } else { false }
+}
+
 struct NameRef { start: u64, end: u64, name: str }
 
 fn next_ref(text: str, from: u64) -> Option<NameRef> {
@@ -277,9 +287,9 @@ fn rewrite_auth(a: Auth, f: str -> str fails E) -> Auth fails E {
         .Digest { user, password } => .Digest { user: f(user)?, password: f(password)? },
         .Ntlm { user, password } => .Ntlm { user: f(user)?, password: f(password)? },
         .ApiKey { name, value, in_query } => .ApiKey { name: f(name)?, value: f(value)?, in_query },
-        .OAuth2 { token_url, client_id, client_secret, scope, user, password } => .OAuth2 {
+        .OAuth2 { token_url, client_id, client_secret, scope, user, password, auth_url, redirect } => .OAuth2 {
             token_url: f(token_url)?, client_id: f(client_id)?, client_secret: f(client_secret)?,
-            scope: f(scope)?, user: f(user)?, password: f(password)?,
+            scope: f(scope)?, user: f(user)?, password: f(password)?, auth_url: f(auth_url)?, redirect: f(redirect)?,
         },
         .AwsSigV4 { access_key, secret_key, session_token, aws_region, service } => .AwsSigV4 {
             access_key: f(access_key)?, secret_key: f(secret_key)?, session_token: f(session_token)?,
@@ -349,7 +359,7 @@ fn resolve_at(w: Workspace, r: Request, env: str, scope: Scope, now: std.time.Ti
     sent.url = fill_path(sent, scope, now, mut secrets) catch { Problem { message } => fail problem(mask(message, secrets)) }
     let full = rewrite_texts(sent) { t => fill_names(t, scope, now)? }?
     let asked = beyond(w, full, seen.used, scope)
-    if !asked.is_empty() { fail problem(mask(ask_sentence(asked), secrets)) }
+    if !asked.is_empty() { fail problem(mask(ask_sentence(asked, r.id, scope), secrets)) }
     let rows: Vec<str> = []
     for p in sent.query {
         rows.push("${fill_encoded(p.name, scope, now)?}=${fill_encoded(p.value, scope, now)?}")
@@ -709,12 +719,28 @@ fn with_scheme(way: Way, url: str) -> str fails { Problem } {
             _ => fail problem("Doe sends ${match way { .Http => "http and https", .Socket => "ws and wss", .Grpc => "grpc and grpcs" }}, not ${in_quotes(scheme)}. Change the start of the address."),
         }
     }
-    let bare = if url.starts_with("//") { url[2..].clone() } else { url.clone() }
+    let bare = url[past_scheme(url)..].clone()
     let host = host_of(bare)
     if host.is_empty() { fail problem("The address ${in_quotes(url)} has no host. Put one in front, such as {{base_url}}.") }
     let plain = is_local_host(host)
     "${if way == .Socket { if plain { "ws" } else { "wss" } } else if plain { "http" } else { "https" }}://$bare"
 }
+
+/// Where the host begins. Only a scheme at the very start counts, for a path or a query may hold another address.
+pub fn past_scheme(url: str) -> u64 {
+    let at: u64 = 0
+    while at < url.len() && is_scheme_byte(url.byte(at)) { at += 1 }
+    if at > 0 && url[at..].starts_with("://") { at + 3 } else if url.starts_with("//") { 2 } else { 0 }
+}
+
+/// The host an address leads to, in small letters. "" when it has none.
+pub fn host_at(url: str) -> str {
+    let text = url.trim().clone()
+    std.text.ascii_lower_str(host_of(text[past_scheme(text)..]))
+}
+
+/// An address typed without a scheme gets https, or http when it is on a local network.
+pub fn web_address(url: str) -> str fails { Problem } { with_scheme(.Http, url.trim())? }
 
 fn is_scheme_byte(b: u8) -> bool { is_alnum(b) || b == '+' || b == '-' || b == '.' }
 
@@ -745,7 +771,7 @@ fn is_local_host(host: str) -> bool {
 }
 
 fn ascii_host(url: str) -> str fails { Problem } {
-    let start = (url.find("://") ?? 0) + 3
+    let start = past_scheme(url)
     let rest = url[start..].clone()
     let (from, to) = host_span(rest)
     let host = rest[from..to].clone()

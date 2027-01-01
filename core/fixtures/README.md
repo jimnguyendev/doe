@@ -16,7 +16,8 @@ Files made by or taken from other products. They are test data and are not edite
 | `har/chrome.har` | Chrome 159's own HAR writer (`models/har` of its DevTools, driven over the debugging port), a page of ours with made-up credentials, 2027-01-01 | ours |
 | `har/playwright.har` | the same page recorded by Playwright 1.66 | ours |
 | `har/yaak-proxy.har` | `crates-proxy/yaak-proxy-lib/tests/fixtures/export.har`, github.com/mountain-loop/yaak | MIT, Yaak |
-| `insomnia/*` | `e2e/tests/import/insomnia/fixtures`, github.com/usebruno/bruno | MIT |
+| `insomnia/insomnia-v*` | `e2e/tests/import/insomnia/fixtures`, github.com/usebruno/bruno | MIT |
+| `insomnia/insomnia-oauth.yaml` | `packages/insomnia-smoke-test/fixtures/oauth.yaml`, github.com/Kong/insomnia (`develop`, 2027-01-02) | Apache-2.0, Kong |
 | `bruno/request.bru`, `bruno/oauth2/` | `packages/bruno-lang/v2/tests/fixtures` and the `.bru` files and `bruno.json` of `packages/bruno-tests/collection_oauth2`, github.com/usebruno/bruno | MIT |
 | `http/eshop-catalog.http` | `src/Catalog.API/Catalog.API.http`, github.com/dotnet/eShop | MIT |
 | `http/restclient-*` | the examples in the README of github.com/Huachao/vscode-restclient, each as a file | MIT |

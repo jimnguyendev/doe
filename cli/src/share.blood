@@ -22,17 +22,6 @@ pub fn agreed(ask: Ask, question: str, nothing: str, again: str) needs { std.sys
     if got is .Err(_) || !yes { fail doe.core.problem(nothing) }
 }
 
-/// A stranger's names and output, without what would move the cursor or repaint the screen.
-pub fn plain(text: str) -> str {
-    let out = ""
-    for c in text.chars() {
-        let n: u32 = c
-        let turns = (n >= 0x200e && n <= 0x200f) || (n >= 0x202a && n <= 0x202e) || (n >= 0x2066 && n <= 0x2069)
-        if n == '\n' || n == '\t' || (n >= 0x20 && !(n >= 0x7f && n < 0xa0) && !turns) { std.text.push_char(mut out, c) }
-    }
-    out
-}
-
 pub fn add(ask: Ask, mut r: Reply)
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Random, std.sys.Stdio } fails { doe.core.Problem } {
     let source = ask.args.word(0)
@@ -42,7 +31,7 @@ pub fn add(ask: Ask, mut r: Reply)
     defer { let _ = try std.sys.Fs.remove_tree(into) }
     match try add_from(ask, source, home, into, mut r) {
         .Ok(_) => {},
-        .Err(why) => fail doe.core.problem(plain(why.message)),
+        .Err(why) => fail doe.core.problem(doe.core.plain(why.message)),
     }
 }
 
@@ -68,10 +57,14 @@ priv fn add_from(ask: Ask, source: str, home: str, into: str, mut r: Reply)
         lines.push("\n$kind ${f.name}")
         for line in f.what_it_runs.trim().split("\n") { lines.push("  $line") }
     }
-    let listing = plain(std.text.join(lines, "\n"))
+    let listing = doe.core.plain(std.text.join(lines, "\n"))
     let json = ask.args.has("json")
     let asking = !ask.args.has("yes") && can_ask(ask)
     if asking { std.sys.Stdio.eprintln(listing) } else if !json { r.say(listing) }
+    if ask.source == .Agent && found.any({ f => f.kind is .Plugin }) {
+        if json { r.say(std.json.encode(Added { source: source.clone(), brings, installed: false, approved: [] })) }
+        fail doe.core.problem("Nothing was installed. It has a plugin, and only the user can approve one. Show them the above, and ask them to run it in their own terminal: doe add $source")
+    }
     let said = try agreed(ask, "\nAdd these?", "Nothing was installed.", "doe add $source")
     if said is .Err(why) {
         if json { r.say(std.json.encode(Added { source: source.clone(), brings, installed: false, approved: [] })) }

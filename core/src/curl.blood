@@ -547,9 +547,7 @@ pub fn from_curl(text: str) -> Imported fails { Problem } {
 }
 
 fn url_path(url: str) -> str {
-    let from = url.find("://") catch { NotFound {} => 0 }
-    if from > 0 { from += 3 }
-    let slash = url.find_from("/", from) catch { NotFound {} => return "/" }
+    let slash = url.find_from("/", past_scheme(url)) catch { NotFound {} => return "/" }
     url[slash..].clone()
 }
 
@@ -809,13 +807,15 @@ fn copy_auth(a: Auth) -> Auth {
         .Digest { user, password } => .Digest { user: user.clone(), password: password.clone() },
         .Ntlm { user, password } => .Ntlm { user: user.clone(), password: password.clone() },
         .ApiKey { name, value, in_query } => .ApiKey { name: name.clone(), value: value.clone(), in_query: in_query },
-        .OAuth2 { token_url, client_id, client_secret, scope, user, password } => .OAuth2 {
+        .OAuth2 { token_url, client_id, client_secret, scope, user, password, auth_url, redirect } => .OAuth2 {
             token_url: token_url.clone(),
             client_id: client_id.clone(),
             client_secret: client_secret.clone(),
             scope: scope.clone(),
             user: user.clone(),
             password: password.clone(),
+            auth_url: auth_url.clone(),
+            redirect: redirect.clone(),
         },
         .AwsSigV4 { access_key, secret_key, session_token, aws_region, service } => .AwsSigV4 {
             access_key: access_key.clone(),
@@ -849,7 +849,7 @@ fn Writer.header(w: Writer, h: Pair) -> str {
     w.shown(h.value)
 }
 
-fn quote(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
+pub fn quote(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
 
 fn Writer.arg(mut w: Writer, flag: str, value: str) {
     w.args.push("$flag ${quote(value)}")
@@ -914,6 +914,7 @@ fn curl_auth(mut w: Writer, r: Ready) -> str {
         .ApiKey { name, value, in_query } => {
             if !in_query { w.arg("-H", "$name: ${w.credential(value)}") }
         }
+        .OAuth2 { auth_url, .. } if !auth_url.is_empty() => return "# OAuth2: first sign in at ${one_line(w.shown(auth_url))} and add the token as a Bearer header.\n",
         .OAuth2 { token_url, .. } => return "# OAuth2: first get a token from ${one_line(w.shown(token_url))} and add it as a Bearer header.\n",
         .AwsSigV4 { access_key, secret_key, session_token, aws_region, service } => {
             w.arg("--aws-sigv4", "aws:amz:$aws_region:$service")
@@ -991,7 +992,7 @@ fn to_talker(r: Ready, move w: Writer) -> str {
     if r.auth is .Basic { user, password } { w.arg(if grpc { "-H" } else { "--basic-auth" }, if grpc { "Authorization: Basic ${w.credential(std.enc.base64_str("$user:$password", .Standard))}" } else { "${w.shown(user)}:${w.credential(password)}" }) }
     if grpc && !said.is_empty() { w.arg("-d", std.text.join(said, "\n")) }
     let url = w.shown(r.url)
-    let host = url[(url.find("://") ?? 0) + 3..].clone()
+    let host = url[past_scheme(url)..].clone()
     let port = if host.contains(":") { "" } else if r.url.starts_with("http://") { ":80" } else { ":443" }
     let out = if grpc || said.is_empty() { "" } else { "echo ${quote(said[0])} | " }
     out.push(if grpc { "grpcurl" } else { "websocat" })

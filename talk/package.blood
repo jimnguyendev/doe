@@ -2,10 +2,10 @@
 Package {
     name: "doe.talk"
     src: "."
-    caps: [.Fs, .Clock, .Random, .Env, .Process]
+    caps: [.Fs, .Clock, .Random, .Env, .Process, .Net]
     deps: [
         Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process] }
-        Dep { name: "doe.wire", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
+        Dep { name: "doe.wire", caps: [.Fs, .Clock, .Random, .Env, .Process, .Net], allow_ffi: true }
         Dep { name: "doe.graph", caps: [.Fs, .Clock, .Random, .Env, .Process] }
         Dep { name: "doe.proto", caps: [.Fs, .Clock, .Random, .Env, .Process] }
     ]

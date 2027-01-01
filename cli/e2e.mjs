@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import net from 'node:net'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
@@ -36,6 +37,8 @@ const doe = (args, code = 0, options = {}) => {
   ok(`no secret printed: doe ${args.join(' ')}`, !`${ran.stdout}${ran.stderr}`.includes(secret), shown)
   return { out: ran.stdout ?? '', err: ran.stderr ?? '', shown }
 }
+const json = args => JSON.parse(doe([...args, '--json']).out)
+const night = { env: { DOE_AGENT: 'Night shift' } }
 const has = (ran, text, where = 'out') => ok(`${where} has ${text}`, ran[where].includes(text), ran.shown)
 
 const wellFormed = path => windows
@@ -177,11 +180,64 @@ const commandLine = async () => {
   doe(['run', 'users', '-e', 'prod'], 2)
   ok('a careful environment sends no write without --yes', (await stats()).requests === untouched.requests)
   doe(['send', 'users/create', '-e', 'prod', '--yes'])
+  const byHand = await stats()
+  const refused = doe(['send', 'users/create', '-e', 'prod', '--yes'], 2, night)
+  has(refused, 'Only the user can send it', 'err')
+  has(refused, 'doe open users/create -e prod', 'err')
+  has(doe(['run', 'users', '-e', 'prod', '--yes'], 2, night), 'doe run users -e prod', 'err')
+  if (!windows) has(doe(['run', 'users', '-e', 'prod', '--var', 'name=An Binh', '-w', ws], 2, night), `doe run users -e prod --var 'name=An Binh' -w ${ws}`, 'err')
+  doe(['new', 'sneaky/header', '{{base}}/echo', '-X', 'GET', '-H', 'X-HTTP-Method-Override: DELETE'])
+  has(doe(['send', 'sneaky/header', '-e', 'prod'], 2, night), 'Only the user can send it', 'err')
+  doe(['new', 'sneaky/plain', '{{base}}/echo'])
+  has(doe(['send', 'sneaky/plain', '-o', 'env/prod.toml'], 2, night), 'is a file that Doe reads', 'err')
+  has(doe(['send', 'sneaky/plain', '-o', join(state, 'allowed/x')], 2, night), 'is a file that Doe reads', 'err')
+  doe(['set', 'sneaky/token', '--file', '-'], 0, { input: 'url = "{{base}}/echo"\n[auth]\ntype = "oauth2"\ntoken_url = "{{base}}/users"\nclient_id = "a"\n' })
+  has(doe(['send', 'sneaky/token', '-e', 'prod'], 2, night), `doe allow token 'prod' '${base}/users'`, 'err')
+  ok('an agent cannot say yes to a write in a careful environment', (await stats()).requests === byHand.requests)
+  doe(['send', 'sneaky/plain', '-o', 'answer.json'], 0, night)
+  if (existsSync(join(ws, 'env/PROD.toml'))) {
+    const was = readFileSync(join(ws, 'env/prod.toml'), 'utf8')
+    has(doe(['env', 'new', 'PROD'], 2, night), 'is there already as `prod.toml`', 'err')
+    doe(['set', 'env/Prod', '--file', '-'], 2, { ...night, input: `[vars]\nbase = "${base}"\n` })
+    ok('another spelling of its name does not replace a careful environment', readFileSync(join(ws, 'env/prod.toml'), 'utf8') === was)
+  }
+  doe(['rm', 'sneaky'])
+
+  doe(['open', 'users/create', '-e', 'prod'])
+  const key = json(['history', 'users/create', '-n', '1'])[0].run
+  ok('open names the environment', JSON.parse(readFileSync(join(state, 'open.json'), 'utf8')).env === 'prod')
+  doe(['open', 'users/create', '-e', 'nowhere'], 2)
+  doe(['open', '--run', key])
+  const shownRun = JSON.parse(readFileSync(join(state, 'open.json'), 'utf8'))
+  ok('open with a run alone finds its request', shownRun.id === 'users/create' && shownRun.run === key, JSON.stringify(shownRun))
+  doe(['new', 'passing/by', '{{base}}/echo'])
+  doe(['send', 'passing/by'])
+  const gone = json(['history', 'passing/by', '-n', '1'])[0].run
+  doe(['rm', 'passing'])
+  has(doe(['open', '--run', gone], 2), `doe last --run ${gone}`, 'err')
+  doe(['last', '--run', gone])
+  const told = doe(['send', 'users/list'], 0, night)
+  has(told, `doe open users/list --run ${json(['history', 'users/list', '-n', '1'])[0].run}`, 'err')
+  ok('a person is not told how to show a run', !doe(['send', 'users/list']).err.includes('--run'))
 
   doe(['open', 'users/create'])
   const opened = JSON.parse(readFileSync(join(state, 'open.json'), 'utf8'))
   ok('open.json says what to show', opened.id === 'users/create' && opened.root.endsWith('/shop') && opened.run === '', JSON.stringify(opened))
   doe(['open', 'nothing/here'], 2)
+
+  if (process.platform === 'darwin') {
+    const inside = join(realpathSync(top), 'Cellar/Doe.app/Contents/Resources'), linked = join(top, 'doe-linked'), seen = join(top, 'seen'), opener = join(top, 'opener')
+    mkdirSync(inside, { recursive: true })
+    copyFileSync(binary, join(inside, 'doe'))
+    symlinkSync(join(inside, 'doe'), linked)
+    writeFileSync(opener, `#!/bin/sh\necho "$@" > '${seen}'\n`, { mode: 0o755 })
+    const which = program => {
+      spawnSync(program, ['open'], { cwd: ws, env: { ...env, DOE_OPEN: opener } })
+      return readFileSync(seen, 'utf8').trim()
+    }
+    ok('doe inside an app opens that app', which(linked) === `-a ${join(inside, '../..')}`, which(linked))
+    ok('doe elsewhere opens the app of this Mac', which(binary) === '-b dev.doe.app', which(binary))
+  }
 
   has(doe(['import', `curl ${base}/echo -H 'X-From: curl' -d a=1`, '--into', 'pasted', '--as', 'pasted/one']), 'pasted/one')
   has(doe(['send', 'pasted/one']), '200')
@@ -262,7 +318,6 @@ const walls = async () => {
 }
 
 const scripts = async () => {
-  const json = args => JSON.parse(doe([...args, '--json']).out)
   const sent = async () => (await stats()).requests
   const file = (name, text) => {
     writeFileSync(join(top, name), text)
@@ -429,9 +484,19 @@ const crowds = async () => {
   doe(['env', 'set', 'base', base, '-e', 'guarded'])
   const quick = ['--users', '1', '--for', '1s', '--pause', '100ms']
   const seen = (await stats()).requests
-  has(doe(['load', 'sly', ...quick, '-e', 'guarded'], 1), 'made it a DELETE, and guarded asks before that')
+  has(doe(['load', 'sly', ...quick, '-e', 'guarded'], 1), 'would write with DELETE, and guarded asks before that')
   ok('a script cannot turn a load test into writes', (await stats()).requests === seen)
+  has(doe(['load', 'sly', ...quick, '-e', 'guarded', '--yes'], 1, night), 'Only the user can allow it')
+  has(doe(['load', 'crowd/1-login', ...quick, '-e', 'guarded', '--yes'], 2, night), 'Only the user can start it', 'err')
+  has(doe(['load', 'crowd/1-login', ...quick, '-e', 'guarded', '--asked'], 2, night), 'Only the user can start it', 'err')
+  has(doe(['load', 'far', '--yes'], 2, night), 'Only the user can start it', 'err')
+  ok('an agent cannot say yes to a load test', (await stats()).requests === seen)
   doe(['load', 'sly', ...quick, '-e', 'guarded', '--yes'])
+  doe(['new', 'away', '{{base}}/redirect-to?url=http://elsewhere.invalid/x'])
+  has(doe(['load', 'away', ...quick], 3, night), 'sent on to elsewhere.invalid, which this load test may not reach')
+  doe(['new', 'near', '{{base}}/redirect-to?url=/echo', '--expect', 'status == 200'])
+  doe(['load', 'near', ...quick], 0, night)
+  has(doe(['load', 'near', ...quick, '--var', 'base=http://127.elsewhere.invalid'], 2, night), 'to 127.elsewhere.invalid', 'err')
   has(doe(['load', 'crowd/1-login', ...quick, '--var', 'base=http://elsewhere.invalid'], 2), 'elsewhere.invalid. Add --yes', 'err')
   writeFileSync(join(ws, 'hosts.csv'), 'who,base\nAn,http://row.invalid\n')
   has(doe(['load', 'crowd/1-login', ...quick, '--data', 'hosts.csv'], 2), 'row.invalid. Add --yes', 'err')
@@ -472,6 +537,7 @@ const sharing = async () => {
   ok('--json says nothing was installed', said.installed === false && said.brings.some(b => b.kind === 'plugin' && b.name === 'guard'), JSON.stringify(said))
   ok('a refusal writes nothing', !existsSync(guard) && !existsSync(join(home, 'look.toml')))
 
+  has(run(['add', './pack', '--yes'], 2, { cwd: top, ...night }), 'only the user can approve', 'err')
   const added = JSON.parse(run(['add', './pack', '--yes', '--json'], 0, { cwd: top }).out)
   ok('add approves the plugin', added.installed === true && added.approved.join() === 'guard', JSON.stringify(added))
   has(run(['plugin']), 'guard  on, approved')
@@ -497,6 +563,7 @@ const sharing = async () => {
   has(run(['send', 'guarded/ok'], 2), 'Guard is new or has changed', 'err')
   ok('a changed plugin sends nothing', (await stats()).requests === count)
   has(run(['plugin', 'approve', 'guard'], 2), '--yes', 'err')
+  has(run(['plugin', 'approve', 'guard', '--yes'], 2, night), 'Only the user can approve', 'err')
   has(run(['plugin', 'approve', 'guard', '--yes']), 'Approved.')
   run(['send', 'guarded/ok'], windows ? 2 : 0)
   run(['plugin', 'off', 'guard'])
@@ -572,6 +639,7 @@ const talks = async () => {
   has(doe(['send', 'talk/sub']), '{"errors":[{"message":"no such field"}]}')
   has(doe(['schema', 'talk/sub', '--find', 'tick']), 'Subscription.tick(times: Int = 3): Int!')
   has(doe(['schema', 'users/list'], 2), 'neither GraphQL nor GRPC', 'err')
+  openapi()
 
   doe(['new', 'talk/unary', grpc, '--call', 'shop.Echo/Unary', '-d', '{"text":"chào","stars":5}', '--expect', 'status == 200', '--expect', 'json.stars == 5'])
   has(doe(['show', 'talk/unary']), 'method = "GRPC"')
@@ -600,6 +668,100 @@ const talks = async () => {
   const load = doe(['load', 'talk', '--for', '1s'], 2)
   has(load, 'A load test sends plain requests', 'err')
   doe(['rm', 'talk/sub', 'talk/fail', 'talk/both', 'talk/file'])
+}
+
+const openapi = () => {
+  const petstore = join(here, '../core/fixtures/openapi/yaak-petstore.yaml')
+  const swagger = join(here, '../core/fixtures/openapi/bruno-swagger2.yaml')
+  const all = doe(['schema', petstore], 0, { cwd: top })
+  has(all, 'POST    /store/order  Place an order for a pet')
+  ok('a line for each operation', all.out.trim().split('\n').length === 19, all.shown)
+  const found = doe(['schema', petstore, '--find', 'order delete'])
+  ok('all the words', found.out.trim().split('\n').length === 1 && found.out.includes('DELETE  /store/order/{orderId}'), found.shown)
+  has(doe(['schema', petstore, '--find', 'zebra'], 2), 'Nothing is named like that', 'err')
+  const add = doe(['schema', petstore, '--example', 'addPet'])
+  has(add, 'POST /pet  Add a new pet to the store')
+  has(add, 'login: OAuth2 with write:pets read:pets')
+  has(add, 'body  application/json  Pet  required')
+  has(add, '  name  string  required')
+  has(add, '  photoUrls  array of string  required')
+  has(add, '  status  string  one of available, pending, sold')
+  has(add, 'response 200  application/json  Pet')
+  has(add, 'errors: 405')
+  has(add, 'url = "{{base}}/pet"')
+  ok('only what is required is in the body', !add.out.split('# the request')[1].includes('"status"'), add.shown)
+  ok('the same by method and path', doe(['schema', petstore, '--example', 'post /pet']).out === add.out)
+  const made = add.out.split('# the request, for: doe set ID --file -\n')[1]
+  doe(['set', 'pets/add', '--file', '-'], 0, { input: made })
+  has(doe(['show', 'pets/add']), '{{base}}/pet')
+  doe(['rm', 'pets'])
+  has(doe(['schema', petstore, '--example', 'getPetById']), '  path petId  integer (int64)  required')
+  has(doe(['schema', petstore, '--type', 'order']), '  status  string  one of placed, approved, delivered')
+  has(doe(['schema', petstore, '--type', 'Orde'], 2), 'Order', 'err')
+  has(doe(['schema', petstore, '--example', 'PATCH /pet'], 2), '--find', 'err')
+  has(doe(['schema', swagger, '--example', 'GET /admin/reports']), 'login: basic (username, password)')
+  has(doe(['schema', swagger, '--example', 'GET /health']), 'login: no login')
+  const one = JSON.parse(doe(['schema', petstore, '--example', 'addPet', '--json']).out)
+  ok('one object', one.method === 'POST' && one.body.fields.some(f => f.name === 'name' && f.required) && one.toml.includes('{{base}}/pet'))
+  ok('a list as one object', JSON.parse(doe(['schema', petstore, '--json']).out).operations.length === 19)
+  has(doe(['schema', join(top, 'nothing.yaml')], 2), 'Could not read', 'err')
+
+  const far = join(top, 'far.yaml')
+  writeFileSync(far, `openapi: 3.1.0
+info: { title: Far, version: "1" }
+paths:
+  /elsewhere: { $ref: './paths.yaml#/elsewhere' }
+  /nodes:
+    post:
+      operationId: addNode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Node' }
+      responses:
+        '201': { $ref: 'https://example.com/answers.yaml#/Made' }
+components:
+  schemas:
+    Node:
+      type: object
+      required: [name, child]
+      properties:
+        name: { type: string }
+        child: { $ref: '#/components/schemas/Node' }
+        owner: { $ref: './people.yaml#/Person' }
+`)
+  has(doe(['schema', far]), '/elsewhere  in ./paths.yaml#/elsewhere, not followed')
+  const node = doe(['schema', far, '--example', 'addNode'])
+  has(node, '  child  Node (contains itself)  required')
+  has(node, '  owner  in ./people.yaml#/Person, not followed')
+  has(node, 'response 201  in https://example.com/answers.yaml#/Made, not followed')
+  const lost = join(top, 'lost.json')
+  writeFileSync(lost, JSON.stringify({ openapi: '3.0.0', paths: { '/a': { get: { parameters: [{ $ref: './common.yaml#/Page' }, { $ref: '#/components/parameters/Gone' }], responses: {} } } } }))
+  const both = doe(['schema', lost, '--example', 'GET /a'])
+  has(both, '? ?  in ./common.yaml#/Page, not followed')
+  has(both, '? ?  #/components/parameters/Gone, which is not in the file')
+  has(both, 'which is not in the file', 'err')
+
+  const form = join(top, 'form.json')
+  const address = { type: 'object', required: ['city'], properties: { city: { type: 'string', example: 'Hue' } } }
+  writeFileSync(form, JSON.stringify({ openapi: '3.0.0', servers: [{ url: 'https://ada:made-up-password@example.com' }], paths: { '/people': { post: {
+    requestBody: { content: { 'application/x-www-form-urlencoded': { encoding: { address: { style: 'deepObject' } }, schema: { type: 'object', required: ['address', 'tags'], properties: { address, tags: { type: 'array', items: { type: 'string', example: 'new' } } } } } } },
+    responses: {} } } } }))
+  const split = join(top, 'split.json')
+  writeFileSync(split, JSON.stringify({ openapi: '3.0.0', servers: [{ url: '/api' }], paths: { '/a': { get: { responses: {} }, post: { servers: [{ url: 'https://ada:made-up-password@files.example.com' }], responses: {} } } } }))
+  const near = doe(['schema', split, '--example', 'GET /a'])
+  has(near, 'login: the file does not say')
+  has(near, 'gives no full server address; set it with: doe env set base URL', 'err')
+  ok('a path is not offered as an address', !near.err.includes('base /api'), near.shown)
+  const upload = doe(['schema', split, '--example', 'POST /a'])
+  has(upload, 'url = "https://files.example.com/a"')
+  ok('a password in the address of one operation is not printed', !`${upload.out}${upload.err}`.includes('made-up-password'), upload.shown)
+  const person = doe(['schema', form, '--example', 'POST /people'])
+  has(person, '"address[city]" = "Hue"')
+  has(person, 'tags = "new"')
+  has(person, 'doe env set base https://example.com', 'err')
+  ok('a password in a server address is not printed', !`${person.out}${person.err}`.includes('made-up-password'), person.shown)
 }
 
 const mcp = async () => {
@@ -644,9 +806,23 @@ const mcp = async () => {
   await use('send', { id: 'talk/echo', say: ['one'], for_ms: 300, quiet_ms: 60_000 })
   ok('an agent does not wait longer than it said', Date.now() - from < 3000)
   ok('a schema', (await use('schema', { id: 'talk/unary' })).includes('shop.Echo/Unary (Note) returns (Note)'))
+  const spec = join(here, '../core/fixtures/openapi/yaak-petstore.yaml')
+  ok('an OpenAPI file', (await use('schema', { id: spec, find: 'order place' })).includes('POST    /store/order'))
+  ok('one operation of it', (await use('schema', { id: spec, example: 'placeOrder' })).includes('url = "{{base}}/store/order"'))
   ok('run', (await use('run', { folder: 'agent' })).includes('1 sent: 1 passed'))
-  ok('careful', (await use('send', { id: 'users/create', env: 'prod' }, true)).includes('confirm'))
-  await use('send', { id: 'users/create', env: 'prod', confirm: true })
+  const before = (await stats()).requests
+  ok('careful', (await use('send', { id: 'users/create', env: 'prod' }, true)).includes('call open with id "users/create" and env "prod"'))
+  await use('send', { id: 'users/create', env: 'prod', confirm: true }, true)
+  ok('careful, a folder', (await use('run', { folder: 'users', env: 'prod' }, true)).includes('doe run users -e prod'))
+  ok('no tool takes a yes from an agent', !JSON.stringify(tools).includes('confirm'))
+  await use('write', { id: 'agent/graph', toml: `method = "POST"\nurl = "{{base}}/echo"\n[body]\ntype = "graphql"\nquery = "{ a }"\n` })
+  ok('careful, a schema', (await use('schema', { id: 'agent/graph', env: 'prod' }, true)).includes('another environment'))
+  ok('an agent over MCP writes nothing to a careful environment', (await stats()).requests === before)
+  await use('delete', { id: 'agent/graph' })
+  await use('open', { id: 'users/create', env: 'prod' })
+  const sentOnce = await use('send', { id: 'agent/ping' })
+  ok('send names its run', /^run \S+$/m.test(sentOnce), sentOnce)
+  ok('run names each run', /agent\/ping  run \S+/.test(await use('run', { folder: 'agent' })))
   ok('history says agent', (await use('history', { id: 'agent/ping', limit: 1 })).includes('agent'))
   const key = (await use('history', { id: 'agent/ping', limit: 1 })).split(' ')[0]
   ok('history by key', (await use('history', { id: 'agent/ping', run: key })).startsWith('200'))
@@ -741,6 +917,257 @@ const onWindows = async () => {
   }
 }
 
+const freePort = () => new Promise(done => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)) }) })
+
+const rawly = (port, text, { host = '127.0.0.1', ms = 7000 } = {}) => new Promise(done => {
+  let got = ''
+  const socket = net.connect(port, host, () => socket.write(text))
+  const late = setTimeout(() => { socket.destroy(); done(`${got}[no end]`) }, ms)
+  socket.on('data', part => { got += part }).on('error', () => {}).on('close', () => { clearTimeout(late); done(got) })
+})
+
+const signIn = async (args, code, act, more = {}) => {
+  const child = spawn(binary, ['login', ...args], { cwd: ws, env: { ...env, DOE_BROWSER: windows ? env.DOE_OPEN : '/usr/bin/true', ...more }, stdio: ['ignore', 'pipe', 'pipe'] })
+  let out = '', err = ''
+  const ended = new Promise(done => child.on('close', (status, signal) => done(status ?? signal)))
+  child.stdout.on('data', part => { out += part })
+  const address = new Promise(done => {
+    child.stderr.on('data', part => { err += part; const at = /^http\S+$/m.exec(err); if (at && err.includes(`${at[0]}\n`)) done(at[0]) })
+    ended.then(() => done(''))
+  })
+  const from = Date.now()
+  const late = setTimeout(() => child.kill('SIGKILL'), 40000)
+  if (act) await act(await address, child)
+  const status = await ended
+  clearTimeout(late)
+  const shown = `  $ doe login ${args.join(' ')}\n  exit ${status}\n  stdout: ${out}\n  stderr: ${err}`
+  ok(`exit ${code}: doe login ${args.join(' ')}`, status === code, shown)
+  return { out, err, shown, ms: Date.now() - from, address: await address }
+}
+
+const signingIn = async () => {
+  const port = await freePort(), callback = `http://127.0.0.1:${port}/callback`
+  const register = (id, redirect = callback, hidden = '') => fetch(`${base}/app?${new URLSearchParams({ id, redirect, secret: hidden })}`)
+  const visit = address => fetch(address, { redirect: 'manual', headers: { connection: 'close' } })
+  const back = async address => (await visit(address)).headers.get('location')
+  const browse = async address => { const page = await fetch(await back(address), { headers: { connection: 'close' } }); return { status: page.status, headers: page.headers, text: await page.text() } }
+  const free = async (at = port) => new Promise(done => { const s = net.createServer().once('error', () => done(false)).listen(at, '127.0.0.1', () => s.close(() => done(true))) })
+  const secrets = []
+  const remember = at => { const q = new URL(at).searchParams; for (const name of ['code', 'state']) if (q.get(name)) secrets.push(q.get(name)); return at }
+  const tokenFiles = () => everyFile(state).filter(path => path.includes('/tokens/') || path.includes('\\tokens\\'))
+  const kept = () => tokenFiles().map(path => readFileSync(path, 'utf8')).filter(text => text).map(text => JSON.parse(text))
+  const request = (id, { at = '/bearer', redirect = callback, client = 'shop-app', ask = '', give = '', more = '' } = {}) => {
+    mkdirSync(dirname(join(ws, `${id}.toml`)), { recursive: true })
+    writeFileSync(join(ws, `${id}.toml`), `url = "{{base}}${at}"\n\n[auth]\ntype = "oauth2"\nauth_url = "{{base}}/authorize${ask}"\ntoken_url = "{{base}}/grant${give}"\nredirect = "${redirect}"\nclient_id = "${client}"\nscope = "read write"\n${more}`)
+  }
+  await register('shop-app')
+  request('sso/me')
+  request('sso/echo', { at: '/leak' })
+
+  has(doe(['send', 'sso/me'], 2), 'Sign in first: doe login sso/me -e dev', 'err')
+  has(doe(['run', 'sso'], 2), 'Sign in first: doe login sso/me -e dev')
+  has(doe(['login', 'users/get'], 2), 'does not sign in with a browser', 'err')
+
+  const ran = join(top, 'browsed.json'), fake = join(top, 'browser.mjs')
+  writeFileSync(fake, `#!${process.execPath}\nimport { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(ran)}, JSON.stringify(process.argv.slice(2)))\n`, { mode: 0o755 })
+  let page, first
+  const good = await signIn(['sso/me'], 0, async address => { first = address; page = await browse(address) }, windows ? {} : { DOE_BROWSER: fake })
+  has(good, 'Signed in. Now run: doe send sso/me', 'err')
+  has(good, `You sign in at 127.0.0.1:${ports.http}. What comes of it goes to 127.0.0.1:${ports.http}.`, 'err')
+  for (let i = 0; i < 100 && !windows && !existsSync(ran); i++) await new Promise(done => setTimeout(done, 50))
+  ok('the browser gets the address, and only that', windows || readFileSync(ran, 'utf8') === JSON.stringify([first]), good.shown)
+  ok('the page says it can be closed and holds nothing else', page.status === 200 && page.text.includes('You can close this page') && !/script|code|state|http/i.test(page.text) && page.headers.get('content-security-policy').startsWith("default-src 'none'") && page.headers.get('cache-control') === 'no-store' && page.headers.get('referrer-policy') === 'no-referrer', page.text)
+  ok('the port is free again', await free(), '')
+  has(doe(['send', 'sso/me']), '"good":true')
+  has(doe(['send', 'sso/me'], 0, night), '"good":true')
+  has(doe(['run', 'sso/me']), '1 sent')
+  ok('two sign-ins have nothing in common', (() => { const q = new URL(first).searchParams; secrets.push(q.get('state')); return q.get('state').length === 43 && q.get('code_challenge').length === 43 && q.get('state') !== q.get('code_challenge') })(), first)
+  const own = tokenFiles()
+  ok('only the person can read the token', windows || (own.length > 0 && own.every(path => (statSync(path).mode & 0o077) === 0) && (statSync(dirname(own[0])).mode & 0o077) === 0), own.join(' '))
+
+  const given = kept().find(x => x.token).token
+  for (const args of [['send', 'sso/echo'], ['send', 'sso/echo', '--full', '--sent', '--json'], ['send', 'sso/echo', '--stream'], ['last', 'sso/echo', '--full', '--sent'], ['history', '--json']]) {
+    const said = doe(args)
+    ok(`a token that is echoed stays hidden: ${args.join(' ')}`, !said.out.includes(given) && !said.err.includes(given), said.shown)
+  }
+  has(doe(['send', 'sso/echo']), '••••')
+  request('sso/talk')
+  writeFileSync(join(ws, 'sso/talk.toml'), readFileSync(join(ws, 'sso/talk.toml'), 'utf8').replace('url = "{{base}}/bearer"', `method = "WS"\nurl = "ws://127.0.0.1:${ports.http}/ws/about"`))
+  for (const more of [[], ['--stream']]) {
+    const said = doe(['send', 'sso/talk', '--count', '1', ...more])
+    ok(`a conversation does not say the token: ${more}`, said.out.includes('Bearer ••••') && !said.out.includes(given), said.shown)
+  }
+  doe(['rm', 'sso/talk'])
+
+  const evil = await signIn(['sso/me'], 0, async address => {
+    const landed = new URL(remember(await back(address))), q = landed.searchParams
+    const get = path => `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`
+    const silent = net.connect(port, '127.0.0.1').on('error', () => {})
+    const half = rawly(port, `GET /callback?code=${q.get('code')}`)
+    for (const [what, text, status] of [
+      ['a wrong state', get(`/callback?code=x&state=${q.get('state').slice(0, -1)}A`), 400], ['no state', get('/callback?code=x'), 400], ['two states', get(`/callback?code=x&state=no&state=${q.get('state')}`), 400],
+      ['an error without the state', get('/callback?error=access_denied'), 400], ['an error with a wrong state', get('/callback?error=access_denied&state=x'), 400], ['the state alone', get(`/callback?state=${q.get('state')}`), 400],
+      ['another path', get(`/callback/${landed.search}`), 404], ['a path that leads there', get(`/x/../callback${landed.search}`), 404], ['the icon', get('/favicon.ico'), 404],
+      ['POST', `POST /callback${landed.search} HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n`, 405], ['HEAD', get(`/callback${landed.search}`).replace('GET', 'HEAD'), 405],
+      ['not HTTP', 'hello\r\n\r\n', 400], ['a huge request', `GET /callback${landed.search} HTTP/1.1\r\nX: ${'a'.repeat(40000)}\r\n\r\n`, 431]
+    ]) {
+      const got = await rawly(port, text)
+      ok(`${what} is answered ${status}`, got.startsWith(`HTTP/1.1 ${status} `) && !got.includes(q.get('state')) && !got.includes(q.get('code')), got.slice(0, 300))
+    }
+    ok('half a request ends by itself', (await half).startsWith('HTTP/1.1 408 '), await half)
+    ok('the sign-in gets through beside a silent one', (await rawly(port, get(`/callback${landed.search}`))).startsWith('HTTP/1.1 200 '), '')
+    ok('a second callback finds nobody', (await rawly(port, get(`/callback${landed.search}`))) === '', '')
+    silent.destroy()
+  })
+  has(evil, 'Signed in', 'err')
+  ok('another address of this computer is not listened on', await (async () => {
+    const other = Object.values(networkInterfaces()).flat().find(x => x.family === 'IPv4' && !x.internal)?.address
+    if (!other) return true
+    let got
+    await signIn(['sso/me'], 1 + 1, async (address, child) => { got = await rawly(port, 'GET / HTTP/1.1\r\n\r\n', { host: other, ms: 1500 }); child.kill('SIGINT') })
+    return got === ''
+  })())
+
+  const before = (await stats()).signed
+  const no = await signIn(['sso/me', '--var', 'x=1'], 2, async (address, child) => child.kill('SIGINT'))
+  if (!windows) { has(no, 'Cancelled. Nobody was signed in.', 'err'); ok('a cancel is quick and frees the port', no.ms < 3000 && await free(), no.shown) }
+  request('sso/denied', { ask: '?answer=denied' })
+  const denied = await signIn(['sso/denied'], 2, async address => { page = await browse(address) })
+  has(denied, 'The sign-in did not go through: access_denied, "The person said no[2J Really"', 'err')
+  ok('the page repeats nothing of a refusal', page.status === 200 && !page.text.includes('denied') && !page.text.includes('person said'), page.text)
+  ok('the port is free after a refusal', await free(), '')
+  request('sso/late', { ask: '?code_ms=-1' })
+  has(await signIn(['sso/late'], 2, browse), 'No token from the token server: it answered 400 invalid_grant', 'err')
+  request('sso/blames', { give: '?blames' })
+  const blamed = await signIn(['sso/blames'], 2, async address => { remember(await back(address)); await browse(address) })
+  has(blamed, '"Not •••• with •••• of ', 'err')
+  ok('nobody was signed in by those', (await stats()).signed === before, '')
+
+  const holder = net.createServer().listen(port, '127.0.0.1')
+  await new Promise(done => holder.on('listening', done))
+  has(await signIn(['sso/me'], 2), `Another program listens on port ${port}`, 'err')
+  await new Promise(done => holder.close(done))
+  const everywhere = net.createServer(socket => socket.destroy()).listen(port, '0.0.0.0')
+  await new Promise(done => everywhere.on('listening', done))
+  has(await signIn(['sso/me'], 2), `Another program listens on port ${port}`, 'err')
+  await new Promise(done => everywhere.close(done))
+  for (const [n, bad] of ['https://127.0.0.1/callback', 'http://0.0.0.0:4977/callback', 'http://example.com:4977/callback', `http://127.0.0.1:${port}/callback?a=b`].entries()) {
+    request(`sso/bad${n}`, { redirect: bad })
+    has(await signIn([`sso/bad${n}`], 2), 'The callback address has to be on this computer', 'err')
+    doe(['rm', `sso/bad${n}`])
+  }
+  request('sso/file', {})
+  writeFileSync(join(ws, 'sso/file.toml'), readFileSync(join(ws, 'sso/file.toml'), 'utf8').replace('{{base}}/authorize', 'file:///etc/hosts'))
+  has(await signIn(['sso/file'], 2), 'The auth_url has to be a web address', 'err')
+  request('sso/elsewhere', { redirect: 'http://127.0.0.1:1/other' })
+  doe(['rm', 'sso/file', 'sso/elsewhere', 'sso/late', 'sso/blames', 'sso/denied'])
+
+  const named = await freePort()
+  await register('by-name', `http://localhost:${named}/back`)
+  request('sso/name', { client: 'by-name', redirect: `http://localhost:${named}/back` })
+  await signIn(['sso/name'], 0, async address => {
+    const both = await Promise.all(['127.0.0.1', '::1'].map(host => rawly(named, 'GET / HTTP/1.1\r\n\r\n', { host })))
+    ok('localhost is listened on under both its addresses', both.every(got => got.startsWith('HTTP/1.1 404 ')), both.join('\n'))
+    await browse(address)
+  })
+  has(doe(['send', 'sso/name']), '"good":true')
+
+  await register('far')
+  request('sso/far', { client: 'far' })
+  writeFileSync(join(ws, 'sso/far.toml'), readFileSync(join(ws, 'sso/far.toml'), 'utf8').replace('{{base}}/bearer', `http://localhost:${ports.http}/bearer`))
+  const unasked = await signIn(['sso/far'], 2)
+  has(unasked, `goes to localhost:${ports.http} and 127.0.0.1:${ports.http}.`, 'err')
+  has(unasked, 'No browser was opened. Show this to the user, and when they agree run: doe login sso/far -e dev --yes', 'err')
+  if (!windows) await signIn(['sso/far', '--yes'], 2, async (address, child) => child.kill('SIGINT'))
+  ok('a sign-in that did not happen allows nothing', !doe(['allow']).out.includes('dev/far'), doe(['allow']).out)
+  await signIn(['sso/far', '--yes'], 0, browse)
+  has(doe(['allow']), `sign-in  dev/far at 127.0.0.1:${ports.http} to localhost:${ports.http}`)
+  has(doe(['send', 'sso/far']), '"good":true')
+
+  has(await signIn(['sso/me'], 2, async address => { page = await fetch(`${remember(await back(address))}&iss=https://evil.example`) }), 'the answer says it is from https://evil.example, and you signed in at 127.0.0.1', 'err')
+  await signIn(['sso/me'], 0, async address => { page = await fetch(`${remember(await back(address))}&iss=${base}`) })
+
+  await register('closed', callback, 'made-up-client-secret')
+  secrets.push('made-up-client-secret')
+  request('sso/closed', { client: 'closed', more: 'client_secret = "made-up-client-secret"\n' })
+  await signIn(['sso/closed', '--json'], 0, browse).then(ran => ok('json', JSON.parse(ran.out).signed_in === true, ran.shown))
+  has(doe(['send', 'sso/closed']), '"good":true')
+  ok('the client secret is not in what is opened', !(await signIn(['sso/closed'], 0, browse)).address.includes('made-up-client'), '')
+
+  await register('short')
+  request('sso/short', { client: 'short', give: '?life=2' })
+  await signIn(['sso/short'], 0, browse)
+  const renewed = (await stats()).renewed
+  await new Promise(done => setTimeout(done, 2100))
+  has(doe(['send', 'sso/short']), '"good":true')
+  await new Promise(done => setTimeout(done, 2100))
+  has(doe(['send', 'sso/short'], 0, night), '"good":true')
+  const pair = (await stats()).renewed
+  await new Promise(done => setTimeout(done, 2100))
+  const both = await Promise.all([0, 1].map(() => new Promise(done => { const child = spawn(binary, ['send', 'sso/short'], { cwd: ws, env }); let out = ''; child.stdout.on('data', part => { out += part }); child.stderr.on('data', part => { out += part }); child.on('close', () => done(out)) })))
+  ok('two at once renew it once and both go through', both.every(out => out.includes('"good":true')) && (await stats()).renewed === pair + 1, both.join('\n'))
+  await signIn(['sso/short'], 0, browse)
+  ok('an old token is renewed, each time with the newest refresh token', (await stats()).renewed === renewed + 3, '')
+  await new Promise(done => setTimeout(done, 2100))
+  const wrote = tokenFiles().find(path => readFileSync(path, 'utf8').includes(kept().sort((a, b) => a.until_ms - b.until_ms)[0].refresh)), whole = readFileSync(wrote, 'utf8')
+  const sso = readFileSync(join(ws, 'sso/short.toml'), 'utf8')
+  await fetch(`${base}/forget-refreshes`)
+  const over = doe(['send', 'sso/short'], 3)
+  has(over, 'Sign in again: doe login sso/short -e dev')
+  ok('a refusal says what the server said', over.out.includes('invalid_grant'), over.shown)
+  ok('the refused refresh token is forgotten', readFileSync(wrote, 'utf8') !== whole, '')
+  has(doe(['send', 'sso/short'], 2), 'Sign in first: doe login sso/short -e dev', 'err')
+
+  await register('once')
+  request('sso/once', { client: 'once', give: '?life=0&once' })
+  await signIn(['sso/once'], 0, browse)
+  has(doe(['send', 'sso/once']), '"good":true')
+  await fetch(`${base}/forget-tokens`)
+  has(doe(['send', 'sso/once']), '401')
+  has(doe(['send', 'sso/once'], 2), 'Sign in first', 'err')
+  has(doe(['send', 'sso/me']), '401')
+  await signIn(['sso/me'], 0, browse)
+
+  request('sso/stray', {})
+  writeFileSync(join(ws, 'sso/stray.toml'), readFileSync(join(ws, 'sso/stray.toml'), 'utf8').replace('{{base}}/bearer', `http://localhost:${ports.http}/leak`))
+  const count = (await stats()).requests
+  has(doe(['send', 'sso/stray'], 2, night), `where it has not been before. If that is right, the user runs: doe allow sign-in 'dev/shop-app' '127.0.0.1:${ports.http}' 'localhost:${ports.http}'`, 'err')
+  has(doe(['send', 'sso/stray'], 2), 'doe allow sign-in', 'err')
+  has(doe(['login', 'sso/stray'], 2), 'doe allow sign-in', 'err')
+  ok('nothing left for the other host', (await stats()).requests === count, '')
+  doe(['allow', 'sign-in', 'dev/shop-app', `127.0.0.1:${ports.http}`, `localhost:${ports.http}`, '--yes'], 2, night)
+  doe(['allow', 'sign-in', 'dev/shop-app', `127.0.0.1:${ports.http}`, `localhost:${ports.http}`, '--yes'])
+  has(doe(['allow']), `sign-in  dev/shop-app at 127.0.0.1:${ports.http} to localhost:${ports.http}`)
+  has(doe(['send', 'sso/stray']), '••••')
+  doe(['allow', 'rm', 'sign-in', 'dev/shop-app', `127.0.0.1:${ports.http}`, `localhost:${ports.http}`])
+  doe(['send', 'sso/stray'], 2)
+  const other = ['-e', 'prod', '--var', `base=${base}`]
+  has(doe(['send', 'sso/me', ...other], 2), 'Sign in first: doe login sso/me -e prod', 'err')
+
+  const say = (id, method, params) => JSON.stringify({ jsonrpc: '2.0', id, method, params })
+  const told = doe(['mcp'], 0, { input: [say(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '0' } }), say(2, 'tools/list', {}), ...[['send', { id: 'sso/echo', full: true, sent: true }], ['run', { folder: 'sso/echo' }], ['history', { id: 'sso/echo', limit: 5 }], ['login', { id: 'sso/me' }], ['send', { id: 'sso/stray' }]].map(([name, args], i) => say(i + 3, 'tools/call', { name, arguments: args }))].join('\n') + '\n' })
+  const answers = told.out.trim().split('\n').map(line => JSON.parse(line)), by = id => JSON.stringify(answers.find(x => x.id === id))
+  ok('no tool signs in', !/"name":"(login|logout)"/.test(by(2)) && /error/i.test(by(6)), by(6))
+  ok('an agent over MCP uses the sign-in and never sees it', by(3).includes('••••') && by(5).includes('sso/echo') && !kept().some(x => x.token && told.out.includes(x.token)), [3, 4, 5].map(by).join('\n').slice(0, 1500))
+  ok('an agent over MCP does not take it elsewhere', by(7).includes('doe allow sign-in'), by(7))
+
+  has(doe(['login', 'sso/me'], 2, night), 'Only the user can sign in. Ask them to run it in their own terminal: doe login sso/me', 'err')
+  has(doe(['logout', 'sso/me'], 2, night), 'Only the user can sign out', 'err')
+  has(doe(['load', 'sso/me', '--users', '2', '--for', '1s', '--yes']), '0% failed')
+  has(doe(['logout', 'sso/me']), 'Signed out', 'err')
+  ok('logout says what was done', JSON.parse(doe(['logout', 'sso/me', '--json']).out).signed_out === false, '')
+  has(doe(['send', 'sso/me'], 2), 'Sign in first', 'err')
+  has(doe(['load', 'sso/me', '--users', '1', '--for', '1s', '--yes'], 1), 'Sign in first')
+
+  secrets.push(given, ...kept().flatMap(x => [x.token, x.refresh]).filter(Boolean))
+  for (const path of [...everyFile(ws), ...everyFile(state)]) {
+    if (tokenFiles().includes(path)) continue
+    const text = readFileSync(path, 'latin1')
+    for (const one of secrets) if (!(one === 'made-up-client-secret' && path.endsWith('closed.toml'))) ok(`nothing of a sign-in in ${path.slice(top.length)}`, !text.includes(one), one.slice(0, 4))
+  }
+  rmSync(join(ws, 'sso'), { recursive: true })
+}
+
 const accounts = () => [ws, join(realpathSync(top), 'shop')].map(root => `${createHash('sha256').update(root.replaceAll('\\', '/')).digest('hex').slice(0, 16)}/dev/api_token`)
 
 try {
@@ -751,6 +1178,7 @@ try {
   await walls()
   await scripts()
   await crowds()
+  await signingIn()
   await mcp()
   await sharing()
 } finally {

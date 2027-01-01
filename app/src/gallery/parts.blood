@@ -76,6 +76,11 @@ fn shelves(mut v: ui.View<Ev>, l: doe.tokens.Look) {
         }
         doe.parts.toast(mut v, l, "t", "Deleted Pay order", "Undo", .Nothing)
     }
+    shelf(mut v, l, "Long notice") { mut v =>
+        for (key, words) in [("vi", "Request này gửi secret checkout_token tới payments.staging.example.com. Secret này chưa từng được gửi tới đó."), ("zh", "这个请求会把密钥 checkout_token 发送到 payments.staging.example.com，此前从未向那里发送过。")] {
+            doe.parts.card(mut v, l, key, words, true) { mut v => doe.parts.button(mut v, l, "y", "Allow and send", doe.parts.Button { kind: .Danger }, .Nothing) }
+        }
+    }
     shelf(mut v, l, "Text") { mut v =>
         doe.parts.text(mut v, l, "a", "Title", .Title)
         doe.parts.text(mut v, l, "b", "Heading", .Heading)

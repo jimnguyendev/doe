@@ -1,6 +1,6 @@
 namespace doe.cli
 
-const ALLOW_USE: str = "Write it as: doe allow file PATH, doe allow env NAME, or doe allow secret ENV/NAME HOST. Put rm after allow to take it back."
+const ALLOW_USE: str = "Write it as: doe allow file PATH, doe allow env NAME, doe allow secret ENV/NAME HOST, doe allow sign-in ENV/CLIENT FROM HOST, or doe allow token ENV ADDRESS. Put rm after allow to take it back."
 
 pub fn allow(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { doe.core.Problem } {
     let s = open_space(ask)?
@@ -11,8 +11,8 @@ pub fn allow(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.St
     }
     let gone = words[0] == "rm"
     let at: u64 = if gone { 1 } else { 0 }
-    let secret = words.len() > at && words[at] == "secret"
-    if words.len() != (if secret { at + 3 } else { at + 2 }) || words[at + 1].is_empty() { fail doe.core.problem(ALLOW_USE) }
+    let more: u64 = match if words.len() > at { words[at].clone() } else { "" } { "secret" | "token" => 3, "sign-in" => 4, _ => 2 }
+    if words.len() != at + more || words[at + 1].is_empty() { fail doe.core.problem(ALLOW_USE) }
     let what = words[at + 1].clone()
     let reach: doe.core.Reach = match words[at] {
         "file" => .File { path: doe.core.real_path(full_path(what)) },
@@ -24,6 +24,20 @@ pub fn allow(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.St
             let given = words[at + 1]
             .Secret { env: given[..cut].clone(), name: given[cut + 1..].clone(), host: move host }
         },
+        "token" => {
+            if words[at + 2].is_empty() || words[at + 2].contains(" ") { fail doe.core.problem(ALLOW_USE) }
+            .Token { env: move what, url: words[at + 2].clone() }
+        },
+        "sign-in" => {
+            let cut = what.find("/") catch { _ => fail doe.core.problem(ALLOW_USE) }
+            let (from, host) = (std.text.ascii_lower_str(words[at + 2]), std.text.ascii_lower_str(words[at + 3]))
+            for x in [from.clone(), host.clone()] {
+                let bare = x.replace("unverified-https://", "").replace("http://", "")
+                if bare.is_empty() || bare.contains("/") || bare.contains(" ") { fail doe.core.problem(ALLOW_USE) }
+            }
+            let given = words[at + 1]
+            .SignIn { env: given[..cut].clone(), client: given[cut + 1..].clone(), from: move from, host: move host }
+        },
         _ => fail doe.core.problem(ALLOW_USE),
     }
     if gone {
@@ -31,15 +45,22 @@ pub fn allow(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.St
         return
     }
     if ask.source == .Agent { fail doe.core.problem("Only the user can allow this. Tell them what the request would send and where to, and ask them to run it in their own terminal or press Allow in Doe.") }
-    let named = match reach { .File { path } => "the file $path", .Shell { name } => "$name from your shell", .Secret { env, name, host } => "the secret $name of $env to $host" }
-    let said = if secret { "secret '${words[1]}' '${words[2]}'" } else { "${words[0]} '${words[1]}'" }
-    agreed(ask, "Let every request in ${plain(s.root)} send ${plain(named)}?", "Nothing was allowed.", "doe allow $said")?
+    let named = match reach { .File { path } => "the file $path", .Shell { name } => "$name from your shell", .Secret { env, name, host } => "the secret $name of $env to $host", .SignIn { client, from, host, .. } => "what you got by signing in at $from for $client to $host", .Token { env, url } => "a POST to $url for a token, in $env" }
+    let said = words[0].clone()
+    for x in words[1..] { said.push(" '$x'") }
+    agreed(ask, "Let every request in ${doe.core.plain(s.root)} send ${doe.core.plain(named)}?", "Nothing was allowed.", "doe allow $said")?
     doe.core.allow(s.state, s.root, reach)?
     r.say("Allowed. Take it back with: doe allow rm $said")
 }
 
 @derive(std.Json)
 priv struct SecretHost { secret: str, host: str }
+
+@derive(std.Json)
+priv struct TokenPlace { env: str, address: str }
+
+@derive(std.Json)
+priv struct SignInHost { client: str, from: str, host: str }
 
 priv fn full_path(path: str) -> str needs { std.sys.Env } {
     if path.starts_with("~/") { return std.path.join(doe.core.user_folder() ?? "", path[2..].clone()) }
@@ -50,15 +71,19 @@ priv fn list_allowed(s: Space, ask: Ask, mut r: Reply) needs { std.sys.Fs } fail
     let files: Vec<str> = []
     let names: Vec<str> = []
     let secrets: Vec<SecretHost> = []
+    let signed: Vec<SignInHost> = []
+    let places: Vec<TokenPlace> = []
     for x in doe.core.allowed_in(s.state, s.root)? {
-        match x { .File { path } => files.push(path.clone()), .Shell { name } => names.push(name.clone()), .Secret { env, name, host } => secrets.push(SecretHost { secret: "$env/$name", host: host.clone() }) }
+        match x { .File { path } => files.push(path.clone()), .Shell { name } => names.push(name.clone()), .Secret { env, name, host } => secrets.push(SecretHost { secret: "$env/$name", host: host.clone() }), .SignIn { env, client, from, host } => signed.push(SignInHost { client: "$env/$client", from: from.clone(), host: host.clone() }), .Token { env, url } => places.push(TokenPlace { env: env.clone(), address: url.clone() }) }
     }
     if ask.args.has("json") {
-        r.say("{\"files\":${std.json.encode(files)},\"env\":${std.json.encode(names)},\"secrets\":${std.json.encode(secrets)}}")
+        r.say("{\"files\":${std.json.encode(files)},\"env\":${std.json.encode(names)},\"secrets\":${std.json.encode(secrets)},\"sign_ins\":${std.json.encode(signed)},\"tokens\":${std.json.encode(places)}}")
         return
     }
-    if files.is_empty() && names.is_empty() && secrets.is_empty() { r.say("This workspace may send only what is in its own folder.") }
+    if files.is_empty() && names.is_empty() && secrets.is_empty() && signed.is_empty() && places.is_empty() { r.say("This workspace may send only what is in its own folder.") }
     for path in files { r.say("file  $path") }
     for name in names { r.say("env   $name") }
     for s in secrets { r.say("secret  ${s.secret} to ${s.host}") }
+    for s in signed { r.say("sign-in  ${s.client} at ${s.from} to ${s.host}") }
+    for t in places { r.say("token  ${t.env} from ${t.address}") }
 }

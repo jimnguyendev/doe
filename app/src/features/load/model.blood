@@ -60,7 +60,7 @@ pub fn load_start(mut s: App, sure: bool) needs { doe.art.Shelf, std.sys.Fs, std
     let all = load_requests(s)
     if all.is_empty() { return }
     look_around(mut s)?
-    let careful = all.any({ r => asks_first(s, r.method) })
+    let careful = all.any({ r => asks_first(s, r) })
     if !sure && (!s.load.hosts.is_empty() || careful) { s.load.asking = true; return }
     for r in all { let _ = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, s.env, [], s.state)?)? }
     let key = doe.core.new_key(s.now_ms)

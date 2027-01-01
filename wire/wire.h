@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 enum { SD_URL = 1, SD_METHOD, SD_BODY, SD_BODY_FILE, SD_USER, SD_PASS, SD_PROXY, SD_COOKIE_FILE, SD_CERT, SD_KEY, SD_SIGV4, SD_CA };
-enum { SD_TIMEOUT_MS = 1, SD_FOLLOW, SD_VERIFY, SD_AUTH, SD_CAP };
+enum { SD_TIMEOUT_MS = 1, SD_FOLLOW, SD_VERIFY, SD_AUTH, SD_CAP, SD_NEAR };
 enum { SD_STATUS = 1, SD_T_DNS, SD_T_TCP, SD_T_TLS, SD_T_SENT, SD_T_FIRST, SD_T_TOTAL, SD_BYTES_BODY, SD_BYTES_WIRE, SD_VERSION, SD_TRUNCATED, SD_ERR, SD_REFUSED, SD_STARTED, SD_DONE, SD_LEN_HEAD, SD_LEN_SENT, SD_LEN_ERR, SD_LEN_ADDR, SD_LEN_URL, SD_HEARD_CODE, SD_HEARD_TEXT, SD_HEARD_AT, SD_LEN_HEARD, SD_GRPC, SD_NEWS };
 enum { SD_R_BODY = 1, SD_R_HEAD, SD_R_SENT, SD_R_ERR, SD_R_ADDR, SD_R_URL, SD_R_TAKE, SD_R_HEARD };
 enum { SD_H_OPEN = 1, SD_H_CAME, SD_H_CLOSED };
@@ -43,3 +43,4 @@ int64_t sd_drain(int32_t fd);
 void sd_poke(int32_t fd);
 int32_t sd_watch(const uint8_t *paths, size_t n, int32_t fd);
 int32_t sd_isatty(int32_t fd);
+int32_t sd_leads_to(const uint8_t *url, size_t n, const uint8_t *host, size_t hn);

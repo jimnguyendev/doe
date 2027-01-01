@@ -33,19 +33,25 @@
 
 你的集合、环境和 `pm` 脚本都能带过来：`doe import shop.postman_collection.json`。
 
-如果你需要 mock 服务器、监控、在线发布的文档、团队角色，或者 OAuth2 登录页面，请继续用 Postman，Doe 没有这些。
+如果你需要 mock 服务器、监控、在线发布的文档，或者团队角色，请继续用 Postman，Doe 没有这些。
 
 数据测于 2027 年 1 月 1 日，Postman 版本为 12.42.3，价格取自当天的[官方页面](https://www.postman.com/pricing/)。[测量方法，以及 Doe 并非最小的地方](docs/performance.md#beside-other-clients)
 
 ## 安装
 
-需要 Apple 芯片和 macOS 15 或更高版本的 Mac，或者 glibc 2.38 或更高版本的 [Linux](docs/linux.md)：
+需要 Apple 芯片和 macOS 15 或更高版本的 Mac，或者 glibc 2.38 或更高版本的 [Linux](docs/linux.md)，用 [Homebrew](https://brew.sh) 安装：
+
+```sh
+brew install jimnguyendev/tap/doe
+```
+
+或者不用 Homebrew：
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/jimnguyendev/doe/main/install.sh | sh
 ```
 
-脚本会校验下载的文件，把 `Doe.app` 放进“应用程序”，把 `doe` 命令放进 `~/.local/bin`，不需要 sudo。Mac 版还没有经过 Apple 公证，所以用浏览器下载的 zip 会被 macOS 拦下，用脚本安装则不会。
+第二种方式的脚本会校验下载的文件，把 `Doe.app` 放进“应用程序”，把 `doe` 命令放进 `~/.local/bin`，不需要 sudo。Mac 版还没有经过 Apple 公证，所以用浏览器下载的 zip 会被 macOS 拦下，用以上两种方式安装则不会。
 
 在 [Windows](docs/windows.md) 10 或 11 上，用 PowerShell 安装。Windows 版刚刚推出，暂时不能运行插件：
 
@@ -103,7 +109,7 @@ npx skills add jimnguyendev/doe        # 或者作为使用命令行的 skill
 
 agent 新建的内容会立刻出现在你的窗口里，每次运行都会标明是谁发送的。agent 拿到的回答很短：状态、失败的部分，以及它要的那一段响应。
 
-它拿不到你的密钥。密钥保存在系统钥匙串里，agent 只能看到 `••••`。密钥只会发往你亲自发送过的主机。标记为谨慎的环境会拒绝写操作，直到你同意为止。[security.md](docs/security.md) 列出了每条规则、对应的测试，以及 Doe 拦不住的情况。发现漏洞？请[私下报告](SECURITY.md)。
+它拿不到你的密钥。密钥保存在系统钥匙串里，agent 只能看到 `••••`。密钥只会发往你亲自发送过的主机。在标记为谨慎的环境里，`doe` 不接受 agent 的写操作：它把请求展示给你，由你按下发送。[security.md](docs/security.md) 列出了每条规则、对应的测试，以及 Doe 拦不住的情况。发现漏洞？请[私下报告](SECURITY.md)。
 
 ## 测试：一行断言，或者 JavaScript
 
@@ -164,7 +170,7 @@ doe add you/my-look        # 别人这样安装
 
 ## 还缺什么
 
-没有 OAuth2 登录页面，没有查看 cookie 的页面。Windows 上暂时没有插件。完整列表见 [limits.md](docs/limits.md)。如果其中某一项让你无法迁移，请[提交 issue](https://github.com/jimnguyendev/doe/issues)，说明你的用途。
+没有查看 cookie 的页面。Windows 上暂时没有插件。完整列表见 [limits.md](docs/limits.md)。如果其中某一项让你无法迁移，请[提交 issue](https://github.com/jimnguyendev/doe/issues)，说明你的用途。
 
 ## 构建
 

@@ -1,0 +1,196 @@
+namespace doe.core
+
+/// Where the browser comes back to when `redirect` is empty.
+pub const CALLBACK: str = "http://127.0.0.1:4977/callback"
+
+/// `text` is the address as it was written, which the server compares letter by letter. `host` is `127.0.0.1`, `::1` or `localhost`.
+pub struct Callback { pub text: str, pub host: str, pub port: u16, pub path: str }
+
+pub fn callback_of(redirect: str) -> Callback fails { Problem } {
+    let text = if redirect.is_empty() { CALLBACK } else { redirect.clone() }
+    for host in ["127.0.0.1", "[::1]", "localhost"] {
+        let front = "http://$host"
+        if !text.starts_with(front) { continue }
+        let rest = text[front.len()..].clone()
+        let slash = rest.find("/") ?? rest.len()
+        let port = port_of(rest[..slash]) ?? 0
+        let path = if slash == rest.len() { "/" } else { rest[slash..].clone() }
+        if port > 0 && is_plain_path(path) { return Callback { text: move text, host: host.replace("[", "").replace("]", ""), port, path: move path } }
+    }
+    fail problem("The callback address has to be on this computer: http://127.0.0.1, http://localhost or http://[::1], with a port and a plain path. Leave `redirect` out to use $CALLBACK.")
+}
+
+fn port_of(text: str) -> Option<u16> {
+    if text.is_empty() { return .Some(80) }
+    if !text.starts_with(":") || text.len() == 1 || text.len() > 6 { return .None }
+    let n: u64 = 0
+    for b in std.bytes.of_str(text[1..]) {
+        if b < '0' || b > '9' { return .None }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    if n <= 65_535 { .Some(n.to_u16()) } else { .None }
+}
+
+fn is_plain_path(path: str) -> bool {
+    for b in std.bytes.of_str(path) { if !is_alnum(b) && b != '/' && b != '-' && b != '_' && b != '.' && b != '~' { return false } }
+    for part in path.split("/") { if part == "." || part == ".." { return false } }
+    true
+}
+
+/// The page a person signs in at. What its `auth_url` already asks stays, except for what Doe has to say itself.
+pub fn sign_in_address(r: Ready, state: str, challenge: str) -> str fails { Problem } {
+    let .OAuth2 { auth_url, token_url, client_id, scope, redirect, .. } = r.auth else { fail problem(NO_SIGN_IN) }
+    if auth_url.is_empty() { fail problem(NO_SIGN_IN) }
+    if token_url.is_empty() { fail problem("This OAuth2 has no token_url, so an answer from the browser could not be traded for a token. Add it.") }
+    if client_id.is_empty() { fail problem("This OAuth2 has no client_id. Add the one the API gave you for your app.") }
+    check_page(auth_url)?
+    let back = callback_of(redirect)?
+    let cut = auth_url.find("?") ?? auth_url.len()
+    let out = "${auth_url[..cut]}?"
+    for row in auth_url[std.num.min(cut + 1, auth_url.len())..].clone().split("&") {
+        if row.is_empty() { continue }
+        let at: u64 = 0
+        let p = std.url.next_param(row, mut at) catch { _ => fail problem(BAD_PAGE) }
+        let ours = match p.key {
+            "response_type" | "client_id" | "redirect_uri" | "state" | "code_challenge" | "code_challenge_method" => true,
+            "scope" => !scope.is_empty(),
+            _ => false,
+        }
+        if !ours { out.push("$row&") }
+    }
+    for s in r.secrets {
+        let shown = s.len() >= 4 && s != client_id && (auth_url.contains(s) || auth_url.contains(percent(s)) || scope.contains(s))
+        if shown { fail problem("The address where you sign in would show a secret, and a browser keeps addresses. Take the secret out of auth_url and scope.") }
+    }
+    out.push("response_type=code&client_id=${percent(client_id)}&redirect_uri=${percent(back.text)}")
+    if !scope.is_empty() { out.push("&scope=${percent(scope)}") }
+    out.push("&state=$state&code_challenge=$challenge&code_challenge_method=S256")
+    out
+}
+
+const NO_SIGN_IN: str = "This request does not sign in with a browser. Give its OAuth2 an auth_url first."
+const BAD_PAGE: str = "The auth_url has to be a web address that starts with https:// or http://, without a user, a # part or spaces."
+
+/// Whether an answer that says it comes from `issuer` can be from the server whose page is `auth_url`.
+pub fn is_issuer(issuer: str, auth_url: str) -> bool {
+    let (named, page) = (host_at(issuer), host_at(auth_url))
+    !named.is_empty() && (named == page || named.ends_with(".$page") || page.ends_with(".$named"))
+}
+
+/// A browser reads a strange address in its own way, `\` as `/` for one, and would then open another host than the one Doe names.
+fn check_page(auth_url: str) fails { Problem } {
+    let from: u64 = if auth_url.starts_with("https://") { 8 } else if auth_url.starts_with("http://") { 7 } else { 0 }
+    if from == 0 { fail problem(BAD_PAGE) }
+    for b in std.bytes.of_str(auth_url) { if b <= ' ' || b >= 0x7f || b == '\\' || b == '#' || b == '"' || b == '<' || b == '>' { fail problem(BAD_PAGE) } }
+    let rest = auth_url[from..].clone()
+    let place = rest[..std.bytes.find_byte3(rest, 0, rest.len(), '/', '?', '#')].clone()
+    let (start, end) = host_span(rest)
+    let host = host_of(rest)
+    if start != 0 || host.is_empty() || port_of(place[end..]) is .None { fail problem(BAD_PAGE) }
+    for b in std.bytes.of_str(host) { if !is_alnum(b) && b != '.' && b != '-' && b != '_' && !(b == ':' && rest.starts_with("[")) { fail problem(BAD_PAGE) } }
+}
+
+pub fn sign_in_first(id: str, env: str) -> str { "Sign in first: ${login_command(id, env)}" }
+
+pub fn login_command(id: str, env: str) -> str { "doe login ${as_word(id)}${if env.is_empty() { "" } else { " -e ${as_word(env)}" }}" }
+
+fn as_word(text: str) -> str {
+    for b in std.bytes.of_str(text) { if !is_alnum(b) && b != '-' && b != '_' && b != '.' && b != '/' { return quote(text) } }
+    if text.is_empty() { quote(text) } else { text.clone() }
+}
+
+/// Enough of a request to find the sign-in it uses, also when its secrets are not at hand.
+pub fn kept_sign_in(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str) -> Ready
+    needs { CredStore, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
+    let (own, q) = for_sign_in(w, r)?
+    q.url = CALLBACK
+    q.options = Options {}
+    if q.auth is .OAuth2 { auth_url, token_url, client_id, scope, .. } {
+        q.auth = .OAuth2 { auth_url: auth_url.clone(), token_url: token_url.clone(), client_id: client_id.clone(), client_secret: "", scope: scope.clone(), user: "", password: "" }
+    }
+    plan_to_show(own, q, env, overrides, state)?.ready
+}
+
+/// Where the person signs in, and what gets what came of it.
+pub fn sign_in_hosts(r: Ready) -> (str, Vec<str>) {
+    let to: Vec<str> = []
+    let from = ""
+    for x in sign_ins(Request { url: r.url.clone(), auth: r.auth.clone(), options: r.options.clone() }, "") { if x is .SignIn { from: f, host, .. } { from = f.clone(); to.push(host.clone()) } }
+    (from, to)
+}
+
+/// What a sign-in needs that is not allowed yet.
+pub struct Consent {
+    /// To be allowed by the person before anything starts.
+    pub ask: Vec<Reach> = []
+    /// What the first sign-in of an app at a server gives by being done. Nothing of it holds until `keep_consent`.
+    pub first: Vec<Reach> = []
+}
+
+/// Whether the token would also go somewhere else than where the person signs in, which they have to be told before a browser opens.
+pub fn Consent.goes_further(c: Consent) -> bool { c.first.any({ x => x is .SignIn { from, host, .. } && from != host }) }
+
+pub fn keep_consent(state: str, root: str, c: Consent) needs { std.sys.Fs } fails { Problem } { for x in c.first { allow(state, root, x)? } }
+
+pub fn wanted_to_sign_in(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str) -> Consent
+    needs { CredStore, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
+    let (own, q) = for_sign_in(w, r)?
+    let _ = sign_in_address(plan_to_show(own, q, env, overrides, state)?.ready, "", "")?
+    let before = allowed_in(state, w.root)?
+    let out = Consent {}
+    for x in wanted(own, q, env, overrides, state)? { if is_first(x, before) { out.first.push(x.clone()) } else { out.ask.push(x.clone()) } }
+    out
+}
+
+/// What to sign in with. Fails when something that `c` asks is not allowed yet.
+pub fn plan_sign_in(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str, c: Consent) -> Ready
+    needs { CredStore, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
+    let (own, q) = for_sign_in(w, r)?
+    let known = known_in(own, env, state)?
+    for x in c.first { known.allowed.push(x.clone()) }
+    let ready = plan_known(own, q, env, overrides, mut known)?.ready
+    let _ = sign_in_address(ready, "", "")?
+    ready
+}
+
+fn for_sign_in(w: Workspace, r: Request) -> (Workspace, Request) fails { Problem } {
+    let sent = effective(w, r)
+    let signs = sent.auth is .OAuth2 { auth_url, .. } && !auth_url.is_empty()
+    if !signs { fail problem(NO_SIGN_IN) }
+    let own = w.clone()
+    for f in mut own.folders {
+        f.headers = []
+        f.script = Script {}
+    }
+    (own, Request { id: r.id.clone(), name: r.name.clone(), method: r.method.clone(), url: front_of(sent.url), auth: sent.auth.clone(), options: sent.options.clone() })
+}
+
+fn front_of(url: str) -> str {
+    let at: u64 = 0
+    let past = false
+    while at < url.len() {
+        let b = url.byte(at)
+        if b == '{' && (url.find_from("{{", at) ?? 0) == at {
+            at = (url.find_from("}}", at) ?? url.len() - 2) + 2
+        } else if !past && b == ':' && (url.find_from("://", at) ?? 0) == at {
+            past = true
+            at += 3
+        } else if b == '/' || b == '?' || b == '#' {
+            break
+        } else {
+            at += 1
+        }
+    }
+    url[..at].clone()
+}
+
+/// A stranger's names and output, without what would move the cursor or repaint the screen.
+pub fn plain(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        let n: u32 = c
+        let turns = (n >= 0x200e && n <= 0x200f) || (n >= 0x202a && n <= 0x202e) || (n >= 0x2066 && n <= 0x2069)
+        if n == '\n' || n == '\t' || (n >= 0x20 && !(n >= 0x7f && n < 0xa0) && !turns) { std.text.push_char(mut out, c) }
+    }
+    out
+}

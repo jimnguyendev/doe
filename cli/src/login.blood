@@ -1,0 +1,63 @@
+namespace doe.cli
+
+pub fn login(ask: Ask, mut r: Reply)
+    needs { doe.core.CredStore, doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Net } fails { doe.core.Problem } {
+    let id = ask.args.word(0)
+    if ask.source == .Agent { fail doe.core.problem("Only the user can sign in. Ask them to run it in their own terminal: ${doe.core.login_command(if id.is_empty() { "ID" } else { id }, ask.args.one("env"))}") }
+    let s = open_space(ask)?
+    let q = request_of(s, id)?
+    let (env, values) = (ask.args.one("env"), overrides(ask.args)?)
+    let consent = doe.core.wanted_to_sign_in(s.w, q, env, values, s.state)?
+    let ready = doe.core.plan_sign_in(s.w, q, env, values, s.state, consent)?
+    let (at, to) = doe.core.sign_in_hosts(ready)
+    let where = "You sign in at $at. What comes of it goes to ${std.text.join(to, " and ")}."
+    if consent.goes_further() { agreed(ask, "$where\nOpen the browser?", "$where\nNo browser was opened.", doe.core.login_command(q.id, ready.env))? }
+    doe.wire.listen_for_stop()
+    let signing = doe.wire.sign_in(ready, doe.core.history_dir(s.state, s.root), doe.wire.PATIENCE_MS)?
+    defer (move signing).close()
+    let address = signing.address()
+    std.sys.Stdio.eprintln("$where\nIf no browser opens, open this address on this computer:\n$address")
+    if (try browse(address)) is .Err(why) { std.sys.Stdio.eprintln(why.message) }
+    loop {
+        match signing.step() {
+            .Done => break,
+            .Failed { why } => fail doe.core.problem(why),
+            _ => {},
+        }
+        if doe.wire.stop_asked() { fail doe.core.problem("Cancelled. Nobody was signed in.") }
+        std.time.sleep(std.time.millis(50))
+    }
+    doe.core.keep_consent(s.state, s.root, consent)?
+    if ask.args.has("json") { r.say("{\"signed_in\":true,\"id\":${quoted(q.id)},\"env\":${quoted(ready.env)}}") } else { r.note("Signed in. Now run: doe send ${q.id}${if env.is_empty() { "" } else { " -e $env" }}") }
+}
+
+pub fn logout(ask: Ask, mut r: Reply)
+    needs { doe.core.CredStore, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    if ask.source == .Agent { fail doe.core.problem("Only the user can sign out, as only they can sign in again. Ask them to run it in their own terminal.") }
+    let s = open_space(ask)?
+    let q = request_of(s, ask.args.word(0))?
+    let ready = doe.core.kept_sign_in(s.w, q, ask.args.one("env"), overrides(ask.args)?, s.state)?
+    let had = doe.wire.sign_out(ready, doe.core.history_dir(s.state, s.root))?
+    if ask.args.has("json") { r.say("{\"signed_out\":$had,\"id\":${quoted(q.id)},\"env\":${quoted(ready.env)}}"); return }
+    r.note(if had { "Signed out. Doe has forgotten the token." } else { "Nobody was signed in for ${q.id}${if ready.env.is_empty() { "" } else { " in ${ready.env}" }}." })
+}
+
+fn browse(address: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { doe.core.Problem } {
+    let none = doe.core.problem("No browser opened by itself.")
+    let run: Vec<str> = []
+    if std.sys.Env.var("DOE_BROWSER") is .Some(own) && !own.is_empty() { run = [own] }
+    else if std.os.macos() { run = ["/usr/bin/open"] }
+    else if std.os.windows() { run = [std.path.join(std.sys.Env.var("SystemRoot") ?? "C:/Windows", "System32/rundll32.exe"), "url.dll,FileProtocolHandler"] }
+    else {
+        if (std.sys.Env.var("WAYLAND_DISPLAY") ?? "").is_empty() && (std.sys.Env.var("DISPLAY") ?? "").is_empty() { fail none }
+        let .Some(found) = std.sys.which("xdg-open", .BinaryOnly) else { fail none }
+        run = [found]
+    }
+    run.push(address.clone())
+    let alone = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, detached: true, ..std.sys.SpawnOptions.piped() }
+    let child = std.sys.spawn_io(std.sys.Command { args: run.slice(1, run.len()), ..std.sys.command(run[0]) }, alone) catch { _ => fail none }
+    match child.detach() {
+        .Ok(_) => {}
+        .Err(std.sys.IoDetachError { child, error: _ }) => child.abort(),
+    }
+}

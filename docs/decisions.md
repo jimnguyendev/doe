@@ -27,9 +27,37 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | --- | --- | --- |
 | The system's secret store. Files hold names only | An encrypted file | No extra key to look after |
 | A secret goes only to a host the person sent it to or allowed | To any address in the request | A request changed by somebody else could send a token anywhere |
+| In a careful environment an agent cannot make Doe ask for a token at an address where the person never got one | Letting it, as it is no request of the workspace | It is a POST with the client secret |
 | Credentials in an imported file become `{{token}}`, `{{password}}`, with the command that sets them | Writing them and warning | Request files live in Git |
 | An OpenAPI import is left alone | The same rule | Its values are examples from documentation |
 | Deleting an environment holds its secrets in memory until the undo is gone | Keeping them in the store | Gone means gone, and a slip can still be undone |
+
+## Signing in with a browser
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| A sign-in belongs to its app, the host where the person signed in and the environment, and goes to the hosts they signed in for. Another host is asked about | Trusting any request with the same client | An app often has no secret, so the rule for secrets never asks. A changed request could take the token, or the code, to another host |
+| The place of a token is the host with its port, and says `http://` or `unverified-https://` when the way there is open | The host alone, as for secrets | A token is made by a server and goes to few places, so asking once more costs little |
+| A question before the browser opens, only when the token goes further than the server of the page | Always, or never | Most requests for a first sign-in are fine, and a page of a known company says nothing of where the token goes |
+| `localhost` listens on `127.0.0.1` and `::1`, and fails when either is taken | `127.0.0.1` only | A browser may pick either. Another program on the free one would be given the code |
+| Before it listens, Doe tries to connect to the port | Relying on the system to refuse | A Mac lets Doe take the port next to a program that listens on every address, and the callers of that program would come to Doe |
+| A page in the browser before the code is traded | After | The port closes sooner, and the page cannot say anything that turns out wrong. Doe says what came of it |
+| The wait goes on after a wrong callback | Ending it | Any page in any browser can call the port, and could end every sign-in |
+| Nothing waits inside: whoever signs in calls `step` | A thread with a listener | The window and the terminal cancel in the same way, and nothing can hang |
+| The wait is 5 minutes | Longer | Enough for a password and a second factor. Starting again costs one command |
+| A kept sign-in does not depend on the client secret or the callback address | Part of its name, as for other tokens | Changing either does not undo what the person did |
+| A token without `expires_in` is used until the API answers 401 | 5 minutes, as for other tokens | Nobody can be asked to sign in every 5 minutes |
+| A refused renewal first looks whether another Doe renewed it, then says "Sign in again" | Saying so at once | Refresh tokens are often good for one use, and the window and the terminal share them |
+| A wrong client, or a token server in trouble, keeps the sign-in | Forgetting it | Signing in again would not help |
+| Without a token from another Doe within 1.5 s the sign-in is forgotten | At once | The one that was first may still be writing it down |
+| In the window Send starts the sign-in and then sends | An error that says to sign in | One press is enough |
+| The Auth tab hides the fields that a sign-in with a browser does not use, unless they hold something | Showing all of OAuth2 | Nobody has to wonder whether a user and a password belong there |
+| A `token_url` without a scheme gets `https` | libcurl's guess, which is `http` | The client secret goes there |
+| An agent cannot sign out either | Letting it | Only the person can undo that |
+| `doe login` sends nothing but the sign-in, runs no script and asks only for the values that the host and the auth need | Planning the whole request | A value captured from an earlier response may be missing until somebody is signed in |
+| A client id may be in the address although it is marked as a secret | Refusing | OAuth2 puts it there, and Bruno marks it as one |
+| An import never takes the callback address of the other product | Keeping it | It leads to that product, or to a page of its maker |
+| On Windows the terminal opens the browser through `rundll32 url.dll` | The call of the window | The call belongs to pkg/ui, which the command line does not carry |
 
 ## Files and order
 
@@ -60,6 +88,21 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | `{{login.response.body.$.token}}` in a `.http` file becomes a capture in `login` | Reporting it as not supported | Doe has captures, and it is the only way those files join requests |
 | The window and the command line import through the same code | One each | The window used to lose the variables of a collection |
 
+## One operation out of an OpenAPI file
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| A name that ends in .json, .yaml or .yml is a file, and needs no workspace | Looking at whether it exists | A request id has no extension, and a missing file is said as a missing file |
+| The MCP tool takes the path in `id` | A new field | The tool does one thing with it, and the answer says what it was |
+| The request holds required body fields, or the example of the file when it is under 1500 bytes | Every field, as the import writes | Made-up values for optional fields are refused by real servers, and run to thousands of lines |
+| Every required field is printed, also below required objects. Optional ones stop at 80 in a body and 30 in a response | Cutting the list at 80 lines | A missing required field is a failed call |
+| Below an optional object only its required fields | All of them | One operation of a large API would print thousands of lines. `--full` has them |
+| A response is one level deep | Its whole shape | It is for reading the answer, and the answer itself comes with the first send |
+| An object in a form is `name[key]` when the file says deepObject, else JSON. Also in an import | An empty field | Stripe takes only the first, and an empty field lost the value |
+| Where the file never mentions a login, the request inherits the one of its folder. Also in an import | No login | GitHub publishes such a file, and most of its operations need a token |
+| An operation with a server of its own has that address in its request. Also in an import | `{{base}}` for all | Uploads often go to another host, and with `{{base}}` they fail |
+| `--json` gives every operation, uncut | The same cut as text | It is read by a program |
+
 ## Packs and plugins
 
 | Chosen | Instead of | Why |
@@ -68,7 +111,19 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | A plugin named by a pack that does not contain it stays off | Switching it on | Nobody has seen what it runs |
 | A plugin that is on and broken stops the request | Skipping it | It may have been the one that checks requests |
 | Pictures are listed before they are accepted: .jpg and .png, 8 MB at most | Part of the theme | The person sees what will be written |
-| An agent needs `--yes` | Asking on stdin | The same as writing to a `careful` environment |
+| An agent needs `--yes` | Asking on stdin | It was the same as writing to a `careful` environment, where the yes of an agent no longer counts |
+
+## Agents
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| A load test that nobody agreed to stays on this computer, also after a redirect | Following redirects, or none at all | A page on localhost could send every user of the test to another server |
+| Only the person sends a write in a careful environment. The agent shows it with `doe open ID -e ENV` | `confirm: true` over MCP and `--yes` from an agent | An agent could say yes without asking anybody, and the README said it could not |
+| The person presses the Send that is there | A list of writes waiting for approval | The request is a file, so the window can show it as it is. Nothing new to learn or to keep |
+| The same for approving a plugin, or adding a pack with one | `--yes` from an agent | A plugin may ask for secrets and the network, so an agent could have given itself both |
+| The same for a load test against another computer | Letting `--yes` pass there | It can take down a server that others use |
+| Asking a GraphQL server for its schema counts as a write there, from an agent | Letting it through | It is a POST to an address the agent wrote |
+| Every answer to an agent names its run | The history alone | The person can be shown that very answer, and not the newest one |
 
 ## Load tests
 
@@ -126,6 +181,8 @@ A Mac has what Doe needs. Linux and Windows get a replacement for each part.
 | `doe open` | `open -b` | A lock in the state folder says whether a window is open. If not, `doe-app` beside `doe` starts | As on Linux |
 | Package | `Doe.app` | One archive with `install.sh`, for one person and without sudo | One zip with `install.ps1`, for one person and without an administrator |
 | Window | Metal | Wayland or X11, Vulkan | D3D12 |
+
+With Homebrew Doe is a formula with the app inside, on a Mac too, and `doe open` opens the app it came with. A cask would be marked as downloaded, and macOS stops such an app until Apple has notarized it. Once Doe is notarized it becomes a cask.
 
 Inside Doe a path has `/` on every system. What Windows gives with `\` is turned at the door, in `core/src/paths.blood`, so ids, history and the names of secrets do not depend on how a path was typed.
 

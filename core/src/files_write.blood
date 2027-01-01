@@ -205,8 +205,10 @@ priv fn write_auth(mut out: str, auth: Auth) {
             field(mut out, "value", value)
             if in_query { entry(mut out, "in", quoted("query")) }
         },
-        .OAuth2 { token_url, client_id, client_secret, scope, user, password } => {
+        .OAuth2 { token_url, client_id, client_secret, scope, user, password, auth_url, redirect } => {
+            field(mut out, "auth_url", auth_url)
             field(mut out, "token_url", token_url)
+            field(mut out, "redirect", redirect)
             field(mut out, "client_id", client_id)
             field(mut out, "client_secret", client_secret)
             field(mut out, "scope", scope)

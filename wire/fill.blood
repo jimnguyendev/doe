@@ -4,7 +4,9 @@ priv fn fill(h: Handle, r: doe.core.Ready, state: str) needs { Sys, std.sys.Fs }
     check_method(r.method)?
     refuse_line_breaks("URL", r.url)?
     Sys.text(h, METHOD, r.method)
-    Sys.text(h, URL, url_of(r))
+    let url = url_of(r)
+    check_host(r.url, url, "The host of this address is not clear, so nothing was sent. Write it as https://host/path.")?
+    Sys.text(h, URL, url)
     fill_options(h, r.options)?
     if r.options.cookies { Sys.text(h, COOKIE_FILE, jar_path(r.env, state)?) }
     fill_auth(h, r)?
@@ -21,10 +23,21 @@ priv fn fill_options(h: Handle, o: doe.core.Options) needs { Sys } fails { doe.c
     Sys.num(h, TIMEOUT_MS, std.num.min(o.timeout_ms, MAX_MS).to_i64())
     Sys.num(h, FOLLOW, std.num.min(o.follow, 1000).to_i64())
     Sys.num(h, VERIFY, if o.verify { 1 } else { 0 })
-    if o.proxy != "" { Sys.text(h, PROXY, o.proxy) }
+    if o.proxy != "" {
+        refuse_line_breaks("proxy", o.proxy)?
+        check_host(o.proxy, o.proxy, "The host of this proxy is not clear, so nothing was sent. Write it as http://host:port.")?
+        Sys.text(h, PROXY, o.proxy)
+    }
     if o.ca != "" { Sys.text(h, CA, o.ca) }
     if o.cert != "" { Sys.text(h, CERT, o.cert) }
     if o.key != "" { Sys.text(h, KEY, o.key) }
+}
+
+/// What a person allowed is a host that Doe read, so libcurl has to read the same one.
+priv fn check_host(asked: str, url: str, unclear: str) needs { Sys } fails { doe.core.Problem } {
+    let host = doe.core.host_at(asked)
+    let plain = std.url.domain_to_ascii(host) ?? host.clone()
+    if Sys.leads_to(url, plain) == 0 { fail doe.core.problem(unclear) }
 }
 
 priv const MAX_MS: u64 = 2_000_000_000
@@ -40,7 +53,7 @@ priv fn url_of(r: doe.core.Ready) -> str {
 
 priv fn typed(url: str) -> str {
     if std.bytes.find_non_ascii(url, 0, url.len()) == url.len() && !url.contains(" ") { return url.clone() }
-    let from = if (try url.find("://")) is .Ok(at) { at + 3 } else { 0 }
+    let from = doe.core.past_scheme(url)
     let end = url.len()
     for stop in ["/", "?", "#"] { if (try url.find_from(stop, from)) is .Ok(at) { end = std.num.min(end, at) } }
     let authority = url[from..end].clone()

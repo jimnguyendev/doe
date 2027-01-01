@@ -136,7 +136,7 @@ priv fn Crew.send(mut c: Crew, who: u64) needs { doe.core.CredStore, doe.wire.Sy
         for v in c.job.values { values.push(v.clone()) }
         let went = try {
             let b = doe.script.plan_known(c.job.w, r, c.job.plan.env, values, mut c.users[who].known, step.pass)?
-            if !b.skip { c.stay_within(b.plan.ready)?; c.crowd.send(who, b.plan.ready, c.job.source, doe.core.history_dir(c.job.state, c.job.w.root))? }
+            if !b.skip { c.stay_within(b.plan.ready)?; c.crowd.send(who, b.plan.ready, c.job.source, doe.core.history_dir(c.job.state, c.job.w.root), !c.job.sure && c.job.hosts.is_empty())? }
             b
         }
         match went {
@@ -156,10 +156,11 @@ priv fn Crew.send(mut c: Crew, who: u64) needs { doe.core.CredStore, doe.wire.Sy
 priv fn Crew.stay_within(c: Crew, r: doe.core.Ready) fails { doe.core.Problem } {
     if c.job.sure { return }
     let env = c.job.plan.env
-    if !c.job.writes && doe.core.is_write(r.method) && c.job.w.env(env) is .Some(e) && e.careful {
-        fail doe.core.problem("Not sent: its script made it a ${r.method}, and $env asks before that. To allow it: doe load --yes")
+    let how = if c.job.source == .Agent { "Only the user can allow it, in their own terminal: doe load --yes" } else { "To allow it: doe load --yes" }
+    if !c.job.writes && doe.core.writes(r.method, r.headers, r.body) && c.job.w.env(env) is .Some(e) && e.careful {
+        fail doe.core.problem("Not sent: it would write with ${r.method}, and $env asks before that. $how")
     }
-    for h in doe.core.strangers_of(r) { if !c.job.hosts.contains(h) { fail doe.core.problem("Not sent: it would go to $h, which this test was not allowed to load. To allow it: doe load --yes") } }
+    for h in doe.core.strangers_of(r) { if !c.job.hosts.contains(h) { fail doe.core.problem("Not sent: it would go to $h, which this test was not allowed to load. $how") } }
 }
 
 priv fn Crew.request(c: Crew, id: str) -> Option<doe.core.Request> {
@@ -169,7 +170,8 @@ priv fn Crew.request(c: Crew, id: str) -> Option<doe.core.Request> {
 
 priv fn Crew.came(mut c: Crew, who: u64, move out: doe.wire.Outcome, over: bool) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process } {
     let .Some(b) = std.mem.replace(mut c.users[who].sent, .None) else { return }
-    let doe.wire.Outcome { run, body, wire } = move out
+    let doe.wire.Outcome { run, body, wire, hides } = move out
+    b.plan.hide(hides)
     c.report.bytes += wire
     if run.status != 0 { c.answered = true }
     let id = b.request.id.clone()

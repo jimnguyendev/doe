@@ -462,7 +462,7 @@ priv fn changed_rows(asked: Vec<Pair>, seen: Vec<Pair>, given: std.json.Cursor, 
 
 fn steers_the_request(name: str) -> bool {
     let n = std.text.ascii_lower_str(name)
-    ["host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "x-forwarded-host", "forwarded", "x-http-method", "x-http-method-override", "x-method-override"].to_vec().contains(n) || n.starts_with("proxy-")
+    ["host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "x-forwarded-host", "forwarded"].to_vec().contains(n) || names_a_method(n) || n.starts_with("proxy-")
 }
 
 priv fn changed_body(asked: Body, seen: Body, given: std.json.Cursor) -> Body fails { Problem, std.json.Bad } {

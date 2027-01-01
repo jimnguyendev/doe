@@ -39,7 +39,7 @@ Done when: one shortcut after the paste brings a response.
 
 1. Switch to `prod` and send.
 2. `{{token}}` has no value there. Doe does not send. It names the variable and where to set it.
-3. In a `careful` environment, a request that writes has to be confirmed.
+3. In a `careful` environment, a request that writes has to be confirmed. An agent cannot confirm it: it shows the request, and the person presses Send.
 
 Done when: a test server sees no connection while a variable is missing.
 

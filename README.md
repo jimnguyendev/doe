@@ -33,19 +33,25 @@ English · [简体中文](README.zh-CN.md)
 
 Your collections, environments and `pm` scripts come along: `doe import shop.postman_collection.json`.
 
-Stay with Postman for what Doe does not have: mock servers, monitors, published documentation, roles in a team, and a sign-in page for OAuth2.
+Stay with Postman for what Doe does not have: mock servers, monitors, published documentation, and roles in a team.
 
 Measured on 1 January 2027 with Postman 12.42.3, and prices from [their page](https://www.postman.com/pricing/) that day. [How, and where Doe is not the smallest](docs/performance.md#beside-other-clients)
 
 ## Install
 
-On a Mac with Apple silicon and macOS 15 or later, or on [Linux](docs/linux.md) with glibc 2.38 or later:
+On a Mac with Apple silicon and macOS 15 or later, or on [Linux](docs/linux.md) with glibc 2.38 or later, with [Homebrew](https://brew.sh):
+
+```sh
+brew install jimnguyendev/tap/doe
+```
+
+or without it:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/jimnguyendev/doe/main/install.sh | sh
 ```
 
-It checks the download, puts `Doe.app` in Applications and the command `doe` in `~/.local/bin`, and does not ask for sudo. The Mac app is not notarized by Apple yet, so a zip downloaded with a browser is stopped by macOS. The script is not.
+The second one checks the download, puts `Doe.app` in Applications and the command `doe` in `~/.local/bin`, and does not ask for sudo. The Mac app is not notarized by Apple yet, so a zip downloaded with a browser is stopped by macOS. These two ways are not.
 
 On [Windows](docs/windows.md) 10 or 11, in PowerShell. It is new there, and plugins do not run yet:
 
@@ -103,7 +109,7 @@ npx skills add jimnguyendev/doe        # or as a skill that uses the command lin
 
 What the agent makes shows up in your window while you watch, and every run says who sent it. The agent gets short answers: the status, what failed, and the part of the body it asks for.
 
-It does not get your secrets. They stay in the Keychain, and it sees `••••`. A secret goes only to a host you sent it to yourself. An environment you call careful refuses a write until you say yes. [security.md](docs/security.md) lists each rule, the test that holds it, and what Doe cannot stop. Found a hole? [Report it privately](SECURITY.md).
+It does not get your secrets. They stay in the Keychain, and it sees `••••`. A secret goes only to a host you sent it to yourself. In an environment you call careful, `doe` takes no write from an agent. It shows you the request, and you press Send. [security.md](docs/security.md) lists each rule, the test that holds it, and what Doe cannot stop. Found a hole? [Report it privately](SECURITY.md).
 
 ## Tests, in lines or in JavaScript
 
@@ -123,7 +129,7 @@ pm.test('the voucher is taken off', () => {
 
 A conversation is a file like any other request, with its opening messages, its checks and its history. 200,000 messages in 3 seconds do not stop the window.
 
-For GraphQL and gRPC the window asks the server what it can do. Tick a field and it is in the query, pick a method and an example of its message is written for you. Without reflection, gRPC is read from your `.proto` files. In the terminal it is `doe schema ID`.
+For GraphQL and gRPC the window asks the server what it can do. Tick a field and it is in the query, pick a method and an example of its message is written for you. Without reflection, gRPC is read from your `.proto` files. In the terminal it is `doe schema ID`, and `doe schema openapi.yaml` explains one operation of a REST API without importing the rest.
 
 ![The schema of a GraphQL server as a tree, with the fields of the query ticked](docs/pictures/schema.jpg)
 
@@ -164,7 +170,7 @@ Plugins travel the same way. A plugin is any program that reads and writes lines
 
 ## What is missing
 
-No OAuth2 sign-in page, no page to look at cookies. On Windows, no plugins yet. [limits.md](docs/limits.md) has the whole list and [roadmap.md](docs/roadmap.md) what comes next. If one of them keeps you from moving, [open an issue](https://github.com/jimnguyendev/doe/issues) and say what you need it for.
+No page to look at cookies. On Windows, no plugins yet. [limits.md](docs/limits.md) has the whole list and [roadmap.md](docs/roadmap.md) what comes next. If one of them keeps you from moving, [open an issue](https://github.com/jimnguyendev/doe/issues) and say what you need it for.
 
 ## Build it
 

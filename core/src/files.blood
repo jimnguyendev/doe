@@ -54,7 +54,7 @@ pub fn open_workspace(root: str) -> Workspace needs { std.sys.Fs } fails { Probl
 /// Never over a file that cannot be read: what is in it would be lost unseen.
 pub fn save_request(root: str, r: Request) needs { std.sys.Fs } fails { Problem } {
     safe_id(r.id)?
-    let path = inside(root, "${r.id}.toml")?
+    let path = free_or_same(root, "${r.id}.toml")?
     if kind_at(path)? is .Some(_) {
         let was = try { let _ = parse_request(r.id, read_file(path, r.id, "${r.id}.toml")?)? }
         if was is .Err(b) {
@@ -67,16 +67,16 @@ pub fn save_request(root: str, r: Request) needs { std.sys.Fs } fails { Problem 
 
 pub fn save_folder(root: str, f: Folder) needs { std.sys.Fs } fails { Problem } {
     if f.id == "" {
-        write_atomic(inside(root, "folder.toml")?, format_folder(f))?
+        write_atomic(free_or_same(root, "folder.toml")?, format_folder(f))?
         return
     }
     safe_id(f.id)?
-    write_atomic(inside(root, "${f.id}/folder.toml")?, format_folder(f))?
+    write_atomic(free_or_same(root, "${f.id}/folder.toml")?, format_folder(f))?
 }
 
 pub fn save_env(root: str, e: Env) needs { std.sys.Fs } fails { Problem } {
     env_name(e.name)?
-    write_atomic(inside(root, "env/${e.name}.toml")?, format_env(e))?
+    write_atomic(free_or_same(root, "env/${e.name}.toml")?, format_env(e))?
 }
 
 fn env_name(name: str) fails { Problem } {
@@ -272,6 +272,27 @@ priv fn same_file(a: str, b: str) -> bool needs { std.sys.Fs } {
     let .Ok(x) = try std.sys.Fs.lstat(a) else { return false }
     let .Ok(y) = try std.sys.Fs.lstat(b) else { return false }
     x.inode == y.inode && x.dev == y.dev
+}
+
+/// Where to write something, unless another thing is there under a name this disk takes for the same one.
+fn free_or_same(root: str, relative: str) -> str needs { std.sys.Fs } fails { Problem } {
+    let at = inside(root, relative)?
+    let path = root.clone()
+    for segment in relative.split("/") {
+        path = std.path.join(path, segment)
+        if kind_at(path)? is .None { break }
+        let there = name_on_disk(path)
+        if there != segment { fail problem("`$segment` is there already as `$there`, and this disk takes the two for one name. Use `$there`, or choose another name.") }
+    }
+    at
+}
+
+/// The name as its folder lists it. Most disks also answer to other spellings of it.
+fn name_on_disk(path: str) -> str needs { std.sys.Fs } {
+    let (asked, dir) = (std.path.file_name(path) ?? "", std.path.parent(path) ?? ".")
+    let there = std.sys.Fs.list(dir) ?? []
+    if !there.any({ e => e.name == asked }) { for e in there { if same_file(path, std.path.join(dir, e.name)) { return e.name.clone() } } }
+    asked.clone()
 }
 
 priv fn inside(root: str, relative: str) -> str needs { std.sys.Fs } fails { Problem } {

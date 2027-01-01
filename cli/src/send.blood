@@ -18,6 +18,7 @@ pub fn send(ask: Ask, mut r: Reply) needs { doe.core.CredStore, doe.wire.Sys, do
     let q = request_of(s, ask.args.word(0))?
     set_path(mut q, ask.args.all("path"), [])?
     confirm(s, ask, [q.clone()])?
+    output_allowed(s, ask, ask.args.one("output"))?
     say_instead(mut q, ask)?
     let plain = !(ask.args.has("json") || ask.args.has("pick") || ask.args.has("output"))
     let talks = doe.core.way_of(q.method) != .Http
@@ -41,12 +42,19 @@ pub fn send(ask: Ask, mut r: Reply) needs { doe.core.CredStore, doe.wire.Sys, do
     if streamed {
         report_head(mut r, shot, true)
         if ask.args.has("sent") { r.note(sent_lines(shot.run)) }
+        name_run(ask, mut r, shot.run)
         return
     }
     report(s, ask, mut r, shot)?
+    name_run(ask, mut r, shot.run)
 }
 
-pub fn report(s: Space, ask: Ask, mut r: Reply, shot: Shot) needs { std.sys.Fs } fails { doe.core.Problem } {
+priv fn name_run(ask: Ask, mut r: Reply, run: doe.core.Run) {
+    if ask.source != .Agent { return }
+    r.note(if ask.given is .Some(_) { "run ${run.key}" } else { "To show this to the user: ${to_copy(["open", run.request.clone(), "--run", run.key.clone()], ask)}" })
+}
+
+pub fn report(s: Space, ask: Ask, mut r: Reply, shot: Shot) needs { std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
     let path = ask.args.one("pick")
     if ask.args.has("pick") {
         report_head(mut r, shot, true)
@@ -64,6 +72,7 @@ pub fn report(s: Space, ask: Ask, mut r: Reply, shot: Shot) needs { std.sys.Fs }
     }
     let file = ask.args.one("output")
     if !file.is_empty() {
+        output_allowed(s, ask, file)?
         save(file, shot.body) catch { e => fail doe.core.problem("Could not write $file: ${e}") }
         r.say("body saved to $file")
         return
@@ -72,6 +81,17 @@ pub fn report(s: Space, ask: Ask, mut r: Reply, shot: Shot) needs { std.sys.Fs }
         r.note("The server explained this error in a web page. Many answer in JSON when asked: doe set ${shot.run.request} -H 'Accept: application/json'")
     }
     put_body(mut r, shot.body, shot.run.mime, ask.args.has("full"), "doe last ${shot.run.request} --run ${shot.run.key}")
+}
+
+/// An agent may save a response, but not as a file that Doe itself reads, which would change what it may do.
+priv fn output_allowed(s: Space, ask: Ask, file: str) needs { std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
+    if file.is_empty() || ask.source != .Agent { return }
+    let at = std.text.lower(doe.core.real_path(file))
+    let own: Vec<str> = [s.state.clone(), doe.core.doe_home()?]
+    if at.ends_with(".toml") { own.push(s.root.clone()) }
+    if own.any({ folder => at.starts_with("${std.text.lower(doe.core.real_path(folder))}/") }) {
+        fail doe.core.problem("$file is a file that Doe reads, so a response cannot be saved over it. Choose another name.")
+    }
 }
 
 priv fn save(file: str, body: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -102,22 +122,33 @@ priv fn wants_events(q: doe.core.Request) -> bool {
     false
 }
 
-priv fn confirm(s: Space, ask: Ask, requests: Vec<doe.core.Request>) needs { std.sys.Stdio } fails { doe.core.Problem } {
+fn changes(s: Space, q: doe.core.Request) -> bool { let sent = doe.core.effective(s.w, q); doe.core.writes(sent.method, sent.headers, sent.body) }
+
+fn confirm(s: Space, ask: Ask, requests: Vec<doe.core.Request>) needs { std.sys.Stdio } fails { doe.core.Problem } {
     let name = chosen_env(s, ask)
     let .Some(env) = s.w.env(name) else { return }
-    if !env.careful || ask.args.has("yes") { return }
+    if !env.careful { return }
     let writes: Vec<str> = []
-    for q in requests { if doe.core.is_write(q.method) { writes.push("${q.method} ${q.id}") } }
+    for q in requests { if changes(s, q) { writes.push("${q.method} ${q.id}") } }
     if writes.is_empty() { return }
-    let what = std.text.join(writes, ", ")
-    yes_or_fail(ask, "$name is careful and this would write: $what.")?
+    let what = "$name is careful and this would write: ${std.text.join(writes, ", ")}."
+    if ask.source == .Agent { fail doe.core.problem("$what ${for_the_user(ask, name, requests)}") }
+    if ask.args.has("yes") { return }
+    yes_or_fail(what)?
 }
 
-/// Asks the person at the terminal. Anybody else is told how to say yes.
-fn yes_or_fail(ask: Ask, what: str) needs { std.sys.Stdio } fails { doe.core.Problem } {
-    if ask.source == .Agent || !std.sys.Stdio.is_tty(0) {
-        fail doe.core.problem("$what ${if ask.given is .Some(_) { "Ask the user, then send it again with confirm: true." } else { "Add --yes to send it." }}")
+priv fn for_the_user(ask: Ask, env: str, requests: Vec<doe.core.Request>) -> str {
+    if requests.len() != 1 {
+        return "Only the user can run it. Say what it changes, and ask them to run it in their own terminal: ${same_command("run", ask)}"
     }
+    let id = requests[0].id.clone()
+    let show = if ask.given is .Some(_) { "call open with id \"$id\" and env \"$env\"" } else { "run: ${to_copy(["open", id, "-e", env.clone()], ask)}" }
+    let values = if ask.args.has("var") || ask.args.has("say") || ask.args.has("path") { " Values given for this once do not come along, so write them into the request first." } else { "" }
+    "Only the user can send it. Say what it changes, then $show. They press Send in Doe.$values"
+}
+
+fn yes_or_fail(what: str) needs { std.sys.Stdio } fails { doe.core.Problem } {
+    if !std.sys.Stdio.is_tty(0) { fail doe.core.problem("$what Add --yes to send it.") }
     std.sys.Stdio.eprintln("$what Type y to send:")
     let typed = std.bytes.Bytes.new()
     let got = try std.sys.Stdio.read_in(mut typed)
@@ -140,13 +171,14 @@ fn shoot(s: Space, ask: Ask, q: doe.core.Request, streamed: bool, pass: doe.scri
         return Shot { run: move run, body: [], captured: [], skipped: true, next: move next }
     }
     before.plan.ready = pass_plugins(s.state, before.plan.ready)?
-    let method = before.plan.ready.method.clone()
-    if !doe.core.is_write(q.method) && doe.core.is_write(method) { confirm(s, ask, [doe.core.Request { method: move method, ..q.clone() }])? }
+    let sent = before.plan.ready.clone()
+    if !changes(s, q) { confirm(s, ask, [doe.core.Request { method: sent.method.clone(), headers: sent.headers.clone(), body: sent.body.clone(), ..q.clone() }])? }
     let jar = doe.core.history_dir(s.state, s.root)
-    let (run, came) = if doe.core.way_of(before.plan.ready.method) != .Http { talk(before.plan.ready, s.root, ask, streamed, jar)? } else {
+    let (run, came, hides) = if doe.core.way_of(before.plan.ready.method) != .Http { talk(before.plan.ready, s.root, ask, streamed, jar)? } else {
         let out = if streamed { stream(before.plan.ready, ask.source, jar)? } else { doe.wire.send(before.plan.ready, ask.source.clone(), jar)? }
-        (out.run, out.body)
+        (out.run, out.body, out.hides)
     }
+    before.plan.hide(hides)
     run.who = ask.who.clone()
     next = doe.script.settle(before, s.w, mut run, came, s.state)?
     let captured: Vec<str> = []
@@ -171,7 +203,7 @@ priv fn stream(ready: doe.core.Ready, source: doe.core.Source, jar: str) -> doe.
         let fresh = flight.so_far(shown)
         let end = if done { fresh.len() } else { std.bytes.rfind_byte(fresh, '\n') ?? 0 }
         if end > 0 {
-            let clean = doe.core.mask_bytes(fresh[..end], ready.secrets)
+            let clean = doe.core.mask_bytes(fresh[..end], flight.hides())
             let wrote = if terminal { try std.sys.Stdio.write_out(visible(clean).view_of()) } else { try std.sys.Stdio.write_out(clean) }
             if wrote is .Err(_) { break }
             shown += end

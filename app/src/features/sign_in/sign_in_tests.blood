@@ -1,0 +1,88 @@
+namespace doe.app
+
+priv fn Sat.turn_until(mut d: Sat, mut who: Signers, done: |App| -> bool) -> bool needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    for _ in 0..600u64 {
+        tell_time(mut d.s)
+        let _ = sign_turn(mut d.s, mut who)
+        d.s.jobs.retain() { j => !(j is .OpenLink { .. }) }
+        if done(d.s) { d.rest(); return true }
+        on_pipe_ready(mut d.s, d.p)
+        work(mut d.s, d.p, 0)
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    false
+}
+
+/// Goes where a browser would, and lands on the callback.
+priv fn Sat.browser(mut d: Sat, url: str) -> doe.wire.Flight needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+    doe.wire.start(doe.core.Ready { method: "GET", url: url.clone() }, .App, "${d.s.state}/browser", d.p.into)?
+}
+
+priv fn Sat.sso(mut d: Sat, http: str, port: u64, more: str) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let back = "http://127.0.0.1:$port/callback"
+    let auth: doe.core.Auth = .OAuth2 { auth_url: "$http/authorize$more", token_url: "$http/grant", redirect: back.clone(), client_id: "desk", client_secret: "", scope: "read", user: "", password: "" }
+    doe.core.save_request(d.s.w.root, doe.core.Request { id: "me", name: "me", url: "$http/bearer", auth })?
+    d.reread()
+    d.say(.Open { id: "me" })
+    let told = d.browser("$http/app?id=desk&redirect=$back")?
+    while !told.done() { std.sys.Clock.sleep(std.time.millis(5)) }
+    told.cancel()
+}
+
+test "Send signs in with a browser first, and then sends" {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let server = d.server()?
+        defer std.sys.IoChild.abort(move server)
+        let who = no_signers()
+        defer leave_signers(move who)
+        let .Some(echo) = d.s.w.request("echo") else { assert false; return }
+        let http = echo.url.replace("ws://", "http://").replace("/ws/echo", "")
+        let port = 20_000 + (std.sys.Clock.wall().ns / 1000 % 20_000).to_u64()
+        d.sso(http, port, "")?
+
+        d.say(.Tab { tab: .Auth })
+        assert d.turn_until(mut who, { s => !s.sign.looked.is_empty() }) && !d.s.sign.held
+        d.say(.Send)
+        assert d.turn_until(mut who, { s => s.sign.wait.is_some() }) && d.s.problem == "" && d.nameless().is_empty()
+        let .Some(w) = d.s.sign.wait.clone() else { assert false; return }
+        assert http.ends_with(w.from) && w.to == w.from && !w.held_back && w.address.starts_with("$http/authorize?")
+        d.key("escape")
+        assert d.turn_until(mut who, { s => s.sign.wait is .None }) && d.s.runs.is_empty() && d.s.problem == ""
+
+        d.say(.Send)
+        assert d.turn_until(mut who, { s => s.sign.wait.is_some() })
+        let .Some(again) = d.s.sign.wait.clone() else { assert false; return }
+        assert again.address != w.address
+        let page = d.browser(again.address)?
+        defer page.cancel()
+        assert d.turn_until(mut who, { s => !s.runs.is_empty() })
+        assert d.s.runs[0].status == 200 && d.s.sign.wait is .None && shown_text(d.s).contains("good")
+        assert d.turn_until(mut who, { s => s.sign.held })
+
+        d.say(.SignOut)
+        assert d.turn_until(mut who, { s => !s.sign.held && !s.sign.looked.is_empty() })
+
+        d.sso(http, port, "?answer=denied")?
+        d.say(.SignIn)
+        assert d.turn_until(mut who, { s => s.sign.wait.is_some() })
+        let .Some(no) = d.s.sign.wait.clone() else { assert false; return }
+        let refused = d.browser(no.address)?
+        defer refused.cancel()
+        assert d.turn_until(mut who, { s => !s.problem.is_empty() }) && d.s.problem.contains("access_denied") && d.s.sign.wait is .None && d.s.runs.len() == 1
+
+        d.sso(http, port, "")?
+        d.say(.Type { slot: .Url, text: "${http.replace("127.0.0.1", "localhost")}/bearer" })
+        let told = doe.core.allowed_in(d.s.state, d.s.w.root)?
+        for x in told { doe.core.disallow(d.s.state, d.s.w.root, x)? }
+        d.say(.SignIn)
+        assert d.turn_until(mut who, { s => s.sign.wait.is_some() })
+        let .Some(far) = d.s.sign.wait.clone() else { assert false; return }
+        assert far.held_back && far.to.starts_with("localhost:") && d.nameless().is_empty()
+        update(mut d.s, .OpenSignIn)
+        assert d.s.jobs.any({ j => j is .OpenLink { .. } }) && doe.core.allowed_in(d.s.state, d.s.w.root)?.is_empty()
+        let last = d.browser(far.address)?
+        defer last.cancel()
+        assert d.turn_until(mut who, { s => s.sign.wait is .None }) && d.s.problem == "" && !doe.core.allowed_in(d.s.state, d.s.w.root)?.is_empty()
+    }
+}

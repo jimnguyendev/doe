@@ -89,17 +89,19 @@ pub fn open_app(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys
     let typed = ask.args.word(0)
     let id = if typed.is_empty() { "" } else { request_of(s, typed)?.id.clone() }
     let key = ask.args.one("run")
-    if !key.is_empty() {
-        let _ = run_by_key(doe.core.history_list(s.state, s.root, id, std.u64.MAX)?, key)?
-    }
+    if !key.is_empty() { id = run_by_key(doe.core.history_list(s.state, s.root, id, std.u64.MAX)?, key)?.request.clone() }
+    if !key.is_empty() && s.w.request(id) is .None { fail doe.core.problem("The run $key is of $id, which is not in the workspace any more, so Doe cannot show it. Read it with: ${to_copy(["last", "--run", key], ask)}") }
+    let env = ask.args.one("env")
+    if !env.is_empty() { let _ = env_of(s, env)? }
     let path = std.path.join(s.state, "open.json")
     try {
         std.sys.Fs.make_dir_all(s.state)?
-        std.sys.Fs.write_atomic(path, std.bytes.of_str("{\"root\":${quoted(s.root)},\"id\":${quoted(id)},\"run\":${quoted(key)},\"at\":${std.sys.Clock.wall().ns / 1_000_000}}\n"))?
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("{\"root\":${quoted(s.root)},\"id\":${quoted(id)},\"run\":${quoted(key)},\"env\":${quoted(env)},\"at\":${std.sys.Clock.wall().ns / 1_000_000}}\n"))?
     } catch { e => fail doe.core.problem("Could not write $path: ${e}") }
     if std.os.macos() || std.sys.Env.var("DOE_OPEN").is_some() {
         let opener = std.sys.Env.var("DOE_OPEN") ?? "/usr/bin/open"
-        let launch = std.sys.Command { args: ["-b", "dev.doe.app"], ..std.sys.command(opener) }
+        let own = if doe.core.window_is_open(s.state)? { "" } else { app_around() }
+        let launch = std.sys.Command { args: if own.is_empty() { ["-b", "dev.doe.app"] } else { ["-a", own] }, ..std.sys.command(opener) }
         std.sys.Process.run(launch) catch { _ => fail doe.core.problem("Doe.app did not open. Install it, then open it yourself: it will show what you asked for.") }
     } else {
         if doe.core.window_is_open(s.state)? { r.note("Doe is open and shows ${if id.is_empty() { s.root.clone() } else { id.clone() }}."); return }
@@ -107,6 +109,13 @@ pub fn open_app(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys
         start_window()?
     }
     r.note("Opening Doe${if id.is_empty() { "" } else { " at $id" }}.")
+}
+
+/// The `.app` this program is part of, or "".
+priv fn app_around() -> str needs { std.sys.Fs, std.sys.Process } {
+    let .Ok(me) = try doe.core.resolved(std.sys.Process.self_path() ?? "") else { return "" }
+    let tail = ".app/Contents/Resources/doe"
+    if me.ends_with(tail) { me[..me.len() - tail.len() + 4].clone() } else { "" }
 }
 
 priv fn start_window() needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {

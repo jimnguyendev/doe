@@ -1,0 +1,32 @@
+namespace doe.app
+
+pub fn with_browser(a: doe.core.Auth) -> bool { a is .OAuth2 { auth_url, .. } && !auth_url.is_empty() }
+
+pub fn sign_ask(s: App, r: doe.core.Request, what: ReachFor, sure: bool) -> SignAsk {
+    SignAsk { root: s.w.root.clone(), env: s.env.clone(), request: r.clone(), what: what.clone(), sure }
+}
+
+pub fn sign_in(mut s: App) {
+    s.problem = ""
+    s.reach = .None
+    s.sign.ask = .Some(sign_ask(s, s.draft, .SignIn, true))
+}
+
+pub fn open_sign_in(mut s: App) {
+    let .Some(w) = s.sign.wait.clone() else { return }
+    w.held_back = false
+    s.ask(.OpenLink { url: w.address.clone() })
+    s.sign.wait = .Some(w)
+}
+
+/// What waited goes on, unless the person went to another workspace or environment meanwhile.
+pub fn signed(mut s: App, a: SignAsk) {
+    s.sign.looked = ""
+    s.say("Signed in", false)
+    if a.root != s.w.root || a.env != s.env { return }
+    match a.what {
+        .Send => s.ask(.Send { request: a.request.clone(), sure: a.sure })
+        .Learn => if s.open == a.request.id { s.ask(.Learn { request: s.draft.clone() }) }
+        .SignIn | .Say { .. } => {}
+    }
+}

@@ -7,12 +7,12 @@ Package {
     ffi: Ffi { symbols: [], windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] } }
     deps: [
         Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
-        Dep { name: "doe.wire", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
+        Dep { name: "doe.wire", caps: [.Fs, .Clock, .Random, .Env, .Process, .Net], allow_ffi: true }
         Dep { name: "doe.art", allow_ffi: true }
         Dep { name: "doe.frame", allow_ffi: true }
         Dep { name: "doe.script", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
-        Dep { name: "doe.load", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
-        Dep { name: "doe.talk", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
+        Dep { name: "doe.load", caps: [.Fs, .Clock, .Random, .Env, .Process, .Net], allow_ffi: true }
+        Dep { name: "doe.talk", caps: [.Fs, .Clock, .Random, .Env, .Process, .Net], allow_ffi: true }
         Dep { name: "doe.graph", caps: [.Fs, .Clock, .Random, .Env, .Process] }
         Dep { name: "doe.proto", caps: [.Fs, .Clock, .Random, .Env, .Process] }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }

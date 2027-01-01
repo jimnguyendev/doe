@@ -4,6 +4,8 @@ const DEEPEST_YAML: u64 = 100
 const MOST_YAML_NODES: u64 = 2_000_000
 const DEEPEST_SAMPLE: u64 = 6
 const MOST_SAMPLE_NODES: u64 = 2000
+const LONGEST_EXAMPLE: u64 = 1500
+const METHODS: str = "get post put patch delete head options trace"
 
 fn read_document(text: str) -> std.json.Value fails { Problem } {
     let trimmed = text.trim()
@@ -123,9 +125,15 @@ fn first_value(v: std.json.Value) -> std.json.Value {
 
 fn pointed(node: std.json.Value, path: Vec<str>, i: u64) -> std.json.Value {
     if i >= path.len() { return node.clone() }
-    let key = path[i].replace("~1", "/").replace("~0", "~")
+    let key = unescaped(path[i])
+    if node.is_array() {
+        let at = std.num.parse_u64(key) catch { _ => return .Null }
+        return if node.at_view(at) is .Some(child) { pointed(child, path, i + 1) } else { .Null }
+    }
     if node.get_view(key) is .Some(child) { pointed(child, path, i + 1) } else { .Null }
 }
+
+fn unescaped(key: str) -> str { key.replace("~1", "/").replace("~0", "~") }
 
 fn split_owned(path: str) -> Vec<str> { split_owned_by(path, "/") }
 
@@ -150,9 +158,21 @@ fn deref(root: std.json.Value, node: std.json.Value) -> std.json.Value {
     .Null
 }
 
+fn far_ref(root: std.json.Value, node: std.json.Value) -> str {
+    let at = node.clone()
+    for _ in 0..16 {
+        let target = text_of(at, "$$ref")
+        if target.is_empty() { return "" }
+        if !target.starts_with("#/") { return target }
+        at = pointed(root, split_owned(target[2..]), 0)
+    }
+    ""
+}
+
 struct Api {
     root: std.json.Value
     swagger: bool
+    brief: bool = false
     out: Imported
     taken: Set<str>
     tags: Map<str, str>
@@ -186,7 +206,7 @@ pub fn from_openapi(bytes: [u8]) -> Imported fails { Problem } {
     for path in keys_of(paths) {
         let item = deref(a.root, child_of(paths, path))
         for method in keys_of(item) {
-            if !"get post put patch delete head options trace".split(" ").contains(method) { continue }
+            if !METHODS.split(" ").contains(method) { continue }
             add_operation(mut a, path, method, item, child_of(item, method))
         }
     }
@@ -218,17 +238,26 @@ fn base_url(mut a: Api) -> str {
         url.push(text_of(a.root, "basePath"))
     } else {
         let servers = list_of(a.root, "servers")
-        if !servers.is_empty() {
-            url = text_of(servers[0], "url")
-            let variables = child_of(servers[0], "variables")
-            for name in keys_of(variables) {
-                url = url.replace("{$name}", text_of(child_of(variables, name), "default"))
-            }
-        }
+        if !servers.is_empty() { url = server_url(servers[0]) }
     }
     while url.ends_with("/") { url = url[0..url.len() - 1].clone() }
-    if !url.contains("://") { a.skip("base: the document gives no full server address; set base in env/dev.toml") }
+    if !url.contains("://") { a.skip("base: the document gives no full server address; ${if a.brief { "set it with: doe env set base URL -e ENV" } else { "set base in env/dev.toml" }}") }
     url
+}
+
+fn server_url(server: std.json.Value) -> str {
+    let url = text_of(server, "url")
+    let variables = child_of(server, "variables")
+    for name in keys_of(variables) { url = url.replace("{$name}", text_of(child_of(variables, name), "default")) }
+    while url.ends_with("/") { url = url[0..url.len() - 1].clone() }
+    url
+}
+
+fn own_server(root: std.json.Value, item: std.json.Value, op: std.json.Value) -> str {
+    let own = if op.get_view("servers").is_some() { list_of(op, "servers") } else { list_of(item, "servers") }
+    if own.is_empty() { return "" }
+    let url = server_url(own[0])
+    if list_of(root, "servers").any({ s => server_url(s) == url }) { "" } else { url }
 }
 
 fn var_name(name: str) -> str {
@@ -271,6 +300,13 @@ fn add_operation(mut a: Api, path: str, method: str, item: std.json.Value, op: s
         url: templated(path),
         notes: text_of(op, "description"),
     }
+    let own = own_server(a.root, item, op)
+    if own.contains("://") {
+        if a.brief { own = without_login(own) }
+        r.url = "$own${r.url["{{base}}".len()..]}"
+    } else if !own.is_empty() {
+        a.skip("${r.name}: is served from $own, not from base")
+    }
     for name in path_names(r.url) { r.path.push(Pair { name: name.clone(), value: "{{$name}}" }) }
     let params = parameters(a.root, item, op)
     for p in params { add_parameter(mut a, mut r, p) }
@@ -299,7 +335,8 @@ fn parameters(root: std.json.Value, item: std.json.Value, op: std.json.Value) ->
     for source in [op.clone(), item.clone()] {
         for p in list_of(source, "parameters") {
             let found = deref(root, p)
-            if seen.insert("${text_of(found, "in")} ${text_of(found, "name")}") { out.push(found) }
+            if found.is_null() { found = p.clone() }
+            if seen.insert("${text_of(found, "in")} ${text_of(found, "name")} ${text_of(found, "$$ref")}") { out.push(found) }
         }
     }
     out
@@ -327,7 +364,9 @@ fn add_parameter(mut a: Api, mut r: Request, p: std.json.Value) {
     let place = text_of(p, "in")
     let name = text_of(p, "name")
     if name.is_empty() {
-        if place.is_empty() { a.skip("${r.name}: a parameter that points to another file") }
+        let target = text_of(p, "$$ref")
+        let far = far_ref(a.root, p)
+        if !far.is_empty() { a.skip("${r.name}: a parameter in $far, which is not followed") } else if !target.is_empty() { a.skip("${r.name}: a parameter at $target, which is not in the file") }
         return
     }
     if place == "cookie" {
@@ -352,18 +391,19 @@ fn add_parameter(mut a: Api, mut r: Request, p: std.json.Value) {
     if place == "query" { r.query.push(row) } else { r.headers.push(row) }
 }
 
-fn sample(root: std.json.Value, schema: std.json.Value, depth: u64, mut budget: u64) -> str {
+fn sample(root: std.json.Value, schema: std.json.Value, brief: bool, depth: u64, mut budget: u64) -> str {
     let s = deref(root, schema)
     if budget == 0 { return "null" }
     budget -= 1
+    let whole = !brief || s.get_view("properties").is_none()
     for key in ["example", "default", "const"] {
-        if s.get_view(key) is .Some(v) { return v.encode() }
+        if whole && s.get_view(key) is .Some(v) { return v.encode() }
     }
     let enums = list_of(s, "enum")
     if !enums.is_empty() { return enums[0].encode() }
     for key in ["oneOf", "anyOf"] {
         let choices = list_of(s, key)
-        if !choices.is_empty() && depth < DEEPEST_SAMPLE { return sample(root, choices[0], depth + 1, mut budget) }
+        if !choices.is_empty() && depth < DEEPEST_SAMPLE && s.get_view("properties").is_none() { return sample(root, choices[0], brief, depth + 1, mut budget) }
     }
     let kind = text_of(s, "type")
     for t in list_of(s, "type") {
@@ -371,12 +411,12 @@ fn sample(root: std.json.Value, schema: std.json.Value, depth: u64, mut budget: 
     }
     if kind == "object" || s.get_view("allOf").is_some() || s.get_view("properties").is_some() {
         let fields: Vec<str> = []
-        if depth < DEEPEST_SAMPLE { sample_fields(root, s, depth, mut budget, mut fields) }
+        if depth < DEEPEST_SAMPLE { sample_fields(root, s, brief, depth, mut budget, mut fields) }
         return "{${std.text.join(fields, ",")}}"
     }
     if kind == "array" || s.get_view("items").is_some() {
         if depth >= DEEPEST_SAMPLE || s.get_view("items").is_none() { return "[]" }
-        return "[${sample(root, child_of(s, "items"), depth + 1, mut budget)}]"
+        return "[${sample(root, child_of(s, "items"), brief, depth + 1, mut budget)}]"
     }
     if kind == "integer" || kind == "number" { return "0" }
     if kind == "boolean" { return "false" }
@@ -392,25 +432,20 @@ fn sample(root: std.json.Value, schema: std.json.Value, depth: u64, mut budget: 
     }
 }
 
-fn sample_fields(root: std.json.Value, s: std.json.Value, depth: u64, mut budget: u64, mut fields: Vec<str>) {
-    for part in list_of(s, "allOf") {
-        let inner = deref(root, part)
-        if depth < DEEPEST_SAMPLE && budget > 0 {
-            budget -= 1
-            sample_fields(root, inner, depth + 1, mut budget, mut fields)
-        }
-    }
-    let properties = child_of(s, "properties")
-    for key in keys_of(properties) {
-        let property = deref(root, child_of(properties, key))
+fn sample_fields(root: std.json.Value, s: std.json.Value, brief: bool, depth: u64, mut budget: u64, mut fields: Vec<str>) {
+    let shape = merged(root, s)
+    for key in shape.names {
+        if brief && !shape.required.contains(key) { continue }
+        let .Some(declared) = shape.props.lookup(key) else { continue }
+        let property = deref(root, declared)
         if is_true(property, "readOnly") || budget == 0 { continue }
-        fields.push("${json_string(key)}:${sample(root, property, depth + 1, mut budget)}")
+        fields.push("${json_string(key)}:${sample(root, property, brief, depth + 1, mut budget)}")
     }
 }
 
-fn read_sample(root: std.json.Value, schema: std.json.Value) -> std.json.Value {
+fn read_sample(root: std.json.Value, schema: std.json.Value, brief: bool) -> std.json.Value {
     let budget: u64 = MOST_SAMPLE_NODES
-    std.json.Value.parse(sample(root, schema, 0, mut budget)) catch { _ => .Null }
+    std.json.Value.parse(sample(root, schema, brief, 0, mut budget)) catch { _ => .Null }
 }
 
 fn json_body(value: std.json.Value) -> Body {
@@ -421,10 +456,35 @@ fn json_body(value: std.json.Value) -> Body {
     .Json { text: std.json.format_pretty(raw.clone()) catch { _ => raw } }
 }
 
-fn form_rows(value: std.json.Value) -> Vec<Pair> {
+fn form_rows(value: std.json.Value, encoding: std.json.Value) -> Vec<Pair> {
     let rows: Vec<Pair> = []
-    for key in keys_of(value) { rows.push(Pair { name: key.clone(), value: text_of(value, key) }) }
+    for key in keys_of(value) {
+        let field = child_of(value, key)
+        if text_of(child_of(encoding, key), "style") == "deepObject" {
+            bracketed(mut rows, key, field)
+        } else if field.is_array() && field.len() > 0 && !list_of(value, key).any({ x => x.is_object() || x.is_array() }) {
+            for item in list_of(value, key) { rows.push(Pair { name: key.clone(), value: scalar_text(item) }) }
+        } else {
+            rows.push(Pair { name: key.clone(), value: field_text(field) })
+        }
+    }
     rows
+}
+
+fn bracketed(mut rows: Vec<Pair>, name: str, value: std.json.Value) {
+    if value.is_object() {
+        for key in keys_of(value) { bracketed(mut rows, "$name[$key]", child_of(value, key)) }
+    } else if value.is_array() {
+        for i in 0..value.len() {
+            if value.at_view(i) is .Some(item) { bracketed(mut rows, "$name[$i]", item.to_owned()) }
+        }
+    } else {
+        rows.push(Pair { name: name.clone(), value: scalar_text(value) })
+    }
+}
+
+fn field_text(value: std.json.Value) -> str {
+    if value.is_object() || value.is_array() { value.encode() } else { scalar_text(value) }
 }
 
 fn multipart_of(root: std.json.Value, schema: std.json.Value, value: std.json.Value) -> Vec<Part> {
@@ -434,7 +494,7 @@ fn multipart_of(root: std.json.Value, schema: std.json.Value, value: std.json.Va
         let property = deref(root, child_of(properties, key))
         let items = deref(root, child_of(property, "items"))
         let file = text_of(property, "format") == "binary" || text_of(items, "format") == "binary"
-        let text = if file { "" } else { text_of(value, key) }
+        let text = if file { "" } else { field_text(child_of(value, key)) }
         rows.push(Part { name: key.clone(), value: text, file: file, on: !file })
     }
     rows
@@ -450,15 +510,22 @@ fn preferred_mime(content: std.json.Value) -> str {
     if mimes.is_empty() { "" } else { mimes[0].clone() }
 }
 
-fn media_example(root: std.json.Value, media: std.json.Value) -> std.json.Value {
-    if media.get_view("example") is .Some(v) { return v.to_owned() }
+fn media_example(root: std.json.Value, media: std.json.Value, brief: bool) -> std.json.Value {
+    let given: Option<std.json.Value> = .None
+    if media.get_view("example") is .Some(v) { given = .Some(v.to_owned()) }
     let first = deref(root, first_value(child_of(media, "examples")))
-    if first.get_view("value") is .Some(v) { return v.to_owned() }
-    read_sample(root, child_of(media, "schema"))
+    if given.is_none() && first.get_view("value") is .Some(v) { given = .Some(v.to_owned()) }
+    if given is .Some(v) && !(brief && v.encode().len() > LONGEST_EXAMPLE) { return v.clone() }
+    read_sample(root, child_of(media, "schema"), brief)
 }
 
 fn request_body(mut a: Api, mut r: Request, op: std.json.Value) {
     if op.get_view("requestBody").is_none() { return }
+    let far = far_ref(a.root, child_of(op, "requestBody"))
+    if !far.is_empty() {
+        a.skip("${r.name}: its request body is in $far, which is not followed")
+        return
+    }
     let body = deref(a.root, child_of(op, "requestBody"))
     let content = child_of(body, "content")
     let mime = preferred_mime(content)
@@ -467,11 +534,11 @@ fn request_body(mut a: Api, mut r: Request, op: std.json.Value) {
         return
     }
     let media = child_of(content, mime)
-    let value = media_example(a.root, media)
+    let value = media_example(a.root, media, a.brief)
     if mime.contains("json") {
         r.body = json_body(value)
     } else if mime.contains("x-www-form-urlencoded") {
-        r.body = .Form { rows: form_rows(value) }
+        r.body = .Form { rows: form_rows(value, child_of(media, "encoding")) }
     } else if mime.contains("multipart/") {
         let rows = multipart_of(a.root, child_of(media, "schema"), value)
         for p in rows {
@@ -496,8 +563,9 @@ fn swagger_body(mut a: Api, mut r: Request, op: std.json.Value, params: Vec<std.
     for p in params {
         let place = text_of(p, "in")
         if place == "body" {
-            r.body = json_body(read_sample(a.root, child_of(p, "schema")))
+            r.body = json_body(read_sample(a.root, child_of(p, "schema"), a.brief))
         } else if place == "formData" {
+            if a.brief && !is_true(p, "required") { continue }
             let file = text_of(p, "type") == "file"
             if file {
                 multipart = true
@@ -518,6 +586,7 @@ fn swagger_body(mut a: Api, mut r: Request, op: std.json.Value, params: Vec<std.
 }
 
 fn security(mut a: Api, name: str, op: std.json.Value) -> Auth {
+    if op.get_view("security").is_none() && a.root.get_view("security").is_none() { return .Inherit }
     let wanted = if op.get_view("security").is_some() { list_of(op, "security") } else { list_of(a.root, "security") }
     for requirement in wanted {
         let names = keys_of(requirement)
@@ -545,7 +614,8 @@ fn scheme_auth(mut a: Api, label: str, scheme: std.json.Value) -> Auth {
         return .ApiKey { name: text_of(scheme, "name"), value: "{{api_key}}", in_query: text_of(scheme, "in") == "query" }
     }
     if kind == "oauth2" && oauth_flow(scheme) is .Some(flow) {
-        let (password_flow, token_url, scope) = flow
+        let password_flow = flow.password
+        if !flow.auth_url.is_empty() { a.skip("$label: $ADD_CALLBACK") }
         a.plain.insert("client_id")
         a.secrets.insert("client_secret")
         if password_flow {
@@ -553,10 +623,11 @@ fn scheme_auth(mut a: Api, label: str, scheme: std.json.Value) -> Auth {
             a.secrets.insert("password")
         }
         return .OAuth2 {
-            token_url: token_url,
+            auth_url: flow.auth_url,
+            token_url: flow.token_url,
             client_id: "{{client_id}}",
             client_secret: "{{client_secret}}",
-            scope: scope,
+            scope: flow.scope,
             user: if password_flow { "{{username}}" } else { "" },
             password: if password_flow { "{{password}}" } else { "" },
         }
@@ -570,18 +641,17 @@ fn scheme_auth(mut a: Api, label: str, scheme: std.json.Value) -> Auth {
     .None
 }
 
-fn oauth_flow(scheme: std.json.Value) -> Option<(bool, str, str)> {
+struct OauthFlow { password: bool, auth_url: str, token_url: str, scope: str }
+
+fn oauth_flow(scheme: std.json.Value) -> Option<OauthFlow> {
     let swagger = text_of(scheme, "flow")
-    if swagger == "application" || swagger == "password" {
-        let scope = std.text.join(keys_of(child_of(scheme, "scopes")), " ")
-        return .Some((swagger == "password", text_of(scheme, "tokenUrl"), scope))
-    }
+    if swagger == "application" || swagger == "password" || swagger == "accessCode" { return .Some(flow_of(scheme, swagger)) }
     let flows = child_of(scheme, "flows")
-    for name in ["clientCredentials", "password"] {
-        if flows.get_view(name) is .Some(flow) {
-            let scope = std.text.join(keys_of(child_of(flow, "scopes")), " ")
-            return .Some((name == "password", text_of(flow, "tokenUrl"), scope))
-        }
-    }
+    for name in ["clientCredentials", "password", "authorizationCode"] { if flows.get_view(name) is .Some(flow) { return .Some(flow_of(flow, name)) } }
     .None
+}
+
+fn flow_of(flow: std.json.Value, name: str) -> OauthFlow {
+    let browser = name == "accessCode" || name == "authorizationCode"
+    OauthFlow { password: name == "password", auth_url: if browser { text_of(flow, "authorizationUrl") } else { "" }, token_url: text_of(flow, "tokenUrl"), scope: std.text.join(keys_of(child_of(flow, "scopes")), " ") }
 }

@@ -117,7 +117,7 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         .Send { request, sure } => launch(mut s, request, sure, p)?
         .Allow { reach, request, sure } => {
             doe.core.allow(s.state, s.w.root, reach)?
-            match s.reach_for.clone() { .Send => launch(mut s, request, sure, p)?, .Learn => learn_now(mut s, request, p)?, .Say { tab, text } => say_now(mut s, tab, text)? }
+            match s.reach_for.clone() { .Send => launch(mut s, request, sure, p)?, .Learn => learn_now(mut s, request, p)?, .SignIn => s.sign.ask = .Some(sign_ask(s, request, .SignIn, sure)), .Say { tab, text } => say_now(mut s, tab, text)? }
         }
         .Cancel => cancel(mut s)
         .Say(text) => { let tab = s.open.clone(); say_now(mut s, tab, text)? }
@@ -137,7 +137,10 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         .LoadStart(sure) => load_start(mut s, sure)?
         .LoadStop(key) => doe.load.ask_to_stop(s.state, s.w.root, key)?
         .LoadReport => load_report(mut s)?
-        .Past(key) => for i in 0..s.runs.len() { if s.runs[i].key == key { s.run = i; load_body(mut s, key)?; break } }
+        .Past(key) => {
+            if !s.runs.any({ r => r.key == key }) { s.runs = doe.core.history_list(s.state, s.w.root, s.open, std.u64.MAX)? }
+            for i in 0..s.runs.len() { if s.runs[i].key == key { s.run = i; load_body(mut s, key)?; break } }
+        }
         .Runs(id) => load_runs(mut s, id)?
         .Body(key) => load_body(mut s, key)?
         .Before(key) => {
@@ -329,11 +332,13 @@ priv fn launch(mut s: App, r: doe.core.Request, sure: bool, p: Pipes)
 /// `.None` when it must not go out now: the person is asked first, or its script skipped it.
 pub fn plan_for(mut s: App, r: doe.core.Request, sure: bool, what: ReachFor) -> Option<doe.script.Before>
     needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    if has_to_sign_in(s, r) { s.sign.ask = .Some(sign_ask(s, r, what, sure)); return .None }
     let reach = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, s.env, [], s.state)?)?
     if !reach.is_empty() { s.reach = .Some(reach[0].clone()); s.reach_sure = sure; s.reach_for = what.clone(); return .None }
     let before = match try doe.script.plan(s.w, r, s.env, [], s.state, doe.script.Pass {}) { .Ok(b) => move b, .Err(why) => { find_lacks(mut s, r)?; fail why } }
     if before.skip { s.say("Not sent: its script skipped it.", false); return .None }
-    if !sure && asks_first(s, before.plan.ready.method) { s.confirm = true; return .None }
+    let going = before.plan.ready.clone()
+    if !sure && asks_in(s, s.env, going.method, going.headers, going.body) { s.confirm = true; return .None }
     before.plan.ready = past_plugins(s, before.plan.ready)?
     hide_more(mut s, before.plan.ready.secrets)
     .Some(move before)
@@ -343,7 +348,7 @@ pub fn hide_more(mut s: App, values: Vec<str>) {
     for x in values { if !x.is_empty() && !s.hide.contains(x) { s.hide.push(x.clone()) } }
 }
 
-priv fn cancel(mut s: App) needs { doe.wire.Sys, std.sys.Clock, std.sys.Random } {
+priv fn cancel(mut s: App) needs { doe.wire.Sys, std.sys.Clock, std.sys.Random, std.sys.Fs } {
     let tour = s.page is .Runner
     for f in s.flying { if f.touring == tour && (f.touring || f.tab == s.open) { f.flight.cancel() } }
     for i in 0..s.talks.len() { let t = s.talks[i].until is .Some(_); if t == tour && (t || s.talks[i].tab == s.open) { leave_talk(mut s, i, "You left") } }
@@ -369,7 +374,10 @@ priv fn arrived(mut s: App, move f: Flying) needs { doe.core.CredStore, doe.wire
     let Flying { flight, tab, before, touring, left, .. } = move f
     let out = (move flight).finish()
     if left { return }
-    let doe.wire.Outcome { run, body, .. } = move out
+    let doe.wire.Outcome { run, body, hides, .. } = move out
+    s.sign.looked = ""
+    before.plan.hide(hides)
+    hide_more(mut s, hides)
     if touring { tour_landed(mut s, tab, move before, run, body) } else { landed(mut s, tab, move before, run, move body) }
 }
 
@@ -412,7 +420,11 @@ pub fn changed(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
     if listed is .Ok(runs) {
         let newest = if runs.is_empty() { "" } else { runs[0].key.clone() }
         let had = if s.runs.is_empty() { "" } else { s.runs[0].key.clone() }
-        if newest != had { s.runs = runs; s.run = 0; s.ask(.Body { key: newest }) }
+        if newest == had { return }
+        let kept = if s.run > 0 && s.run < s.runs.len() { s.runs[s.run].key.clone() } else { "" }
+        s.runs = runs
+        s.run = 0
+        if kept.is_empty() { s.ask(.Body { key: newest }) } else { s.ask(.Past { key: kept }) }
     }
 }
 

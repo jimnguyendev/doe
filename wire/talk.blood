@@ -95,8 +95,14 @@ priv fn below(url: str, path: str) -> str {
     "${url[0..end]}${if path.starts_with("/") { "" } else { "/" }}${path}${rest}"
 }
 
+/// What nobody may read in what is said: the secrets of the request and the tokens it was opened with. Whole once it is open.
+pub fn Talk.hides(t: Talk) -> Vec<str> needs { Sys, std.sys.Fs } { t.f.hides() }
+
+/// The tokens it was opened with, which nobody may keep from what was said either.
+pub fn Talk.tokens(t: Talk) -> Vec<str> needs { Sys, std.sys.Fs } { t.f.tokens_known() }
+
 /// Everything new, in order. Never blocks.
-pub fn Talk.heard(mut t: Talk) -> Vec<Heard> needs { Sys } {
+pub fn Talk.heard(mut t: Talk) -> Vec<Heard> needs { Sys, std.sys.Fs, std.sys.Clock } {
     let out: Vec<Heard> = []
     if t.over { return out }
     let done = t.f.done()
@@ -119,7 +125,7 @@ pub fn Talk.heard(mut t: Talk) -> Vec<Heard> needs { Sys } {
 }
 
 /// Waits this long for news. False when there was none, and once all was heard.
-pub fn Talk.wait(t: Talk, ms: u64) -> bool needs { Sys, std.sys.Clock } {
+pub fn Talk.wait(t: Talk, ms: u64) -> bool needs { Sys, std.sys.Clock, std.sys.Fs } {
     if t.over { return false }
     let until = std.sys.Clock.now() / 1_000_000 + std.num.min(ms, MAX_MS)
     loop {
@@ -155,18 +161,18 @@ pub fn Talk.close(mut t: Talk, code: u64, why: str) needs { Sys } { Sys.leave(t.
 pub fn Talk.hang_up(mut t: Talk) needs { Sys } { t.f.cancel() }
 
 /// What a server sent in place of a WebSocket or of gRPC, such as a page that says 404: its first 16 KB, as they came. Empty until the talk fell.
-pub fn Talk.refusal(t: Talk) -> Vec<u8> needs { Sys } { if t.f.done() { read(t.f.main, R_BODY, 0, stat(t.f.main, BYTES)) } else { [] } }
+pub fn Talk.refusal(t: Talk) -> Vec<u8> needs { Sys, std.sys.Fs, std.sys.Clock } { if t.f.done() { read(t.f.main, R_BODY, 0, stat(t.f.main, BYTES)) } else { [] } }
 
 /// The run for the history. A talk that is not over is hung up first, which is an error only before it was open. For gRPC `status` is the HTTP status that goes with
 /// the grpc-status, 0 when none came; the real one is at the end of `response_head`.
-pub fn Talk.finish(move t: Talk) -> doe.core.Run needs { Sys, std.sys.Random } {
+pub fn Talk.finish(move t: Talk) -> doe.core.Run needs { Sys, std.sys.Random, std.sys.Fs, std.sys.Clock } {
     let Talk { f, url, grpc, .. } = move t
     f.halt()
     let shown = doe.core.mask(url, f.hides())
     let said = if Sys.stat(f.main, STARTED) == 1 { Sys.stat(f.main, GRPC_STATUS) } else { -1 }
     let status = stat(f.main, STATUS)
     let fell = Sys.stat(f.main, ERR) != 0
-    if grpc && said == 16 && f.token_file != "" { forget_token(f.token_file) }
+    if grpc && said == 16 && f.token_file != "" { f.drop_token() }
     let run = (move f).land().run
     run.url = shown
     run.status = if said >= 0 { http_status(said.to_u64()) } else if grpc && fell && status == 200 && is_grpc(run.mime) { 0 } else { status }

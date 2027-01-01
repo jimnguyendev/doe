@@ -1,6 +1,7 @@
 /// Field. One line of text.
 /// - Framed when it stands alone. `bare` inside something that already has a frame, such as a table
-///   cell or the address box.
+///   cell: its own line then stays clear of that frame. `in_box` when the frame around it shows that
+///   it has the keys, as the address box does.
 /// - `hint` says what goes in, with an example when the format matters: "status == 200".
 /// - `wrong` marks a value that cannot work. Say why next to it.
 namespace doe.parts
@@ -36,20 +37,21 @@ pub fn held_field<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, l: doe.tok
 priv fn field_with<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg, on_field: |mut ui.View<Msg>| -> ()) {
     let font = if f.heading { l.heading() } else if f.mono { l.data() } else { l.body() }
     let ink = if value.is_empty() || f.off { l.faint } else if f.wrong { l.bad } else { l.ink }
-    let left = if f.icon.is_empty() { doe.tokens.S8 } else { 28.0 }
+    let clear = if f.bare && !f.in_box { 2.0 } else { 0.0 }
+    let left = (if f.icon.is_empty() { doe.tokens.S8 } else { 28.0 }) - clear
     let st = v.style(ui.Style {
-        radius: if f.bare { 0.0 } else { l.corner() }, pad: ui.Insets { left, right: doe.tokens.S8 }
+        radius: if f.in_box { 0.0 } else { l.corner() }, pad: ui.Insets { left, right: doe.tokens.S8 - clear }
         bg: .Some(if f.bare { ui.Color.clear() } else { l.hover }), hover_bg: .Some(if f.bare { l.hover } else { l.press })
         pressed_bg: .Some(l.hover)
         border_w: if f.in_box { 0.0 } else { 1.0 }, border: .Some(if f.wrong { l.bad } else { ui.Color.clear() }), pressed_border: .Some(l.live)
         font, color: .Some(ink), caret_ink: .Some(l.ink)
     })
-    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: f.h }, align: .Center }) { mut v =>
-        v.field("f", if f.hint.is_empty() { label } else { f.hint }, value, ui.FieldSpec { h: .Fixed { pt: f.h }, font: .Some(font), style: st }, send)
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: f.h }, align: .Center, pad: ui.Insets { left: clear, top: clear, right: clear, bottom: clear } }) { mut v =>
+        v.field("f", if f.hint.is_empty() { label } else { f.hint }, value, ui.FieldSpec { h: .Fixed { pt: f.h - clear * 2.0 }, font: .Some(font), style: st }, send)
         v.describe_label(label)
         on_field(mut v)
         if !f.icon.is_empty() {
-            v.row("i", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: f.h }, align: .Center, justify: .Center }) { mut v =>
+            v.row("i", ui.Box { w: .Fixed { pt: 28.0 - clear }, h: .Fixed { pt: f.h - clear * 2.0 }, align: .Center, justify: .Center }) { mut v =>
                 v.decorative()
                 icon(mut v, "s", f.icon, 16.0, 11.5, ui.FACE_MEDIUM, l.faint)
             }

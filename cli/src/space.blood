@@ -78,3 +78,31 @@ pub fn read_text(path: str, ask: Ask) -> str needs { std.sys.Fs, std.sys.Stdio }
     let bytes = std.sys.Fs.read(path) catch { e => fail doe.core.problem("Could not read $path: ${e}") }
     std.text.from_utf8(bytes) catch { _ => fail doe.core.problem("$path is not UTF-8 text.") }
 }
+
+/// A command to copy, for the same workspace this one was given.
+pub fn to_copy(words: Vec<str>, ask: Ask) -> str {
+    let out: Vec<str> = ["doe"]
+    for w in words { out.push(word_of(w)) }
+    if ask.args.has("workspace") { out.push("-w"); out.push(word_of(ask.args.one("workspace"))) }
+    std.text.join(out, " ")
+}
+
+/// What was asked, to be copied as it came.
+pub fn same_command(name: str, ask: Ask) -> str {
+    let words: Vec<str> = [name.clone()]
+    for w in ask.args.words { words.push(w.clone()) }
+    for f in ask.args.flags {
+        if f.name == "workspace" || f.name == "yes" || f.name == "json" { continue }
+        words.push(if f.name == "env" { "-e" } else { "--${f.name}" })
+        if !f.value.is_empty() { words.push(f.value.clone()) }
+    }
+    to_copy(words, ask)
+}
+
+priv fn word_of(text: str) -> str {
+    let rest = text.clone()
+    for sign in "- _ . / = : , @".split(" ") { rest = rest.replace(sign, "") }
+    let odd = text.is_empty()
+    for c in rest.chars() { if !std.text.is_alphanumeric(c) { odd = true } }
+    if odd { doe.core.quote(text) } else { text.clone() }
+}

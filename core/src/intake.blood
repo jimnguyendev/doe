@@ -147,6 +147,8 @@ fn Intake.skip(mut p: Intake, label: str, what: str) {
     p.out.skipped.push("$label: $what")
 }
 
+const ADD_CALLBACK: str = "OAuth2: add the callback address $CALLBACK to your app at the API, then sign in with doe login"
+
 fn Intake.auth(mut p: Intake, label: str, kind: str, of: str -> str) -> Auth {
     match kind {
         "" => .Inherit,
@@ -188,9 +190,17 @@ fn Intake.oauth(mut p: Intake, label: str, of: str -> str) -> Auth {
             password: if asks { of("password") } else { "" },
         }
     }
+    let through_browser = grant == "authorization_code" || grant == "authorization_code_with_pkce" || (grant.is_empty() && !of("accessTokenUrl").is_empty())
+    if through_browser && !of("authUrl").is_empty() {
+        p.skip(label, ADD_CALLBACK)
+        return .OAuth2 {
+            auth_url: of("authUrl"), token_url: of("accessTokenUrl"), client_id: of("clientId"), client_secret: of("clientSecret")
+            scope: of("scope"), user: "", password: ""
+        }
+    }
     let token = of("accessToken")
     if token.is_empty() {
-        p.skip(label, "unsupported auth: OAuth2 that signs in through a browser")
+        p.skip(label, "unsupported auth: OAuth2 ${if grant.is_empty() { "without a way to get a token" } else { grant }}")
         return .None
     }
     p.skip(label, "OAuth2: only the current token was imported, it will expire")

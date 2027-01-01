@@ -5,8 +5,8 @@
 Doe needs glibc 2.38 or later: Ubuntu 24.04, Debian 13, Fedora 39.
 
 ```sh
-tar xzf doe-0.2.0-linux-arm64.tar.gz
-sh doe-0.2.0-linux-arm64/install.sh
+tar xzf doe-0.3.0-linux-arm64.tar.gz
+sh doe-0.3.0-linux-arm64/install.sh
 ```
 
 It goes to `~/.local`, without sudo. `DOE_PREFIX=/some/folder` puts it elsewhere. When something is missing, the script names it and the command that installs it.

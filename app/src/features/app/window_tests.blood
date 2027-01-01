@@ -779,3 +779,50 @@ test "the list of actions finds a theme, a font and a request, and what is only 
         assert d.s.look.line_h() == line && doe.core.load_look(d.s.home)?.radius is .None
     }
 }
+
+test "a terminal opens the run, the environment and the workspace it names" {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let shop = d.s.w.root.clone()
+        let id = d.s.w.requests[0].id.clone()
+        for i in 0..45u64 {
+            doe.core.history_add(d.s.state, shop, doe.core.Run { key: doe.core.new_key(1_000 + i), request: id.clone(), status: 200 + i, method: "GET" }, std.bytes.of_str("{\"n\":$i}"))?
+        }
+        let oldest = doe.core.history_list(d.s.state, shop, id, std.u64.MAX)?[44].clone()
+        doe.core.save_env(shop, doe.core.Env { name: "asked-for" })?
+        defer { let _ = try std.sys.Fs.remove("$shop/env/asked-for.toml") }
+        d.s.ask(.Reload)
+        work(mut d.s, d.p, 0)
+        show_asked(mut d.s, Asked { root: shop.clone(), id: id.clone(), run: oldest.key.clone(), env: "asked-for" }, d.p, 0)
+        assert d.s.open == id
+        assert d.s.env == "asked-for"
+        assert d.s.runs[d.s.run].key == oldest.key
+        assert d.s.shown is .Some(x) && x.run.status == 200
+        doe.core.history_add(d.s.state, shop, doe.core.Run { key: doe.core.new_key(2_000), request: id.clone(), status: 299, method: "GET" }, std.bytes.of_str("{}"))?
+        changed(mut d.s)
+        work(mut d.s, d.p, 0)
+        assert d.s.runs[0].status == 299 && d.s.runs[d.s.run].key == oldest.key
+        show_asked(mut d.s, Asked { root: shop.clone(), env: "staging" }, d.p, 0)
+        assert d.s.env == "staging" && d.s.open == id
+    }
+}
+
+fn draw_table(s: App, mut v: ui.View<Msg>) {
+    doe.parts.boxed(mut v, s.look, "table") { mut v =>
+        for i in 0..2u64 { v.row_ix(i, ui.Box { h: .Fixed { pt: 32.0 } }) { mut v => doe.parts.field(mut v, s.look, "f", "Check", "", doe.parts.Field { bare: true, h: 32.0 }) { move text => Msg.Type { slot: .Go, text } } } }
+    }
+}
+
+test "the line around a field in a table is not cut by the frame of the table" {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let scene = ui.Scene.open<Msg>(256, 400.0, 200.0)
+        let _ = scene.step_with(d.s, mut d.shell, ui.OutlineText {}, draw_table)
+        let table = ui.key("table")
+        let .Some(frame) = scene.rect_of(table) else { assert false; return }
+        for i in 0..2u64 {
+            let .Some(at) = scene.rect_of(table.index(i).child("f").child("f")) else { assert false; return }
+            assert at.x > frame.x && at.y > frame.y && at.x + at.w < frame.x + frame.w && at.y + at.h < frame.y + frame.h
+        }
+    }
+}

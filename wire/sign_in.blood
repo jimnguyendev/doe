@@ -1,0 +1,287 @@
+namespace doe.wire
+
+/// Somebody who signs in with a browser. Show `address`, call `step` now and then until it says `Done` or `Failed`,
+/// and `close` in the end. `close` at any time is how to cancel: the port is free when it returns. Nothing here waits.
+pub linear struct SignIn {
+    priv ready: doe.core.Ready
+    priv address: str
+    priv back: doe.core.Callback
+    priv state: str
+    priv verifier: str
+    priv code: str
+    priv token_file: str
+    priv until_ns: u64
+    priv wait_ms: u64
+    priv doors: Vec<std.os.Fd>
+    priv guests: Vec<Guest>
+    priv asks: Vec<Handle>
+    priv now: Signing
+}
+
+pub enum Signing {
+    /// For the browser to come back.
+    Waiting
+    /// The answer of the browser for a token.
+    Trading
+    Done
+    Failed { why: str }
+}
+
+linear struct Guest { fd: std.os.Fd, heard: std.bytes.Bytes, since_ns: u64, answered: bool }
+
+enum Verdict { More, Refused { status: str, words: str }, Code { code: str }, Error { why: str } }
+
+/// How long `sign_in` is best told to wait for a person.
+pub const PATIENCE_MS: u64 = 300_000
+
+priv const HEAD_MOST: u64 = 16_384
+priv const GUESTS_MOST: u64 = 32
+priv const GUEST_NS: u64 = 5_000_000_000
+priv const LEAVING_NS: u64 = 1_000_000_000
+priv const UNGUESSABLE: u64 = 32
+
+/// Listens where the browser comes back to, on this computer only. `ready` is from `core.plan_sign_in`, `state` the folder `send` gets.
+/// Fails when the settings cannot be used or the port is taken. It opens no browser: that is for whoever calls.
+pub fn sign_in(ready: doe.core.Ready, state: str, wait_ms: u64) -> SignIn
+    needs { Sys, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
+    let token_file = token_path(ready, state)?
+    let (state_sent, verifier) = (unguessable()?, unguessable()?)
+    let challenge = std.enc.base64_str(std.crypto.sha256(verifier), .UrlNoPad)
+    let address = doe.core.sign_in_address(ready, state_sent, challenge)?
+    let back = if ready.auth is .OAuth2 { redirect, .. } { doe.core.callback_of(redirect)? } else { doe.core.callback_of("")? }
+    let doors = doors_at(back)?
+    SignIn {
+        ready: ready.clone(), address: move address, back: move back, state: move state_sent, verifier: move verifier, code: "", token_file: move token_file
+        until_ns: std.sys.Clock.now() + wait_ms * 1_000_000, wait_ms, doors: move doors, guests: [], asks: [], now: .Waiting
+    }
+}
+
+/// Whether somebody signed in for this and is not known to be signed out.
+pub fn signed_in(ready: doe.core.Ready, state: str) -> bool needs { std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+    let kept = kept_token(token_path(ready, state)?, wall_ms())
+    kept.token != "" || kept.refresh != ""
+}
+
+/// Forgets the token and what renews it. False when nobody had signed in.
+pub fn sign_out(ready: doe.core.Ready, state: str) -> bool needs { std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+    let had = signed_in(ready, state)?
+    let path = token_path(ready, state)?
+    std.sys.Fs.remove(path) catch {
+        std.sys.IoError { kind, .. } if kind is .NotFound => {},
+        _ => fail doe.core.problem("The sign-in kept in ${path} could not be removed. Remove that file yourself."),
+    }
+    had
+}
+
+priv fn wall_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
+
+priv fn unguessable() -> str needs { std.sys.Random } fails { doe.core.Problem } {
+    let bytes = std.sys.Random.bytes(UNGUESSABLE) catch { _ => fail doe.core.problem("The system gave no random bytes, so nobody can sign in safely. Try again.") }
+    std.enc.base64_str(bytes, .UrlNoPad)
+}
+
+/// A browser may take `localhost` as either address of this computer. Doe takes both, or another program could
+/// take the free one and be given the code.
+priv fn doors_at(back: doe.core.Callback) -> Vec<std.os.Fd> needs { std.sys.Net } fails { doe.core.Problem } {
+    let doors = Vec.new_linear<std.os.Fd>()
+    errdefer leave(move doors)
+    if back.host != "::1" { doors.push_linear(door(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.LOCALHOST, back.port), back.port)?) }
+    if back.host == "127.0.0.1" { return doors }
+    match try door(std.sys.SocketAddr.v6(std.sys.Ipv6Addr.LOCALHOST, back.port), back.port) {
+        .Ok(fd) => doors.push_linear(move fd),
+        .Err(why) => { if back.host == "::1" || !why.message.starts_with(NO_V6) { fail why } },
+    }
+    doors
+}
+
+priv const NO_V6: str = "This computer has no ::1"
+
+priv fn door(at: std.sys.SocketAddr, port: u16) -> std.os.Fd needs { std.sys.Net } fails { doe.core.Problem } {
+    let taken = "Another program listens on port ${port}, where the browser has to come back to. Close it, or give `redirect` another port, here and at the API."
+    // A Mac lets this port be taken next to a program that listens on every address, and would take its callers away.
+    if (try std.sys.Net.connect(at, .Some(std.os.Timespec { sec: 0, nsec: 250_000_000 }))) is .Ok(fd) {
+        std.sys.Net.close_quiet(move fd)
+        fail doe.core.problem(taken)
+    }
+    let fd = std.sys.Net.listen(at, std.sys.ListenOptions { reuse_addr: true, backlog: 16, v6_only: if at.is_v6() { .Some(true) } else { .None } }) catch {
+        std.sys.IoError { kind, .. } => match kind {
+            .Other { code } if code == std.os.EADDRINUSE => fail doe.core.problem(taken),
+            .Other { code } if at.is_v6() && (code == std.os.EAFNOSUPPORT || code == std.os.EADDRNOTAVAIL) => fail doe.core.problem("${NO_V6}. Use 127.0.0.1 in `redirect`, here and at the API."),
+            .Denied | .NotPermitted => fail doe.core.problem("The system does not let Doe listen on port ${port}, or another program holds it. Give `redirect` a port above 1024, here and at the API."),
+            _ => fail doe.core.problem("Doe could not listen on port ${port}, where the browser has to come back to. Give `redirect` another port, here and at the API."),
+        },
+    }
+    errdefer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.set_nonblocking(fd, true) catch { _ => fail doe.core.problem("Doe could not listen on port ${port}. Try again.") }
+    fd
+}
+
+priv fn leave(move doors: Vec<std.os.Fd>) needs { std.sys.Net } { for fd in move doors { std.sys.Net.close_quiet(move fd) } }
+
+/// What to open in a browser. It holds no secret, and is of no use to whoever cannot listen on this computer.
+pub fn SignIn.address(s: SignIn) -> str { s.address.clone() }
+
+pub fn SignIn.step(mut s: SignIn) -> Signing needs { Sys, std.sys.Net, std.sys.Clock, std.sys.Fs } {
+    let now = std.sys.Clock.now()
+    if s.now is .Waiting {
+        if now >= s.until_ns { s.end(.Failed { why: "Nobody came back from the browser within ${length(s.wait_ms)}. Sign in again when you are ready." }) } else { s.let_in(now) }
+    }
+    s.serve(now)
+    if s.now is .Trading { s.trade() }
+    s.now.clone()
+}
+
+/// Ends it, whether it was done or not.
+pub fn SignIn.close(move s: SignIn) needs { Sys, std.sys.Net } {
+    let SignIn { doors, guests, asks, .. } = move s
+    leave(move doors)
+    for g in move guests { (move g).leave() }
+    for h in asks { Sys.close(h) }
+}
+
+fn Guest.leave(move g: Guest) needs { std.sys.Net } {
+    let Guest { fd, .. } = move g
+    std.sys.Net.close_quiet(move fd)
+}
+
+fn SignIn.end(mut s: SignIn, how: Signing) needs { std.sys.Net } {
+    s.now = how.clone()
+    leave(std.mem.take(mut s.doors))
+}
+
+fn SignIn.let_in(mut s: SignIn, now: u64) needs { std.sys.Net } {
+    for i in 0..s.doors.len() {
+        for _ in 0..GUESTS_MOST {
+            match try std.sys.Net.accept_nonblocking(s.doors[i]) {
+                .Ok(fd) => if (try std.sys.Net.set_nonblocking(fd, true)) is .Ok(_) {
+                    s.guests.push_linear(Guest { fd: move fd, heard: std.bytes.Bytes.new(), since_ns: now, answered: false })
+                } else { std.sys.Net.close_quiet(move fd) },
+                .Err(_) => break,
+            }
+        }
+    }
+}
+
+fn SignIn.serve(mut s: SignIn, now: u64) needs { std.sys.Net, Sys, std.sys.Fs } {
+    let all = std.mem.take(mut s.guests)
+    let spare = all.len() - std.num.min(all.len(), GUESTS_MOST)
+    for g in move all {
+        let open = g.listen()
+        let waits = now < g.since_ns + if g.answered { LEAVING_NS } else { GUEST_NS }
+        if spare > 0 || !open || (g.answered && !waits) || (!g.answered && !(s.now is .Waiting)) {
+            if spare > 0 { spare -= 1 }
+            (move g).leave()
+            continue
+        }
+        if !g.answered {
+            let heard = if waits { s.judge(g.heard.view_of()) } else { Verdict.Refused { status: "408 Request Timeout", words: "The request did not finish." } }
+            match heard {
+                .More => {},
+                .Refused { status, words } => g.answer(status, words, now),
+                .Code { code } => {
+                    g.answer("200 OK", "Doe has the answer. You can close this page and go back to Doe.", now)
+                    s.begin_trade(code)
+                },
+                .Error { why } => {
+                    g.answer("200 OK", "Nobody was signed in, and Doe says why. You can close this page.", now)
+                    s.end(.Failed { why: s.told("The sign-in did not go through: ${why}") })
+                },
+            }
+        }
+        s.guests.push_linear(move g)
+    }
+}
+
+fn Guest.listen(mut g: Guest) -> bool needs { std.sys.Net } {
+    for _ in 0..8 {
+        if g.answered { g.heard.clear() }
+        if g.heard.len() > HEAD_MOST { return true }
+        match try std.sys.Net.recv_upto(g.fd, mut g.heard, 4096) {
+            .Ok(n) if n > 0 => {},
+            .Err(std.sys.IoError { kind, .. }) if kind is .WouldBlock => return true,
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn Guest.answer(mut g: Guest, status: str, words: str, now: u64) needs { std.sys.Net } {
+    let page = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Doe</title><p>${words}</p></html>\n"
+    let out = std.bytes.Bytes.new()
+    out.push_str("HTTP/1.1 ${status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${page.len()}\r\n")
+    if status.starts_with("405") { out.push_str("Allow: GET\r\n") }
+    out.push_str("Connection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; frame-ancestors 'none'\r\n\r\n")
+    out.push_str(page)
+    let _ = try std.sys.Net.send_from(g.fd, out, 0)
+    let _ = try std.sys.Net.shutdown_write(g.fd)
+    g.answered = true
+    g.since_ns = now
+}
+
+fn SignIn.judge(s: SignIn, heard: [u8]) -> Verdict {
+    if heard.len() > HEAD_MOST { return .Refused { status: "431 Request Header Fields Too Large", words: "The request is too long." } }
+    let text = std.text.from_utf8_lossy(heard)
+    if !text.contains("\r\n\r\n") { return .More }
+    let line = (text.split("\r\n"))[0].split(" ")
+    if line.len() != 3 || !line[2].starts_with("HTTP/1.") { return .Refused { status: "400 Bad Request", words: "This is not a request a browser makes." } }
+    if line[0] != "GET" { return .Refused { status: "405 Method Not Allowed", words: "Only a browser that comes back from signing in is answered here." } }
+    let target = line[1].clone()
+    let cut = target.find("?") ?? target.len()
+    if target[..cut] != s.back.path { return .Refused { status: "404 Not Found", words: "There is nothing here." } }
+    let strange = Verdict.Refused { status: "400 Bad Request", words: "This is not the answer Doe waits for. Go back to Doe and sign in from there." }
+    let query = if cut == target.len() { "" } else { target[cut + 1..].clone() }
+    let asked = std.url.QueryParams.parse(query) catch { _ => return strange }
+    for name in ["state", "code", "error", "error_description", "iss"] { if asked.get_all(name).len() > 1 { return strange } }
+    let given = (asked.get("state") ?? "").to_owned()
+    if !std.crypto.ct_eq(given, s.state) { return strange }
+    let issuer = (asked.get("iss") ?? "").to_owned()
+    if issuer != "" && s.ready.auth is .OAuth2 { auth_url, .. } && !doe.core.is_issuer(issuer, auth_url) {
+        return .Error { why: "the answer says it is from ${issuer}, and you signed in at ${doe.core.host_at(auth_url)}." }
+    }
+    let error = (asked.get("error") ?? "").to_owned()
+    if error != "" {
+        let more = (asked.get("error_description") ?? "").to_owned()
+        return .Error { why: if more == "" { "${error}." } else { "${error}, \"${more}\"" } }
+    }
+    let code = (asked.get("code") ?? "").to_owned()
+    if code == "" { strange } else { .Code { code: move code } }
+}
+
+fn SignIn.told(s: SignIn, text: str) -> str {
+    let hide = hidden(s.ready)
+    for x in [s.code.clone(), s.verifier.clone(), s.state.clone()] { hide.push(x.clone()) }
+    in_short(doe.core.mask(text, hide))
+}
+
+fn SignIn.begin_trade(mut s: SignIn, code: str) needs { Sys, std.sys.Net, std.sys.Fs } {
+    s.code = code.clone()
+    s.end(.Trading)
+    let asked = [doe.core.Pair { name: "grant_type", value: "authorization_code" }, doe.core.Pair { name: "code", value: code.clone() }, doe.core.Pair { name: "redirect_uri", value: s.back.text.clone() }, doe.core.Pair { name: "code_verifier", value: s.verifier.clone() }].to_vec()
+    match try client_asks(s.ready, asked) {
+        .Ok(asks) => { s.asks = asks }
+        .Err(p) => { s.now = .Failed { why: s.told(p.message) } }
+    }
+}
+
+fn SignIn.no_token(s: SignIn, said: str) -> Signing { .Failed { why: s.told("No token from the token server: ${said}") } }
+
+fn SignIn.trade(mut s: SignIn) needs { Sys, std.sys.Clock } {
+    for i in 0..s.asks.len() {
+        let ask = s.asks[i]
+        if Sys.stat(ask, STARTED) == 0 {
+            launch(ask, -1, false)
+            return
+        }
+        if Sys.stat(ask, DONE) == 0 { return }
+        let how: Option<Signing> = match answer_of(ask, s.ready.options) {
+            .Got(grant) => .Some(if keep_token(s.token_file, grant, "", wall_ms(), true) { .Done } else { .Failed { why: "You signed in, but the token could not be written to ${s.token_file}. Check the disk and its permissions, then sign in again." } }),
+            .TryNext(_) if i + 1 < s.asks.len() => .None,
+            .TryNext(said) => .Some(s.no_token(said)),
+            .Refused(said) => .Some(s.no_token(said)),
+        }
+        if how is .Some(x) {
+            s.now = x.clone()
+            return
+        }
+    }
+}

@@ -6,6 +6,10 @@ pub enum Reach {
     File { path: str }
     Shell { name: str }
     Secret { env: str, name: str, host: str }
+    /// Who signed in at `from` for the app `client` lets what they got there go to `host`. Both are written as `place_at` does.
+    SignIn { env: str, client: str, from: str, host: str }
+    /// In the careful environment `env` a token is asked for with a POST to `url`.
+    Token { env: str, url: str }
 }
 
 const ALLOWED_MOST: u64 = 1_048_576
@@ -13,7 +17,7 @@ const ALLOWED_MOST: u64 = 1_048_576
 fn allowed_file(state: str, root: str) -> str { "$state/allowed/${short_hash(std.path.normalize(root))}" }
 
 fn reach_line(x: Reach) -> str {
-    match x { .File { path } => "file $path", .Shell { name } => "env $name", .Secret { env, name, host } => "secret $host $env/$name" }
+    match x { .File { path } => "file $path", .Shell { name } => "env $name", .Secret { env, name, host } => "secret $host $env/$name", .SignIn { env, client, from, host } => "signin $host $from $env/$client", .Token { env, url } => "token $url $env" }
 }
 
 pub fn allowed_in(state: str, root: str) -> Vec<Reach> needs { std.sys.Fs } fails { Problem } {
@@ -26,6 +30,8 @@ pub fn allowed_in(state: str, root: str) -> Vec<Reach> needs { std.sys.Fs } fail
     for line in std.text.from_utf8_lossy(bytes).split("\n") {
         if line.starts_with("file ") && is_full_path(line[5..]) { out.push(.File { path: line[5..].clone() }) }
         if line.starts_with("secret ") && read_secret(line[7..].clone()) is .Some(x) { out.push(x) }
+        if line.starts_with("signin ") && read_sign_in(line[7..].clone()) is .Some(x) { out.push(x) }
+        if line.starts_with("token ") && (try line.find_from(" ", 6)) is .Ok(gap) && gap > 6 && gap + 1 < line.len() { out.push(.Token { url: line[6..gap].clone(), env: line[gap + 1..].clone() }) }
         if line.starts_with("env ") && line.len() > 4 { out.push(.Shell { name: line[4..].clone() }) }
     }
     out
@@ -37,6 +43,14 @@ fn read_secret(text: str) -> Option<Reach> {
     let cut = rest.find("/") ?? 0
     if gap == 0 || cut == 0 || cut + 1 == rest.len() { return .None }
     .Some(.Secret { env: rest[..cut].clone(), name: rest[cut + 1..].clone(), host: text[..gap].clone() })
+}
+
+fn read_sign_in(text: str) -> Option<Reach> {
+    let host = text.find(" ") ?? 0
+    let from = text.find_from(" ", host + 1) ?? 0
+    let env = text.find_from("/", from + 1) ?? 0
+    if host == 0 || from <= host + 1 || env == 0 || env + 1 == text.len() { return .None }
+    .Some(.SignIn { env: text[from + 1..env].clone(), client: text[env + 1..].clone(), from: text[host + 1..from].clone(), host: text[..host].clone() })
 }
 
 /// Call this only after the person saw `x` and said yes.
@@ -83,6 +97,10 @@ fn beyond(w: Workspace, r: Request, used: Vec<str>, scope: Scope) -> Vec<Reach> 
     let allowed = scope.allowed
     let out: Vec<Reach> = []
     if !scope.showing {
+        if w.env(scope.env) is .Some(e) && e.careful && r.auth is .OAuth2 { token_url, auth_url, .. } && auth_url.is_empty() && !token_url.is_empty() {
+            ask_once(mut out, .Token { env: scope.env.clone(), url: token_url.clone() }, allowed)
+        }
+        for x in sign_ins(r, scope.env) { ask_once(mut out, x, allowed) }
         for host in hosts_of(r) { for name in secrets_reached(w, r, used, scope) { ask_once(mut out, .Secret { env: scope.env.clone(), name: name.clone(), host: host.clone() }, allowed) } }
     }
     for name in used { if name.starts_with(ENV_PREFIX) { ask_once(mut out, .Shell { name: name[ENV_PREFIX.len()..].clone() }, allowed) } }
@@ -103,15 +121,49 @@ fn secrets_reached(w: Workspace, r: Request, used: Vec<str>, scope: Scope) -> Ve
 }
 
 fn hosts_of(r: Request) -> Vec<str> {
-    let out: Vec<str> = []
     let all = [r.url.clone(), r.options.proxy.clone()].to_vec()
-    if r.auth is .OAuth2 { token_url, .. } { all.push(token_url.clone()) }
-    for url in all {
-        let from = url.find("://") ?? 0
-        let host = std.text.ascii_lower_str(host_of(if url[from..].starts_with("://") { url[from + 3..] } else { url[..] }))
+    if r.auth is .OAuth2 { token_url, auth_url, .. } { all.push(token_url.clone()); all.push(auth_url.clone()) }
+    hosts_in(all)
+}
+
+fn sign_ins(r: Request, env: str) -> Vec<Reach> {
+    let out: Vec<Reach> = []
+    if r.auth is .OAuth2 { token_url, client_id, auth_url, .. } && !auth_url.is_empty() {
+        let hosts: Vec<str> = []
+        for to in [place_at(r.url, r.options.verify), host_and_port(r.options.proxy), place_at(token_url, r.options.verify)] { if !to.is_empty() { add_once(mut hosts, to) } }
+        for host in hosts { out.push(.SignIn { env: env.clone(), client: client_id.clone(), from: place_at(auth_url, true), host: host.clone() }) }
+    }
+    out
+}
+
+fn hosts_in(urls: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for url in urls {
+        let host = host_at(url)
         if !host.is_empty() { add_once(mut out, host) }
     }
     out
+}
+
+/// A host, with what makes it another place for a token: a port of its own, no encryption, or nobody who checks who answers.
+/// This machine is the same place either way.
+fn place_at(url: str, checked: bool) -> str {
+    let place = host_and_port(url)
+    let host = host_at(url)
+    let scheme = std.text.ascii_lower_str(url.trim()[..past_scheme(url.trim())].clone())
+    let open = match scheme { "http://" | "ws://" | "grpc://" => true, "" | "//" => is_local_host(host), _ => false }
+    let usual = if open { ":80" } else { ":443" }
+    if place.ends_with(usual) && place.len() - usual.len() == (if host.contains(":") { host.len() + 2 } else { host.len() }) { place = place[..place.len() - usual.len()].clone() }
+    if host.is_empty() || is_this_machine(host) { place } else if open { "http://$place" } else if checked { place } else { "unverified-https://$place" }
+}
+
+fn host_and_port(url: str) -> str {
+    let text = url.trim().clone()
+    let rest = text[past_scheme(text)..].clone()
+    let (from, to) = host_span(rest)
+    if from == to { return "" }
+    let end = std.bytes.find_byte3(rest, to, rest.len(), '/', '?', '#')
+    std.text.ascii_lower_str(rest[from..if end == to + 1 { to } else { end }].clone())
 }
 
 /// The hosts a request goes to with these values over the others, this machine left out. A name without a value yet stays as it is written.
@@ -121,6 +173,8 @@ pub fn strangers(w: Workspace, r: Request, env: str, values: Vec<Pair>, captured
     let now = std.sys.Clock.wall()
     let sent = effective(w, r)
     sent.url = fill_names(sent.url, scope, now) ?? sent.url.clone()
+    sent.options.proxy = fill_names(sent.options.proxy, scope, now) ?? sent.options.proxy.clone()
+    sent.auth = rewrite_auth(sent.auth) { t => fill_names(t, scope, now) ?? t.clone() }
     let out: Vec<str> = []
     for host in hosts_of(sent) { if !is_this_machine(host) { out.push(host.clone()) } }
     out
@@ -134,19 +188,29 @@ pub fn strangers_of(r: Ready) -> Vec<str> {
 }
 
 fn is_this_machine(host: str) -> bool {
-    host == "localhost" || host.ends_with(".localhost") || host == "::1" || host == "0.0.0.0" || host.starts_with("127.")
+    host == "localhost" || host.ends_with(".localhost") || host == "::1" || host == "0.0.0.0" || (host.starts_with("127.") && std.bytes.of_str(host).all({ b => b == '.' || (b >= '0' && b <= '9') }))
 }
 
 /// What is left to ask when the person sends this themselves. A secret that never went anywhere is
-/// theirs to send, and from then on belongs to that host; only another host is asked about.
+/// theirs to send, and from then on belongs to that host; only another host is asked about. Nor is anything asked about
+/// where they get a token, which is only remembered, for what an agent may do later. Nothing is asked
+/// about a sign-in that did not happen yet: such a request fails with the words of `sign_in_first`.
 pub fn ask_person(state: str, root: str, wanted: Vec<Reach>) -> Vec<Reach> needs { std.sys.Fs } fails { Problem } {
     let before = allowed_in(state, root)?
     let out: Vec<Reach> = []
     for x in wanted {
-        let first = x is .Secret { env, name, .. } && !before.any({ b => b is .Secret { env: e, name: n, .. } && e == env && n == name })
-        if first { allow(state, root, x)? } else { out.push(x.clone()) }
+        if !is_first(x, before) { out.push(x.clone()) } else if !(x is .SignIn { .. }) { allow(state, root, x)? }
     }
     out
+}
+
+fn is_first(x: Reach, before: Vec<Reach>) -> bool {
+    match x {
+        .Secret { env, name, .. } => !before.any({ b => b is .Secret { env: e, name: n, .. } && e == env && n == name }),
+        .SignIn { env, client, from, .. } => !before.any({ b => b is .SignIn { env: e, client: c, from: f, .. } && e == env && c == client && f == from }),
+        .Token { .. } => true,
+        _ => false,
+    }
 }
 
 pub fn refuse_secret_copies(scope: Scope, kept: Vec<Pair>) fails { Problem } {
@@ -168,10 +232,21 @@ pub fn real_path(path: str) -> str needs { std.sys.Fs } {
     std.path.join(dir, std.path.file_name(clean) ?? "")
 }
 
-fn ask_sentence(wanted: Vec<Reach>) -> str {
+fn ask_sentence(wanted: Vec<Reach>, id: str, scope: Scope) -> str {
+    for x in wanted { if x is .SignIn { .. } && is_first(x, scope.allowed) { return sign_in_first(id, scope.env) } }
+    for x in wanted {
+        if x is .SignIn { env, client, from, host } {
+            return "This request would send what the user got by signing in at $from to $host, where it has not been before. If that is right, the user runs: doe allow sign-in ${quote("$env/$client")} ${quote(from)} ${quote(host)}"
+        }
+    }
     for x in wanted {
         if x is .Secret { env, name, host } {
             return "This request would send the secret $name of $env to $host, where the user has not sent it before. If that is right, the user sends it once in Doe, or runs: doe allow secret ${quote("$env/$name")} ${quote(host)}"
+        }
+    }
+    for x in wanted {
+        if x is .Token { env, url } {
+            return "This request would first ask for a token with a POST to $url, where the user has not got one in $env before, and $env is careful. If that is right, the user sends it once in Doe, or runs: doe allow token ${quote(env)} ${quote(url)}"
         }
     }
     let names: Vec<str> = []
@@ -180,7 +255,7 @@ fn ask_sentence(wanted: Vec<Reach>) -> str {
         match x {
             .File { path } => { names.push("the file $path"); commands.push("doe allow file ${quote(path)}") }
             .Shell { name } => { names.push("$name from your shell"); commands.push("doe allow env ${quote(name)}") }
-            .Secret { .. } => {}
+            .Secret { .. } | .SignIn { .. } | .Token { .. } => {}
         }
     }
     "This request would send ${name_list(names)}, which is outside the workspace. If that is right, allow it: ${std.text.join(commands, " && ")}"
