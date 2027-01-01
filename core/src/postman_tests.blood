@@ -80,7 +80,7 @@ test "bodies, path variables and disabled rows" {
         for p in form.path { assert !p.value.is_empty() && form.url.contains(":${p.name}") }
         let file = import_fixture("postman/bruno-import-binary-body-mode.json")?.requests[0].clone()
         assert file.body == .File { path: "./binary-payload.bin", mime: "" }
-        assert file.query[0] == Pair { name: "X-API-KEY", value: "12345" }
+        assert file.query[0] == Pair { name: "X-API-KEY", value: "{{X-API-KEY}}" }
         let urlencoded = import_fixture("postman/newman-esc-formdata.json")?.requests[0].clone()
         assert urlencoded.body is .Form { .. }
         let one = from_postman("{\"item\":[{\"name\":\"a\",\"request\":{\"url\":{\"raw\":\"http://h:80/u/:id/:f.json?a=1\",\"variable\":[{\"key\":\"id\",\"value\":\"7\"}]}}}]}")?.requests[0].clone()
@@ -92,12 +92,11 @@ test "bodies, path variables and disabled rows" {
 test "an environment's secrets are names only" {
     provide { std.sys.SystemFs } {
         let i = import_fixture("postman/bruno-globals-env.json")?
-        assert i.vars.len() == 5
+        assert i.vars.len() == 4 && skipped_has(i, "doe secret set apiKey -e ENV")
         assert skipped_has(i, "doe secret set secretApiToken -e ENV")
         for v in i.vars { assert v.value != "global-secret-token-67890" }
         let env = import_fixture("postman/yaak-environment.json")?.envs[0].clone()
-        assert env.name == "my-environment" && env.vars.len() == 2
-        assert env.secrets.len() == 1 && env.secrets[0] == "disabled"
+        assert env.name == "my-environment" && env.vars.len() == 2 && env.secrets == ["disabled"]
         let mixed = import_fixture("postman/bruno-env-mixed.json")?.envs[0].clone()
         assert mixed.vars[0].on && !mixed.vars[1].on && mixed.vars[2].on && mixed.vars[3].on
     }

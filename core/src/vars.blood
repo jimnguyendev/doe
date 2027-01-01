@@ -75,7 +75,7 @@ pub fn looks_secret(name: str) -> bool {
     for b in std.bytes.of_str(std.text.ascii_lower_str(name)) {
         if is_alnum(b) { plain.push("${std.text.from_utf8([b]) ?? ""}") }
     }
-    for tail in ["url", "uri", "type", "expiresin", "expiresat", "ttl", "count", "limit", "name", "maxtokens"] {
+    for tail in ["url", "uri", "type", "expiresin", "expiresat", "ttl", "count", "limit", "name", "maxtokens", "clientid", "scope"] {
         if plain.ends_with(tail) { return false }
     }
     for part in ["token", "secret", "password", "passwd", "apikey", "authorization", "credential", "privatekey", "accesskey", "cookie", "sessionid", "jwt"] {

@@ -96,6 +96,11 @@ doe run users --data users.csv --report result.xml    # once for each row
 
 Made new each time, in requests and in `pm.variables.replaceIn`: `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`, `{{$randomEmail}}`, `{{$randomFullName}}`, `{{$randomPhoneNumber}}`, `{{$randomPassword}}`, `{{$randomUrl}}`, `{{$randomWord}}`, `{{$randomPrice}}` and most other names of Postman.
 
+## Import
+
+`doe import FILE --into FOLDER` reads Postman, Insomnia, OpenAPI, HAR (from the browser's network panel), `.http` and a Bruno folder. A curl command goes in quotes: `doe import 'curl …'`.
+A credential found in the file is not written: the request gets `{{token}}` or the like, and stderr has the `doe secret set` command for the user. `not imported:` lines name everything else that was left out.
+
 ## Captured values
 
 A value from `capture` or `pm.environment.set` is used before the one in the environment's file. `doe env show` lists them, with the request each came from. When a send uses an old value: `doe env forget NAME`, or `--all`.

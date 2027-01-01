@@ -1,0 +1,380 @@
+/// Bruno: `.bru` files, one for each request, and the folder they live in.
+namespace doe.core
+
+const BRUNO_CALLS: [(str, str); 24] = [
+    ("bru.setEnvVar(", "pm.environment.set("),
+    ("bru.getEnvVar(", "pm.environment.get("),
+    ("bru.setVar(", "pm.environment.set("),
+    ("bru.getVar(", "pm.variables.get("),
+    ("bru.setCollectionVar(", "pm.collectionVariables.set("),
+    ("bru.getCollectionVar(", "pm.variables.get("),
+    ("bru.getFolderVar(", "pm.variables.get("),
+    ("bru.getRequestVar(", "pm.variables.get("),
+    ("bru.interpolate(", "pm.variables.replaceIn("),
+    ("bru.runner.setNextRequest(", "pm.execution.setNextRequest("),
+    ("bru.setNextRequest(", "pm.execution.setNextRequest("),
+    ("bru.runner.skipRequest(", "pm.execution.skipRequest("),
+    ("req.getName()", "pm.info.requestName"),
+    ("res.getStatus()", "pm.response.code"),
+    ("res.getBody()", "pm.response.json()"),
+    ("res.getHeader(", "pm.response.headers.get("),
+    ("res.getResponseTime()", "pm.response.responseTime"),
+    ("res.statusText", "pm.response.status"),
+    ("res.status", "pm.response.code"),
+    ("res.body", "pm.response.json()"),
+    ("res.responseTime", "pm.response.responseTime"),
+    ("test(", "pm.test("),
+    ("expect(", "pm.expect("),
+    ("chai.expect(", "pm.expect("),
+]
+
+struct BruBlock { name: str, lines: Vec<str> = [] }
+
+fn looks_like_bru(text: str) -> bool {
+    let line = text[..text.find("\n") ?? text.len()].trim_end()
+    if !line.ends_with(" {") && !line.ends_with(" [") { return false }
+    for i in 0..line.len() - 2 {
+        let b = line.byte(i)
+        if !(is_alnum(b) || b == ':' || b == '-') { return false }
+    }
+    text.contains("\n}") || text.contains("\n]")
+}
+
+/// A block ends only at a brace in the first column.
+fn bru_blocks(text: str) -> Vec<BruBlock> {
+    let out: Vec<BruBlock> = []
+    let open = false
+    for line in text.lines() {
+        let bare = line.trim_end()
+        if open && (bare == "}" || bare == "]") { open = false } else if open {
+            let last = out.len() - 1
+            out[last].lines.push(line.clone())
+        } else if bare.ends_with(" {") || bare.ends_with(" [") {
+            out.push(BruBlock { name: bare[..bare.len() - 2].trim().clone() })
+            open = true
+        }
+    }
+    out
+}
+
+fn bru_lines(blocks: Vec<BruBlock>, name: str) -> Vec<str> {
+    for b in blocks { if b.name == name { return b.lines.clone() } }
+    []
+}
+
+fn bru_text(blocks: Vec<BruBlock>, name: str) -> str { unindented(bru_lines(blocks, name), 2) }
+
+fn unindented(lines: Vec<str>, by: u64) -> str {
+    let out: Vec<str> = []
+    for line in lines {
+        let n: u64 = 0
+        while n < by && n < line.len() && line.byte(n) == ' ' { n += 1 }
+        out.push(line[n..].clone())
+    }
+    std.text.join(out, "\n")
+}
+
+/// `~` turns a row off, quotes hold odd names, `'''` holds more than one line.
+fn bru_rows(blocks: Vec<BruBlock>, name: str) -> Vec<Pair> {
+    let out: Vec<Pair> = []
+    let lines = bru_lines(blocks, name)
+    let at: u64 = 0
+    while at < lines.len() {
+        let line = lines[at].trim().clone()
+        at += 1
+        let on = !line.starts_with("~")
+        if !on { line = line[1..].trim().clone() }
+        let note = line.starts_with("@") && (line.contains("(") || !line.contains(":"))
+        let (key, value) = if line.starts_with("\"") { quoted_key(line) } else {
+            let colon = line.find(":") ?? line.len()
+            (line[..colon].trim().clone(), if colon < line.len() { line[colon + 1..].trim().clone() } else { "" })
+        }
+        let opens = if note { line.split("'''").len() == 2 } else { value.starts_with("'''") && value.split("'''").len() == 2 }
+        if opens {
+            let held: Vec<str> = []
+            while at < lines.len() && !lines[at].contains("'''") { held.push(lines[at].clone()); at += 1 }
+            at += 1
+            value = unindented(held, 4)
+        } else if value.len() > 5 && value.starts_with("'''") && value.ends_with("'''") { value = value[3..value.len() - 3].clone() }
+        if note || key.is_empty() { continue }
+        out.push(Pair { name: if key.starts_with("@") { key[1..].clone() } else { key }, value, on })
+    }
+    out
+}
+
+fn quoted_key(line: str) -> (str, str) {
+    let end: u64 = 1
+    while end < line.len() && line.byte(end) != '"' { end += if line.byte(end) == '\\' { 2 } else { 1 } }
+    end = std.num.min(end, line.len())
+    let rest = line[std.num.min(end + 1, line.len())..].trim()
+    (line[1..end].clone().replace("\\\"", "\""), if rest.starts_with(":") { rest[1..].trim().clone() } else { "" })
+}
+
+fn bru_field(blocks: Vec<BruBlock>, name: str, key: str) -> str {
+    for row in bru_rows(blocks, name) { if row.name == key { return row.value.clone() } }
+    ""
+}
+
+/// `name` is that of the file: an environment does not hold its own.
+fn from_bru(text: str, name: str) -> Imported fails { Problem } {
+    let p = Intake {}
+    let blocks = bru_blocks(bru_refs(text))
+    if blocks.any({ b => b.name == "vars" || b.name == "vars:secret" }) {
+        bru_environment(mut p, blocks, name)
+    } else if bru_method(blocks).is_empty() && "collection".starts_with(bru_field(blocks, "meta", "type")) {
+        bru_settings(mut p, blocks, "", "", "the collection")
+    } else {
+        bru_request(mut p, blocks, "", name, "")
+    }
+    Ok_imported(p.out.clone())
+}
+
+fn bru_refs(text: str) -> str {
+    swap_refs(text) { inner => if inner.starts_with("process.env.") { "{{$$env.${inner[12..]}}}" } else { "{{$inner}}" } }
+}
+
+fn bru_method(blocks: Vec<BruBlock>) -> str {
+    for b in blocks { if ["get", "post", "put", "delete", "patch", "options", "head", "connect", "trace", "http"].any({ m => m == b.name }) { return b.name.clone() } }
+    ""
+}
+
+fn bru_environment(mut p: Intake, blocks: Vec<BruBlock>, name: str) {
+    let env = Env { name: clean_id(name) ?? "bruno", vars: bru_rows(blocks, "vars") }
+    for line in bru_lines(blocks, "vars:secret") {
+        let secret = line.trim().replace(",", "")
+        if secret.is_empty() || secret.starts_with("~") { continue }
+        p.skip(env.name.clone(), "the secret $secret was not written; set it with: doe secret set $secret -e ${env.name}")
+        env.secrets.push(secret)
+    }
+    p.out.envs.push(move env)
+}
+
+fn bru_auth(mut p: Intake, blocks: Vec<BruBlock>, label: str, mode: str) -> Auth {
+    if mode.is_empty() || mode == "inherit" { return .Inherit }
+    p.auth(label, if mode == "none" { "noauth" } else { mode.clone() }) { name =>
+        let key = match name {
+            "in" => return if bru_field(blocks, "auth:apikey", "placement") == "queryparams" { "query" } else { "header" },
+            "grant_type" => return bru_field(blocks, "auth:oauth2", "grant_type").replace("password", "password_credentials"),
+            "accessKey" => "accessKeyId",
+            "secretKey" => "secretAccessKey",
+            "accessTokenUrl" => "access_token_url",
+            "clientId" => "client_id",
+            "clientSecret" => "client_secret",
+            _ => name.clone(),
+        }
+        bru_field(blocks, "auth:$mode", key)
+    }
+}
+
+fn bru_scripts(mut p: Intake, blocks: Vec<BruBlock>, label: str) -> Script {
+    let own: Vec<str> = ["bru.", "req.", "res."]
+    let after: Vec<str> = []
+    for name in ["script:post-response", "tests"] {
+        let text = bru_text(blocks, name)
+        if !text.trim().is_empty() { after.push(text) }
+    }
+    Script {
+        before: p.script(label, bru_text(blocks, "script:pre-request"), BRUNO_CALLS.to_vec(), own)
+        after: p.script(label, std.text.join(after, "\n\n"), BRUNO_CALLS.to_vec(), own)
+    }
+}
+
+/// `collection.bru` or `folder.bru`.
+fn bru_settings(mut p: Intake, blocks: Vec<BruBlock>, id: str, name: str, label: str) {
+    let mode = bru_field(blocks, "auth", "mode")
+    let f = Folder {
+        id: id.clone(), name: name.clone(), notes: bru_text(blocks, "docs").trim_end()
+        headers: bru_rows(blocks, "headers"), vars: bru_rows(blocks, "vars:pre-request")
+        auth: if id.is_empty() && mode == "none" { .Inherit } else { bru_auth(mut p, blocks, label, mode) }
+        script: bru_scripts(mut p, blocks, label)
+    }
+    if !bru_rows(blocks, "vars:post-response").is_empty() { p.skip(label, "the values it takes from every response; capture them in the requests") }
+    if id.is_empty() {
+        p.out.vars.append_move(move f.vars)
+        f.vars = []
+        if f == (Folder {}) { return }
+    }
+    p.out.folders.push(move f)
+}
+
+fn bru_request(mut p: Intake, blocks: Vec<BruBlock>, parent: str, file: str, prefix: str) {
+    let name = bru_field(blocks, "meta", "name")
+    if name.is_empty() { name = if file.is_empty() { "request" } else { file.clone() } }
+    let label = "$prefix$name"
+    let verb = bru_method(blocks)
+    if verb.is_empty() {
+        let kind = bru_field(blocks, "meta", "type")
+        p.skip(label, "a ${if kind == "ws" { "WebSocket" } else if kind == "grpc" { "gRPC" } else { kind }} request, which Doe cannot send")
+        return
+    }
+    let url = bru_field(blocks, verb, "url")
+    let mark = url.find("?") ?? url.len()
+    let r = Request {
+        id: unique_id(parent, if file.is_empty() { name } else { file }, mut p.taken), name: name.clone()
+        method: std.text.ascii_upper_str(if verb == "http" { bru_field(blocks, verb, "method") } else { verb }), url: url[..mark].clone()
+        notes: bru_text(blocks, "docs").trim_end(), headers: bru_rows(blocks, "headers"), query: bru_rows(blocks, "params:query")
+    }
+    if r.query.is_empty() { r.query = bru_rows(blocks, "query") }
+    if r.query.is_empty() && mark < url.len() { add_query(mut r.query, url[mark + 1..].clone()) }
+    let given = bru_rows(blocks, "params:path")
+    for name in path_names(r.url) {
+        let value = "{{$name}}"
+        for g in given { if g.name == name && !g.value.is_empty() { value = g.value.clone() } }
+        r.path.push(Pair { name: name.clone(), value })
+    }
+    bru_body(mut p, mut r, label, blocks, bru_field(blocks, verb, "body"))
+    r.auth = bru_auth(mut p, blocks, label, bru_field(blocks, verb, "auth"))
+    r.script = bru_scripts(mut p, blocks, label)
+    if whole(bru_field(blocks, "settings", "timeout")) is .Some(ms) && ms > 0 { r.options.timeout_ms = ms }
+    if whole(bru_field(blocks, "settings", "maxRedirects")) is .Some(n) { r.options.follow = n }
+    if bru_field(blocks, "settings", "followRedirects") == "false" { r.options.follow = 0 }
+    let vars = bru_rows(blocks, "vars:pre-request").filter({ v => v.on })
+    if !vars.is_empty() { p.skip(label, "its own variables (${std.text.join(vars.map({ v => v.name.clone() }), ", ")}); put them in the folder or an environment") }
+    for row in bru_rows(blocks, "vars:post-response") {
+        let place = bru_place(row.value) ?? ""
+        if check_syntax("$place exists").is_none() { r.capture.push(Pair { name: row.name.clone(), value: place, on: row.on }) }
+        else { p.skip(label, "${row.name} = ${row.value}, which is not a plain place in the response") }
+    }
+    for row in bru_rows(blocks, "assert") {
+        if !row.on { continue }
+        match bru_check(row.name, row.value) {
+            .Some(rule) => r.expect.push(rule),
+            .None => p.skip(label, "the check ${row.name}: ${row.value}"),
+        }
+    }
+    p.add(label, move r)
+}
+
+/// `res.body.a`, or as older files have it `$res.body.a`, as `json.a`.
+fn bru_place(text: str) -> Option<str> {
+    let t = if text.starts_with("$$") { text[1..].clone() } else { text.clone() }
+    for (from, to) in [("res.body.", "json."), ("res.body[", "json["), ("res.headers.", "header.")] {
+        if t.starts_with(from) { return .Some("$to${t[from.len()..]}") }
+    }
+    match t { "res.status" => .Some("status"), "res.body" => .Some("body"), "res.responseTime" => .Some("time"), _ => .None }
+}
+
+fn bru_check(left: str, right: str) -> Option<str> {
+    let .Some(place) = bru_place(left) else { return .None }
+    let gap = right.find(" ") ?? right.len()
+    let rest = right[gap..].trim().clone()
+    if rest.len() > 1 && rest.starts_with("'") && rest.ends_with("'") { rest = std.json.encode(rest[1..rest.len() - 1].clone()) }
+    let rule = match right[..gap] {
+        "eq" => "$place == $rest",
+        "neq" => "$place != $rest",
+        "gt" => "$place > $rest",
+        "gte" => "$place >= $rest",
+        "lt" => "$place < $rest",
+        "lte" => "$place <= $rest",
+        "contains" => "$place contains $rest",
+        "matches" => "$place matches $rest",
+        "isDefined" => "$place exists",
+        "isUndefined" => "$place missing",
+        "isNull" => "$place == null",
+        "isNumber" => "$place is number",
+        "isString" => "$place is string",
+        "isBoolean" => "$place is boolean",
+        "isArray" => "$place is array",
+        "in" | "notIn" | "notContains" | "length" | "notMatches" | "startsWith" | "endsWith" | "between" | "isEmpty" | "isNotEmpty" | "isTruthy" | "isFalsy" | "isJson" => return .None,
+        _ => "$place == $right",
+    }
+    if check_syntax(rule).is_none() { .Some(rule) } else { .None }
+}
+
+fn bru_body(mut p: Intake, mut r: Request, label: str, blocks: Vec<BruBlock>, mode: str) {
+    if mode == "json" && bru_text(blocks, "body:json").is_empty() { return }
+    match mode {
+        "" | "none" => {},
+        "json" => r.body = .Json { text: bru_text(blocks, "body:json") },
+        "text" => r.body = .Text { text: bru_text(blocks, "body:text"), mime: "text/plain" },
+        "xml" => r.body = .Text { text: bru_text(blocks, "body:xml"), mime: "application/xml" },
+        "sparql" => r.body = .Text { text: bru_text(blocks, "body:sparql"), mime: "application/sparql-query" },
+        "formUrlEncoded" | "form-urlencoded" => r.body = .Form { rows: bru_rows(blocks, "body:form-urlencoded") },
+        "graphql" => r.body = .GraphQL { query: bru_text(blocks, "body:graphql"), variables: bru_text(blocks, "body:graphql:vars") },
+        "multipartForm" | "multipart-form" => {
+            let parts: Vec<Part> = []
+            for row in bru_rows(blocks, "body:multipart-form") {
+                let paths = bru_files(row.value)
+                if paths.is_empty() { parts.push(Part { name: row.name.clone(), value: row.value.clone(), on: row.on }) }
+                for path in paths { parts.push(Part { name: row.name.clone(), value: path.clone(), file: true, on: row.on }) }
+            }
+            r.body = .Multipart { rows: parts }
+        },
+        "file" => {
+            for row in bru_rows(blocks, "body:file") {
+                let paths = bru_files(row.value)
+                if row.on && !paths.is_empty() { r.body = .File { path: paths[0].clone(), mime: "" } }
+            }
+        },
+        _ => p.skip(label, "unsupported body mode $mode"),
+    }
+}
+
+/// `@file(a.png|b.png)`
+fn bru_files(value: str) -> Vec<str> {
+    if !value.starts_with("@file(") { return [] }
+    let end = value.find(")") ?? value.len()
+    split_owned_by(value[6..end].clone(), "|")
+}
+
+fn from_bruno_folder(dir: str) -> Imported needs { std.sys.Fs } fails { Problem } {
+    if present(std.path.join(dir, "opencollection.yml"))? { fail foreign("OpenCollection") }
+    let settings = std.sys.Fs.read(std.path.join(dir, "bruno.json")) catch { _ => fail problem("$dir is not a Bruno collection: it has no bruno.json. Give that folder, or a file.") }
+    let p = Intake {}
+    p.out.name = text_of(read_document(std.text.from_utf8_lossy(settings))?, "name")
+    let top = std.path.join(dir, "collection.bru")
+    if present(top)? { bru_settings(mut p, bru_read(top)?, "", "", p.out.name.clone()) }
+    for name in bru_names(std.path.join(dir, "environments"))? {
+        bru_environment(mut p, bru_read("$dir/environments/$name.bru")?, name)
+    }
+    bru_folder(mut p, dir, "", "", 0)?
+    if p.out.requests.is_empty() { fail problem("$dir has no .bru requests in it.") }
+    Ok_imported(p.out.clone())
+}
+
+fn bru_read(path: str) -> Vec<BruBlock> needs { std.sys.Fs } fails { Problem } {
+    let bytes = std.sys.Fs.read(path) catch { e => fail problem("$path cannot be read: $e") }
+    bru_blocks(bru_refs(std.text.from_utf8_lossy(bytes[bom_len(bytes)..])))
+}
+
+fn bru_names(dir: str) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
+    let out: Vec<str> = []
+    if !present(dir)? { return out }
+    let entries = std.sys.Fs.list(dir) catch { e => fail problem("$dir cannot be read: $e") }
+    for e in entries { if e.kind is .File && e.name.ends_with(".bru") { out.push(e.name[..e.name.len() - 4].clone()) } }
+    out.sort_by { a, b => a.cmp(b) }
+    out
+}
+
+fn bru_folder(mut p: Intake, dir: str, parent: str, prefix: str, depth: u64) needs { std.sys.Fs } fails { Problem } {
+    if depth > 30 { fail problem("$dir is nested too deeply to import.") }
+    let entries = std.sys.Fs.list(dir) catch { e => fail problem("$dir cannot be read: $e") }
+    let found: Vec<(u64, str, bool, Vec<BruBlock>)> = []
+    for e in entries {
+        if e.name.starts_with(".") || e.name == "node_modules" || (depth == 0 && e.name == "environments") { continue }
+        let path = std.path.join(dir, e.name)
+        let folder = e.kind is .Dir
+        if !folder && (!(e.kind is .File) || !e.name.ends_with(".bru") || e.name == "folder.bru" || e.name == "collection.bru") { continue }
+        let file = if folder { std.path.join(path, "folder.bru") } else { path }
+        let blocks = if !folder || present(file)? { bru_read(file)? } else { [] }
+        found.push((whole(bru_field(blocks, "meta", "seq")) ?? std.u64.MAX, e.name.clone(), folder, move blocks))
+    }
+    found.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+    for (_, name, folder, blocks) in found {
+        if !folder {
+            bru_request(mut p, blocks, parent, name[..name.len() - 4].clone(), prefix)
+            continue
+        }
+        let id = unique_id(parent, name, mut p.taken)
+        let at = p.out.order.len()
+        let had = p.out.requests.len()
+        let _ = try p.out.order.insert(at, id.clone())
+        let title = bru_field(blocks, "meta", "name")
+        bru_settings(mut p, blocks, id, if title.is_empty() { name } else { title }, "$prefix$name")
+        bru_folder(mut p, std.path.join(dir, name), id, "$prefix$name/", depth + 1)?
+        if p.out.requests.len() == had && blocks.is_empty() {
+            p.out.order.truncate(at)
+            p.out.folders.retain() { f => f.id != id }
+        }
+    }
+}

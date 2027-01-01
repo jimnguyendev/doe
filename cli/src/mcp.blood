@@ -64,7 +64,7 @@ priv fn catalog() -> mcp.Catalog fails { mcp.Error } {
         tool("run", "Send every request of a folder in order, captured values flowing on; one line each and the totals. data is a .csv or .json file to run once per row; iterations, bail, delay (ms) and report (a .xml JUnit or .html file to write) are optional.", "folder env vars confirm data iterations bail delay report", "")?,
         tool("history", "List past runs, or with run (a key) show that response again.", "id limit run pick full sent", "")?,
         tool("env", "Environments and variables. action is list, show, set, unset, forget, new or use; set takes name and value. show also lists values captured from responses, which win over the file; forget drops one by name, or every one with all. Secrets are set by the user, in a terminal.", "action env name value all", "")?,
-        tool("import", "Add requests from a curl command, a Postman collection or an OpenAPI document, given as text or as a file path.", "text path into", "")?,
+        tool("import", "Add requests from a curl command or from a Postman, Insomnia, Bruno, OpenAPI, HAR or .http file, given as text or as a path (for Bruno the folder). Credentials in it are left out and named, for the user to set.", "text path into", "")?,
         tool("open", "Show a request or a past run to the user in the Doe app.", "id run", "")?,
     ] })?
 }

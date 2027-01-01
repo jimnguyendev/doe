@@ -182,11 +182,15 @@ const commandLine = async () => {
   has(doe(['import', `curl ${base}/echo -H 'X-From: curl' -d a=1`, '--into', 'pasted', '--as', 'pasted/one']), 'pasted/one')
   has(doe(['send', 'pasted/one']), '200')
   const real = name => join(here, '../core/fixtures', name)
-  for (const [file, into] of [['openapi/yaak-petstore.yaml', 'petstore'], ['postman/bruno-import-apikey-header-collection.json', 'fromposting']]) {
+  for (const [file, into] of [['openapi/yaak-petstore.yaml', 'petstore'], ['postman/bruno-import-apikey-header-collection.json', 'fromposting'], ['har/chrome.har', 'fromchrome'], ['insomnia/insomnia-v5-with-envs.yaml', 'frominsomnia'], ['bruno/oauth2', 'frombruno'], ['http/eshop-catalog.http', 'fromhttp']]) {
     has(doe(['import', real(file), '--into', into]), `${into}/`)
     has(doe(['ls', into]), `${into}/`)
     ok(`a second import of ${file} overwrites nothing`, doe(['import', real(file), '--into', into]).out === '')
   }
+  ok('no credential of an import is on disk', everyFile(ws).every(path => !/made-up-(token|pass|sid)-41|your_secret_token|dev_token_123/.test(readFileSync(path, 'utf8'))))
+  doe(['set', 'fromchrome/post-api-form', '--url', '{{base}}/echo'])
+  has(doe(['send', 'fromchrome/post-api-form', '--sent']), '> name=Ada+L&note=1%262')
+  has(doe(['import', '-'], 2, { input: 'just words' }), 'Doe cannot tell what this is', 'err')
   has(doe(['theme']), 'Night  (built in)')
   doe(['theme', 'new', 'mine', '--from', 'Night'])
   doe(['theme', 'check', 'mine'])

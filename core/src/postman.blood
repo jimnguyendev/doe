@@ -5,21 +5,6 @@ fn is_postman(doc: std.json.Value) -> bool {
     doc.get_view("collection").is_some() || doc.get_view("item").is_some() || doc.get_view("values").is_some()
 }
 
-struct Postman {
-    out: Imported
-    taken: Set<str>
-}
-
-/// Says which fields of `node` are neither read nor empty.
-fn Postman.leave(mut p: Postman, label: str, node: std.json.Value, known: str) {
-    let read = known.split(" ")
-    for key in keys_of(node) {
-        let v = child_of(node, key)
-        let empty = v.is_null() || (v.is_str() && scalar_text(v).is_empty()) || ((v.is_array() || v.is_object()) && v.len() == 0) || scalar_text(v) == "false"
-        if !read.contains(key) && !key.starts_with("_") && !empty { p.skip(label, "its $key") }
-    }
-}
-
 /// The descriptions of rows, one line each, for the notes: a row in a file has no place for them.
 fn described(kind: str, rows: Vec<std.json.Value>) -> str {
     let out = ""
@@ -35,15 +20,11 @@ fn notes_with(text: str, rows: str) -> str {
     if text.is_empty() || rows.is_empty() { "$text$rows".trim_end().clone() } else { "${text.trim_end()}\n\n${rows.trim_end()}" }
 }
 
-fn Postman.skip(mut p: Postman, label: str, what: str) {
-    p.out.skipped.push("$label: $what")
-}
-
 pub fn from_postman(bytes: [u8]) -> Imported fails { Problem } {
     let doc = std.json.Value.parse(std.text.from_utf8_lossy(bytes[bom_len(bytes)..])) catch {
         _ => fail problem("This Postman file is not readable JSON. Export it again.")
     }
-    let p = Postman { out: Imported {}, taken: Set.new<str>() }
+    let p = Intake { out: Imported {} }
     let collection = if doc.get_view("collection").is_some() { child_of(doc, "collection") } else { doc }
     if collection.get_view("item") is .Some(items) && items.is_array() {
         read_collection(mut p, collection)
@@ -52,11 +33,11 @@ pub fn from_postman(bytes: [u8]) -> Imported fails { Problem } {
     } else {
         fail problem("This is not a Postman collection or environment: it has no item or values list.")
     }
-    let Postman { out, .. } = p
+    let Intake { out, .. } = p
     Ok_imported(move out)
 }
 
-fn read_collection(mut p: Postman, collection: std.json.Value) {
+fn read_collection(mut p: Intake, collection: std.json.Value) {
     let info = child_of(collection, "info")
     p.out.name = text_of(info, "name")
     let label = if p.out.name.is_empty() { "collection" } else { p.out.name.clone() }
@@ -70,7 +51,7 @@ fn read_collection(mut p: Postman, collection: std.json.Value) {
     read_items(mut p, collection, "", "")
 }
 
-fn read_items(mut p: Postman, node: std.json.Value, parent: str, prefix: str) {
+fn read_items(mut p: Intake, node: std.json.Value, parent: str, prefix: str) {
     for item in list_of(node, "item") {
         let name = one_line(text_of(item, "name"))
         if name.is_empty() { name = "Untitled" }
@@ -98,23 +79,18 @@ fn read_items(mut p: Postman, node: std.json.Value, parent: str, prefix: str) {
 }
 
 // The scripts of a request, a folder or the collection, as they are.
-fn scripts_in(mut p: Postman, label: str, node: std.json.Value) -> Script {
+fn scripts_in(mut p: Intake, label: str, node: std.json.Value) -> Script {
     let out = Script {}
     for event in list_of(node, "event") {
         let text = script_text(event)
         if text.trim().is_empty() { continue }
         if text_of(event, "listen") == "prerequest" { out.before = text.clone() } else { out.after = text.clone() }
-        for name in ["pm.sendRequest", "pm.visualizer", "pm.cookies.jar", "pm.vault.set"] {
-            if text.contains(name) { p.skip(label, "its script was kept, but $name does not work here") }
-        }
-        for name in ["lodash", "moment", "cheerio", "xml2js", "uuid", "ajv", "csv-parse"] {
-            if text.contains("require('$name") || text.contains("require(\"$name") { p.skip(label, "its script was kept, but require('$name') does not work here") }
-        }
+        p.check_script(label, text)
     }
     out
 }
 
-fn postman_vars(mut p: Postman, label: str, rows: Vec<std.json.Value>) -> Vec<Pair> {
+fn postman_vars(mut p: Intake, label: str, rows: Vec<std.json.Value>) -> Vec<Pair> {
     let out: Vec<Pair> = []
     for row in rows {
         let name = text_of(row, "key")
@@ -129,7 +105,7 @@ fn postman_vars(mut p: Postman, label: str, rows: Vec<std.json.Value>) -> Vec<Pa
     out
 }
 
-fn read_environment(mut p: Postman, doc: std.json.Value) {
+fn read_environment(mut p: Intake, doc: std.json.Value) {
     let title = text_of(doc, "name")
     let globals = text_of(doc, "_postman_variable_scope") == "globals"
     let env_name = clean_id(title.replace("/", " ")) catch { _ => "postman" }
@@ -165,58 +141,11 @@ fn auth_setting(settings: std.json.Value, key: str) -> str {
     text_of(settings, key)
 }
 
-fn postman_auth(mut p: Postman, label: str, owner: std.json.Value) -> Auth {
+fn postman_auth(mut p: Intake, label: str, owner: std.json.Value) -> Auth {
     let auth = child_of(owner, "auth")
     let kind = text_of(auth, "type")
     let s = child_of(auth, kind)
-    match kind {
-        "" => .Inherit,
-        "noauth" => .None,
-        "bearer" => .Bearer { token: auth_setting(s, "token") },
-        "basic" => .Basic { user: auth_setting(s, "username"), password: auth_setting(s, "password") },
-        "digest" => .Digest { user: auth_setting(s, "username"), password: auth_setting(s, "password") },
-        "ntlm" => .Ntlm { user: auth_setting(s, "username"), password: auth_setting(s, "password") },
-        "apikey" => .ApiKey {
-            name: auth_setting(s, "key"),
-            value: auth_setting(s, "value"),
-            in_query: auth_setting(s, "in") == "query",
-        },
-        "awsv4" => .AwsSigV4 {
-            access_key: auth_setting(s, "accessKey"),
-            secret_key: auth_setting(s, "secretKey"),
-            session_token: auth_setting(s, "sessionToken"),
-            aws_region: auth_setting(s, "region"),
-            service: auth_setting(s, "service"),
-        },
-        "oauth2" => postman_oauth(mut p, label, s),
-        _ => {
-            // Not `Inherit`: that would send the folder's credential in its place.
-            p.skip(label, "unsupported auth $kind")
-            .None
-        }
-    }
-}
-
-fn postman_oauth(mut p: Postman, label: str, s: std.json.Value) -> Auth {
-    let grant = auth_setting(s, "grant_type")
-    if grant == "client_credentials" || grant == "password_credentials" {
-        let asks = grant == "password_credentials"
-        return .OAuth2 {
-            token_url: auth_setting(s, "accessTokenUrl"),
-            client_id: auth_setting(s, "clientId"),
-            client_secret: auth_setting(s, "clientSecret"),
-            scope: auth_setting(s, "scope"),
-            user: if asks { auth_setting(s, "username") } else { "" },
-            password: if asks { auth_setting(s, "password") } else { "" },
-        }
-    }
-    let token = auth_setting(s, "accessToken")
-    if token.is_empty() {
-        p.skip(label, "unsupported auth: OAuth2 that signs in through a browser")
-        return .None
-    }
-    p.skip(label, "OAuth2: only the current token was imported, it will expire")
-    .Bearer { token: token }
+    p.auth(label, kind) { name => auth_setting(s, name) }
 }
 
 fn description_of(node: std.json.Value) -> str {
@@ -224,7 +153,7 @@ fn description_of(node: std.json.Value) -> str {
     if found.is_object() { text_of(found, "content") } else { scalar_text(found) }
 }
 
-fn read_request(mut p: Postman, item: std.json.Value, parent: str, name: str, label: str) {
+fn read_request(mut p: Intake, item: std.json.Value, parent: str, name: str, label: str) {
     let source = child_of(item, "request")
     let r = Request { id: unique_id(parent, name, mut p.taken), name: name.clone() }
     if source.is_str() {
@@ -253,14 +182,7 @@ fn read_request(mut p: Postman, item: std.json.Value, parent: str, name: str, la
     p.leave(label, item, "id uid name description request event protocolProfileBehavior")
     postman_behaviour(mut p, mut r, label, child_of(item, "protocolProfileBehavior"))
     r.script = scripts_in(mut p, label, item)
-    if !r.script.after.is_empty() && plain_checks(r.script.after) is .Some(simple) {
-        r.expect = simple.expect.clone()
-        r.capture = simple.capture.clone()
-        r.script.after = ""
-    }
-    for name in unknown_made_up(r) { p.skip(label, "Doe has no {{$name}}; put a value or a variable in its place") }
-    p.out.order.push(r.id.clone())
-    p.out.requests.push(r)
+    p.add(label, move r)
 }
 
 /// The `$names` in a request that Doe cannot make.
@@ -276,7 +198,7 @@ fn unknown_made_up(r: Request) -> Vec<str> {
     out
 }
 
-fn postman_behaviour(mut p: Postman, mut r: Request, label: str, b: std.json.Value) {
+fn postman_behaviour(mut p: Intake, mut r: Request, label: str, b: std.json.Value) {
     if text_of(b, "followRedirects") == "false" {
         r.options.follow = 0
     } else if whole(text_of(b, "maxRedirects")) is .Some(n) {
@@ -355,7 +277,7 @@ fn postman_headers(source: std.json.Value) -> Vec<Pair> {
     out
 }
 
-fn postman_body(mut p: Postman, mut r: Request, label: str, source: std.json.Value) {
+fn postman_body(mut p: Intake, mut r: Request, label: str, source: std.json.Value) {
     let body = child_of(source, "body")
     let mode = text_of(body, "mode")
     if mode.is_empty() { return }
@@ -409,7 +331,7 @@ fn postman_body(mut p: Postman, mut r: Request, label: str, source: std.json.Val
     }
 }
 
-fn postman_parts(mut p: Postman, label: str, rows: Vec<std.json.Value>) -> Vec<Part> {
+fn postman_parts(mut p: Intake, label: str, rows: Vec<std.json.Value>) -> Vec<Part> {
     let out: Vec<Part> = []
     for row in rows {
         let name = text_of(row, "key")

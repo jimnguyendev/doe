@@ -5,12 +5,9 @@ pub fn import_from(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.
     let s = open_space(ask)?
     let source = ask.args.word(0)
     if source.is_empty() { fail doe.core.problem("Write it as: doe import collection.json, doe import 'curl …' or doe import - to read it.") }
-    let found = if doe.core.looks_like_curl(source) {
-        doe.core.from_curl(source)?
-    } else {
-        let text = read_text(source, ask)?
-        if doe.core.looks_like_curl(text) { doe.core.from_curl(text)? } else { doe.core.from_any(std.bytes.of_str(text))? }
-    }
+    let found = if doe.core.looks_like_curl(source) { doe.core.from_any(std.bytes.of_str(source))? }
+        else if source == "-" { doe.core.from_any(std.bytes.of_str(read_text(source, ask)?))? }
+        else { doe.core.from_path(source)? }
     let into = if ask.args.has("into") { doe.core.clean_id(ask.args.one("into"))? } else { "" }
     let renamed = if ask.args.has("as") { doe.core.clean_id(ask.args.one("as"))? } else { "" }
     if !renamed.is_empty() && found.requests.len() != 1 { fail doe.core.problem("--as names one request, and this holds ${found.requests.len()}.") }

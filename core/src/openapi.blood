@@ -178,7 +178,7 @@ pub fn from_openapi(bytes: [u8]) -> Imported fails { Problem } {
     let a = Api {
         root: doc,
         swagger: swagger,
-        out: Imported {},
+        out: Imported { from_description: true },
         taken: Set.new<str>(),
         tags: Map.new<str, str>(),
         secrets: Set.new<str>(),

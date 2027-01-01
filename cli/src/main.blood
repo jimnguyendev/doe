@@ -23,7 +23,8 @@ doe: send, check and keep HTTP requests. A workspace is a folder with doe.toml.
   secret [ls|set NAME|rm NAME]     values go to the Keychain, read from a prompt or stdin
   allow [file PATH|env NAME|secret ENV/NAME HOST|rm …]
                                    what requests may send, and where secrets may go
-  import FILE|-|'curl …' [--into FOLDER] [--as ID]
+  import FILE|DIR|-|'curl …' [--into FOLDER] [--as ID]
+                                   Postman, Insomnia, Bruno (its folder), OpenAPI, HAR, .http
   export ID                        as curl, secrets hidden
   history [ID] [-n 20]             past runs
   last [ID] [--run KEY]            a past response, with --full, --pick, --sent, -o
