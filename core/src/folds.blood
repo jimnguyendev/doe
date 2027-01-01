@@ -66,9 +66,14 @@ pub fn Folds.show(mut f: Folds, l: Lines, line: u64) {
 pub fn Folds.close_all(mut f: Folds, l: Lines) {
     f.each = []
     f.deep = true
-    if l.block_end(0) is .Some(to) {
-        f.close_inside(l, 0, to)
-        if f.each.is_empty() { f.each.push(Fold { from: 0, to: to.to_u32() }) }
+    if !l.has_parts() { return }
+    let at: u64 = 0
+    while at < l.len() {
+        let .Some(to) = l.block_end(at) else { at += 1; continue }
+        let before = f.each.len()
+        f.close_inside(l, at, to)
+        if f.each.len() == before { f.each.push(Fold { from: at.to_u32(), to: to.to_u32() }) }
+        at = to + 1
     }
     f.rise()
 }

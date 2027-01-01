@@ -16,6 +16,13 @@ pub fn answer_view(s: App, mut v: ui.View<Msg>, w: f32) {
             .Compare => compare_view(s, mut v, x)
             .Panel => panels_view(s, mut v)
         }
+        if offers_json(s, x) {
+            doe.parts.rule(mut v, l, "page line")
+            v.row("page", ui.Box { h: .Fixed { pt: 36.0 }, align: .Center, gap: 8.0, pad: ui.Insets { left: 12.0, right: 6.0 } }) { mut v =>
+                doe.parts.text_line(mut v, l, "t", l.say("The server explained this error in a web page."), .Quiet)
+                doe.parts.button(mut v, l, "json", l.say("Ask for JSON"), doe.parts.Button { kind: .Framed }, .AskJson)
+            }
+        }
         if broke_off(x) { foot(s, mut v, "broke", l.say(x.run.error), .Bad) }
         if s.mode == .Sent && !x.sent_note.is_empty() { foot(s, mut v, "note", l.say(x.sent_note), .Faint) }
         if !x.run.checks.is_empty() && s.mode != .Tests { doe.blocks.results_line(mut v, l, x.run.checks, w, .Mode { mode: .Tests }) }
@@ -83,7 +90,7 @@ pub fn reading_items(s: App) -> Vec<doe.parts.Item<Msg>> {
     if text { out.push(doe.parts.Item { label: l.say("Wrap long lines"), note: s.sign("wrap"), on: s.wrap, rule_above: true, msg: .Read { act: .Wrap } }) }
     if text && !x.live && s.mode == .Body {
         out.push(doe.parts.Item { label: l.say("As it came"), note: s.sign("raw"), on: x.raw, msg: .Read { act: .Raw } })
-        if x.lines.is_json() {
+        if x.lines.has_parts() {
             out.push(doe.parts.Item { label: l.say("Fold all"), note: s.sign("fold-all"), rule_above: true, msg: .Read { act: .FoldAll } })
             if x.folds.any() { out.push(doe.parts.Item { label: l.say("Unfold all"), note: s.sign("unfold-all"), msg: .Read { act: .UnfoldAll } }) }
         }
@@ -190,7 +197,7 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
     let seen = pieces(s, x, cols)
     let first = (s.top / h.to_f64()).to_u64()
     let sel = ordered(s.sel)
-    let mime = if x.live { "text/plain" } else { x.run.mime.clone() }
+    let mime = if x.live { "text/plain" } else if x.lines.is_dump() { doe.core.DUMP_MIME.clone() } else { x.run.mime.clone() }
     v.spacer("air", .Fill, .Fixed { pt: AIR })
     doe.parts.clipped(mut v, "text") { mut v =>
         for p in seen {

@@ -84,6 +84,7 @@ pub fn update(mut s: App, move m: Msg) {
         .LeftOutSeen => s.left_out = []
         .CopyLeftOut => { s.ask(.Clip { text: std.text.join(s.left_out, "\n") }); s.say("Copied", false) }
         .Send => send(mut s, false)
+        .AskJson => ask_for_json(mut s)
         .ReachNo => s.reach = .None
         .ReachAllow => {
             if std.mem.replace(mut s.reach, .None) is .Some(x) { s.ask(.Allow { reach: move x, request: s.draft.clone(), sure: s.reach_sure }) }

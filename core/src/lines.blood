@@ -3,6 +3,8 @@ namespace doe.core
 pub struct Lines {
     pub body: Vec<u8> = []
     priv json: bool = false
+    /// The page a dump was read from. Empty for everything else.
+    priv page: Vec<u8> = []
     priv marks: Vec<Spot> = []
     priv count: u64 = 0
 }
@@ -29,6 +31,11 @@ const ADDED: u64 = 2 * DEEPEST_INDENT + 8
 
 /// Pretty JSON with the digits kept, else the body split at newlines.
 pub fn lay_out(move body: Vec<u8>, mime: str) -> Lines {
+    if dumped(body, mime) is .Some(text) {
+        let d = Lines { body: text, page: move body }
+        mark_raw(mut d)
+        return d
+    }
     let l = Lines { body: move body }
     if !(maybe_json(l.body, mime) && mark_json(mut l)) { mark_raw(mut l) }
     l
@@ -40,7 +47,14 @@ pub fn raw_lines(move body: Vec<u8>) -> Lines {
     l
 }
 
-pub fn Lines.into_body(move l: Lines) -> Vec<u8> { let Lines { body, .. } = move l; body }
+/// What the server sent.
+pub fn Lines.source(l: Lines) -> [u8] { if l.page.is_empty() { l.body } else { l.page } }
+
+pub fn Lines.into_source(move l: Lines) -> Vec<u8> { let Lines { body, page, .. } = move l; if page.is_empty() { body } else { page } }
+
+pub fn Lines.is_dump(l: Lines) -> bool { !l.page.is_empty() }
+
+pub fn Lines.has_parts(l: Lines) -> bool { l.json || l.is_dump() }
 
 pub fn Lines.is_json(l: Lines) -> bool { l.json }
 
@@ -65,6 +79,10 @@ pub fn LineWalk.next(mut w: LineWalk, l: Lines) -> bool {
     let at = w.spot.at
     w.cut = w.left > 0 && (if l.json { w.spot.rest != .None } else { l.body[at - 1] != '\n' })
     w.opens = w.spot.depth > depth
+    if l.is_dump() {
+        if !w.cut { w.spot.depth = depth_at(l.body, at) }
+        w.opens = w.spot.depth > depth && dump_opens(w.line.view_of())
+    }
     true
 }
 
@@ -86,12 +104,13 @@ pub fn Lines.add(mut l: Lines, more: [u8]) {
 }
 
 pub fn Lines.block_end(l: Lines, i: u64) -> Option<u64> {
-    if !l.json || i >= l.count { return .None }
+    if !l.has_parts() || i >= l.count { return .None }
     let w = l.from(i)
     let depth = w.spot.depth
     if !(w.next(l) && w.opens) { return .None }
     let part = i / EVERY + 1
-    while part < l.marks.len() && l.marks[part].depth > depth { part += 1 }
+    // Several dumps follow each other, so a deep mark may belong to a later one.
+    while l.json && part < l.marks.len() && l.marks[part].depth > depth { part += 1 }
     let at = std.num.max(i + 1, (part - 1) * EVERY)
     w = l.from(at)
     while w.spot.depth > depth { let _ = w.next(l); at += 1 }
@@ -183,6 +202,7 @@ fn Lines.mark_raw_from(mut l: Lines, from: Spot) {
     while s.at < l.body.len() {
         l.note(s)
         s.at = raw_end(l.body, s.at).1
+        if l.is_dump() && l.body[s.at - 1] == '\n' { s.depth = depth_at(l.body, s.at) }
     }
 }
 

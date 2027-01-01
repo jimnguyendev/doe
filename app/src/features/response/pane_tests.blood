@@ -98,6 +98,40 @@ test "long lines wrap, and the text can be had as it came" {
     }
 }
 
+test "what dd of Laravel sends is read, folded and kept as it came" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.s.language = "en"
+        speak(mut d.s)
+        let page = std.sys.Fs.read_text("core/fixtures/laravel/dump.html")?
+        d.lay(page, "text/html")
+        assert d.s.shown is .Some(x) && std.text.from_utf8_lossy(x.lines.at(1)) == "  \"a\" => 1"
+        let .Some(at) = d.find_button("Fold line 1") else { assert false; return }
+        d.tap(at.0, at.1, 1)
+        assert row_count(d.s) == 3
+        ui.dispatch_with(mut d.scene, mut d.s, .Read { act: .Raw }, draw_it, hear_it)
+        assert d.s.shown is .Some(y) && std.text.from_utf8_lossy(y.lines.source()) == page && !y.lines.is_dump()
+        ui.dispatch_with(mut d.scene, mut d.s, .Read { act: .Raw }, draw_it, hear_it)
+        assert d.s.shown is .Some(z) && z.lines.is_dump()
+    }
+}
+
+test "an error that came as a web page can be asked for as JSON, and a write is not sent again" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.s.language = "en"
+        speak(mut d.s)
+        d.s.draft.method = "POST"
+        show(mut d.s, doe.core.Run { key: "k", status: 500, method: "POST", mime: "text/html", url: "http://x.io/a", request_head: "POST /a HTTP/1.1\r\nAccept: */*\r\n", response_head: "HTTP/1.1 500\r\n" }, std.bytes.of_str("<html>no</html>"))
+        ui.dispatch_with(mut d.scene, mut d.s, .Mode { mode: .Body }, draw_it, hear_it)
+        d.rest()
+        let .Some(at) = d.find_button("Ask for JSON") else { assert false; return }
+        d.tap(at.0, at.1, 1)
+        assert d.s.draft.headers == [doe.core.Pair { name: "Accept", value: "application/json" }]
+        assert d.s.flying.is_empty() && !d.s.jobs.any({ j => j is .Send { .. } }) && d.find_button("Ask for JSON") is .None
+    }
+}
+
 test "a file is called as the server says, without a way out of its folder" {
     assert clean_name("\"../../a b.pdf\"; x=1") == "response....a b.pdf"
 

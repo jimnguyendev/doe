@@ -61,7 +61,7 @@ pub enum Msg {
     Show { menu: Menu }
     ShowAt { menu: Menu, x: f32, y: f32 }
     Close, Dismiss, LeftOutSeen, CopyLeftOut
-    Send, Cancel, SendAnyway
+    Send, Cancel, SendAnyway, AskJson
     ReachAllow, ReachNo
     Save
     New { folder: str }, NewFolder { folder: str }, Duplicate { id: str }, Delete { id: str }, Undo

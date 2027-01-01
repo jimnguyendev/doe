@@ -52,7 +52,7 @@ pub fn last(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails { do
     let body = doe.core.history_body(s.state, s.root, run.key)?
     r.failing(run_code(run))
     if ask.args.has("json") && !ask.args.has("pick") {
-        r.say(run_json(run, body, ask.args.has("full"), [], false, ask.args.has("sent")))
+        r.say(run_json(run, doe.core.readable(body, run.mime), ask.args.has("full"), [], false, ask.args.has("sent")))
         return
     }
     report(s, ask, mut r, Shot { run: move run, body: move body, captured: [] })?

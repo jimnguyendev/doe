@@ -6,7 +6,9 @@ pub enum Ink { Plain, Key, Str, Num, Word, Punct, Tag, Comment }
 /// `(from, to, ink)` byte spans that cover one visible line, read without the lines around it.
 pub fn inks(line: [u8], mime: str) -> Vec<(u64, u64, Ink)> {
     let spans: Vec<(u64, u64, Ink)> = []
-    if mime.contains("json") {
+    if mime == DUMP_MIME {
+        dump_inks(line, mut spans)
+    } else if mime.contains("json") {
         json_inks(line, mut spans)
     } else if mime.contains("html") || mime.contains("xml") {
         markup_inks(line, mut spans)

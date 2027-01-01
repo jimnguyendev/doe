@@ -21,7 +21,7 @@ pub fn act_msg(s: App, id: str) -> Option<Msg> {
         "find-next" | "find-previous" => s.hits.len() > 0
         "save-response" | "wrap" => answer
         "raw" => answer && s.mode == .Body
-        "fold-all" | "unfold-all" => s.mode == .Body && s.shown is .Some(x) && x.lines.is_json()
+        "fold-all" | "unfold-all" => s.mode == .Body && s.shown is .Some(x) && x.lines.has_parts()
         "find" | "copy-response" | "copy-story" | "only-response" => answer
         "older" => here_now && s.run + 1 < s.runs.len()
         "newer" => here_now && s.run > 0

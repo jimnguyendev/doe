@@ -4,7 +4,15 @@ pub const AIR: f32 = 8.0
 
 pub fn view_h(s: App) -> f32 { panes_h(s) - AIR - 2.0 * doe.tokens.BAR - 2.0 - (if s.shown is .Some(x) { foot_h(s, x) } else { 0.0 }) }
 
-pub fn foot_h(s: App, x: Shown) -> f32 { (if broke_off(x) { 32.0 } else { 0.0 }) + (if s.mode == .Sent && !x.sent_note.is_empty() { 32.0 } else { 0.0 }) + (if x.run.checks.is_empty() { 0.0 } else { 32.0 }) }
+pub fn foot_h(s: App, x: Shown) -> f32 { (if broke_off(x) { 32.0 } else { 0.0 }) + (if offers_json(s, x) { 37.0 } else { 0.0 }) + (if s.mode == .Sent && !x.sent_note.is_empty() { 32.0 } else { 0.0 }) + (if x.run.checks.is_empty() { 0.0 } else { 32.0 }) }
+
+pub fn offers_json(s: App, x: Shown) -> bool { s.mode == .Body && !x.live && x.kind is .Text && !x.lines.is_dump() && doe.core.is_error_page(x.run) && !s.draft.headers.any({ h => h.on && std.text.lower(h.name) == "accept" }) }
+
+/// A write is not sent again by this. Only the person knows whether it may be.
+pub fn ask_for_json(mut s: App) {
+    s.draft.headers.push(doe.core.Pair { name: "Accept", value: "application/json" })
+    if doe.core.is_write(s.draft.method) { s.say("Added the header Accept. Send it again when you are ready.", false) } else { send(mut s, false) }
+}
 
 pub fn broke_off(x: Shown) -> bool { !x.live && x.run.status != 0 && !x.run.error.is_empty() }
 
@@ -220,7 +228,7 @@ pub fn read_act(mut s: App, act: ReadAct) {
         .Raw => {
             with_shown(mut s) { mut x => {
                 x.raw = !x.raw
-                let body = std.mem.replace(mut x.lines, doe.core.raw_lines([])).into_body()
+                let body = std.mem.replace(mut x.lines, doe.core.raw_lines([])).into_source()
                 x.lines = if x.raw { doe.core.raw_lines(move body) } else { doe.core.lay_out(move body, x.run.mime) }
                 x.folds = doe.core.no_folds()
             } }
@@ -311,7 +319,7 @@ priv fn file_name(s: App) -> str {
     let path = x.run.url[0..x.run.url.find("?") ?? x.run.url.len()].clone()
     let last = if (try path.find("://")).ok() is .Some(at) && path[at + 3..].contains("/") { leaf(path) } else { "" }
     let name = clean_name(last)
-    let end = doe.core.file_ending(x.lines.body, x.run.mime)
+    let end = doe.core.file_ending(x.lines.source(), x.run.mime)
     if name.is_empty() { "response$end" } else if name.contains(".") { name } else { "$name$end" }
 }
 

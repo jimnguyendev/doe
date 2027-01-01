@@ -21,3 +21,4 @@ Files made by or taken from other products. They are test data and are not edite
 | `http/eshop-catalog.http` | `src/Catalog.API/Catalog.API.http`, github.com/dotnet/eShop | MIT |
 | `http/restclient-*` | the examples in the README of github.com/Huachao/vscode-restclient, each as a file | MIT |
 | `http/dot-http-response-handler.http` | the example of a response handler in the README of github.com/bayne/dot-http | Apache-2.0 |
+| `laravel/*` | what `dd()` and `dump()` of Laravel 13.50 send, captured from `php artisan serve` (2027-01-01) | MIT, Symfony's VarDumper |

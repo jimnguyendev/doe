@@ -1,0 +1,130 @@
+namespace doe.core
+
+pub const DUMP_MIME: str = "text/x-dump"
+
+const DUMP: [u8; 18] = b"<pre class=sf-dump"
+
+/// The values that PHP's `dd()` and `dump()` put in a page, as text. What the page says besides comes after them.
+pub fn dumped(body: [u8], mime: str) -> Option<Vec<u8>> {
+    if !mime.contains("html") { return .None }
+    let at = index_of(body, DUMP, 0)?
+    let out = std.bytes.Bytes.with_capacity(body.len() / 2)
+    let rest = std.bytes.Bytes.new()
+    let done: u64 = 0
+    while index_of(body, DUMP, done) is .Some(from) {
+        rest.push_bytes(body[done..from])
+        let inside = (index_of(body, b">", from) ?? body.len() - 1) + 1
+        let end = index_of(body, b"</pre>", inside) ?? body.len()
+        words_of(body[inside..end], mut out)
+        if !out.view_of().ends_with(b"\n") { out.push_byte('\n') }
+        done = std.num.min<u64>(end + 6, body.len())
+    }
+    rest.push_bytes(body[done..])
+    let said = std.text.from_utf8_lossy(without_scripts(rest.view_of()).view_of()).trim().clone()
+    if !said.is_empty() { out.push_str("\n$said\n") }
+    .Some(out.view_of().to_vec())
+}
+
+/// A body as a person wants to read it: a dump without its page, anything else as it came.
+pub fn readable(body: [u8], mime: str) -> Vec<u8> { dumped(body, mime) ?? body.to_vec() }
+
+/// A server that explains its error in a web page, and was not asked for JSON. Laravel, Rails and Django answer either way.
+pub fn is_error_page(run: Run) -> bool {
+    run.status >= 400 && run.mime.contains("html") && !std.text.lower(run.request_head).lines().any({ x => x.starts_with("accept:") && x.contains("json") })
+}
+
+fn index_of(s: [u8], word: [u8], from: u64) -> Option<u64> {
+    let at = std.bytes.find(s, from, s.len(), word)
+    if at < s.len() { .Some(at) } else { .None }
+}
+
+fn without_scripts(s: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    loop {
+        let next: Option<(u64, [u8])> = .None
+        if index_of(s, b"<script", at) is .Some(a) { next = .Some((a, b"</script>")) }
+        if index_of(s, b"<style", at) is .Some(a) && !(next is .Some(n) && n.0 < a) { next = .Some((a, b"</style>")) }
+        let .Some((from, close)) = next else { out.push_bytes(s[at..]); return out }
+        let end = if index_of(s, close, from) is .Some(e) { e + close.len() } else { s.len() }
+        out.push_bytes(s[at..from])
+        if index_of(s[from..end], b"sf-dump", 0) is .None { out.push_bytes(s[from..end]) }
+        at = end
+    }
+}
+
+fn words_of(s: [u8], mut out: std.bytes.Bytes) {
+    let at: u64 = 0
+    while at < s.len() {
+        if s[at] == '<' { at = (index_of(s, b">", at) ?? s.len() - 1) + 1; continue }
+        if s[at] == '&' && entity(s, at) is .Some((text, next)) { out.push_str(text); at = next; continue }
+        out.push_byte(s[at])
+        at += 1
+    }
+}
+
+fn entity(s: [u8], at: u64) -> Option<(str, u64)> {
+    let most = std.num.min<u64>(s.len(), at + 12)
+    let end = std.bytes.find_byte(s, at, most, ';')
+    if end >= most { return .None }
+    let name = std.text.from_utf8_lossy(s[at + 1..end])
+    let text = match name {
+        "lt" => "<", "gt" => ">", "amp" => "&", "quot" => "\"", "apos" => "'", "nbsp" => " "
+        n => {
+            if !n.starts_with("#") { return .None }
+            let hex = n.starts_with("#x") || n.starts_with("#X")
+            let code: u32 = 0
+            for c in std.bytes.of_str(n[if hex { 2 } else { 1 }..]) {
+                let digit = (if c >= '0' && c <= '9' { c - '0' } else if hex && lower(c) >= 'a' && lower(c) <= 'f' { lower(c) - 'a' + 10 } else { return .None }).to_u32()
+                code = code * (if hex { 16 } else { 10 }) + digit
+                if code > 0x10FFFF { return .None }
+            }
+            if code >= 0xD800 && code <= 0xDFFF { return .None }
+            std.text.from_scalar(code)
+        }
+    }
+    .Some((text.clone(), end + 1))
+}
+
+fn depth_at(s: [u8], at: u64) -> u32 {
+    let n = at
+    while n < s.len() && s[n] == ' ' { n += 1 }
+    ((n - at) / 2).to_u32()
+}
+
+/// `name: array:2 [`, or `User {#330 // routes/web.php:8` on the first line of a dump.
+fn dump_opens(line: [u8]) -> bool {
+    let said = line[..index_of(line, b" // ", 0) ?? line.len()]
+    if said.ends_with(b"[") || said.ends_with(b"{") { return true }
+    index_of(said, b" {#", 0) is .Some(at) && index_of(said, b"}", at) is .None
+}
+
+/// Quotes inside a string are not escaped, so a value ends at the last one of its line.
+fn dump_inks(s: [u8], mut spans: Vec<(u64, u64, Ink)>) {
+    let note = index_of(s, b" // ", 0) ?? s.len()
+    let said = s[..note]
+    let at: u64 = 0
+    while at < said.len() && said[at] == ' ' { at += 1 }
+    let named = index_of(said, b" => ", at)
+    if named is .None && at < said.len() && (said[at] == '+' || said[at] == '#' || said[at] == '-') { named = index_of(said, b": ", at) }
+    if named is .Some(end) { ink_span(mut spans, at, end, .Key); at = end + (if said[end] == ':' { 1 } else { 3 }) }
+    while at < said.len() {
+        let c = said[at]
+        if c == '"' {
+            let end = said.len()
+            while end > at + 1 && said[end - 1] != '"' { end -= 1 }
+            if end == at + 1 { end = said.len() }
+            ink_span(mut spans, at, end, .Str)
+            at = end
+        } else if c == '{' || c == '}' || c == '[' || c == ']' {
+            ink_span(mut spans, at, at + 1, .Punct)
+            at += 1
+        } else if is_name(c) || c == '-' {
+            let end = at + 1
+            while end < said.len() && (is_name(said[end]) || said[end] == '.' || said[end] == ':' || said[end] == '\\') { end += 1 }
+            if is_digit(c) || (c == '-' && end > at + 1) { ink_span(mut spans, at, end, .Num) } else if is_word(said[at..end]) { ink_span(mut spans, at, end, .Word) }
+            at = end
+        } else { at += 1 }
+    }
+    if note < s.len() { ink_span(mut spans, note, s.len(), .Comment) }
+}
