@@ -36,6 +36,8 @@ const doe = (args, code = 0, options = {}) => {
   ok(`no secret printed: doe ${args.join(' ')}`, !`${ran.stdout}${ran.stderr}`.includes(secret), shown)
   return { out: ran.stdout ?? '', err: ran.stderr ?? '', shown }
 }
+const json = args => JSON.parse(doe([...args, '--json']).out)
+const night = { env: { DOE_AGENT: 'Night shift' } }
 const has = (ran, text, where = 'out') => ok(`${where} has ${text}`, ran[where].includes(text), ran.shown)
 
 const wellFormed = path => windows
@@ -177,6 +179,23 @@ const commandLine = async () => {
   doe(['run', 'users', '-e', 'prod'], 2)
   ok('a careful environment sends no write without --yes', (await stats()).requests === untouched.requests)
   doe(['send', 'users/create', '-e', 'prod', '--yes'])
+  const byHand = await stats()
+  const refused = doe(['send', 'users/create', '-e', 'prod', '--yes'], 2, night)
+  has(refused, 'Only the user can send it', 'err')
+  has(refused, 'doe open users/create -e prod', 'err')
+  has(doe(['run', 'users', '-e', 'prod', '--yes'], 2, night), 'doe run users -e prod', 'err')
+  ok('an agent cannot say yes to a write in a careful environment', (await stats()).requests === byHand.requests)
+
+  doe(['open', 'users/create', '-e', 'prod'])
+  const key = json(['history', 'users/create', '-n', '1'])[0].run
+  ok('open names the environment', JSON.parse(readFileSync(join(state, 'open.json'), 'utf8')).env === 'prod')
+  doe(['open', 'users/create', '-e', 'nowhere'], 2)
+  doe(['open', '--run', key])
+  const shownRun = JSON.parse(readFileSync(join(state, 'open.json'), 'utf8'))
+  ok('open with a run alone finds its request', shownRun.id === 'users/create' && shownRun.run === key, JSON.stringify(shownRun))
+  const told = doe(['send', 'users/list'], 0, night)
+  has(told, `doe open users/list --run ${json(['history', 'users/list', '-n', '1'])[0].run}`, 'err')
+  ok('a person is not told how to show a run', !doe(['send', 'users/list']).err.includes('--run'))
 
   doe(['open', 'users/create'])
   const opened = JSON.parse(readFileSync(join(state, 'open.json'), 'utf8'))
@@ -262,7 +281,6 @@ const walls = async () => {
 }
 
 const scripts = async () => {
-  const json = args => JSON.parse(doe([...args, '--json']).out)
   const sent = async () => (await stats()).requests
   const file = (name, text) => {
     writeFileSync(join(top, name), text)
@@ -431,6 +449,11 @@ const crowds = async () => {
   const seen = (await stats()).requests
   has(doe(['load', 'sly', ...quick, '-e', 'guarded'], 1), 'made it a DELETE, and guarded asks before that')
   ok('a script cannot turn a load test into writes', (await stats()).requests === seen)
+  has(doe(['load', 'sly', ...quick, '-e', 'guarded', '--yes'], 1, night), 'Only the user can allow it')
+  has(doe(['load', 'crowd/1-login', ...quick, '-e', 'guarded', '--yes'], 2, night), 'Only the user can start it', 'err')
+  has(doe(['load', 'crowd/1-login', ...quick, '-e', 'guarded', '--asked'], 2, night), 'Only the user can start it', 'err')
+  has(doe(['load', 'far', '--yes'], 2, night), 'Only the user can start it', 'err')
+  ok('an agent cannot say yes to a load test', (await stats()).requests === seen)
   doe(['load', 'sly', ...quick, '-e', 'guarded', '--yes'])
   has(doe(['load', 'crowd/1-login', ...quick, '--var', 'base=http://elsewhere.invalid'], 2), 'elsewhere.invalid. Add --yes', 'err')
   writeFileSync(join(ws, 'hosts.csv'), 'who,base\nAn,http://row.invalid\n')
@@ -472,6 +495,7 @@ const sharing = async () => {
   ok('--json says nothing was installed', said.installed === false && said.brings.some(b => b.kind === 'plugin' && b.name === 'guard'), JSON.stringify(said))
   ok('a refusal writes nothing', !existsSync(guard) && !existsSync(join(home, 'look.toml')))
 
+  has(run(['add', './pack', '--yes'], 2, { cwd: top, ...night }), 'only the user can approve', 'err')
   const added = JSON.parse(run(['add', './pack', '--yes', '--json'], 0, { cwd: top }).out)
   ok('add approves the plugin', added.installed === true && added.approved.join() === 'guard', JSON.stringify(added))
   has(run(['plugin']), 'guard  on, approved')
@@ -497,6 +521,7 @@ const sharing = async () => {
   has(run(['send', 'guarded/ok'], 2), 'Guard is new or has changed', 'err')
   ok('a changed plugin sends nothing', (await stats()).requests === count)
   has(run(['plugin', 'approve', 'guard'], 2), '--yes', 'err')
+  has(run(['plugin', 'approve', 'guard', '--yes'], 2, night), 'Only the user can approve', 'err')
   has(run(['plugin', 'approve', 'guard', '--yes']), 'Approved.')
   run(['send', 'guarded/ok'], windows ? 2 : 0)
   run(['plugin', 'off', 'guard'])
@@ -645,8 +670,19 @@ const mcp = async () => {
   ok('an agent does not wait longer than it said', Date.now() - from < 3000)
   ok('a schema', (await use('schema', { id: 'talk/unary' })).includes('shop.Echo/Unary (Note) returns (Note)'))
   ok('run', (await use('run', { folder: 'agent' })).includes('1 sent: 1 passed'))
-  ok('careful', (await use('send', { id: 'users/create', env: 'prod' }, true)).includes('confirm'))
-  await use('send', { id: 'users/create', env: 'prod', confirm: true })
+  const before = (await stats()).requests
+  ok('careful', (await use('send', { id: 'users/create', env: 'prod' }, true)).includes('call open with id "users/create" and env "prod"'))
+  await use('send', { id: 'users/create', env: 'prod', confirm: true }, true)
+  ok('careful, a folder', (await use('run', { folder: 'users', env: 'prod' }, true)).includes('doe run users -e prod'))
+  ok('no tool takes a yes from an agent', !JSON.stringify(tools).includes('confirm'))
+  await use('write', { id: 'agent/graph', toml: `method = "POST"\nurl = "{{base}}/echo"\n[body]\ntype = "graphql"\nquery = "{ a }"\n` })
+  ok('careful, a schema', (await use('schema', { id: 'agent/graph', env: 'prod' }, true)).includes('another environment'))
+  ok('an agent over MCP writes nothing to a careful environment', (await stats()).requests === before)
+  await use('delete', { id: 'agent/graph' })
+  await use('open', { id: 'users/create', env: 'prod' })
+  const sentOnce = await use('send', { id: 'agent/ping' })
+  ok('send names its run', /^run \S+$/m.test(sentOnce), sentOnce)
+  ok('run names each run', /agent\/ping  run \S+/.test(await use('run', { folder: 'agent' })))
   ok('history says agent', (await use('history', { id: 'agent/ping', limit: 1 })).includes('agent'))
   const key = (await use('history', { id: 'agent/ping', limit: 1 })).split(' ')[0]
   ok('history by key', (await use('history', { id: 'agent/ping', run: key })).startsWith('200'))

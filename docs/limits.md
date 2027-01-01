@@ -8,6 +8,7 @@ What Doe does not do, or does not do well yet.
 - A secret that a script encodes in its own way is not recognised in the output.
 - A token taken from a response with `capture` is not tied to a host.
 - A secret is tied to the name of a host, not to its port.
+- `careful` stops an agent that uses Doe, not one that uses curl or hides what it is. [security.md](security.md) says what does.
 - An OAuth2 token or a Basic value that the server repeats in another form may be shown.
 - `Set-Cookie` can be read in the history.
 - Unsaved edits are kept in plain text in Doe's own folder, which only you can open. A curl pasted in the address keeps its credentials there.

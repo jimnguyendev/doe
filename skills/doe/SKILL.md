@@ -19,7 +19,7 @@ doe new users/create '{{base}}/users' -d '{"name":"Ada"}' \
 doe new users/get '{{base}}/users/{{user_id}}' --expect 'status == 200'
 doe run users                  # in order; captures flow on; one line each
 doe send users/get             # status, failed checks, body cut at 8 KB
-doe open users/create          # show the user
+doe open users/create          # show the user; -e prod for that environment, --run KEY for one answer
 ```
 
 Writing the file yourself works too, then check it with `doe send`:
@@ -117,7 +117,7 @@ doe load orders --users 50 --for 1m --p95 300ms --errors 1     # exit code 1 whe
 doe load orders --shape limit --p95 300ms                      # how many users it holds
 ```
 
-- Ask the user first unless the server is on this machine: it can slow down or stop a server that others use.
+- You can only load a server on this machine. Against another one, and for writes in a careful environment, give the user the command to run.
 - `--shape` is `steady`, `climb`, `spike` or `limit`. `--pause 1s` is the time a user waits between rounds.
 - A request that keeps a token goes out once for each user. `--once ID` and `--every ID` change that.
 - When a folder needs a token from elsewhere, name the login first: `doe load sign-in/token orders`.
@@ -141,6 +141,7 @@ A value from `capture` or `pm.environment.set` is used before the one in the env
 - A page made by Laravel's `dd()` or `dump()` is printed as its values. When an error comes back as a web page, ask for JSON: `doe set ID -H 'Accept: application/json'`.
 - `doe last ID` shows the last response again without sending; `--full` or `-o FILE` for all of it.
 - `doe diff ID` shows what changed between the last two runs.
+- After `doe send`, the last line says how to show that answer to the user. `doe run` names the run of each request.
 - `doe history [ID]` lists runs. `--json` on any command gives one object.
 
 ## Looks and plugins
@@ -156,7 +157,7 @@ doe plugin                      # name, hooks, permissions, approved or changed,
 doe plugin log ID               # also: off ID, on ID
 ```
 
-- A plugin is a stranger's program. `add` and `plugin approve ID` need the user's yes: show them the list, and add `--yes` only after they agree.
+- `add` needs the user's yes: show them the list, and add `--yes` only after they agree. A plugin is a program, so only the user can approve one or add a pack that has one. Give them the command.
 - Any change to a plugin's files asks again.
 - A plugin with `before_send` that is on sees every `send` and `run`. If it says stop, fails or is not approved, nothing is sent and the message names it.
 
@@ -164,7 +165,7 @@ doe plugin log ID               # also: off ID, on ID
 
 - Exit codes: 0 ok, 1 a check failed, 2 usage or setup, 3 nothing came back.
 - Never write a credential into a file. Name it `{{token}}` and ask the user to run `doe secret set token -e dev`. Output hides its value. A secret goes only to hosts where the user has sent it, so a first send may be refused: show the user the address and ask them to press Send in Doe once. Do not look for a way around it.
-- A careful environment (usually prod) refuses a write without `--yes`. Ask the user before adding it.
+- A careful environment (usually prod) takes no write from you, also with `--yes`. Say what the request changes and show it: `doe open users/create -e prod`. The user presses Send. Do not look for a way around it.
 - A missing `{{name}}` means nothing was sent. The message says how to set it.
 - `doe help` lists every command and flag.
 

@@ -156,10 +156,11 @@ priv fn Crew.send(mut c: Crew, who: u64) needs { doe.core.CredStore, doe.wire.Sy
 priv fn Crew.stay_within(c: Crew, r: doe.core.Ready) fails { doe.core.Problem } {
     if c.job.sure { return }
     let env = c.job.plan.env
+    let how = if c.job.source == .Agent { "Only the user can allow it, in their own terminal: doe load --yes" } else { "To allow it: doe load --yes" }
     if !c.job.writes && doe.core.is_write(r.method) && c.job.w.env(env) is .Some(e) && e.careful {
-        fail doe.core.problem("Not sent: its script made it a ${r.method}, and $env asks before that. To allow it: doe load --yes")
+        fail doe.core.problem("Not sent: its script made it a ${r.method}, and $env asks before that. $how")
     }
-    for h in doe.core.strangers_of(r) { if !c.job.hosts.contains(h) { fail doe.core.problem("Not sent: it would go to $h, which this test was not allowed to load. To allow it: doe load --yes") } }
+    for h in doe.core.strangers_of(r) { if !c.job.hosts.contains(h) { fail doe.core.problem("Not sent: it would go to $h, which this test was not allowed to load. $how") } }
 }
 
 priv fn Crew.request(c: Crew, id: str) -> Option<doe.core.Request> {

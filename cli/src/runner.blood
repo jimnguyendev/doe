@@ -60,6 +60,7 @@ pub fn run_folder(ask: Ask, mut r: Reply) needs { doe.core.CredStore, doe.wire.S
                 entry.logs = shot.run.logs.clone()
                 entry.error = shot.run.error.clone()
                 entry.skipped = shot.skipped
+                if ask.source == .Agent && !shot.skipped { entry.run = shot.run.key.clone() }
                 if json { line = run_json(shot.run, [], false, shot.captured, shot.skipped, false) }
             },
             .Err(why) => {
@@ -116,7 +117,7 @@ priv fn say_entry(mut r: Reply, e: doe.script.Entry, code: u8) {
     let mark = if code != 0 { "✗" } else if e.skipped { "-" } else { "✓" }
     let status = if e.skipped { "skip" } else if e.status == 0 { "---" } else { "${e.status}" }
     let time = if e.status == 0 { "" } else { doe.core.time_words(e.micros) }
-    r.say("$mark ${padded(status, 4)} ${padded(time, 7)}  ${e.method} ${e.id}")
+    r.say("$mark ${padded(status, 4)} ${padded(time, 7)}  ${e.method} ${e.id}${if e.run.is_empty() { "" } else { "  run ${e.run}" }}")
     if !e.error.is_empty() { r.say("    ${e.error}") }
     for c in e.checks { if !c.ok { r.say("    ${check_line(c)}") } }
     for log in e.logs { for line in log.split("\n") { r.say("    console: $line") } }

@@ -12,6 +12,7 @@ pub struct Entry {
     pub logs: Vec<str> = []
     pub error: str = ""
     pub skipped: bool = false
+    pub run: str = ""
 }
 
 /// `name` says the format by its ending: `.csv` with a header row, or `.json`, an array of flat objects.

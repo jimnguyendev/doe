@@ -22,7 +22,7 @@ pub fn load(ask: Ask, mut r: Reply) needs { doe.core.CredStore, doe.wire.Sys, do
     let terminal = std.sys.Stdio.is_tty(2)
     doe.wire.listen_for_stop()
     doe.load.forget_old(s.state, s.root)
-    let job = doe.load.Job { w: s.w.clone(), requests: move requests, plan: move plan, rows: move rows, values: overrides(ask.args)?, source: ask.source.clone(), who: ask.who.clone(), state: s.state.clone(), sure: ask.args.has("yes"), hosts: move hosts, writes }
+    let job = doe.load.Job { w: s.w.clone(), requests: move requests, plan: move plan, rows: move rows, values: overrides(ask.args)?, source: ask.source.clone(), who: ask.who.clone(), state: s.state.clone(), sure: ask.source != .Agent && ask.args.has("yes"), hosts: move hosts, writes }
     let wrong = ""
     let done = doe.load.run(move job) { now =>
         let said = now.clone()
@@ -96,10 +96,12 @@ priv fn may_load(s: Space, ask: Ask, p: doe.load.Plan, requests: Vec<doe.core.Re
         if ask.source != .Agent { let _ = doe.core.ask_person(s.state, s.root, doe.core.wanted(s.w, q, p.env, overrides(ask.args)?, s.state)?)? }
     }
     let careful = s.w.env(p.env) is .Some(e) && e.careful && requests.any({ q => doe.core.is_write(q.method) })
-    if ask.args.has("yes") || ask.args.has("asked") || (hosts.is_empty() && !careful) { return (hosts, careful) }
+    if hosts.is_empty() && !careful { return (hosts, careful) }
+    if ask.source != .Agent && (ask.args.has("yes") || ask.args.has("asked")) { return (hosts, careful) }
     let what = "${doe.load.plan_words(doe.core.english(), p)}, to ${if hosts.is_empty() { p.env.clone() } else { std.text.join(hosts, ", ") }}"
     if careful { what.push(", which is careful, and this writes") }
-    yes_or_fail(ask, "This is a load test: $what.")?
+    if ask.source == .Agent { fail doe.core.problem("This is a load test: $what. Only the user can start it: with Load test in Doe, or in their own terminal with doe load.") }
+    yes_or_fail("This is a load test: $what.")?
     (hosts, careful)
 }
 

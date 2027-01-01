@@ -10,6 +10,9 @@ pub fn schema(ask: Ask, mut r: Reply)
     let grpc = doe.core.way_of(q.method) == .Grpc
     if !grpc && !(q.body is .GraphQL { .. }) { fail doe.core.problem("${q.id} is neither GraphQL nor GRPC. For REST, import the OpenAPI file of the server: doe import openapi.json") }
     let asked = if grpc { q.clone() } else { doe.talk.asking(q) }
+    if !grpc && ask.source == .Agent && s.w.env(chosen_env(s, ask)) is .Some(e) && e.careful {
+        fail doe.core.problem("${e.name} is careful, and asking a GraphQL server for its schema is a POST. Ask in another environment, or ask the user to open the Schema tab in Doe.")
+    }
     let values = overrides(ask.args)?
     if ask.source != .Agent { let _ = doe.core.ask_person(s.state, s.root, doe.core.wanted(s.w, asked, ask.args.one("env"), values, s.state)?)? }
     let before = doe.script.plan(s.w, asked, ask.args.one("env"), values, s.state, doe.script.Pass {})?

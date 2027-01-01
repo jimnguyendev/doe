@@ -33,6 +33,8 @@ An agent that has a shell can run `curl`, or the system's own tool for secrets. 
 | Rule | Held by |
 | --- | --- |
 | A `careful` environment sends no write without `--yes`, or a confirmation in the window | `cli/e2e.mjs`: "a careful environment sends no write without --yes" |
+| The `--yes` of an agent does not count there, and the MCP server has no such field. Only the person sends that write | `cli/e2e.mjs`: "an agent cannot say yes to a write in a careful environment", "an agent over MCP writes nothing to a careful environment" |
+| An agent starts no load test against another computer, or with writes in a careful environment | `cli/e2e.mjs`: "an agent cannot say yes to a load test" |
 | A script cannot turn a read into a write there | `cli/e2e.mjs`: "a script cannot turn a read into a write in prod" |
 | A load test sends no write to a careful environment, and nothing to a host that was not agreed to, also when a script or a CSV row asks for it | `cli/e2e.mjs`, the load checks |
 | A request file that cannot be read is never written over | `files_tests` |
@@ -58,9 +60,21 @@ It runs inside `sandbox-exec` on a Mac and `bubblewrap` on Linux. It may read th
 
 ## Packs
 
-A pack shows every file it will write, and what each plugin may do, before anything is installed. One that reaches outside its folder is refused whole. An agent needs `--yes` to add one.
+A pack shows every file it will write, and what each plugin may do, before anything is installed. One that reaches outside its folder is refused whole. An agent needs `--yes` to add one, and cannot add one that has a plugin or approve a plugin: that is for the person.
 
 Held by `pack_tests` and `cli/e2e.mjs`: "a refusal writes nothing".
+
+## What `careful` does not stop
+
+Doe keeps an agent from using Doe for such a write. It does not keep the agent from the server.
+
+- An agent with a shell can use curl, or start `doe` in a way that hides that it is an agent. Doe knows one by `DOE_AGENT` and by the variables that Claude Code, Codex, Cursor and others set.
+- An agent can send to the same address from an environment that is not careful.
+- What holds in every case is a credential the agent cannot get. Keep the one for prod as a secret of the careful environment, and give an agent's shell none of its own.
+
+## The agent's own settings
+
+Doe never writes to the settings of Claude Code, Codex or another agent. It shows the line that adds the MCP server, and you run it.
 
 ## Known gaps
 

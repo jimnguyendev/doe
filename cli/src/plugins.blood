@@ -67,6 +67,7 @@ priv fn approve_one(ask: Ask, home: str, state: str, id: str, mut r: Reply) need
     let shown = doe.core.folder_hash(p.folder)?
     let text = plain(doe.core.what_it_runs(p).trim())
     if !ask.args.has("yes") && can_ask(ask) { std.sys.Stdio.eprintln(text) } else if !ask.args.has("json") { r.say(text) }
+    if ask.source == .Agent { fail doe.core.problem("Only the user can approve a plugin. Show them the above, and ask them to run it in their own terminal: doe plugin approve $id") }
     agreed(ask, "Approve it?", "Nothing was approved.", "doe plugin approve $id")?
     if doe.core.folder_hash(p.folder)? != shown { fail doe.core.problem("The plugin ${p.name} changed while you were looking at it. Look again, then approve it.") }
     doe.core.approve(state, p)?

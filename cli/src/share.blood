@@ -72,6 +72,10 @@ priv fn add_from(ask: Ask, source: str, home: str, into: str, mut r: Reply)
     let json = ask.args.has("json")
     let asking = !ask.args.has("yes") && can_ask(ask)
     if asking { std.sys.Stdio.eprintln(listing) } else if !json { r.say(listing) }
+    if ask.source == .Agent && found.any({ f => f.kind is .Plugin }) {
+        if json { r.say(std.json.encode(Added { source: source.clone(), brings, installed: false, approved: [] })) }
+        fail doe.core.problem("Nothing was installed. It has a plugin, and only the user can approve one. Show them the above, and ask them to run it in their own terminal: doe add $source")
+    }
     let said = try agreed(ask, "\nAdd these?", "Nothing was installed.", "doe add $source")
     if said is .Err(why) {
         if json { r.say(std.json.encode(Added { source: source.clone(), brings, installed: false, approved: [] })) }

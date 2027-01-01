@@ -41,9 +41,16 @@ pub fn send(ask: Ask, mut r: Reply) needs { doe.core.CredStore, doe.wire.Sys, do
     if streamed {
         report_head(mut r, shot, true)
         if ask.args.has("sent") { r.note(sent_lines(shot.run)) }
+        name_run(ask, mut r, shot.run)
         return
     }
     report(s, ask, mut r, shot)?
+    name_run(ask, mut r, shot.run)
+}
+
+priv fn name_run(ask: Ask, mut r: Reply, run: doe.core.Run) {
+    if ask.source != .Agent { return }
+    r.note(if ask.given is .Some(_) { "run ${run.key}" } else { "To show this to the user: doe open ${run.request} --run ${run.key}" })
 }
 
 pub fn report(s: Space, ask: Ask, mut r: Reply, shot: Shot) needs { std.sys.Fs } fails { doe.core.Problem } {
@@ -102,22 +109,32 @@ priv fn wants_events(q: doe.core.Request) -> bool {
     false
 }
 
-priv fn confirm(s: Space, ask: Ask, requests: Vec<doe.core.Request>) needs { std.sys.Stdio } fails { doe.core.Problem } {
+fn confirm(s: Space, ask: Ask, requests: Vec<doe.core.Request>) needs { std.sys.Stdio } fails { doe.core.Problem } {
     let name = chosen_env(s, ask)
     let .Some(env) = s.w.env(name) else { return }
-    if !env.careful || ask.args.has("yes") { return }
+    if !env.careful { return }
     let writes: Vec<str> = []
     for q in requests { if doe.core.is_write(q.method) { writes.push("${q.method} ${q.id}") } }
     if writes.is_empty() { return }
-    let what = std.text.join(writes, ", ")
-    yes_or_fail(ask, "$name is careful and this would write: $what.")?
+    let what = "$name is careful and this would write: ${std.text.join(writes, ", ")}."
+    if ask.source == .Agent { fail doe.core.problem("$what ${for_the_user(ask, name, requests)}") }
+    if ask.args.has("yes") { return }
+    yes_or_fail(what)?
 }
 
-/// Asks the person at the terminal. Anybody else is told how to say yes.
-fn yes_or_fail(ask: Ask, what: str) needs { std.sys.Stdio } fails { doe.core.Problem } {
-    if ask.source == .Agent || !std.sys.Stdio.is_tty(0) {
-        fail doe.core.problem("$what ${if ask.given is .Some(_) { "Ask the user, then send it again with confirm: true." } else { "Add --yes to send it." }}")
+priv fn for_the_user(ask: Ask, env: str, requests: Vec<doe.core.Request>) -> str {
+    if requests.len() != 1 {
+        let folder = ask.args.word(0)
+        return "Only the user can run it. Say what it changes, and ask them to run it in their own terminal: doe run ${if folder.is_empty() { "" } else { "$folder " }}-e $env"
     }
+    let id = requests[0].id.clone()
+    let show = if ask.given is .Some(_) { "call open with id \"$id\" and env \"$env\"" } else { "run: doe open $id -e $env" }
+    let values = if ask.args.has("var") || ask.args.has("say") || ask.args.has("path") { " Values given for this once do not come along, so write them into the request first." } else { "" }
+    "Only the user can send it. Say what it changes, then $show. They press Send in Doe.$values"
+}
+
+fn yes_or_fail(what: str) needs { std.sys.Stdio } fails { doe.core.Problem } {
+    if !std.sys.Stdio.is_tty(0) { fail doe.core.problem("$what Add --yes to send it.") }
     std.sys.Stdio.eprintln("$what Type y to send:")
     let typed = std.bytes.Bytes.new()
     let got = try std.sys.Stdio.read_in(mut typed)

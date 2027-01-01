@@ -779,3 +779,24 @@ test "the list of actions finds a theme, a font and a request, and what is only 
         assert d.s.look.line_h() == line && doe.core.load_look(d.s.home)?.radius is .None
     }
 }
+
+test "a terminal opens the run, the environment and the workspace it names" {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let shop = d.s.w.root.clone()
+        let id = d.s.w.requests[0].id.clone()
+        for i in 0..45u64 {
+            doe.core.history_add(d.s.state, shop, doe.core.Run { key: doe.core.new_key(1_000 + i), request: id.clone(), status: 200 + i, method: "GET" }, std.bytes.of_str("{\"n\":$i}"))?
+        }
+        let oldest = doe.core.history_list(d.s.state, shop, id, std.u64.MAX)?[44].clone()
+        doe.core.save_env(shop, doe.core.Env { name: "asked-for" })?
+        defer { let _ = try std.sys.Fs.remove("$shop/env/asked-for.toml") }
+        d.s.ask(.Reload)
+        work(mut d.s, d.p, 0)
+        show_asked(mut d.s, Asked { root: shop.clone(), id: id.clone(), run: oldest.key.clone(), env: "asked-for" }, d.p, 0)
+        assert d.s.open == id
+        assert d.s.env == "asked-for"
+        assert d.s.runs[d.s.run].key == oldest.key
+        assert d.s.shown is .Some(x) && x.run.status == 200
+    }
+}

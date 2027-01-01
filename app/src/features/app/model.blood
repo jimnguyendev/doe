@@ -137,7 +137,10 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         .LoadStart(sure) => load_start(mut s, sure)?
         .LoadStop(key) => doe.load.ask_to_stop(s.state, s.w.root, key)?
         .LoadReport => load_report(mut s)?
-        .Past(key) => for i in 0..s.runs.len() { if s.runs[i].key == key { s.run = i; load_body(mut s, key)?; break } }
+        .Past(key) => {
+            if !s.runs.any({ r => r.key == key }) { s.runs = doe.core.history_list(s.state, s.w.root, s.open, std.u64.MAX)? }
+            for i in 0..s.runs.len() { if s.runs[i].key == key { s.run = i; load_body(mut s, key)?; break } }
+        }
         .Runs(id) => load_runs(mut s, id)?
         .Body(key) => load_body(mut s, key)?
         .Before(key) => {

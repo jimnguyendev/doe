@@ -68,7 +68,18 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | A plugin named by a pack that does not contain it stays off | Switching it on | Nobody has seen what it runs |
 | A plugin that is on and broken stops the request | Skipping it | It may have been the one that checks requests |
 | Pictures are listed before they are accepted: .jpg and .png, 8 MB at most | Part of the theme | The person sees what will be written |
-| An agent needs `--yes` | Asking on stdin | The same as writing to a `careful` environment |
+| An agent needs `--yes` | Asking on stdin | It was the same as writing to a `careful` environment, where the yes of an agent no longer counts |
+
+## Agents
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| Only the person sends a write in a careful environment. The agent shows it with `doe open ID -e ENV` | `confirm: true` over MCP and `--yes` from an agent | An agent could say yes without asking anybody, and the README said it could not |
+| The person presses the Send that is there | A list of writes waiting for approval | The request is a file, so the window can show it as it is. Nothing new to learn or to keep |
+| The same for approving a plugin, or adding a pack with one | `--yes` from an agent | A plugin may ask for secrets and the network, so an agent could have given itself both |
+| The same for a load test against another computer | Letting `--yes` pass there | It can take down a server that others use |
+| Asking a GraphQL server for its schema counts as a write there, from an agent | Letting it through | It is a POST to an address the agent wrote |
+| Every answer to an agent names its run | The history alone | The person can be shown that very answer, and not the newest one |
 
 ## Load tests
 
