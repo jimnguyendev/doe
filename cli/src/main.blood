@@ -18,6 +18,7 @@ doe: send, check and keep HTTP requests. A workspace is a folder with doe.toml.
   rm ID...    mv FROM TO    cp FROM TO
   mv ID --before OTHER|--after OTHER   change the order, also into another folder
   env [show|set NAME VALUE|unset NAME|new NAME [--careful]|use NAME|careful NAME on/off|rm NAME]
+  env forget NAME|--all            drop values captured from responses and scripts
   secret [ls|set NAME|rm NAME]     values go to the Keychain, read from a prompt or stdin
   allow [file PATH|env NAME|rm …]  what requests may send from outside the workspace
   import FILE|-|'curl …' [--into FOLDER] [--as ID]
@@ -78,7 +79,7 @@ priv fn flags_of(name: str) -> (str, str) fails { doe.core.Problem } {
         "send" => ("output path", "full head stream yes"),
         "run" => ("data iterations delay report", "yes bail"),
         "new" | "set" => (FIELD_VALUES, FIELD_SWITCHES),
-        "env" => ("", "careful"),
+        "env" => ("", "careful all"),
         "import" => ("into as", ""),
         "history" => ("limit", ""),
         "last" => ("run output", "full head"),

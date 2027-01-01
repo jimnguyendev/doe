@@ -66,7 +66,7 @@ pub fn plan(w: doe.core.Workspace, r: doe.core.Request, env: str, overrides: Vec
     if !out.errors.is_empty() { fail doe.core.problem("Not sent. The script of ${doe.core.mask(out.errors[0], scope.secrets)}") }
     let said = said_by(out, scope.secrets, "before sending")
     doe.core.captured_forget(state, w.root, chosen, said.dropped)?
-    doe.core.captured_save(state, w.root, chosen, said.kept)?
+    doe.core.captured_save(state, w.root, chosen, said.kept, r.id)?
     let to = r.clone()
     if out.changed { change(mut to, out) }
     let all: Vec<doe.core.Pair> = []

@@ -109,7 +109,7 @@ pub fn settle_with(p: Plan, mut run: Run, body: [u8], root: str, state: str, sai
         .None => try history_add(state, root, run, body)
     }
     captured_forget(state, root, p.env, said.dropped)?
-    captured_save(state, root, p.env, taken)?
+    captured_save(state, root, p.env, taken, p.ready.id)?
     written?
 }
 

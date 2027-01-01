@@ -257,20 +257,48 @@ fn check_key(key: str) fails { Problem } {
 }
 
 @derive(std.Json)
-struct KeptValue { name: str, value: str }
+struct KeptValue { name: str, value: str, from: str = "" }
 
 fn captured_path(dir: str, env: str) -> str { "$dir/captured/env-${percent(env)}.json" }
 
+/// A value taken from a response or set by a script. It is used before the values of the files.
+pub struct Held {
+    pub name: str
+    pub value: str
+    /// The request it came from, "" when that was not written down.
+    pub from: str = ""
+    /// The file whose value of the same name is not used because of it, or "".
+    pub hides: str = ""
+}
+
+/// The values kept for `env`, for showing. Hide those whose name `looks_secret`.
+pub fn captured_held(w: Workspace, state: str, env: str) -> Vec<Held> needs { std.sys.Fs } fails { Problem } {
+    let out: Vec<Held> = []
+    for k in kept_values(state, w.root, env)? { out.push(Held { name: k.name.clone(), value: k.value.clone(), from: k.from.clone(), hides: file_with(w, env, k.name) }) }
+    out.sort_by { a, b => a.name.cmp(b.name) }
+    out
+}
+
+/// The file that gives `name` a value in `env`, the one that counts most.
+fn file_with(w: Workspace, env: str, name: str) -> str {
+    for e in w.envs { if e.name == env && (e.secrets.contains(name) || e.vars.any({ v => v.on && v.name == name })) { return "env/$env.toml" } }
+    for f in w.folders { if f.vars.any({ v => v.on && v.name == name }) { return if f.id.is_empty() { "folder.toml" } else { "${f.id}/folder.toml" } } }
+    if w.vars.any({ v => v.on && v.name == name }) { "doe.toml" } else { "" }
+}
+
 pub fn captured_load(state: str, root: str, env: str) -> Vec<Pair> needs { std.sys.Fs } fails { Problem } {
+    let out: Vec<Pair> = []
+    for k in kept_values(state, root, env)? { out.push(Pair { name: k.name.clone(), value: k.value.clone() }) }
+    out
+}
+
+fn kept_values(state: str, root: str, env: str) -> Vec<KeptValue> needs { std.sys.Fs } fails { Problem } {
     let path = captured_path(history_dir(state, root), env)
     let bytes = std.sys.Fs.read(path) catch {
         std.sys.IoError { kind, .. } if kind is .NotFound => return [],
         e => fail disk_problem("read the captured values", path, e),
     }
-    let rows = std.json.decode_bytes<Vec<KeptValue>>(bytes) catch { _ => fail problem("The captured values in $path are damaged. Delete that file and run the request that captures them.") }
-    let out: Vec<Pair> = []
-    for k in rows { out.push(Pair { name: k.name.clone(), value: k.value.clone() }) }
-    out
+    std.json.decode_bytes<Vec<KeptValue>>(bytes) catch { _ => fail problem("The captured values in $path are damaged. Delete that file and run the request that captures them.") }
 }
 
 /// Drops these names, as `pm.environment.unset` asks.
@@ -287,28 +315,28 @@ pub fn captured_forget(state: str, root: str, env: str, names: Vec<str>) needs {
 
 fn forget_captured(state: str, root: str, env: str, names: Vec<str>) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let rows: Vec<KeptValue> = []
-    for old in captured_load(state, root, env)? { if !names.contains(old.name) { rows.push(KeptValue { name: old.name.clone(), value: old.value.clone() }) } }
+    for old in kept_values(state, root, env)? { if !names.contains(old.name) { rows.push(old.clone()) } }
     std.sys.Fs.write(captured_path(history_dir(state, root), env), std.bytes.of_str(std.json.encode(rows)))?
 }
 
-/// Adds or replaces these names and keeps the others.
-pub fn captured_save(state: str, root: str, env: str, pairs: Vec<Pair>) needs { std.sys.Fs } fails { Problem } {
+/// Adds or replaces these names and keeps the others. `from` is the request they came from.
+pub fn captured_save(state: str, root: str, env: str, pairs: Vec<Pair>, from: str) needs { std.sys.Fs } fails { Problem } {
     if pairs.is_empty() { return }
     let dir = history_dir(state, root)
     try {
         make_private_folders(state, dir)?
-        std.sys.Fs.with_lock("$dir/lock", .Exclusive) { => merge_captured(state, root, env, pairs)? }?
+        std.sys.Fs.with_lock("$dir/lock", .Exclusive) { => merge_captured(state, root, env, pairs, from)? }?
     } catch {
         std.sys.IoError { kind, path } => fail disk_problem("keep the captured values", dir, std.sys.IoError { kind, path }),
         Problem { message } => fail problem(message),
     }
 }
 
-fn merge_captured(state: str, root: str, env: str, pairs: Vec<Pair>) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+fn merge_captured(state: str, root: str, env: str, pairs: Vec<Pair>, from: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let rows: Vec<KeptValue> = []
-    for p in pairs { rows.push(KeptValue { name: p.name.clone(), value: p.value.clone() }) }
-    for old in captured_load(state, root, env)? {
-        if !pairs.any({ p => p.name == old.name }) { rows.push(KeptValue { name: old.name.clone(), value: old.value.clone() }) }
+    for p in pairs { rows.push(KeptValue { name: p.name.clone(), value: p.value.clone(), from: from.clone() }) }
+    for old in kept_values(state, root, env)? {
+        if !pairs.any({ p => p.name == old.name }) { rows.push(old.clone()) }
     }
     std.sys.Fs.write(captured_path(history_dir(state, root), env), std.bytes.of_str(std.json.encode(rows)))?
 }

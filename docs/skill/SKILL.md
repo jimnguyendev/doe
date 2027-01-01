@@ -94,6 +94,10 @@ doe run users --data users.csv --report result.xml    # once for each row
 - `--report` writes `.xml` (JUnit) or `.html`. Give it twice for both.
 - `pm.execution.setNextRequest('name or id')` jumps inside the folder, `null` ends the iteration, `pm.execution.skipRequest()` skips. One iteration stops at 1000 requests.
 
+## Captured values
+
+A value from `capture` or `pm.environment.set` is used before the one in the environment's file. `doe env show` lists them, with the request each came from. When a send uses an old value: `doe env forget NAME`, or `--all`.
+
 ## Read little
 
 - `--pick json.items[0].id` prints one value.
