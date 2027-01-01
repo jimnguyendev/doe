@@ -53,9 +53,11 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.W
             if crew_turn(mut s, mut crew) { r.invalidate_all() }
             if s.jobs.len() > 0 { work(mut s, p, r.window_handle(.Main)); r.invalidate_all() }
         }
+        keep_session(mut s, false)
         if dressed.font != s.theme.font || dressed.mono != s.theme.mono { dressed = s.theme.clone(); fonts(mut r, dressed) }
         if dress(mut s, mut r) { r.invalidate_all() }
     }
+    keep_session(mut s, true)
     dismiss(move crew)
     0
 }
@@ -72,8 +74,16 @@ pub fn begin(args: Vec<str>) -> App needs { doe.art.Shelf, std.sys.Fs, std.sys.E
     s.home = flag(args, "--home") ?? std.sys.Env.var("DOE_HOME") ?? "$user/.config/doe"
     let _ = try std.sys.Fs.make_dir_all("${s.home}/themes")
     at_home(mut s)?
-    let want = read_state(s, "theme")
-    for t in s.themes { if t.name == want { s.theme = t.clone() } }
+    // Before look.toml named the theme, a file of its own did.
+    let was = read_state(s, "theme")
+    if !was.is_empty() {
+        for t in s.themes { if t.name == was { s.theme = t.clone() } }
+        keep_theme(mut s, s.theme.name.clone())?
+        write_state(s, "theme", "")?
+    }
+    let pictures = read_state(s, "pictures")
+    s.no_top = pictures.contains("no-top")
+    s.no_back = pictures.contains("no-back")
     relook(mut s)
     s.language = read_state(s, "language")
     speak(mut s)

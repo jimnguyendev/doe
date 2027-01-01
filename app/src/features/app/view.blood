@@ -26,7 +26,7 @@ priv fn strip_row(s: App, mut v: ui.View<Msg>) {
             let all: Vec<doe.blocks.Opened> = []
             let from = first_tab(s)
             for i in from..s.tabs.len() { all.push(opened(s, s.tabs[i])) }
-            doe.blocks.strip(mut v, l, all, { i => Msg.Open { id: s.tabs[from + i].clone() } }, { i => Msg.CloseTab { ix: from + i } })
+            doe.blocks.strip(mut v, l, all, { i => Msg.Open { id: s.tabs[from + i].clone() } }, { i => Msg.CloseTab { ix: from + i } }, { i, x, y => Msg.ShowAt { menu: .TabMenu { id: s.tabs[from + i].clone() }, x, y } })
             doe.parts.icon_button(mut v, l, "new", "plus", named(s, "New request", "new"), false, .New { folder: here(s) })
         }
         let careful = s.w.env(s.env) is .Some(e) && e.careful
@@ -53,7 +53,7 @@ priv fn opened(s: App, id: str) -> doe.blocks.Opened {
 
 priv fn work_view(s: App, mut v: ui.View<Msg>) {
     let l = s.look
-    if s.w.root.is_empty() { doe.parts.pane(mut v, l, "hello", .Fill, ui.NO_KEY) { mut v => welcome(s, mut v) }; return }
+    if s.w.root.is_empty() { doe.parts.pane(mut v, l, "hello", .Fill, ui.NO_KEY) { mut v => guide_view(s, mut v) }; return }
     if s.page is .Request {
         let sending = is_flying(s, s.open)
         doe.blocks.address(mut v, l, doe.blocks.Address { method: s.draft.method.clone(), url: s.draft.url.clone(), sending, edited: dirty(s), save_sign: s.keymap.sign("save"), send_sign: s.keymap.sign("send"), stop_sign: s.keymap.sign("cancel") }) { move d => match d {
@@ -62,6 +62,7 @@ priv fn work_view(s: App, mut v: ui.View<Msg>) {
     }
     notices(s, mut v)
     match s.page {
+        .Guide => { v.spacer("g", .Fill, .Fixed { pt: GAP }); doe.parts.pane(mut v, l, "guide", .Fill, ui.NO_KEY) { mut v => guide_view(s, mut v) } }
         .Folder => doe.parts.pane(mut v, l, "folder", .Fill, ui.NO_KEY) { mut v => folder_view(s, mut v) }
         .Runner => doe.parts.pane(mut v, l, "runner", .Fill, ui.NO_KEY) { mut v => runner_view(s, mut v) }
         .Env => doe.parts.pane(mut v, l, "env page", .Fill, ui.NO_KEY) { mut v => env_view(s, mut v) }
@@ -104,6 +105,12 @@ priv fn notices(s: App, mut v: ui.View<Msg>) {
             doe.parts.button(mut v, l, "y", l.say("Allow and send"), doe.parts.Button { kind: .Danger }, .ReachAllow)
         } }
     }
+    if !s.left_out.is_empty() {
+        v.col("left", gap) { mut v => doe.parts.bar(mut v, l, "b", l.say("${s.left_out.len()} things in that file have no place here. ${s.left_out[0]}"), false) { mut v =>
+            doe.parts.button(mut v, l, "c", l.say("Copy the list"), doe.parts.Button {}, .CopyLeftOut)
+            doe.parts.button(mut v, l, "x", l.say("Dismiss"), doe.parts.Button {}, .LeftOutSeen)
+        } }
+    }
     if !s.link.is_empty() {
         v.col("link", gap) { mut v => doe.parts.bar(mut v, l, "b", l.say("A plugin wants to open ${s.link}"), false) { mut v =>
             doe.parts.button(mut v, l, "n", l.say("Not now"), doe.parts.Button {}, .LinkNo)
@@ -118,31 +125,14 @@ priv fn notices(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn welcome(s: App, mut v: ui.View<Msg>) {
-    let l = s.look
-    v.col("welcome", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-        v.col("in", ui.Box { w: .Fixed { pt: 380.0 }, gap: 10.0 }) { mut v =>
-            doe.parts.text(mut v, l, "t", l.say("Open a folder to keep requests in"), .Title)
-            doe.parts.para(mut v, l, "d", l.say("Requests are plain files, so Git keeps their history and an agent can write them from the terminal with doe."), .Quiet)
-            v.row("b", ui.Box { pad: ui.Insets { top: 6.0 }, gap: 8.0 }) { mut v =>
-                doe.parts.button(mut v, l, "o", l.say("Open a folder"), doe.parts.Button { kind: .Primary, large: true, hint: s.keymap.sign("open") }, .PickSpace)
-            }
-            if !s.problem.is_empty() { doe.parts.para(mut v, l, "p", l.say(s.problem), .Bad) }
-            for i in 0..s.recent.len() {
-                v.row_ix(i, ui.Box {}) { mut v => doe.parts.button(mut v, l, "r", s.recent[i], doe.parts.Button { icon: "folder" }, .OpenSpace { root: s.recent[i].clone() }) }
-            }
-        }
-    }
-}
-
 priv fn floats(s: App, mut v: ui.View<Msg>) {
     let l = s.look
-    if s.yours { doe.blocks.overlay(mut v, l, "yours", s.w_pt - YOURS_W - GAP, title_y(s), false, .Yours) { mut v => yours_view(s, mut v) } }
+    if s.yours { doe.blocks.overlay(mut v, l, "yours", work_x(s), title_y(s), false, .Yours) { mut v => yours_view(s, mut v) } }
     if s.going { go_view(s, mut v) }
     if s.sheet { sheet_view(s, mut v) }
     if !(s.menu is .None) {
         let items = menu_items(s)
-        let w: f32 = match s.menu { .Methods => 148.0, .Spaces => 260.0, .Row { .. } | .More => 212.0, .Runs => 322.0, .Snippets => 220.0, _ => 190.0 }
+        let w: f32 = match s.menu { .Methods => 148.0, .Spaces => 260.0, .MoveTo => 240.0, .Row { .. } | .Marked | .ListMenu | .More => 212.0, .TabMenu { .. } => 232.0, .Runs => 322.0, .Snippets => 220.0, _ => 190.0 }
         let h = items.len().to_f32() * 28.0 + 30.0
         let x = std.num.min<f32>(s.menu_x, s.w_pt - w - 8.0)
         let y = std.num.max<f32>(8.0, std.num.min<f32>(s.menu_y, s.h_pt - h - 8.0))
@@ -172,10 +162,11 @@ priv fn go_view(s: App, mut v: ui.View<Msg>) {
             for i in from..std.num.min<u64>(all.len(), from + 10) {
                 match all[i] {
                     .Request(id) => if s.w.request(id) is .Some(r) {
-                        doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: if r.name.is_empty() { leaf(r.id) } else { r.name.clone() }, method: r.method.clone(), on: i == s.go_at, place: parent(r.id) }, .Open { id: r.id.clone() }) { _x, _y => Msg.None }
+                        doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: if r.name.is_empty() { leaf(r.id) } else { r.name.clone() }, method: r.method.clone(), on: i == s.go_at, place: parent(r.id) }, .Open { id: r.id.clone() }, { _x, _y => Msg.None }, { _t => Msg.None })
                     }
-                    .Act { id, title } => doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: l.say(title), act: true, on: i == s.go_at, place: s.keymap.sign(id) }, .Act { id: id.clone() }) { _x, _y => Msg.None }
-                    .Command { plugin, command, title, from } => doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: title.clone(), act: true, on: i == s.go_at, place: from.clone() }, .PlugCommand { plugin: plugin.clone(), command: command.clone() }) { _x, _y => Msg.None }
+                    .Space(root) => doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: l.say("Switch to ${leaf(root)}"), act: true, on: i == s.go_at, place: homely(parent(root)) }, .OpenSpace { root: root.clone() }, { _x, _y => Msg.None }, { _t => Msg.None })
+                    .Act { id, title } => doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: l.say(title), act: true, on: i == s.go_at, place: s.keymap.sign(id) }, .Act { id: id.clone() }, { _x, _y => Msg.None }, { _t => Msg.None })
+                    .Command { plugin, command, title, from } => doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: title.clone(), act: true, on: i == s.go_at, place: from.clone() }, .PlugCommand { plugin: plugin.clone(), command: command.clone() }, { _x, _y => Msg.None }, { _t => Msg.None })
                 }
             }
             if all.is_empty() { v.row("none", ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => doe.parts.text(mut v, l, "t", l.say("Nothing matches."), .Quiet) } }
@@ -202,8 +193,7 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
         .Spaces => {
             for r in s.recent { out.push(doe.parts.Item { label: leaf(r), note: leaf(parent(r)), on: r == s.w.root, msg: .OpenSpace { root: r.clone() } }) }
             out.push(doe.parts.Item { label: l.say("Open a folder"), note: s.keymap.sign("open"), apart: !s.recent.is_empty(), msg: .PickSpace })
-            out.push(doe.parts.Item { label: l.say("Make it yours"), note: s.keymap.sign("yours"), msg: .Yours })
-            out.push(doe.parts.Item { label: l.say("Keyboard shortcuts"), note: s.keymap.sign("keys"), msg: .KeySheet })
+            out.push(doe.parts.Item { label: l.say("Settings"), note: s.keymap.sign("yours"), msg: .Yours })
             if !s.w.root.is_empty() {
                 out.push(item(l.say("Import a file"), .Import))
                 out.push(item(l.say("New folder"), .NewFolder { folder: "" }))
@@ -225,6 +215,46 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
             out.push(doe.parts.Item { label: "${l.say(status_words(r))}, ${ms_words(r.timing.total)}", note: "$who, ${l.say(ago_words(r.at_ms, s.now_ms))}", on: i == s.run, bad: run_bad(r), msg: .Pick { ix: i } })
         }
         .Row { id, folder } => row_items(l, mut out, id, folder)
+        .TabMenu(id) => {
+            let at: u64 = 0
+            for i in 0..s.tabs.len() { if s.tabs[i] == id { at = i } }
+            out.push(doe.parts.Item { label: l.say("Close"), note: if id == s.open { s.keymap.sign("close-tab") } else { "" }, msg: .CloseTabs { which: .This, id: id.clone() } })
+            if s.tabs.len() > 1 { out.push(item(l.say("Close the others"), .CloseTabs { which: .Others, id: id.clone() })) }
+            if at + 1 < s.tabs.len() { out.push(item(l.say("Close those to the right"), .CloseTabs { which: .Right, id: id.clone() })) }
+            if s.tabs.len() > 1 {
+                out.push(item(l.say("Close the saved ones"), .CloseTabs { which: .Saved, id: id.clone() }))
+                out.push(item(l.say("Close all"), .CloseTabs { which: .All, id: id.clone() }))
+            }
+            if s.shut.len() > 0 { out.push(doe.parts.Item { label: l.say("Reopen the closed tab"), note: s.keymap.sign("reopen-tab"), msg: .Reopen }) }
+            out.push(doe.parts.Item { label: l.say("Copy the address"), apart: true, msg: .CopyAddress { id: id.clone() } })
+            if is_new(id) { out.push(item(l.say("Copy as curl"), .CopyCurl { id: id.clone() })) } else {
+                out.push(item(l.say("Show in the list"), .InList { id: id.clone() }))
+                row_items(l, mut out, id, false)
+            }
+        }
+        .ListMenu => {
+            out.push(doe.parts.Item { label: l.say("New request"), note: s.keymap.sign("new"), msg: .New { folder: "" } })
+            out.push(doe.parts.Item { label: l.say("New folder"), note: s.keymap.sign("new-folder"), msg: .NewFolder { folder: "" } })
+            out.push(doe.parts.Item { label: l.say("Import a file"), note: s.keymap.sign("import"), msg: .Import })
+            out.push(doe.parts.Item { label: l.say("Run all"), apart: true, msg: .RunFolder { id: "" } })
+            out.push(item(l.say("Settings for all requests"), .FolderPage { id: "" }))
+            out.push(item(l.say("Show in Finder"), .Reveal { id: "" }))
+        }
+        .Marked => {
+            out.push(item(l.say("Run ${marked_requests(s).len()} requests"), .MarkedRun))
+            out.push(item(l.say("Move to"), .MoveAsk { id: "" }))
+            out.push(item(l.say("Duplicate"), .MarkedDuplicate))
+            out.push(doe.parts.Item { label: l.say("Delete"), bad: true, apart: true, msg: .MarkedDelete })
+        }
+        .MoveTo => {
+            out.push(item(l.say("New folder"), .MoveToNew))
+            let at_top = s.moving.any({ m => parent(m).is_empty() })
+            if !at_top { out.push(item(l.say("Top of the list"), .MoveTo { folder: "" })) }
+            for f in folders_of(s.w) {
+                if s.moving.any({ m => m == f.id || parent(m) == f.id || within_folder(s.w, f.id, m) }) { continue }
+                out.push(doe.parts.Item { label: f.label.clone(), note: if f.depth > 0 { folder_name(s.w, parent(f.id)) } else { "" }, icon: "folder", msg: .MoveTo { folder: f.id.clone() } })
+            }
+        }
         .Languages => {
             out.push(doe.parts.Item { label: l.say("Same as the Mac"), on: s.language.is_empty(), msg: .UseLanguage { code: "" } })
             for t in s.languages { out.push(doe.parts.Item { label: t.1.clone(), on: s.language == t.0, msg: .UseLanguage { code: t.0.clone() } }) }
@@ -244,6 +274,7 @@ priv fn row_items(l: doe.tokens.Look, mut out: Vec<doe.parts.Item<Msg>>, id: str
         out.push(item(l.say("Copy as curl"), .CopyCurl { id: id.clone() }))
     }
     out.push(item(l.say("Rename"), .StartRename { id: id.clone() }))
+    out.push(item(l.say("Move to"), .MoveAsk { id: id.clone() }))
     out.push(item(l.say("Show in Finder"), .Reveal { id: id.clone() }))
     out.push(doe.parts.Item { label: l.say("Delete"), bad: true, apart: true, msg: .Delete { id: id.clone() } })
 }

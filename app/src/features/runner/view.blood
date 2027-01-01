@@ -9,7 +9,7 @@ pub fn runner_view(s: App, mut v: ui.View<Msg>) {
     let .Some(t) = s.tour else { return }
     doe.parts.pane_head(mut v, l, "head") { mut v =>
         v.row("name", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets { left: 8.0 } }) { mut v =>
-            doe.parts.text(mut v, l, "n", if t.folder.is_empty() { s.w.name } else { folder_name(s.w, t.folder) }, .Label)
+            doe.parts.text(mut v, l, "n", if !t.picked.is_empty() { l.say("${t.picked.len()} requests") } else if t.folder.is_empty() { s.w.name } else { folder_name(s.w, t.folder) }, .Label)
             if !t.entries.is_empty() { doe.parts.text(mut v, l, "w", l.say(tour_words(t)), if t.walk.failed > 0 { .Bad } else { .Quiet }) }
         }
         if !t.entries.is_empty() && !t.going { doe.parts.button(mut v, l, "report", l.say("Save a report"), doe.parts.Button { icon: "square.and.arrow.down" }, .TourReport) }
@@ -17,7 +17,7 @@ pub fn runner_view(s: App, mut v: ui.View<Msg>) {
     }
     v.row("how", ui.Box { h: .Fixed { pt: 46.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
         if t.going { doe.parts.button(mut v, l, "go", l.say("Stop"), doe.parts.Button { kind: .Framed, min_w: 92.0 }, .TourStop) }
-        else { doe.parts.button(mut v, l, "go", if t.entries.is_empty() { l.say("Run ${s.w.below(t.folder).len()} requests") } else { l.say("Run again") }, doe.parts.Button { kind: .Primary, min_w: 92.0 }, .TourGo { sure: false }) }
+        else { doe.parts.button(mut v, l, "go", if t.entries.is_empty() { l.say("Run ${tour_requests(s, t).len()} requests") } else { l.say("Run again") }, doe.parts.Button { kind: .Primary, min_w: 92.0 }, .TourGo { sure: false }) }
         v.spacer("g", .Fixed { pt: 8.0 }, .Fill)
         doe.parts.icon_button(mut v, l, "less", "minus", l.say("Fewer rounds"), false, .TourTimes { by: -1 })
         doe.parts.text(mut v, l, "times", if t.times == 1 { l.say("1 round") } else { l.say("${t.times} rounds") }, .Body)
@@ -38,7 +38,7 @@ pub fn runner_view(s: App, mut v: ui.View<Msg>) {
     doe.parts.rule(mut v, l, "r")
     v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { left: 6.0, right: 6.0, top: 6.0, bottom: 20.0 } }) { mut v =>
         if t.entries.is_empty() {
-            let all = s.w.below(t.folder)
+            let all = tour_requests(s, t)
             for i in 0..std.num.min<u64>(all.len(), MOST_ROWS) { doe.blocks.ran_row(mut v, l, i, doe.blocks.Ran { method: all[i].method.clone(), name: shown_name(all[i], all[i].id) }, .Open { id: all[i].id.clone() }) }
             return
         }

@@ -1,5 +1,8 @@
 // Pictures compiled into the program, so that a theme works wherever the app is put.
 #include <CoreFoundation/CoreFoundation.h>
+#include <mach-o/dyld.h>
+#include <stdlib.h>
+#include <unistd.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -71,5 +74,19 @@ uint64_t doe_art_language(uint8_t *out, size_t room) {
         }
     }
     if (all) CFRelease(all);
+    return n;
+}
+
+// Contents/MacOS/DoeApp has the command beside it in Contents/Resources/doe.
+uint64_t doe_art_tool(uint8_t *out, size_t room) {
+    char at[1024], real[PATH_MAX];
+    uint32_t size = sizeof at;
+    if (_NSGetExecutablePath(at, &size) != 0 || !realpath(at, real)) return 0;
+    char *cut = strstr(real, "/Contents/MacOS/");
+    if (!cut) return 0;
+    strcpy(cut, "/Contents/Resources/doe");
+    size_t n = strlen(real);
+    if (n > room || access(real, X_OK) != 0) return 0;
+    memcpy(out, real, n);
     return n;
 }

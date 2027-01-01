@@ -65,7 +65,10 @@ pub fn acts() -> Vec<Act> {
         ("Workspace", "run-folder", "Run the folder", "cmd+shift+r"),
         ("Workspace", "import", "Import a file", "cmd+shift+i"),
         ("Workspace", "open", "Open a folder", "cmd+o"),
-        ("Workspace", "yours", "Make it yours", "cmd+,"),
+        ("Workspace", "spaces", "Switch workspace", "cmd+shift+o"),
+        ("Workspace", "move", "Move the request to a folder", "cmd+shift+m"),
+        ("Workspace", "yours", "Settings", "cmd+,"),
+        ("Workspace", "guide", "Getting started", ""),
         ("Workspace", "keys", "Keyboard shortcuts", "cmd+shift+/"),
         ("Workspace", "change-keys", "Change the shortcuts", ""),
     ] { out.push(Act { id: id.clone(), title: title.clone(), group: group.clone(), keys: keys.clone() }) }

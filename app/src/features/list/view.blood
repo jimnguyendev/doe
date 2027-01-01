@@ -5,7 +5,7 @@ pub fn list_view(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     v.col("side", ui.Box { w: .Fixed { pt: s.side - 1.0 }, h: .Fill, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 8.0 } }) { mut v =>
         v.row("top", ui.Box { h: .Fixed { pt: doe.tokens.TITLE }, align: .Center, pad: ui.Insets { left: if band(s) > 0.0 { 0.0 } else { 68.0 } } }) { mut v =>
-            v.row("name", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v => doe.parts.button(mut v, l, "space", if s.w.root.is_empty() { "Doe" } else { s.w.name }, doe.parts.Button { strong: true }, .Show { menu: .Spaces }) }
+            v.row("name", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v => doe.parts.button(mut v, l, "space", if s.w.root.is_empty() { "Doe" } else { s.w.name }, doe.parts.Button { strong: true, opens: true }, .Show { menu: .Spaces }) }
             doe.parts.icon_button(mut v, l, "find", "magnifyingglass", named(s, "Go to a request", "go"), s.going, .GoOpen { acts: false })
             doe.parts.icon_button(mut v, l, "side", "sidebar.left", named(s, "Hide the list", "list"), false, .SideBar)
         }
@@ -20,6 +20,8 @@ pub fn list_view(s: App, mut v: ui.View<Msg>) {
                 doe.blocks.broken_row(mut v, l, i, b.id, if b.line > 0 { l.say("Line ${b.line}: ${l.say(b.why)}") } else { l.say(b.why) }, .Reveal { id: b.id.clone() })
             }
         }
+        if !s.w.root.is_empty() { v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind { .Down { button: .Right, .. } => .Send(Msg.ShowAt { menu: .ListMenu, x: e.rect.x + e.x, y: e.rect.y + e.y }), _ => .Pass } } }
+        if !s.marked.is_empty() { marked_bar(s, mut v) }
         if !s.agents.is_empty() {
             doe.parts.rule(mut v, l, "r")
             doe.blocks.section(mut v, l, "agents", l.say("Agents")) { mut v => v.space() }
@@ -28,8 +30,27 @@ pub fn list_view(s: App, mut v: ui.View<Msg>) {
                 doe.blocks.agent_row(mut v, l, i, a.who, l.say(ago_words(a.at_ms, s.now_ms)), l.say(a.what), .Agent { ix: i })
             }
         }
+        v.row("foot", ui.Box { h: .Fixed { pt: 32.0 }, align: .End }) { mut v =>
+            doe.parts.button(mut v, l, "set", l.say("Settings"), doe.parts.Button { icon: "gearshape", on: s.yours }, .Yours)
+            v.space()
+            doe.parts.icon_button(mut v, l, "help", "questionmark.circle", l.say("Getting started"), s.page is .Guide, .Guide)
+        }
     }
     doe.parts.rule_v(mut v, l, "edge")
+}
+
+/// What can be done to the marked rows, where the eye already is.
+priv fn marked_bar(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    v.key(.Escape, ui.Mods {}, .MarkNone)
+    doe.parts.rule(mut v, l, "mr")
+    v.row("marked", ui.Box { h: .Fixed { pt: 36.0 }, align: .Center, pad: ui.Insets { left: 8.0 } }) { mut v =>
+        doe.parts.text_line(mut v, l, "n", l.say("${s.marked.len()} selected"), .Body)
+        doe.parts.icon_button(mut v, l, "run", "play", l.say("Run the selected"), false, .MarkedRun)
+        doe.parts.icon_button(mut v, l, "move", "folder", l.say("Move the selected"), s.menu is .MoveTo, .MoveAsk { id: "" })
+        doe.parts.icon_button(mut v, l, "bin", "trash", l.say("Delete the selected"), false, .MarkedDelete)
+        doe.parts.icon_button(mut v, l, "x", "xmark", l.say("Select nothing"), false, .MarkNone)
+    }
 }
 
 priv fn list_row(s: App, mut v: ui.View<Msg>, i: u64) {
@@ -43,14 +64,15 @@ priv fn list_row(s: App, mut v: ui.View<Msg>, i: u64) {
     }
     let (status, bad) = if s.last.lookup(r.id) is .Some(x) { (if x.0 == 0 { s.look.say("failed") } else { "${x.0}" }, x.1) } else { ("", false) }
     let e = doe.blocks.Entry {
+        marked: s.marked.contains(r.id)
         name: r.label.clone(), method: r.method.clone(), folder: r.folder, open: r.open, depth: r.depth
         on: if r.folder { s.page is .Folder && s.folder.id == r.id } else { s.page is .Request && s.open == r.id }
         edited: !r.folder && is_dirty(s, r.id), fresh: s.fresh.contains(r.id), running: is_flying(s, r.id)
         last: status, bad, tone: folder_tone(s, i), failed: if r.folder { failed_below(s, r.id) } else { 0 }
     }
-    doe.blocks.entry(mut v, s.look, i, e, if r.folder { Msg.Fold { id: r.id.clone() } } else { .Open { id: r.id.clone() } }) { x, y =>
-        Msg.ShowAt { menu: .Row { id: r.id.clone(), folder: r.folder }, x, y }
-    }
+    doe.blocks.entry(mut v, s.look, i, e, if r.folder { Msg.Fold { id: r.id.clone() } } else { .Open { id: r.id.clone() } }, { x, y =>
+        Msg.ShowAt { menu: if s.marked.contains(r.id) && s.marked.len() > 1 { .Marked } else { .Row { id: r.id.clone(), folder: r.folder } }, x, y }
+    }, { through => Msg.Mark { id: r.id.clone(), through } })
 }
 
 /// Folders take the colours in turn, so neighbours never share one.

@@ -73,74 +73,102 @@ pub fn env_view(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-pub const YOURS_W: f32 = 300.0
+pub const YOURS_W: f32 = 320.0
 
-/// Themes, and the colours of one that is yours. Every change shows in the window behind at once.
+/// Settings. What people look for first is on top; every change shows in the window behind at once.
 pub fn yours_view(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     v.col("yours", ui.Box { w: .Fixed { pt: YOURS_W }, h: .Fixed { pt: s.h_pt - title_y(s) - GAP }, style: v.style(l.float_style()) }) { mut v =>
         v.row("head", ui.Box { h: .Fixed { pt: 36.0 }, align: .Center, pad: ui.Insets { left: 9.0 } }) { mut v =>
-            doe.parts.text(mut v, l, "t", l.say("Make it yours"), .Heading)
+            doe.parts.text(mut v, l, "t", l.say("Settings"), .Heading)
             v.space()
             doe.parts.icon_button(mut v, l, "x", "xmark", l.say("Close"), false, .Yours)
         }
-        v.row("lang", ui.Box { h: .Fixed { pt: 30.0 }, align: .Center, pad: ui.Insets { left: 9.0, right: 8.0 } }) { mut v =>
-            doe.parts.text(mut v, l, "t", l.say("Language"), .Body)
-            v.space()
+        picture_row(s, mut v, "top", l.say("Picture along the top"), .Header)
+        if s.tuning == .Some(.Header) {
+            tuning(mut v) { mut v =>
+                step_row(mut v, l, l.say("Height"), "${s.theme.header_h}", { by => Msg.PictureStep { what: .Height, by } })
+                step_row(mut v, l, l.say("Part that shows"), "${s.theme.header_at}%", { by => Msg.PictureStep { what: .Show, by } })
+                other_picture(s, mut v, .Header)
+            }
+        }
+        picture_row(s, mut v, "back", l.say("Picture behind the panes"), .Window)
+        if s.tuning == .Some(.Window) {
+            tuning(mut v) { mut v =>
+                step_row(mut v, l, l.say("Strength"), "${s.theme.strength}%", { by => Msg.PictureStep { what: .Strength, by } })
+                step_row(mut v, l, l.say("Panes cover it"), "${s.theme.panes}%", { by => Msg.PictureStep { what: .Panes, by } })
+                other_picture(s, mut v, .Window)
+            }
+        }
+        setting(mut v, l, "lang", l.say("Language")) { mut v =>
             let now = if s.language.is_empty() { l.say("Same as the Mac") } else { s.language.clone() }
             for t in s.languages { if t.0 == s.language { now = t.1.clone() } }
             doe.parts.button(mut v, l, "b", now, doe.parts.Button { opens: true }, .Show { menu: .Languages })
         }
-        v.scroll("page", ui.Box { h: .Fill, pad: ui.Insets { left: 4.0, right: 4.0, bottom: 12.0 }, gap: 2.0 }) { mut v =>
+        setting(mut v, l, "keys", l.say("Keyboard shortcuts")) { mut v =>
+            doe.parts.button(mut v, l, "b", l.say("Show"), doe.parts.Button { hint: s.keymap.sign("keys") }, .KeySheet)
+            doe.parts.button(mut v, l, "c", l.say("Change"), doe.parts.Button {}, .ChangeKeys)
+        }
+        v.spacer("g0", .Fill, .Fixed { pt: 6.0 })
+        doe.parts.rule(mut v, l, "r")
+        v.scroll("page", ui.Box { h: .Fill, pad: ui.Insets { left: 4.0, right: 4.0, top: 6.0, bottom: 12.0 }, gap: 2.0 }) { mut v =>
+            v.row("th", ui.Box { h: .Fixed { pt: 24.0 }, align: .Center, pad: ui.Insets { left: 5.0 } }) { mut v => doe.parts.text(mut v, l, "t", l.say("Theme"), .Label) }
             for i in 0..s.themes.len() {
                 let t = s.themes[i]
                 doe.blocks.theme_row(mut v, l, i, t, t.name == s.theme.name, .UseTheme { ix: i })
             }
-            v.spacer("g", .Fill, .Fixed { pt: 10.0 })
+            v.col("from", ui.Box { pad: ui.Insets { left: 5.0, top: 8.0 }, gap: 6.0 }) { mut v =>
+                v.row("a", ui.Box {}) { mut v => doe.parts.button(mut v, l, "b", l.say("Make a theme from a picture"), doe.parts.Button { kind: .Framed, icon: "photo" }, .PicturePick { place: .Theme }) }
+                if !theme_is_mine(s) { v.row("b", ui.Box {}) { mut v => doe.parts.button(mut v, l, "b", l.say("Copy ${s.theme.name} and change it"), doe.parts.Button { kind: .Framed, icon: "paintbrush" }, .CopyTheme) } }
+            }
+            if theme_is_mine(s) { theme_editor(s, mut v) }
             plugins_list(s, mut v)
-            v.spacer("g2", .Fill, .Fixed { pt: 10.0 })
-            v.row("from", ui.Box { pad: ui.Insets.xy(5.0, 0.0) }) { mut v => doe.parts.button(mut v, l, "b", l.say("Make a theme from a picture"), doe.parts.Button { kind: .Framed, icon: "photo" }, .PicturePick { place: .Theme }) }
-            v.col("top", ui.Box { pad: ui.Insets.xy(5.0, 0.0), gap: 4.0 }) { mut v =>
-                if s.theme.header.is_empty() {
-                    doe.parts.button(mut v, l, "pic", l.say("Put a picture along the top"), doe.parts.Button { kind: .Framed, icon: "photo" }, .PicturePick { place: .Header })
-                } else {
-                    step_row(mut v, l, l.say("Top picture, height"), "${s.theme.header_h}", { by => Msg.PictureStep { what: .Height, by } })
-                    step_row(mut v, l, l.say("Part that shows"), "${s.theme.header_at}%", { by => Msg.PictureStep { what: .Show, by } })
-                    v.row("pics", ui.Box { gap: 2.0 }) { mut v =>
-                        doe.parts.button(mut v, l, "pic", l.say("Choose another"), doe.parts.Button { icon: "photo" }, .PicturePick { place: .Header })
-                        doe.parts.button(mut v, l, "gone", l.say("Remove it"), doe.parts.Button {}, .PictureGone { place: .Header })
-                    }
-                }
-            }
-            if !theme_is_mine(s) {
-                v.row("own", ui.Box { pad: ui.Insets.xy(5.0, 0.0) }) { mut v => doe.parts.button(mut v, l, "b", l.say("Copy ${s.theme.name} and change it"), doe.parts.Button { kind: .Framed, icon: "paintbrush" }, .CopyTheme) }
-                return
-            }
-            v.col("edit", ui.Box { pad: ui.Insets.xy(5.0, 0.0), gap: 4.0 }) { mut v =>
-                doe.parts.field(mut v, l, "name", l.say("Theme name"), s.theme.name, doe.parts.Field {}) { move text => Msg.Type { slot: .ThemeName, text } }
-                v.spacer("g", .Fill, .Fixed { pt: 6.0 })
-                for i in 0..doe.core.COLORS.len() {
-                    let (key, words) = doe.core.COLORS[i]
-                    let half = s.half_color.0 == key
-                    let text = if half { s.half_color.1.clone() } else { doe.core.hex(s.theme.color(key)) }
-                    doe.blocks.color_row(mut v, l, i, l.say(words), s.theme.color(key), text, half) { move t => Msg.Type { slot: .Color { name: key.clone() }, text: t } }
-                }
-                step_row(mut v, l, l.say("Text size"), "${s.theme.size}", { by => Msg.ThemeSize { by, mono: false } })
-                step_row(mut v, l, l.say("Data size"), "${s.theme.mono_size}", { by => Msg.ThemeSize { by, mono: true } })
-                if s.theme.picture.is_empty() {
-                    doe.parts.button(mut v, l, "pic", l.say("Put a picture behind it"), doe.parts.Button { icon: "photo" }, .PicturePick { place: .Window })
-                } else {
-                    step_row(mut v, l, l.say("Picture"), "${s.theme.strength}%", { by => Msg.PictureStep { what: .Strength, by } })
-                    step_row(mut v, l, l.say("Panes cover it"), "${s.theme.panes}%", { by => Msg.PictureStep { what: .Panes, by } })
-                    v.row("pics", ui.Box { gap: 2.0 }) { mut v =>
-                        doe.parts.button(mut v, l, "pic", l.say("Another picture"), doe.parts.Button { icon: "photo" }, .PicturePick { place: .Window })
-                        doe.parts.button(mut v, l, "gone", l.say("Remove it"), doe.parts.Button {}, .PictureGone { place: .Window })
-                    }
-                }
-                for w in doe.core.hard_to_read(s.theme) { doe.parts.text(mut v, l, w, l.say(w), .Bad) }
-                doe.parts.button(mut v, l, "file", l.say("Show the file in Finder"), doe.parts.Button { icon: "folder" }, .RevealTheme)
-            }
         }
+    }
+}
+
+priv fn theme_editor(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    v.col("edit", ui.Box { pad: ui.Insets { left: 5.0, right: 5.0, top: 10.0 }, gap: 4.0 }) { mut v =>
+        doe.parts.field(mut v, l, "name", l.say("Theme name"), s.theme.name, doe.parts.Field {}) { move text => Msg.Type { slot: .ThemeName, text } }
+        v.spacer("g", .Fill, .Fixed { pt: 6.0 })
+        for i in 0..doe.core.COLORS.len() {
+            let (key, words) = doe.core.COLORS[i]
+            let half = s.half_color.0 == key
+            let text = if half { s.half_color.1.clone() } else { doe.core.hex(s.theme.color(key)) }
+            doe.blocks.color_row(mut v, l, i, l.say(words), s.theme.color(key), text, half) { move t => Msg.Type { slot: .Color { name: key.clone() }, text: t } }
+        }
+        step_row(mut v, l, l.say("Text size"), "${s.theme.size}", { by => Msg.ThemeSize { by, mono: false } })
+        step_row(mut v, l, l.say("Data size"), "${s.theme.mono_size}", { by => Msg.ThemeSize { by, mono: true } })
+        for w in doe.core.hard_to_read(s.theme) { doe.parts.text(mut v, l, w, l.say(w), .Bad) }
+        doe.parts.button(mut v, l, "file", l.say("Show the file in Finder"), doe.parts.Button { icon: "folder" }, .RevealTheme)
+    }
+}
+
+priv fn setting(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, name: str, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { h: .Fixed { pt: 32.0 }, align: .Center, gap: 4.0, pad: ui.Insets { left: 9.0, right: 8.0 } }) { mut v =>
+        doe.parts.text(mut v, l, "t", name, .Body)
+        v.space()
+        body(mut v)
+    }
+}
+
+/// On or off for every theme. A theme without a picture asks for one.
+priv fn picture_row(s: App, mut v: ui.View<Msg>, key: str, name: str, place: PicturePlace) {
+    let l = s.look
+    let (has, off) = if place == .Header { (!s.theme.header.is_empty(), s.no_top) } else { (!s.theme.picture.is_empty(), s.no_back) }
+    setting(mut v, l, key, name) { mut v =>
+        if has && !off { doe.parts.icon_button(mut v, l, "tune", "slider.horizontal.3", l.say("Adjust it"), s.tuning == .Some(place), .PictureTune { place }) }
+        doe.parts.switch(mut v, l, "on", name, has && !off, .PictureSwitch { place })
+    }
+}
+
+priv fn tuning(mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) { v.col("tuning", ui.Box { pad: ui.Insets { left: 14.0, right: 6.0, bottom: 6.0 } }) { mut v => body(mut v) } }
+
+priv fn other_picture(s: App, mut v: ui.View<Msg>, place: PicturePlace) {
+    v.row("pics", ui.Box { gap: 2.0 }) { mut v =>
+        doe.parts.button(mut v, s.look, "pic", s.look.say("Choose another"), doe.parts.Button { icon: "photo" }, .PicturePick { place })
+        doe.parts.button(mut v, s.look, "gone", s.look.say("Remove it"), doe.parts.Button {}, .PictureGone { place })
     }
 }
 
