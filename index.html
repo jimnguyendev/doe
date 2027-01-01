@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Doe, an API client you share with your coding agent</title>
-<meta name="description" content="A native API client for macOS and Linux. Requests are text files in your repository, and the calls your coding agent makes through Doe show up in your window.">
+<meta name="description" content="A native API client for macOS, Linux and Windows. Requests are text files in your repository, and the calls your coding agent makes through Doe show up in your window.">
 <meta name="theme-color" content="#05090c">
 <meta name="color-scheme" content="dark">
 <meta property="og:type" content="website">
@@ -50,7 +50,7 @@
       <code tabindex="0">curl -fsSL https://raw.githubusercontent.com/jimnguyendev/doe/main/install.sh | sh</code>
       <button type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/jimnguyendev/doe/main/install.sh | sh">Copy</button>
     </div>
-    <p class="small">For macOS on Apple silicon, and Linux. 14&nbsp;MB, no account, Apache 2.0.</p>
+    <p class="small">For macOS on Apple silicon, and Linux. On Windows, <a href="#install">use PowerShell</a>. 17&nbsp;MB, no account, Apache 2.0.</p>
   </div>
 </section>
 
@@ -88,14 +88,15 @@
   <div class="wrap wide">
     <div class="intro">
     <h2 id="window-h">The agent’s requests are in your list</h2>
-    <p>When the agent adds or sends a request, the window updates by itself. Each run is marked with who sent it. In this picture Claude Code has just created an order. Doe comes with ten themes, and the buttons below switch between them.</p>
+    <p>When the agent adds or sends a request, the window updates by itself. Each run is marked with who sent it. In this picture Claude Code has just created an order. Doe comes with eleven themes, and the buttons below switch between them.</p>
     </div>
     <figure class="shot" id="shot">
-      <img id="theme-a" src="img/theme-misty-peaks.webp" width="1920" height="1200" alt="The window of Doe: requests on the left, the body and test script of Create an order in the middle, and its 201 response on the right, marked Claude Code, just now.">
+      <img id="theme-a" src="img/theme-silver-doe.webp" width="1920" height="1200" alt="The window of Doe: requests on the left, the body and test script of Create an order in the middle, and its 201 response on the right, marked Claude Code, just now.">
       <img id="theme-b" width="1920" height="1200" alt="" aria-hidden="true" hidden>
     </figure>
     <div class="themes" role="radiogroup" aria-label="Theme of the window">
-      <button type="button" role="radio" aria-checked="true" data-theme="misty-peaks">Misty Peaks</button>
+      <button type="button" role="radio" aria-checked="true" data-theme="silver-doe">Silver Doe</button>
+      <button type="button" role="radio" aria-checked="false" data-theme="misty-peaks">Misty Peaks</button>
       <button type="button" role="radio" aria-checked="false" data-theme="jade-night">Jade Night</button>
       <button type="button" role="radio" aria-checked="false" data-theme="sakura">Sakura</button>
       <button type="button" role="radio" aria-checked="false" data-theme="night">Night</button>
@@ -170,12 +171,12 @@ order_id = <span class="s">"json.id"</span></code></pre>
     <div>
       <h3>Large responses</h3>
       <p>Doe is written in Blood and draws on the GPU, with no browser inside. It lays out a 100&nbsp;MB response in 0.14&nbsp;s.</p>
-      <p>With nothing open, Doe uses 77&nbsp;MB. GetCat uses less, about 50. <a href="https://github.com/jimnguyendev/doe/blob/main/docs/performance.md">How it was measured</a></p>
+      <p>Just opened, Doe uses 93&nbsp;MB, or 78 in a theme without large pictures. GetCat uses less, about 50. <a href="https://github.com/jimnguyendev/doe/blob/main/docs/performance.md">How it was measured</a></p>
     </div>
     <figure class="memory">
       <figcaption>Most memory used while showing 50 MB of JSON, formatted</figcaption>
       <dl>
-        <div style="--v:.04"><dt>Doe 0.1.0</dt><dd>175 MB</dd></div>
+        <div style="--v:.0418"><dt>Doe 0.2.0</dt><dd>183 MB</dd></div>
         <div style="--v:.0478" class="other"><dt>GetCat 1.8.0</dt><dd>209 MB</dd></div>
         <div style="--v:1" class="other"><dt>Postman 12.42.3</dt><dd>4373 MB</dd></div>
       </dl>
@@ -183,10 +184,28 @@ order_id = <span class="s">"json.id"</span></code></pre>
   </div>
 </section>
 
+<section class="wrap next" aria-labelledby="next-h">
+  <div class="intro">
+    <h2 id="next-h">WebSocket, gRPC and GraphQL</h2>
+    <p>New in 0.2.0. These are files in the same folder, with the same checks and history as your other requests.</p>
+  </div>
+  <div class="two">
+    <figure>
+      <div class="shot"><img loading="lazy" src="img/next-talk.webp" width="824" height="690" alt="A WebSocket conversation: one message sent, six received with their times, and the selected one formatted below."></div>
+      <figcaption>A WebSocket connection. Messages you send and receive are in one list, and test scripts can read them.</figcaption>
+    </figure>
+    <figure>
+      <div class="shot"><img loading="lazy" src="img/next-schema.webp" width="824" height="690" alt="A GraphQL schema as a tree with checkboxes. Orders, id and status are ticked."></div>
+      <figcaption>A GraphQL schema. Doe asks the server for it, and ticking a field adds it to your query.</figcaption>
+    </figure>
+  </div>
+  <p>For gRPC, you pick a method and Doe writes an example message. It uses server reflection, or your <code>.proto</code> files. On the command line, <code>doe schema</code> shows what a server offers. Load tests are HTTP only.</p>
+</section>
+
 <section class="wrap secrets" aria-labelledby="secrets-h">
   <h2 id="secrets-h">Secrets and production</h2>
   <ul>
-    <li><strong>The agent can’t read your secrets</strong> They are kept in the Keychain, or the keyring on Linux. In files, history and output it sees <code>••••</code>.</li>
+    <li><strong>The agent can’t read your secrets</strong> They are kept in the Keychain, the keyring on Linux, or the Credential Manager on Windows. In files, history and output it sees <code>••••</code>.</li>
     <li><strong>A secret is tied to a host</strong> Doe only sends it to a host you have sent it to yourself, or have allowed.</li>
     <li><strong>Writes to production need a yes</strong> Mark an environment as careful and the window asks before each write. On the command line the agent has to add <code>--yes</code>, and it is told to ask you first.</li>
   </ul>
@@ -196,7 +215,7 @@ order_id = <span class="s">"json.id"</span></code></pre>
 <section class="wrap plugins" id="plugins" aria-labelledby="plugins-h">
   <div class="intro">
     <h2 id="plugins-h">Plugins</h2>
-    <p>A plugin is a program, in any language, that reads and writes lines of JSON. It can add notes next to a response, a panel or a command, or change a request before it is sent. There are four in the repository, each under 60 lines.</p>
+    <p>A plugin is a program, in any language, that reads and writes lines of JSON. It can add notes next to a response, a panel or a command, or change a request before it is sent. There are four in the repository, each under 60 lines. Plugins don’t run on Windows yet.</p>
   </div>
 
   <article class="plugin">
@@ -272,24 +291,6 @@ hooks = [<span class="s">"annotate"</span>]
   </div>
 </section>
 
-<section class="wrap next" aria-labelledby="next-h">
-  <div class="intro">
-    <h2 id="next-h">Coming in 0.2.0</h2>
-    <p>WebSocket, gRPC and GraphQL are built and being tested. They are not in the version you install today.</p>
-  </div>
-  <div class="two">
-    <figure>
-      <div class="shot"><img loading="lazy" src="img/next-talk.webp" width="824" height="690" alt="A WebSocket conversation: one message sent, six received with their times, and the selected one formatted below."></div>
-      <figcaption>A WebSocket connection. Messages you send and receive are in one list, and test scripts can read them.</figcaption>
-    </figure>
-    <figure>
-      <div class="shot"><img loading="lazy" src="img/next-schema.webp" width="824" height="690" alt="A GraphQL schema as a tree with checkboxes. Orders, id and status are ticked."></div>
-      <figcaption>A GraphQL schema. Doe asks the server for it, and ticking a field adds it to your query.</figcaption>
-    </figure>
-  </div>
-  <p>For gRPC, you pick a method and Doe writes an example message. It uses server reflection, or your <code>.proto</code> files. A Windows version is being tested too.</p>
-</section>
-
 <section class="story" id="story" aria-labelledby="story-h">
   <div class="wrap story-grid">
     <img class="face" loading="lazy" src="img/icon.webp" width="720" height="720" alt="The logo: a white doe made of light, looking to the right, in a forest at night.">
@@ -320,7 +321,13 @@ hooks = [<span class="s">"annotate"</span>]
     <code tabindex="0">curl -fsSL https://raw.githubusercontent.com/jimnguyendev/doe/main/install.sh | sh</code>
     <button type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/jimnguyendev/doe/main/install.sh | sh">Copy</button>
   </div>
-  <p>macOS 15 or later on Apple silicon, or <a href="https://github.com/jimnguyendev/doe/blob/main/docs/linux.md">Linux</a> with glibc 2.38 or later. The script verifies the download and doesn’t need sudo. The app isn’t notarized by Apple yet, so macOS blocks the zip if you download it in a browser. Use the script instead.</p>
+  <p>For macOS 15 or later on Apple silicon, and <a href="https://github.com/jimnguyendev/doe/blob/main/docs/linux.md">Linux</a> with glibc 2.38 or later. The script verifies the download and doesn’t need sudo. The app isn’t notarized by Apple yet, so macOS blocks the zip if you download it in a browser. Use the script instead.</p>
+  <h3>On Windows</h3>
+  <div class="command">
+    <code tabindex="0">irm https://raw.githubusercontent.com/jimnguyendev/doe/main/install.ps1 | iex</code>
+    <button type="button" data-copy="irm https://raw.githubusercontent.com/jimnguyendev/doe/main/install.ps1 | iex">Copy</button>
+  </div>
+  <p>Run it in PowerShell on 64-bit <a href="https://github.com/jimnguyendev/doe/blob/main/docs/windows.md">Windows 10 or 11</a>, Intel or AMD. The Windows version is new, and its programs aren’t signed, so Windows may warn you.</p>
   <div class="pair">
     <div>
       <h3>Import a Postman collection</h3>
@@ -335,8 +342,8 @@ doe open</code></pre>
 npx skills add jimnguyendev/doe</code></pre>
     </div>
   </div>
-  <h3>What’s missing in 0.1.0</h3>
-  <p>There is no OAuth2 sign-in page, no Windows release, and no WebSocket, gRPC or GraphQL explorer. The <a href="https://github.com/jimnguyendev/doe/blob/main/docs/limits.md">full list</a> is in the repository. If you’re blocked by something, <a href="https://github.com/jimnguyendev/doe/issues">open an issue</a>.</p>
+  <h3>What’s missing</h3>
+  <p>There is no OAuth2 sign-in page, no page for looking at cookies, and no plugins on Windows. The <a href="https://github.com/jimnguyendev/doe/blob/main/docs/limits.md">full list</a> is in the repository. If you’re blocked by something, <a href="https://github.com/jimnguyendev/doe/issues">open an issue</a>.</p>
 </section>
 
 </main>
