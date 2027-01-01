@@ -1,0 +1,109 @@
+namespace doe.proto
+
+const VARINT: u64 = 0
+const I64: u64 = 1
+const LEN: u64 = 2
+const OPENS: u64 = 3
+const CLOSES: u64 = 4
+const I32: u64 = 5
+
+@derive(Copy)
+struct Piece {
+    number: u64
+    wire: u64
+    value: u64 = 0
+    from: u64 = 0
+    to: u64 = 0
+}
+
+fn cut_short() -> doe.core.Problem {
+    doe.core.problem("The bytes end in the middle of a field; they are cut short or not a protobuf message.")
+}
+
+fn read_varint(b: [u8], mut at: u64) -> u64 fails { doe.core.Problem } {
+    let out: u64 = 0
+    let shift: u64 = 0
+    loop {
+        if at >= b.len() { fail cut_short() }
+        let c = b[at]
+        at += 1
+        if shift == 63 && c > 1 { fail doe.core.problem("A number in the bytes is longer than 64 bits; this is not a protobuf message.") }
+        out |= (c & 127).to_u64() << shift
+        if c < 128 { break }
+        shift += 7
+    }
+    out
+}
+
+fn read_fixed(b: [u8], mut at: u64, width: u64) -> u64 fails { doe.core.Problem } {
+    if width > b.len() - at { fail cut_short() }
+    let out: u64 = 0
+    for i in 0..width { out |= b[at + i].to_u64() << (i * 8) }
+    at += width
+    out
+}
+
+fn read_one(b: [u8], mut at: u64) -> Piece fails { doe.core.Problem } {
+    let tag = read_varint(b, mut at)?
+    let piece = Piece { number: tag >> 3, wire: tag & 7 }
+    if piece.number == 0 { fail doe.core.problem("The bytes have a field numbered 0; this is not a protobuf message.") }
+    if piece.wire == VARINT {
+        piece.value = read_varint(b, mut at)?
+    } else if piece.wire == I64 {
+        piece.value = read_fixed(b, mut at, 8)?
+    } else if piece.wire == I32 {
+        piece.value = read_fixed(b, mut at, 4)?
+    } else if piece.wire == LEN {
+        let size = read_varint(b, mut at)?
+        if size > b.len() - at { fail cut_short() }
+        piece.from = at
+        at += size
+        piece.to = at
+    } else if piece.wire != OPENS && piece.wire != CLOSES {
+        fail doe.core.problem("The bytes use wire type ${piece.wire}, which protobuf does not have.")
+    }
+    piece
+}
+
+fn next_piece(b: [u8], mut at: u64) -> Piece fails { doe.core.Problem } {
+    let first = read_one(b, mut at)?
+    if first.wire == CLOSES { fail cut_short() }
+    if first.wire != OPENS { return first }
+    let depth: u64 = 1
+    while depth > 0 {
+        let inner = read_one(b, mut at)?
+        if inner.wire == OPENS { depth += 1 }
+        if inner.wire == CLOSES { depth -= 1 }
+    }
+    first
+}
+
+fn pieces(b: [u8]) -> Vec<Piece> fails { doe.core.Problem } {
+    let out: Vec<Piece> = []
+    let at: u64 = 0
+    while at < b.len() { out.push(next_piece(b, mut at)?) }
+    out
+}
+
+fn put_varint(mut out: std.bytes.Bytes, value: u64) {
+    let rest = value
+    while rest >= 128 {
+        out.push_byte((rest & 127).to_u8() | 128)
+        rest >>= 7
+    }
+    out.push_byte(rest.to_u8())
+}
+
+fn put_tag(mut out: std.bytes.Bytes, number: u64, wire: u64) { put_varint(mut out, (number << 3) | wire) }
+
+fn put_chunk(mut out: std.bytes.Bytes, number: u64, body: [u8]) {
+    put_tag(mut out, number, LEN)
+    put_varint(mut out, body.len())
+    out.push_bytes(body)
+}
+
+fn chunk_field(number: u64, body: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    put_chunk(mut out, number, body)
+    out.view_of().to_vec()
+}

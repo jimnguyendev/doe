@@ -1,0 +1,152 @@
+namespace doe.proto
+
+const MOST_PACKAGE_PARTS: u64 = 64
+
+struct Wanted {
+    written: str
+    scope: str
+    place: str
+}
+
+struct Draft {
+    types: Types
+    symbols: Set<str> = []
+    fields: Vec<(u64, u64, Wanted)> = []
+    calls: Vec<(u64, u64, bool, Wanted)> = []
+}
+
+fn Draft.claim(mut d: Draft, name: str, place: str) fails { doe.core.Problem } {
+    if d.types.message_at.contains(name) || d.types.enum_at.contains(name) || d.types.service_at.contains(name) {
+        fail doe.core.problem("$place: $name is defined twice; rename or remove one of them.")
+    }
+}
+
+fn Draft.add_message(mut d: Draft, move m: Message, place: str) -> u64 fails { doe.core.Problem } {
+    d.claim(m.name, place)?
+    let at = d.types.messages.len()
+    d.types.message_at.insert(m.name.clone(), at)
+    d.symbols.insert(m.name.clone())
+    d.types.messages.push(move m)
+    at
+}
+
+fn Draft.add_enum(mut d: Draft, move e: Enum, place: str) fails { doe.core.Problem } {
+    d.claim(e.name, place)?
+    if e.values.is_empty() { fail doe.core.problem("$place: enum ${e.name} has no values; give it at least one.") }
+    d.types.enum_at.insert(e.name.clone(), d.types.enums.len())
+    d.symbols.insert(e.name.clone())
+    d.types.enums.push(move e)
+}
+
+fn Draft.add_service(mut d: Draft, move s: Service, place: str) fails { doe.core.Problem } {
+    d.claim(s.name, place)?
+    d.types.service_at.insert(s.name.clone(), d.types.services.len())
+    d.types.services.push(move s)
+}
+
+fn Draft.add_package(mut d: Draft, name: str) {
+    if name.is_empty() { return }
+    let parts: u64 = 0
+    for i in 0..name.len() {
+        if name.byte(i) == '.' && parts < MOST_PACKAGE_PARTS {
+            d.symbols.insert(name[0..i].clone())
+            parts += 1
+        }
+    }
+    let _ = d.symbols.insert(name.clone())
+}
+
+fn Draft.add_field(mut d: Draft, message: u64, move field: Field, move wanted: Option<Wanted>) fails { doe.core.Problem } {
+    let number = field.number
+    let place = if wanted is .Some(w) { w.place.clone() } else { d.types.messages[message].name.clone() }
+    if number == 0 || number > 536_870_911 {
+        fail doe.core.problem("$place: field number $number is out of range; use 1 to 536870911.")
+    }
+    let at = d.types.messages[message].fields.len()
+    d.types.messages[message].fields.push(move field)
+    if wanted is .Some(w) { d.fields.push((message, at, w.clone())) }
+}
+
+fn Draft.find(d: Draft, wanted: Wanted) -> str fails { doe.core.Problem } {
+    let written = wanted.written.clone()
+    if written.starts_with(".") { return d.exact(written[1..].clone(), wanted)? }
+    let dot: Option<u64> = try written.find(".")
+    let first = if dot is .Some(at) { written[0..at].clone() } else { written.clone() }
+    let scope = wanted.scope.clone()
+    loop {
+        let candidate = joined(scope, first)
+        if dot.is_some() && d.symbols.contains(candidate) { break d.exact(joined(scope, written), wanted)? }
+        if dot.is_none() && d.is_type(candidate) { break candidate }
+        if scope.is_empty() { break d.exact(written, wanted)? }
+        let cut = std.text.rfind(scope, ".") catch { NotFound {} => 0 }
+        scope = scope[0..cut].clone()
+    }
+}
+
+fn Draft.is_type(d: Draft, name: str) -> bool {
+    d.types.message_at.contains(name) || d.types.enum_at.contains(name)
+}
+
+fn Draft.exact(d: Draft, name: str, wanted: Wanted) -> str fails { doe.core.Problem } {
+    if !d.is_type(name) {
+        fail doe.core.problem("${wanted.place}: ${wanted.written} is not a known type; import the file that defines it or fix the name.")
+    }
+    name.clone()
+}
+
+fn link(move d: Draft) -> Types fails { doe.core.Problem } {
+    for (message, field, wanted) in d.fields {
+        let name = d.find(wanted)?
+        link_field(mut d, message, field, name)
+    }
+    for (service, call, output, wanted) in d.calls {
+        let name = d.find(wanted)?
+        if !d.types.message_at.contains(name) {
+            fail doe.core.problem("${wanted.place}: $name is not a message; an rpc takes and returns messages.")
+        }
+        if output {
+            d.types.services[service].calls[call].output = name
+        } else {
+            d.types.services[service].calls[call].input = name
+        }
+    }
+    check_numbers(d.types)?
+    let Draft { types, .. } = d
+    linked(move types)
+}
+
+fn linked(move types: Types) -> Types { types }
+
+fn link_field(mut d: Draft, message: u64, field: u64, name: str) {
+    let is_enum = d.types.enum_at.contains(name)
+    let entry = if d.types.message_at.lookup(name) is .Some(at) { d.types.messages[at].map_entry } else { false }
+    let kind = if is_enum { Kind.Enum } else { Kind.Message }
+    d.types.messages[message].fields[field].kind = kind
+    d.types.messages[message].fields[field].type_name = name.clone()
+    if is_enum { return }
+    d.types.messages[message].fields[field].packed = false
+    if entry && d.types.messages[message].fields[field].repeated {
+        d.types.messages[message].fields[field].map = true
+    }
+    if !d.types.messages[message].fields[field].repeated {
+        d.types.messages[message].fields[field].presence = true
+    }
+}
+
+fn check_numbers(t: Types) fails { doe.core.Problem } {
+    for m in t.messages {
+        let numbers: Set<u64> = []
+        let names: Set<str> = []
+        for f in m.fields {
+            if !numbers.insert(f.number) {
+                fail doe.core.problem("${m.name}: field number ${f.number} is used twice; give ${f.name} another number.")
+            }
+            if !names.insert(f.name.clone()) {
+                fail doe.core.problem("${m.name}: the field ${f.name} is declared twice; remove one.")
+            }
+        }
+        if m.map_entry && (m.fields.len() != 2 || m.fields[0].repeated || m.fields[1].repeated) {
+            fail doe.core.problem("${m.name}: a map entry must have exactly a key and a value field.")
+        }
+    }
+}

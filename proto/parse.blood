@@ -1,0 +1,503 @@
+namespace doe.proto
+
+const DEEPEST_DECLARATION: u64 = 64
+
+@derive(Copy, std.Eq)
+enum Syntax {
+    Proto2
+    Proto3
+    Editions
+}
+
+@derive(Copy)
+struct Features {
+    implicit: bool = false
+    expanded: bool = false
+    delimited: bool = false
+    required: bool = false
+}
+
+struct Parser {
+    file: str
+    tokens: Vec<Token>
+    at: u64 = 0
+    syntax: Syntax = Syntax.Proto2
+    package_name: str = ""
+    features: Features = Features {}
+    imports: Vec<(str, bool, u64)> = []
+}
+
+fn Parser.peek(p: Parser) -> str {
+    if p.tokens[p.at].sort is .Text | .End { "" } else { p.tokens[p.at].text.clone() }
+}
+
+fn Parser.ahead(p: Parser, by: u64) -> str {
+    let at = std.num.min(p.at + by, p.tokens.len() - 1)
+    p.tokens[at].text.clone()
+}
+
+fn Parser.ended(p: Parser) -> bool { p.tokens[p.at].sort is .End }
+
+fn Parser.line(p: Parser) -> u64 { p.tokens[p.at].line }
+
+fn Parser.place(p: Parser) -> str { "${p.file}:${p.line()}" }
+
+fn Parser.about(p: Parser) -> str { p.tokens[p.at].about.clone() }
+
+fn Parser.advance(mut p: Parser) {
+    if p.at + 1 < p.tokens.len() { p.at += 1 }
+}
+
+fn Parser.eat(mut p: Parser, mark: str) -> bool {
+    if p.peek() != mark { return false }
+    p.advance()
+    true
+}
+
+fn Parser.wrong(p: Parser, wanted: str) -> doe.core.Problem {
+    let found = if p.ended() { "the end of the file" } else { "`${p.tokens[p.at].text}`" }
+    doe.core.problem("${p.place()}: expected $wanted but found $found.")
+}
+
+fn Parser.expect(mut p: Parser, mark: str) fails { doe.core.Problem } {
+    if !p.eat(mark) { fail p.wrong("`$mark`") }
+}
+
+fn Parser.word(mut p: Parser) -> str fails { doe.core.Problem } {
+    if !(p.tokens[p.at].sort is .Word) { fail p.wrong("a name") }
+    let text = p.peek()
+    p.advance()
+    text
+}
+
+fn Parser.text(mut p: Parser) -> str fails { doe.core.Problem } {
+    if !(p.tokens[p.at].sort is .Text) { fail p.wrong("a quoted string") }
+    let out = ""
+    while p.tokens[p.at].sort is .Text {
+        out.push(p.tokens[p.at].text)
+        p.advance()
+    }
+    out
+}
+
+fn Parser.type_name(mut p: Parser) -> str fails { doe.core.Problem } {
+    let out = ""
+    if p.eat(".") { out.push(".") }
+    out.push(p.word()?)
+    while p.eat(".") {
+        out.push(".")
+        out.push(p.word()?)
+    }
+    out
+}
+
+fn Parser.whole(mut p: Parser) -> i64 fails { doe.core.Problem } {
+    let negative = p.eat("-")
+    if !(p.tokens[p.at].sort is .Number) { fail p.wrong("a number") }
+    let text = p.peek()
+    let value = whole_number(text) catch {
+        _ => fail doe.core.problem("${p.place()}: $text is not a whole number that fits.")
+    }
+    p.advance()
+    if negative { -value } else { value }
+}
+
+fn whole_number(text: str) -> i64 fails { std.Malformed, std.Overflow } {
+    if text.starts_with("0x") || text.starts_with("0X") { return std.num.parse_i64_radix(text[2..], 16)? }
+    if text.len() > 1 && text.starts_with("0") { return std.num.parse_i64_radix(text[1..], 8)? }
+    std.num.parse_i64(text)?
+}
+
+fn Parser.skip_statement(mut p: Parser) fails { doe.core.Problem } {
+    let depth: u64 = 0
+    loop {
+        if p.ended() { fail p.wrong("`;`") }
+        let mark = p.peek()
+        p.advance()
+        if mark == "{" || mark == "[" || mark == "(" { depth += 1 }
+        if mark == "}" || mark == "]" || mark == ")" {
+            if depth == 0 { fail p.wrong("`;`") }
+            depth -= 1
+        }
+        if mark == ";" && depth == 0 { break }
+    }
+}
+
+fn Parser.skip_block(mut p: Parser) fails { doe.core.Problem } {
+    while p.peek() != "{" {
+        if p.ended() { fail p.wrong("`{`") }
+        p.advance()
+    }
+    let depth: u64 = 0
+    loop {
+        if p.ended() { fail p.wrong("`}`") }
+        let mark = p.peek()
+        p.advance()
+        if mark == "{" { depth += 1 }
+        if mark == "}" {
+            depth -= 1
+            if depth == 0 { break }
+        }
+    }
+}
+
+struct Setting {
+    name: str
+    value: str
+}
+
+fn Parser.setting(mut p: Parser) -> Setting fails { doe.core.Problem } {
+    let name = ""
+    while p.peek() != "=" {
+        if p.ended() || p.peek() == ";" || p.peek() == "]" { fail p.wrong("`=`") }
+        name.push(p.peek())
+        p.advance()
+    }
+    p.advance()
+    let value = ""
+    let depth: u64 = 0
+    loop {
+        let mark = p.peek()
+        if p.ended() { fail p.wrong("an option value") }
+        if depth == 0 && (mark == ";" || mark == "," || mark == "]") { break }
+        if mark == "{" || mark == "[" || mark == "(" || mark == "<" { depth += 1 }
+        if (mark == "}" || mark == "]" || mark == ")" || mark == ">") && depth > 0 { depth -= 1 }
+        value.push(p.tokens[p.at].text)
+        p.advance()
+    }
+    Setting { name: name, value: value }
+}
+
+fn Parser.option_statement(mut p: Parser) -> Setting fails { doe.core.Problem } {
+    p.advance()
+    let setting = p.setting()?
+    p.expect(";")?
+    setting
+}
+
+fn Parser.bracketed(mut p: Parser) -> Vec<Setting> fails { doe.core.Problem } {
+    let out: Vec<Setting> = []
+    if !p.eat("[") { return out }
+    loop {
+        out.push(p.setting()?)
+        if !p.eat(",") { break }
+    }
+    p.expect("]")?
+    out
+}
+
+fn apply_feature(mut f: Features, setting: Setting) {
+    let value = setting.value.clone()
+    match setting.name {
+        "features.field_presence" => {
+            f.implicit = value == "IMPLICIT"
+            f.required = value == "LEGACY_REQUIRED"
+        }
+        "features.repeated_field_encoding" => f.expanded = value == "EXPANDED",
+        "features.message_encoding" => f.delimited = value == "DELIMITED",
+        _ => (),
+    }
+}
+
+fn parse_file(mut d: Draft, file: str, text: str) -> Vec<(str, bool, u64)> fails { doe.core.Problem } {
+    let p = Parser { file: file.clone(), tokens: lex(file, text)? }
+    parse_head(mut p)?
+    while !p.ended() { parse_top(mut d, mut p)? }
+    let Parser { imports, .. } = p
+    finished(move imports)
+}
+
+fn finished(move imports: Vec<(str, bool, u64)>) -> Vec<(str, bool, u64)> { imports }
+
+fn parse_head(mut p: Parser) fails { doe.core.Problem } {
+    let head = p.peek()
+    if head != "syntax" && head != "edition" { return }
+    p.advance()
+    p.expect("=")?
+    let place = p.place()
+    let value = p.text()?
+    p.expect(";")?
+    if head == "edition" {
+        if value != "2023" { fail doe.core.problem("$place: edition $value is not supported; use 2023.") }
+        p.syntax = .Editions
+    } else if value == "proto3" {
+        p.syntax = .Proto3
+    } else if value != "proto2" {
+        fail doe.core.problem("$place: syntax $value is unknown; use proto2, proto3 or edition 2023.")
+    }
+}
+
+fn parse_top(mut d: Draft, mut p: Parser) fails { doe.core.Problem } {
+    match p.peek() {
+        ";" => p.advance(),
+        "import" => parse_import(mut p)?,
+        "package" => {
+            p.advance()
+            p.package_name = p.type_name()?
+            p.expect(";")?
+            d.add_package(p.package_name)
+        }
+        "option" => {
+            let setting = p.option_statement()?
+            apply_feature(mut p.features, setting)
+        }
+        "message" => parse_message(mut d, mut p, p.package_name.clone(), 0, p.features)?,
+        "enum" => parse_enum(mut d, mut p, p.package_name.clone())?,
+        "service" => parse_service(mut d, mut p)?,
+        "extend" => p.skip_block()?,
+        _ => fail p.wrong("message, enum, service, import, package or option"),
+    }
+}
+
+fn parse_import(mut p: Parser) fails { doe.core.Problem } {
+    p.advance()
+    let public = p.eat("public")
+    if !public { let _ = p.eat("weak") }
+    let line = p.line()
+    let name = p.text()?
+    p.expect(";")?
+    p.imports.push((name, public, line))
+}
+
+fn parse_message(mut d: Draft, mut p: Parser, scope: str, depth: u64, outer: Features) fails { doe.core.Problem } {
+    if depth >= DEEPEST_DECLARATION { fail doe.core.problem("${p.place()}: messages are nested too deeply.") }
+    let about = p.about()
+    let place = p.place()
+    p.advance()
+    let name = joined(scope, p.word()?)
+    p.expect("{")?
+    let at = d.add_message(Message { name: name.clone(), about: about }, place)?
+    let features = outer
+    while !p.eat("}") {
+        match p.peek() {
+            ";" => p.advance(),
+            "option" if p.ahead(2) != "{" => {
+                let setting = p.option_statement()?
+                apply_feature(mut features, setting)
+                if setting.name == "deprecated" { d.types.messages[at].deprecated = setting.value == "true" }
+            }
+            "message" if p.ahead(2) == "{" => parse_message(mut d, mut p, name, depth + 1, features)?,
+            "enum" if p.ahead(2) == "{" => parse_enum(mut d, mut p, name)?,
+            "oneof" if p.ahead(2) == "{" => parse_oneof(mut d, mut p, at, features)?,
+            "extend" => p.skip_block()?,
+            "reserved" | "extensions" => p.skip_statement()?,
+            _ => parse_field(mut d, mut p, at, features, .None)?,
+        }
+    }
+}
+
+fn parse_oneof(mut d: Draft, mut p: Parser, message: u64, features: Features) fails { doe.core.Problem } {
+    p.advance()
+    let name = p.word()?
+    p.expect("{")?
+    let index = d.types.messages[message].oneofs.len()
+    d.types.messages[message].oneofs.push(name)
+    while !p.eat("}") {
+        match p.peek() {
+            ";" => p.advance(),
+            "option" => { let _ = p.option_statement()? }
+            _ => parse_field(mut d, mut p, message, features, .Some(index))?,
+        }
+    }
+}
+
+fn Parser.label(mut p: Parser) -> str {
+    let word = p.peek()
+    let after = p.ahead(2)
+    if (word == "optional" || word == "required" || word == "repeated") && after != "=" {
+        p.advance()
+        return word
+    }
+    ""
+}
+
+fn parse_field(mut d: Draft, mut p: Parser, message: u64, features: Features, oneof: Option<u64>) fails { doe.core.Problem } {
+    let about = p.about()
+    let place = p.place()
+    let label = p.label()
+    if p.peek() == "group" && p.ahead(4) == "{" {
+        fail doe.core.problem("$place: groups are not supported; declare a message and a field of that type.")
+    }
+    let is_map = p.peek() == "map" && p.ahead(1) == "<"
+    let written = ""
+    let key = ""
+    if is_map {
+        p.advance()
+        p.expect("<")?
+        key = p.word()?
+        p.expect(",")?
+        written = p.type_name()?
+        p.expect(">")?
+    } else {
+        written = p.type_name()?
+    }
+    let name = p.word()?
+    p.expect("=")?
+    let number = p.whole()?
+    let settings = p.bracketed()?
+    p.expect(";")?
+    if number < 0 { fail doe.core.problem("$place: field numbers are positive.") }
+    let field = Field { name: name.clone(), json_name: default_json_name(name), number: number.to_u64(), oneof: oneof, about: about }
+    field.repeated = label == "repeated" || is_map
+    field.required = label == "required"
+    let own = features
+    let packed: Option<bool> = .None
+    for setting in settings {
+        apply_feature(mut own, setting)
+        match setting.name {
+            "packed" => packed = .Some(setting.value == "true"),
+            "json_name" => field.json_name = setting.value.clone(),
+            "deprecated" => field.deprecated = setting.value == "true",
+            "default" => field.default_text = setting.value.clone(),
+            _ => (),
+        }
+    }
+    settle_presence(mut field, p.syntax, label, own, packed)
+    if is_map {
+        let explicit = p.syntax == .Proto2 || (p.syntax == .Editions && !own.implicit)
+        written = add_map_entry(mut d, message, name, key, written, place, explicit)?
+    } else if scalar_named(written) is .Some(kind) {
+        field.kind = kind
+        field.packed = field.packed && can_pack(kind)
+        return d.add_field(message, move field, .None)?
+    }
+    if own.delimited && !is_map {
+        fail doe.core.problem("$place: delimited (group) encoding is not supported; remove features.message_encoding.")
+    }
+    let scope = d.types.messages[message].name.clone()
+    d.add_field(message, move field, .Some(Wanted { written: written, scope: scope, place: place }))?
+}
+
+fn settle_presence(mut field: Field, syntax: Syntax, label: str, features: Features, packed: Option<bool>) {
+    let single = !field.repeated
+    match syntax {
+        .Proto2 => {
+            field.presence = single
+            field.packed = packed ?? false
+        }
+        .Proto3 => {
+            field.presence = single && (label == "optional" || field.oneof.is_some())
+            field.packed = field.repeated && (packed ?? true)
+        }
+        .Editions => {
+            field.presence = single && (!features.implicit || field.oneof.is_some())
+            field.required = single && features.required
+            field.packed = field.repeated && (packed ?? !features.expanded)
+        }
+    }
+}
+
+fn add_map_entry(mut d: Draft, message: u64, field: str, key: str, value: str, place: str, presence: bool) -> str fails { doe.core.Problem } {
+    let keyed = scalar_named(key)
+    let fine = if keyed is .Some(k) { !(k is .Double | .Float | .Bytes) } else { false }
+    if !fine { fail doe.core.problem("$place: a map key must be an integer, bool or string type, not $key.") }
+    let camel = default_json_name(field)
+    let first = if camel.is_empty() || !std.text.is_ascii_lower(camel.byte(0)) { camel.clone() } else { "${upper(camel.byte(0))}${camel[1..]}" }
+    let outer = d.types.messages[message].name.clone()
+    let name = "$outer.${first}Entry"
+    let at = d.add_message(Message { name: name.clone(), map_entry: true }, place)?
+    let k = Field { name: "key", json_name: "key", number: 1, kind: keyed ?? Kind.String, presence: presence }
+    d.add_field(at, move k, .None)?
+    let v = Field { name: "value", json_name: "value", number: 2, presence: presence }
+    if scalar_named(value) is .Some(kind) {
+        v.kind = kind
+        d.add_field(at, move v, .None)?
+    } else {
+        d.add_field(at, move v, .Some(Wanted { written: value.clone(), scope: outer, place: place.clone() }))?
+    }
+    ".$name"
+}
+
+fn upper(c: u8) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(c - 32)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn parse_enum(mut d: Draft, mut p: Parser, scope: str) fails { doe.core.Problem } {
+    let e = Enum { name: "", about: p.about() }
+    let place = p.place()
+    p.advance()
+    e.name = joined(scope, p.word()?)
+    p.expect("{")?
+    while !p.eat("}") {
+        match p.peek() {
+            ";" => p.advance(),
+            "option" if p.ahead(1) != "=" => {
+                let setting = p.option_statement()?
+                if setting.name == "deprecated" { e.deprecated = setting.value == "true" }
+            }
+            "reserved" if p.ahead(1) != "=" => p.skip_statement()?,
+            _ => e.values.push(parse_enum_value(mut p)?),
+        }
+    }
+    d.add_enum(move e, place)?
+}
+
+fn parse_enum_value(mut p: Parser) -> EnumValue fails { doe.core.Problem } {
+    let about = p.about()
+    let name = p.word()?
+    p.expect("=")?
+    let number = p.whole()?
+    if number < -2_147_483_648 || number > 2_147_483_647 {
+        fail doe.core.problem("${p.place()}: the value of $name does not fit int32.")
+    }
+    let value = EnumValue { name: name, number: number, about: about }
+    for setting in p.bracketed()? {
+        if setting.name == "deprecated" { value.deprecated = setting.value == "true" }
+    }
+    p.expect(";")?
+    value
+}
+
+fn parse_service(mut d: Draft, mut p: Parser) fails { doe.core.Problem } {
+    let s = Service { name: "", about: p.about() }
+    let place = p.place()
+    p.advance()
+    s.name = joined(p.package_name, p.word()?)
+    p.expect("{")?
+    let at = d.types.services.len()
+    while !p.eat("}") {
+        match p.peek() {
+            ";" => p.advance(),
+            "option" => {
+                let setting = p.option_statement()?
+                if setting.name == "deprecated" { s.deprecated = setting.value == "true" }
+            }
+            "rpc" => parse_rpc(mut d, mut p, mut s, at)?,
+            _ => fail p.wrong("rpc or option"),
+        }
+    }
+    d.add_service(move s, place)?
+}
+
+fn parse_rpc(mut d: Draft, mut p: Parser, mut s: Service, service: u64) fails { doe.core.Problem } {
+    let about = p.about()
+    let place = p.place()
+    p.advance()
+    let name = p.word()?
+    let call = Call { name: name, about: about, input: "", output: "" }
+    let index = s.calls.len()
+    p.expect("(")?
+    call.sends_many = p.peek() == "stream" && p.ahead(1) != ")" && p.eat("stream")
+    d.calls.push((service, index, false, Wanted { written: p.type_name()?, scope: s.name.clone(), place: place.clone() }))
+    p.expect(")")?
+    p.expect("returns")?
+    p.expect("(")?
+    call.gets_many = p.peek() == "stream" && p.ahead(1) != ")" && p.eat("stream")
+    d.calls.push((service, index, true, Wanted { written: p.type_name()?, scope: s.name.clone(), place: place }))
+    p.expect(")")?
+    if p.eat("{") {
+        while !p.eat("}") {
+            if p.peek() == "option" {
+                let setting = p.option_statement()?
+                if setting.name == "deprecated" { call.deprecated = setting.value == "true" }
+            } else {
+                p.expect(";")?
+            }
+        }
+    } else {
+        p.expect(";")?
+    }
+    s.calls.push(move call)
+}

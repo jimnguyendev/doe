@@ -1,0 +1,396 @@
+namespace doe.proto
+
+/// Proto3 JSON to the bytes of `message`, fields in number order.
+pub fn encode(t: Types, message: str, json: str) -> Vec<u8> fails { doe.core.Problem } {
+    let at = message_named(t, message)?
+    let value = parse_json(json)?
+    let out = std.bytes.Bytes.new()
+    encode_message(t, at, value, "", 0, mut out)?
+    out.view_of().to_vec()
+}
+
+fn encode_message(t: Types, message: u64, v: std.json.Value, path: str, depth: u64, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    if depth >= DEEPEST { fail at_path(path, "nested more than 100 deep; flatten the data.") }
+    let name = t.messages[message].name.clone()
+    match special(name) {
+        .Plain => encode_object(t, message, v, path, depth, false, mut out)?,
+        .Timestamp => encode_moment(v, path, true, mut out)?,
+        .Duration => encode_moment(v, path, false, mut out)?,
+        .Struct => encode_struct(t, message, v, path, depth, mut out)?,
+        .Value => encode_value(t, message, v, path, depth, mut out)?,
+        .ListValue => encode_list_value(t, message, v, path, depth, mut out)?,
+        .FieldMask => encode_mask(v, path, mut out)?,
+        .Wrapper => {
+            if t.messages[message].fields.is_empty() { fail at_path(path, "$name has no value field.") }
+            encode_single(t, message, 0, v, path, depth, false, mut out)?
+        }
+        .Any => encode_any(t, v, path, depth, mut out)?,
+    }
+}
+
+fn takes_null(t: Types, field: Field) -> bool {
+    (field.kind is .Message && special(field.type_name) is .Value) || (field.kind is .Enum && field.type_name == NULL_VALUE)
+}
+
+fn fields_by_number(m: Message) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for i in 0..m.fields.len() { out.push((m.fields[i].number, i)) }
+    out.sort_by({ a, b => a.0.cmp(b.0) })
+    out
+}
+
+fn field_keyed(m: Message, key: str) -> Option<u64> {
+    for i in 0..m.fields.len() {
+        if m.fields[i].json_name == key { return .Some(i) }
+    }
+    for i in 0..m.fields.len() {
+        if m.fields[i].name == key { return .Some(i) }
+    }
+    .None
+}
+
+fn unknown_field(m: Message, path: str, key: str) -> doe.core.Problem {
+    let names: Vec<str> = []
+    for f in m.fields {
+        if names.len() < 12 { names.push(f.json_name.clone()) }
+    }
+    let known = if names.is_empty() { "it has no fields" } else { "it has ${std.text.join(names, ", ")}" }
+    at_path(child(path, key), "${m.name} has no such field; $known.")
+}
+
+fn encode_object(t: Types, message: u64, v: std.json.Value, path: str, depth: u64, in_any: bool, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let .Object { keys, values } = v else {
+        fail at_path(path, "expected a JSON object for ${t.messages[message].name}.")
+    }
+    let given: Map<u64, u64> = []
+    let oneofs: Map<u64, str> = []
+    for i in 0..keys.len() {
+        if in_any && keys[i] == "@type" { continue }
+        let .Some(at) = field_keyed(t.messages[message], keys[i]) else { fail unknown_field(t.messages[message], path, keys[i]) }
+        if values[i].is_null() && !takes_null(t, t.messages[message].fields[at]) { continue }
+        if given.contains(at) { fail at_path(child(path, keys[i]), "given twice; keep one of the two.") }
+        if t.messages[message].fields[at].oneof is .Some(one) {
+            if oneofs.lookup(one) is .Some(other) {
+                let group = t.messages[message].oneofs[one].clone()
+                fail at_path(child(path, keys[i]), "$other is already set and only one of the oneof $group may be; remove one.")
+            }
+            oneofs.insert(one, keys[i].clone())
+        }
+        given.insert(at, i)
+    }
+    for (_, at) in fields_by_number(t.messages[message]) {
+        if given.lookup(at) is .Some(i) {
+            let inner = child(path, keys[i])
+            encode_field(t, message, at, values[i], inner, depth, mut out)?
+        } else if t.messages[message].fields[at].required {
+            fail at_path(child(path, t.messages[message].fields[at].json_name), "is required; give it a value.")
+        }
+    }
+}
+
+fn encode_field(t: Types, message: u64, field: u64, v: std.json.Value, path: str, depth: u64, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    if t.messages[message].fields[field].map {
+        encode_map(t, message, field, v, path, depth, mut out)?
+    } else if t.messages[message].fields[field].repeated {
+        encode_repeated(t, message, field, v, path, depth, mut out)?
+    } else {
+        let keep = t.messages[message].fields[field].presence || t.messages[message].fields[field].required
+        encode_single(t, message, field, v, path, depth, keep, mut out)?
+    }
+}
+
+fn encode_repeated(t: Types, message: u64, field: u64, v: std.json.Value, path: str, depth: u64, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let .List { items } = v else { fail at_path(path, "expected a JSON array, as the field is repeated.") }
+    let number = t.messages[message].fields[field].number
+    let packed = t.messages[message].fields[field].packed
+    let body = std.bytes.Bytes.new()
+    for i in 0..items.len() {
+        let here = item(path, i)
+        if items[i].is_null() && !takes_null(t, t.messages[message].fields[field]) {
+            fail at_path(here, "null cannot be an item of a list; remove it.")
+        }
+        if packed {
+            put_scalar(t, t.messages[message].fields[field], items[i], here, mut body)?
+        } else {
+            encode_single(t, message, field, items[i], here, depth, true, mut out)?
+        }
+    }
+    if packed && !body.is_empty() { put_chunk(mut out, number, body.view_of()) }
+}
+
+fn encode_map(t: Types, message: u64, field: u64, v: std.json.Value, path: str, depth: u64, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let .Object { keys, values } = v else { fail at_path(path, "expected a JSON object, as the field is a map.") }
+    let number = t.messages[message].fields[field].number
+    let entry = message_named(t, t.messages[message].fields[field].type_name)?
+    let (key_field, value_field) = entry_fields(t.messages[entry])?
+    let seen: Set<str> = []
+    for i in 0..keys.len() {
+        let here = "$path[${json_text(keys[i])}]"
+        if !seen.insert(keys[i].clone()) { fail at_path(here, "the key is given twice; keep one.") }
+        if values[i].is_null() && !takes_null(t, t.messages[entry].fields[value_field]) {
+            fail at_path(here, "null cannot be a map value; remove the key.")
+        }
+        let body = std.bytes.Bytes.new()
+        let key: std.json.Value = .Str(keys[i].clone())
+        if t.messages[entry].fields[key_field].kind is .Bool {
+            if keys[i] != "true" && keys[i] != "false" { fail at_path(here, "a bool key is \"true\" or \"false\".") }
+            key = .Bool(keys[i] == "true")
+        }
+        encode_single(t, entry, key_field, key, here, depth, true, mut body)?
+        encode_single(t, entry, value_field, values[i], here, depth + 1, true, mut body)?
+        put_chunk(mut out, number, body.view_of())
+    }
+}
+
+fn entry_fields(m: Message) -> (u64, u64) fails { doe.core.Problem } {
+    if m.fields.len() != 2 { fail doe.core.problem("${m.name} is not a map entry with a key and a value.") }
+    if m.fields[0].number == 1 { (0, 1) } else { (1, 0) }
+}
+
+fn encode_single(t: Types, message: u64, field: u64, v: std.json.Value, path: str, depth: u64, keep: bool, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let number = t.messages[message].fields[field].number
+    let kind = t.messages[message].fields[field].kind
+    let body = std.bytes.Bytes.new()
+    if kind is .Message {
+        let inner = message_named(t, t.messages[message].fields[field].type_name)?
+        encode_message(t, inner, v, path, depth + 1, mut body)?
+        put_chunk(mut out, number, body.view_of())
+        return
+    }
+    put_scalar(t, t.messages[message].fields[field], v, path, mut body)?
+    if !keep && is_zero(body.view_of()) { return }
+    put_tag(mut out, number, wire_of(kind))
+    out.push_bytes(body.view_of())
+}
+
+fn is_zero(b: [u8]) -> bool {
+    for i in 0..b.len() {
+        if b[i] != 0 { return false }
+    }
+    true
+}
+
+fn wire_of(kind: Kind) -> u64 {
+    match kind {
+        .Double | .Fixed64 | .Sfixed64 => I64,
+        .Float | .Fixed32 | .Sfixed32 => I32,
+        .String | .Bytes | .Message => LEN,
+        _ => VARINT,
+    }
+}
+
+fn put_scalar(t: Types, field: Field, v: std.json.Value, path: str, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    match field.kind {
+        .Bool => {
+            let .Bool { value } = v else { fail at_path(path, "expected true or false.") }
+            put_varint(mut out, if value { 1 } else { 0 })
+        }
+        .String => {
+            let .Str { value } = v else { fail at_path(path, "expected a string in quotes.") }
+            put_varint(mut out, value.len())
+            out.push_str(value)
+        }
+        .Bytes => {
+            let bytes = base64_of(v, path)?
+            put_varint(mut out, bytes.len())
+            out.push_bytes(bytes.view_of())
+        }
+        .Double => out.push_u64_le(std.f64.to_bits(float_of(v, path)?)),
+        .Float => {
+            let wide = float_of(v, path)?
+            let narrow = std.f64.to_f32(wide)
+            if std.f64.is_finite(wide) && !std.f32.is_finite(narrow) { fail at_path(path, "the number is too large for a float.") }
+            out.push_u32_le(std.f32.to_bits(narrow))
+        }
+        .Enum => put_varint(mut out, std.i64.to_u64(enum_of(t, field, v, path)?)),
+        .Int32 => put_varint(mut out, std.i64.to_u64(signed_of(v, path, 32)?)),
+        .Int64 => put_varint(mut out, std.i64.to_u64(signed_of(v, path, 64)?)),
+        .Sint32 | .Sint64 => {
+            let bits: u64 = if field.kind is .Sint32 { 32 } else { 64 }
+            let n = std.i64.to_u64(signed_of(v, path, bits)?)
+            let sign: u64 = if n >> 63 == 1 { u64.MAX } else { 0 }
+            put_varint(mut out, std.u64.wrapping_add(n, n) ^ sign)
+        }
+        .Uint32 => put_varint(mut out, unsigned_of(v, path, 32)?),
+        .Uint64 => put_varint(mut out, unsigned_of(v, path, 64)?),
+        .Fixed32 => out.push_u32_le((unsigned_of(v, path, 32)? & 0xffff_ffff).to_u32()),
+        .Fixed64 => out.push_u64_le(unsigned_of(v, path, 64)?),
+        .Sfixed32 => out.push_u32_le((std.i64.to_u64(signed_of(v, path, 32)?) & 0xffff_ffff).to_u32()),
+        .Sfixed64 => out.push_u64_le(std.i64.to_u64(signed_of(v, path, 64)?)),
+        .Message => fail at_path(path, "a message is not a scalar."),
+    }
+}
+
+fn number_text(v: std.json.Value, path: str) -> str fails { doe.core.Problem } {
+    match v {
+        .Number { value } => value.text.clone(),
+        .Str { value } => value.clone(),
+        _ => fail at_path(path, "expected a number."),
+    }
+}
+
+fn integral(text: str) -> Option<f64> {
+    if text.is_empty() || !(std.text.is_ascii_digit(text.byte(0)) || text.byte(0) == '-') { return .None }
+    let n = (try std.num.parse_f64(text)).ok()?
+    if !std.f64.is_finite(n) || std.f64.trunc(n) != n || n > 9_007_199_254_740_992.0 || n < -9_007_199_254_740_992.0 { return .None }
+    .Some(n)
+}
+
+fn signed_of(v: std.json.Value, path: str, bits: u64) -> i64 fails { doe.core.Problem } {
+    let text = number_text(v, path)?
+    let exact: Option<i64> = (try std.num.parse_i64(text)).ok()
+    if exact.is_none() && integral(text) is .Some(x) { exact = .Some(std.f64.to_i64(x)) }
+    let .Some(n) = exact else { fail at_path(path, "$text is not a whole number that fits int$bits.") }
+    if bits == 32 && (n < -2_147_483_648 || n > 2_147_483_647) { fail at_path(path, "$text does not fit int32.") }
+    n
+}
+
+fn unsigned_of(v: std.json.Value, path: str, bits: u64) -> u64 fails { doe.core.Problem } {
+    let text = number_text(v, path)?
+    let exact: Option<u64> = (try std.num.parse_u64(text)).ok()
+    if exact.is_none() && integral(text) is .Some(x) && x >= 0.0 { exact = .Some(std.f64.to_u64(x)) }
+    let .Some(n) = exact else { fail at_path(path, "$text is not a whole number from 0 that fits uint$bits.") }
+    if bits == 32 && n > 0xffff_ffff { fail at_path(path, "$text does not fit uint32.") }
+    n
+}
+
+fn float_of(v: std.json.Value, path: str) -> f64 fails { doe.core.Problem } {
+    let text = number_text(v, path)?
+    if v.is_str() {
+        if text == "NaN" { return std.f64.NAN }
+        if text == "Infinity" { return std.f64.INFINITY }
+        if text == "-Infinity" { return std.f64.NEG_INFINITY }
+    }
+    let n = std.num.parse_f64(text) catch { _ => fail at_path(path, "$text is not a number.") }
+    if !std.f64.is_finite(n) { fail at_path(path, "$text is not a finite number; write \"Infinity\" or \"NaN\" if meant.") }
+    n
+}
+
+fn base64_of(v: std.json.Value, path: str) -> Vec<u8> fails { doe.core.Problem } {
+    let .Str { value } = v else { fail at_path(path, "expected bytes as a base64 string.") }
+    let end = value.len()
+    while end > 0 && value.len() - end < 2 && value.byte(end - 1) == '=' { end -= 1 }
+    let bare = value[0..end].clone()
+    let url = bare.contains("-") || bare.contains("_")
+    let alphabet = if url { std.enc.Base64.UrlNoPad } else { std.enc.Base64.StandardNoPad }
+    if bare.contains("=") || bare.len() % 4 == 1 { fail at_path(path, "this is not base64.") }
+    std.enc.base64_decode_vec_with(std.bytes.of_str(bare).view_of(), alphabet, .Lenient) catch {
+        _ => fail at_path(path, "this is not base64.")
+    }
+}
+
+fn enum_of(t: Types, field: Field, v: std.json.Value, path: str) -> i64 fails { doe.core.Problem } {
+    if v.is_null() && field.type_name == NULL_VALUE { return 0 }
+    if v.is_number() { return signed_of(v, path, 32)? }
+    let .Some(at) = t.enumeration(field.type_name) else { fail at_path(path, "the enum ${field.type_name} is not loaded.") }
+    let .Str { value } = v else { fail at_path(path, "expected a name of ${field.type_name} or its number.") }
+    let names: Vec<str> = []
+    for e in t.enums[at].values {
+        if e.name == value { return e.number }
+        if names.len() < 12 { names.push(e.name.clone()) }
+    }
+    fail at_path(path, "$value is not a value of ${field.type_name}; use ${std.text.join(names, ", ")}.")
+}
+
+fn encode_moment(v: std.json.Value, path: str, instant: bool, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let shape = if instant { "a time like \"2027-01-01T09:30:00Z\"" } else { "a duration like \"1.5s\"" }
+    let .Str { value } = v else { fail at_path(path, "expected $shape.") }
+    let read = if instant { read_timestamp(value) } else { read_duration(value) }
+    let .Some((seconds, nanos)) = read else { fail at_path(path, "$value is not $shape.") }
+    if seconds != 0 {
+        put_tag(mut out, 1, VARINT)
+        put_varint(mut out, std.i64.to_u64(seconds))
+    }
+    if nanos != 0 {
+        put_tag(mut out, 2, VARINT)
+        put_varint(mut out, std.i64.to_u64(nanos))
+    }
+}
+
+fn field_numbered(m: Message, number: u64) -> Option<u64> {
+    for i in 0..m.fields.len() {
+        if m.fields[i].number == number { return .Some(i) }
+    }
+    .None
+}
+
+fn known_field(t: Types, message: u64, number: u64) -> u64 fails { doe.core.Problem } {
+    let .Some(at) = field_numbered(t.messages[message], number) else {
+        fail doe.core.problem("${t.messages[message].name} does not look like the well-known type of that name; it lacks field $number.")
+    }
+    at
+}
+
+fn encode_struct(t: Types, message: u64, v: std.json.Value, path: str, depth: u64, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    if !v.is_object() { fail at_path(path, "expected a JSON object.") }
+    let fields = known_field(t, message, 1)?
+    encode_map(t, message, fields, v, path, depth, mut out)?
+}
+
+fn encode_list_value(t: Types, message: u64, v: std.json.Value, path: str, depth: u64, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let values = known_field(t, message, 1)?
+    encode_repeated(t, message, values, v, path, depth, mut out)?
+}
+
+fn encode_value(t: Types, message: u64, v: std.json.Value, path: str, depth: u64, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let number: u64 = match v {
+        .Null => 1,
+        .Number { .. } => 2,
+        .Str { .. } => 3,
+        .Bool { .. } => 4,
+        .Object { .. } => 5,
+        .List { .. } => 6,
+    }
+    let field = known_field(t, message, number)?
+    encode_single(t, message, field, v, path, depth, true, mut out)?
+}
+
+fn encode_mask(v: std.json.Value, path: str, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let .Str { value } = v else { fail at_path(path, "expected field paths as one string, like \"name,owner.id\".") }
+    if value.is_empty() { return }
+    for part in value.split(",") {
+        if part.contains("_") { fail at_path(path, "$part has an underscore; write field paths in lowerCamelCase.") }
+        put_chunk(mut out, 1, std.bytes.of_str(snake_path(part)).view_of())
+    }
+}
+
+fn any_target(t: Types, url: str) -> Option<u64> {
+    let from: u64 = match try std.text.rfind(url, "/") {
+        .Ok(at) => at + 1,
+        .Err(_) => 0,
+    }
+    t.message(url[from..])
+}
+
+fn encode_any(t: Types, v: std.json.Value, path: str, depth: u64, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let .Object { keys, values } = v else { fail at_path(path, "expected an object with \"@type\".") }
+    if keys.len() == 0 { return }
+    let url = ""
+    let raw: Option<u64> = .None
+    let wrapped: Option<u64> = .None
+    for i in 0..keys.len() {
+        if keys[i] == "@type" {
+            url = values[i].as_str() ?? ""
+        } else {
+            if keys[i] == "@base64" { raw = .Some(i) }
+            if keys[i] == "value" { wrapped = .Some(i) }
+        }
+    }
+    if url.is_empty() { fail at_path(path, "add \"@type\", like \"type.googleapis.com/package.Message\".") }
+    put_chunk(mut out, 1, std.bytes.of_str(url).view_of())
+    let body = std.bytes.Bytes.new()
+    if raw is .Some(i) {
+        body.push_bytes(base64_of(values[i], child(path, "@base64"))?.view_of())
+    } else {
+        let .Some(target) = any_target(t, url) else {
+            fail at_path(path, "the type $url is not loaded; load its .proto, or give the bytes as \"@base64\".")
+        }
+        if special(t.messages[target].name) is .Plain {
+            encode_object(t, target, v, path, depth + 1, true, mut body)?
+        } else {
+            let .Some(i) = wrapped else { fail at_path(path, "a well-known type in Any goes under \"value\".") }
+            encode_message(t, target, values[i], child(path, "value"), depth + 1, mut body)?
+        }
+    }
+    if !body.is_empty() { put_chunk(mut out, 2, body.view_of()) }
+}

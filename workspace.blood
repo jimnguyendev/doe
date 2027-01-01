@@ -1,5 +1,5 @@
 /// Doe: a native macOS API client for one developer and their agents.
 Workspace {
     toolchain: "0.0.30"
-    members: ["core", "wire", "script", "load", "graph", "art", "frame", "cli", "app", "bench"]
+    members: ["core", "wire", "script", "load", "graph", "proto", "art", "frame", "cli", "app", "bench"]
 }
