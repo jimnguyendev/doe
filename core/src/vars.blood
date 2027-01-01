@@ -328,7 +328,7 @@ fn resolve_at(w: Workspace, r: Request, env: str, scope: Scope, now: std.time.Ti
             .None => absent.push(name.clone()),
         }
     }
-    if !absent.is_empty() { fail problem(missing_sentence(w, absent, env, scope.declared)) }
+    if !absent.is_empty() { fail problem(lacks_of(w, absent, env, scope.declared).sentence) }
 
     sent.url = fill_path(sent, scope, now, mut secrets) catch { Problem { message } => fail problem(mask(message, secrets)) }
     let full = rewrite_texts(sent) { t => fill_names(t, scope, now)? }?
@@ -443,21 +443,42 @@ pub fn needed_first(w: Workspace, requests: Vec<Request>, env: str, captured: Ve
     out
 }
 
-fn missing_sentence(w: Workspace, names: Vec<str>, env: str, declared: Vec<str>) -> str {
-    let plain: Vec<str> = []
-    let secret: Vec<str> = []
-    let shell: Vec<str> = []
-    let unknown: Vec<str> = []
+@derive(std.Eq)
+pub struct Lacks {
+    pub plain: Vec<str> = []
+    pub secret: Vec<str> = []
+    /// A name, and the request whose answer gives it.
+    pub kept: Vec<(str, str)> = []
+    pub shell: Vec<str> = []
+    pub unknown: Vec<str> = []
+    pub sentence: str = ""
+}
+
+/// What the request has no value for before its script runs.
+pub fn lacks(w: Workspace, r: Request, env: str, captured: Vec<Pair>) -> Lacks {
+    let scope = scope_for(w, r, env_or_default(w, env), [], captured, [])
+    lacks_of(w, missing(w, r, scope), env_or_default(w, env), scope.declared)
+}
+
+fn lacks_of(w: Workspace, names: Vec<str>, env: str, declared: Vec<str>) -> Lacks {
+    let out = Lacks {}
+    for n in names {
+        if n.starts_with(ENV_PREFIX) { out.shell.push(n[ENV_PREFIX.len()..].clone()) }
+        else if n.starts_with("$$") { out.unknown.push(n.clone()) }
+        else if !declared.contains(n) && keeper_of(w, n) is .Some(id) { out.kept.push((n.clone(), id)) }
+        else if declared.contains(n) || looks_secret(n) { out.secret.push(n.clone()) }
+        else { out.plain.push(n.clone()) }
+    }
+    out.sentence = missing_sentence(out, env)
+    out
+}
+
+fn missing_sentence(of: Lacks, env: str) -> str {
+    let Lacks { plain, secret, kept, shell, unknown, .. } = of
     let parts: Vec<str> = []
     let flag = if env.is_empty() { "" } else { " -e $env" }
-    for n in names {
-        if n.starts_with(ENV_PREFIX) { shell.push(n[ENV_PREFIX.len()..].clone()) }
-        else if n.starts_with("$$") { unknown.push(n.clone()) }
-        else if !declared.contains(n) && keeper_of(w, n) is .Some(id) { parts.push("$n gets its value from another request. Send that first: doe send $id$flag") }
-        else if declared.contains(n) || looks_secret(n) { secret.push(n.clone()) }
-        else { plain.push(n.clone()) }
-    }
-    for (absent, command) in [(plain, "env set"), (secret, "secret set")] {
+    for k in kept { parts.push("${k.0} gets its value from another request. Send that first: doe send ${k.1}$flag") }
+    for (absent, command) in [(plain.clone(), "env set"), (secret.clone(), "secret set")] {
         if absent.is_empty() { continue }
         let (verb, them, what) = if absent.len() == 1 { ("has", "it", absent[0].clone()) } else { ("have", "them", "NAME") }
         let place = if env.is_empty() { "" } else { " in $env" }
@@ -470,7 +491,7 @@ fn missing_sentence(w: Workspace, names: Vec<str>, env: str, declared: Vec<str>)
     std.text.join(parts, "; ")
 }
 
-fn name_list(names: Vec<str>) -> str {
+pub fn name_list(names: Vec<str>) -> str {
     if names.len() < 2 { return names[0].clone() }
     "${std.text.join(names.slice(0, names.len() - 1), ", ")} and ${names[names.len() - 1]}"
 }

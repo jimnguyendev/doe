@@ -73,7 +73,7 @@ pub enum Msg {
     PasteAddress, Name { into: NamePlace, name: str }, PickBody { part: Option<u64> }
     ReachAllow, ReachNo
     Save
-    New { folder: str }, NewFolder { folder: str }, Duplicate { id: str }, DropEdits { id: str }, Delete { id: str }, Undo
+    New { folder: str }, NewFolder { folder: str }, Duplicate { id: str }, DropEdits { id: str }, SendFirst, AddValue, Delete { id: str }, Undo
     StartRename { id: str }, EndRename
     Mark { id: str, through: bool }, MarkNone, MarkedRun, MarkedDuplicate, MarkedDelete
     /// Opens the list of folders to move to: one row, or all marked ones when empty.
@@ -425,6 +425,9 @@ pub struct App {
     pub undo_open: str = ""
     pub undo_env: Option<GoneEnv> = .None
     pub dropped: Vec<doe.core.Request> = []
+    pub lacks: doe.core.Lacks = doe.core.Lacks {}
+    /// Requests to send before this one, which keeps the last place.
+    pub queue: Vec<str> = []
     pub theirs: bool = false
     pub now_ns: u64 = 0
     pub now_ms: u64 = 0

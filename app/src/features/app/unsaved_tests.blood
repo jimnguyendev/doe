@@ -264,3 +264,30 @@ test "edits of a request can be thrown away, and the undo brings them back" {
         }
     }
 }
+
+test "a request that lacks a value says where it comes from, and offers the next step" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let root = d.own_space()?
+        doe.core.save_request(root, doe.core.Request { id: "login", name: "Sign in", url: "http://127.0.0.1:9/", capture: [doe.core.Pair { name: "pass", value: "json.t" }] })?
+        doe.core.save_env(root, doe.core.Env { name: "dev" })?
+        d.reread()
+        d.s.env = "dev"
+        d.say(.Open { id: "a" })
+        d.say(url_to("http://127.0.0.1:9/{{order}}/{{pass}}"))
+        d.say(.Send)
+        d.reread()
+        assert d.find_button("Add the value") is .Some(_) && d.find_button("Send it first") is .None
+        d.say(.AddValue)
+        assert d.s.page is .Env && d.s.env_draft.vars.any({ p => p.name == "order" }) && d.s.problem.is_empty()
+        d.say(.Open { id: "a" })
+        d.say(url_to("http://127.0.0.1:9/{{pass}}"))
+        d.say(.Send)
+        d.reread()
+        assert d.find_button("Send it first") is .Some(_)
+        update(mut d.s, .SendFirst)
+        assert d.s.queue == ["login", "a"] && d.s.jobs.any({ j => j is .Send { request, .. } && request.id == "login" })
+        next_in_queue(mut d.s, "login", false)
+        assert d.s.queue.is_empty() && d.s.jobs.any({ j => j is .Send { request, .. } && request.id == "a" })
+    }
+}

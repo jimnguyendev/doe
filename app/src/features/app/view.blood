@@ -104,7 +104,8 @@ priv fn homely(path: str) -> str {
 priv fn asked(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     if !s.problem.is_empty() {
-        doe.parts.card(mut v, l, "problem", l.say(s.problem), true) { mut v => doe.parts.button(mut v, l, "x", l.say("Dismiss"), doe.parts.Button {}, .Dismiss) }
+        if s.problem == s.lacks.sentence { lacks_card(s, mut v) }
+        else { doe.parts.card(mut v, l, "problem", l.say(s.problem), true) { mut v => doe.parts.button(mut v, l, "x", l.say("Dismiss"), doe.parts.Button {}, .Dismiss) } }
     }
     if s.confirm {
         doe.parts.card(mut v, l, "confirm", l.say("This changes data on ${s.env}. Send it?"), true) { mut v =>

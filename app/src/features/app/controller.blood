@@ -108,6 +108,8 @@ pub fn update(mut s: App, move m: Msg) {
             show_draft(mut s)
             s.menu = .None
         }
+        .SendFirst => send_first(mut s)
+        .AddValue => add_value(mut s)
         .DropEdits(id) => {
             let was = edited(s, id)
             s.menu = .None
@@ -531,6 +533,7 @@ pub fn send(mut s: App, sure: bool) {
     if !sure && asks_first(s, s.draft.method) { s.confirm = true; return }
     s.reach = .None
     s.problem = ""
+    s.queue = []
     s.ask(.Send { request: s.draft.clone(), sure })
 }
 

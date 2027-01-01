@@ -311,7 +311,7 @@ priv fn launch(mut s: App, r: doe.core.Request, sure: bool, p: Pipes)
     needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let reach = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, s.env, [], s.state)?)?
     if !reach.is_empty() { s.reach = .Some(reach[0].clone()); s.reach_sure = sure; return }
-    let before = doe.script.plan(s.w, r, s.env, [], s.state, doe.script.Pass {})?
+    let before = match try doe.script.plan(s.w, r, s.env, [], s.state, doe.script.Pass {}) { .Ok(b) => move b, .Err(why) => { find_lacks(mut s, r)?; fail why } }
     if before.skip { s.say("Not sent: its script skipped it.", false); return }
     if !sure && asks_first(s, before.plan.ready.method) { s.confirm = true; return }
     before.plan.ready = past_plugins(s, before.plan.ready)?
@@ -357,6 +357,7 @@ priv fn arrived(mut s: App, move f: Flying) needs { doe.wire.Sys, doe.script.Eng
         show(mut s, run, out.body)
         if s.mode == .Compare && s.runs.len() > 1 { s.ask(.Before { key: s.runs[1].key.clone() }) }
     }
+    next_in_queue(mut s, id, run_bad(run))
 }
 
 /// A load test writes every second, and reading the whole workspace each time would slow it down.
