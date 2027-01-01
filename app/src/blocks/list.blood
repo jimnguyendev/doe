@@ -38,7 +38,7 @@ pub fn entry<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, e: Entry, mo
     v.row_ix(ix, ui.Box { h: .Fixed { pt: doe.tokens.ROW }, align: .Center, gap: 8.0, pad: ui.Insets { left, right: 8.0 }, style: st }) { mut v =>
         v.on_click(move on_click)
         v.cursor(.Pointer)
-        v.describe_label(e.name)
+        v.describe_label(if e.edited { l.say("${e.name}, not saved") } else { e.name.clone() })
         if e.folder {
             square(mut v, l, "i", e.name, e.tone)
             doe.parts.text_line(mut v, l, "n", e.name, .Body)
@@ -48,8 +48,8 @@ pub fn entry<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, e: Entry, mo
             if !e.act { doe.parts.method_tag(mut v, l, "m", e.method) }
             doe.parts.text_line(mut v, l, "n", e.name, if e.on || e.marked { .Body } else { .Quiet })
             if !e.place.is_empty() { doe.parts.text(mut v, l, "p", e.place, if e.act { .Sign } else { .Faint }) }
-            if e.fresh { doe.parts.dot(mut v, "s", l.live) }
-            if e.edited { doe.parts.dot(mut v, "d", l.warn) }
+            if e.fresh { v.text("s", l.say("new"), v.style(ui.Style { font: l.small(), color: .Some(l.live) })) }
+            if e.edited { doe.parts.icon(mut v, "d", "pencil", 12.0, 10.5, ui.FACE_MEDIUM, l.quiet) }
             if e.running { doe.parts.text(mut v, l, "r", "…", .Faint) }
             else if !e.last.is_empty() { v.text("l", e.last, v.style(ui.Style { font: l.small(), color: .Some(if e.bad { l.bad } else { l.faint }) })) }
         }

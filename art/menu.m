@@ -119,3 +119,22 @@ void doe_art_menu_on(const uint8_t *on, size_t n) {
 int32_t doe_art_menu_next(void) {
     return g_tail == g_head ? -1 : g_chosen[g_tail++ % sizeof g_chosen];
 }
+
+uint64_t doe_art_fonts(uint8_t fixed, uint8_t *out, size_t room) {
+    @autoreleasepool {
+        NSFontManager *all = NSFontManager.sharedFontManager;
+        NSMutableArray<NSString *> *names = [NSMutableArray new];
+        for (NSString *family in all.availableFontFamilies) {
+            if ([family hasPrefix:@"."]) continue;
+            NSFont *font = [all fontWithFamily:family traits:0 weight:5 size:12];
+            if (!font || (font.fontDescriptor.symbolicTraits & NSFontDescriptorTraitMonoSpace ? 1 : 0) < fixed) continue;
+            // Symbols and scripts without Latin letters would leave the window without words.
+            if (![font.coveredCharacterSet characterIsMember:'a']) continue;
+            [names addObject:family];
+        }
+        NSData *text = [[names componentsJoinedByString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
+        size_t n = MIN(text.length, room);
+        memcpy(out, text.bytes, n);
+        return n;
+    }
+}

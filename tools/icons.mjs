@@ -22,6 +22,7 @@ const ICONS = {
   'magnifyingglass': ['search', 1],
   'minus': ['minus', 1.1],
   'paintbrush': ['paintbrush', 1],
+  'pencil': ['pencil', 0.95],
   'photo': ['image', 1],
   'play': ['play', 0.95],
   'plus': ['plus', 1.1],

@@ -7,6 +7,7 @@ pub shareable extern service Shelf {
     fn language(mut out: [u8]) -> u64 = "doe_art_language"
     fn menu(spec: [u8], fd: i32) -> () = "doe_art_menu"
     fn menu_on(on: [u8]) -> () = "doe_art_menu_on"
+    fn fonts(fixed: u8, mut out: [u8]) -> u64 = "doe_art_fonts"
     fn menu_next() -> i32 = "doe_art_menu_next"
 }
 

@@ -110,7 +110,16 @@ pub struct LookFile {
     pub theme: str = "night"
     /// Plugins in use, in the order they run.
     pub plugins: Vec<str> = []
+    /// Over those of the theme. `SYSTEM_FONT` is the one of the system.
+    pub font: str = ""
+    pub code_font: str = ""
+    /// Points added to the sizes of the theme.
+    pub zoom: i64 = 0
 }
+
+pub const SYSTEM_FONT: str = "system"
+pub const LEAST_ZOOM: i64 = -3
+pub const MOST_ZOOM: i64 = 8
 
 /// `DOE_HOME`, else `~/.config/doe`.
 pub fn doe_home() -> str needs { std.sys.Env } fails { Problem } {
@@ -125,15 +134,22 @@ pub fn doe_home() -> str needs { std.sys.Env } fails { Problem } {
 pub fn parse_look(text: str) -> LookFile fails { Broken } {
     let s = Source_ { id: "look", path: "look.toml", text: text.clone() }
     let top = document(s)?
-    only(s, top, ["layout", "theme", "plugins"])?
-    let l = LookFile { layout: string(s, top, "layout", "side-by-side")?, theme: string(s, top, "theme", "night")?, plugins: strings(s, top, "plugins")? }
+    only(s, top, ["layout", "theme", "plugins", "font", "code_font", "zoom"])?
+    let l = LookFile { layout: string(s, top, "layout", "side-by-side")?, theme: string(s, top, "theme", "night")?, plugins: strings(s, top, "plugins")?, font: string(s, top, "font", "")?, code_font: string(s, top, "code_font", "")?, zoom: (try std.num.parse_i64(string(s, top, "zoom", "0")?)).ok() ?? MOST_ZOOM + 1 }
     if !is_plain_name(l.layout) { fail broken(s, ["layout"], "`layout` must be the name of a file without .toml, in lower-case letters, digits and dashes.") }
     if !(try clean_id(l.theme)).is_ok() || l.theme.contains("/") || l.theme.len() > 128 { fail broken(s, ["theme"], "`theme` must be the name of a file in themes, without .toml.") }
+    if l.zoom < LEAST_ZOOM || l.zoom > MOST_ZOOM { fail broken(s, ["zoom"], "`zoom` is the points added to the text, from $LEAST_ZOOM to $MOST_ZOOM.") }
     check_plugin_ids(s, "plugins", l.plugins)?
     l
 }
 
-pub fn format_look(l: LookFile) -> str { "layout = ${quoted(l.layout)}\ntheme = ${quoted(l.theme)}\nplugins = ${one_line_list(l.plugins)}\n" }
+pub fn format_look(l: LookFile) -> str {
+    let out = "layout = ${quoted(l.layout)}\ntheme = ${quoted(l.theme)}\nplugins = ${one_line_list(l.plugins)}\n"
+    if !l.font.is_empty() { out.push("font = ${quoted(l.font)}\n") }
+    if !l.code_font.is_empty() { out.push("code_font = ${quoted(l.code_font)}\n") }
+    if l.zoom != 0 { out.push("zoom = ${l.zoom}\n") }
+    out
+}
 
 /// Without a file this is the look Doe comes with. When the file is broken, keep the look in use and show why.
 pub fn load_look(home: str) -> LookFile needs { std.sys.Fs } fails { Broken } {

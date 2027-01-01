@@ -105,6 +105,13 @@ pub fn yours_view(s: App, mut v: ui.View<Msg>) {
             for t in s.languages { if t.0 == s.language { now = t.1.clone() } }
             doe.parts.button(mut v, l, "b", now, doe.parts.Button { opens: true }, .Show { menu: .Languages })
         }
+        setting(mut v, l, "font", l.say("Font")) { mut v => doe.parts.button(mut v, l, "b", doe.parts.middle_cut(font_now(s, false), 24), doe.parts.Button { opens: true }, .GoOpen { within: .Fonts }) }
+        setting(mut v, l, "code-font", l.say("Code font")) { mut v => doe.parts.button(mut v, l, "b", doe.parts.middle_cut(font_now(s, true), 24), doe.parts.Button { opens: true }, .GoOpen { within: .CodeFonts }) }
+        setting(mut v, l, "size", l.say("Text size")) { mut v =>
+            doe.parts.icon_button(mut v, l, "a", "minus", l.say("Smaller text"), false, .Zoom { by: -1 })
+            doe.parts.text(mut v, l, "n", "${worn(s).size}", .Data)
+            doe.parts.icon_button(mut v, l, "b", "plus", l.say("Bigger text"), false, .Zoom { by: 1 })
+        }
         setting(mut v, l, "keys", l.say("Keyboard shortcuts")) { mut v =>
             doe.parts.button(mut v, l, "b", l.say("Show"), doe.parts.Button { hint: s.sign("keys") }, .KeySheet)
             doe.parts.button(mut v, l, "c", l.say("Change"), doe.parts.Button {}, .ChangeKeys)
@@ -119,7 +126,7 @@ pub fn yours_view(s: App, mut v: ui.View<Msg>) {
             }
             v.col("from", ui.Box { pad: ui.Insets { left: 5.0, top: 8.0 }, gap: 6.0 }) { mut v =>
                 v.row("a", ui.Box {}) { mut v => doe.parts.button(mut v, l, "b", l.say("Make a theme from a picture"), doe.parts.Button { kind: .Framed, icon: "photo" }, .PicturePick { place: .Theme }) }
-                if !theme_is_mine(s) { v.row("b", ui.Box {}) { mut v => doe.parts.button(mut v, l, "b", l.say("Copy ${s.theme.name} and change it"), doe.parts.Button { kind: .Framed, icon: "paintbrush" }, .CopyTheme) } }
+                if !theme_is_mine(s) { v.row("b", ui.Box {}) { mut v => doe.parts.button(mut v, l, "b", l.say("Copy ${l.say(s.theme.name)} and change it"), doe.parts.Button { kind: .Framed, icon: "paintbrush" }, .CopyTheme) } }
             }
             if theme_is_mine(s) { theme_editor(s, mut v) }
             plugins_list(s, mut v)
@@ -143,6 +150,12 @@ priv fn theme_editor(s: App, mut v: ui.View<Msg>) {
         for w in doe.core.hard_to_read(s.theme) { doe.parts.text(mut v, l, w, l.say(w), .Bad) }
         doe.parts.button(mut v, l, "file", if doe.tokens.on_mac() { l.say("Show the file in Finder") } else { l.say("Show the file in its folder") }, doe.parts.Button { icon: "folder" }, .RevealTheme)
     }
+}
+
+priv fn font_now(s: App, code: bool) -> str {
+    let t = worn(s)
+    let name = if code { t.mono } else { t.font }
+    if name.is_empty() { s.look.say("The system font") } else { name }
 }
 
 priv fn setting(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, name: str, body: |mut ui.View<Msg>| -> ()) {

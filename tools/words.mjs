@@ -48,6 +48,8 @@ for (const file of ['app/src', 'core/src', 'script', 'wire', 'art'].flatMap(bloo
   }
 }
 
+for (const m of readFileSync(join(ROOT, 'core/src/theme.blood'), 'utf8').matchAll(/r##"name = "([^"]+)"/g)) all.set(m[1], { said: false, at: 'core/src/theme.blood' });
+
 const shapes = [...all.keys()].filter((t) => t.includes('{}') && t.replaceAll('{}', '').length >= 8)
   .map((t) => new RegExp(`^${t.split('{}').map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^]*')}$`));
 const isSaid = (t) => all.has(t) || shapes.some((s) => s.test(t)) || (/^(Tab|ran)\b/.test(t) && [...all.keys()].some((k) => k.startsWith(t.split('{}')[0].trim())));
@@ -62,7 +64,7 @@ let bad = 0;
 const built = (t, words) => t === 'language' || (t.endsWith('{}') && words.has(t.slice(0, -2)));
 const holes = (t) => t.split('{}').length;
 for (const file of readdirSync(join(ROOT, 'art/words')).filter((f) => f.endsWith('.toml'))) {
-  const words = new Map();
+  const words = new Map(); words.set("language", { to: "", n: 0 });
   for (const [n, row] of readFileSync(join(ROOT, 'art/words', file), 'utf8').split('\n').entries()) {
     const m = /^"((?:\\.|[^"\\])*)"\s*=\s*"((?:\\.|[^"\\])*)"\s*$/.exec(row);
     if (row.trim() && !/^\s*#|^language = /.test(row) && !m) { bad++; console.log(`${file}: line ${n + 1} cannot be read`); }
@@ -72,6 +74,7 @@ for (const file of readdirSync(join(ROOT, 'art/words')).filter((f) => f.endsWith
   const say = (what) => { bad++; console.log(`${file}: ${what}`); };
   for (const [text, { said, at }] of all) if (said && /[A-Za-z]{2}/.test(text) && !words.has(text) && !built(text, words)) say(`missing "${text}" (${at})`);
   for (const [from, { to, n }] of words) {
+    if (!n) continue;
     if (holes(from) !== holes(to)) say(`line ${n} has a different number of {}`);
     if (!isSaid(from)) say(`line ${n} is not said anywhere: "${from}"`);
   }

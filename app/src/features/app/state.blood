@@ -28,7 +28,7 @@ pub enum Slot {
 }
 
 @derive(std.Eq)
-pub enum Menu { None, Methods, Envs, Spaces, BodyKinds, AuthKinds, FolderAuthKinds, More, Runs, Reading, Modes, Snippets, Languages, Row { id: str, folder: bool }, Marked, MoveTo, TabMenu { id: str }, ListMenu, Opened, Reply { line: u64 }, Pair { table: Table, ix: u64 }, Editor { which: u64 }, Address, Names { into: NamePlace }, PastRun { ix: u64 }, Env { name: str } }
+pub enum Menu { None, Methods, Envs, Spaces, BodyKinds, AuthKinds, FolderAuthKinds, More, Runs, Reading, Modes, Snippets, Languages, Row { id: str, folder: bool }, Marked, MoveTo, TabMenu { id: str }, ListMenu, Opened, Reply { line: u64 }, Pair { table: Table, ix: u64 }, Editor { which: u64 }, Address, Names { into: NamePlace }, Typed, PastRun { ix: u64 }, Env { name: str } }
 
 @derive(std.Copy, std.Eq)
 pub enum Focus { None, Go, Find, Rename, Url, Answer }
@@ -65,7 +65,8 @@ pub enum Msg {
     Show { menu: Menu }
     ShowAt { menu: Menu, x: f32, y: f32 }
     Close, Dismiss, LeftOutSeen, CopyLeftOut
-    Send, Cancel, SendAnyway, AskJson, TakeQuery, PasteAddress, Name { into: NamePlace, name: str }, PickBody { part: Option<u64> }
+    Send, Cancel, SendAnyway, AskJson, TakeQuery, PutTyped { name: str }
+    PasteAddress, Name { into: NamePlace, name: str }, PickBody { part: Option<u64> }
     ReachAllow, ReachNo
     Save
     New { folder: str }, NewFolder { folder: str }, Duplicate { id: str }, Delete { id: str }, Undo
@@ -92,7 +93,7 @@ pub enum Msg {
     SelectAll
     Copy
     FindOpen, FindStep { by: i64 }, FindClose
-    GoOpen { acts: bool }, GoStep { by: i64 }, GoPick, MenuStep { by: i64 }, MenuPick
+    GoOpen { within: Seek }, GoStep { by: i64 }, GoPick, GoTo { ix: u64 }, Zoom { by: i64 }, ZoomUsual, MenuStep { by: i64 }, MenuPick
     Verify, Cookies, Careful
     SecretSave { ix: u64 }, SecretAdd, SecretGone { ix: u64 }
     SaveEnv, NewEnv, CopyEnv { name: str }, DeleteEnv { name: str }, DefaultEnv { name: str }
@@ -118,11 +119,19 @@ pub enum Closing { This, Others, Right, Saved, All }
 @derive(std.Copy, std.Eq)
 pub enum Wide { Both, Ask, Answer }
 
-pub enum Found { Request { id: str }, Space { root: str }, Act { id: str, title: str }, Command { plugin: str, command: str, title: str, from: str } }
+/// What the search box looks through.
+@derive(Copy, Eq)
+pub enum Seek { All, Acts, Themes, Fonts, CodeFonts }
+
+pub struct Worn { pub theme: doe.core.Theme, pub font: str, pub code_font: str }
+
+pub enum Found { Theme { ix: u64 }, Font { name: str, code: bool }, Env { name: str }, Language { code: str, name: str }, Request { id: str }, Space { root: str }, Act { id: str, title: str }, Command { plugin: str, command: str, title: str, from: str } }
 
 pub enum Job {
     OpenSpace { root: str }
     Reload
+    ListFonts
+    KeepFonts
     Save { request: doe.core.Request, then_send: bool }
     SaveFolder { folder: doe.core.Folder }
     SaveEnv { env: doe.core.Env, was: str }
@@ -329,11 +338,21 @@ pub struct App {
     pub seen: bool = false
     pub menu_y: f32 = 0.0
     pub menu_at: Option<u64> = .None
+    /// Where in the address the name being typed after {{ starts and ends.
+    pub typed_from: u64 = 0
+    pub typed_to: u64 = 0
     pub yours: bool = false
     pub going: bool = false
     pub go_text: str = ""
     pub go_at: u64 = 0
-    pub go_acts: bool = false
+    pub go_in: Seek = .All
+    /// What was on before themes or fonts were tried on.
+    pub go_was: Option<Worn> = .None
+    pub font: str = ""
+    pub code_font: str = ""
+    pub zoom: i64 = 0
+    pub fonts: Vec<str> = []
+    pub code_fonts: Vec<str> = []
     pub keymap: doe.core.Keymap = doe.core.Keymap {}
     pub sheet: bool = false
     pub wide: Wide = .Both

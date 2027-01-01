@@ -32,6 +32,7 @@ by the file in brackets.
 ### Colour
 
 - Colour says something: a method, good, bad, changed, where the keys go. Ordinary values are grey. Two strong colours side by side mean one of them is decoration; take it out.
+- No coloured dots: nobody can tell what one means. A pencil is a request with changes that are not saved, the word new is what an agent made, a triangle is an environment to be careful with.
 - Nothing is said by colour alone. A failed check also has a cross, a method its name, an edited tab a dot.
 - Words reach 4.5:1 on every ground they are laid on, also hovered, chosen and marked. Signs and selected words reach 3:1. New grounds go into the test. [`contrast_tests.blood`]
 - Every picture is washed out until the faintest text over it still reads. [`picture_tests.blood`]

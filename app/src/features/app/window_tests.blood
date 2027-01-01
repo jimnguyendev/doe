@@ -43,13 +43,13 @@ test "escape and the arrows work in whatever floats over the window" {
     provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         d.key("cmd+k")
-        assert d.s.going && !d.s.go_acts
+        assert d.s.going && d.s.go_in == .All
         d.key("down")
         assert d.s.go_at == 1
         d.key(if doe.tokens.on_mac() { "ctrl+n" } else { "down" })
         assert d.s.go_at == 2
         d.key("cmd+shift+p")
-        assert d.s.going && d.s.go_acts
+        assert d.s.going && d.s.go_in == .Acts
         d.key("escape")
         assert !d.s.going
         d.key("cmd+shift+/")
@@ -112,7 +112,7 @@ test "everything that can be pressed has a name, in both languages and every pla
             d.s.language = code.clone()
             speak(mut d.s)
             assert d.s.look.say("Send") == (if code == "vi" { "Gửi" } else { "Send" })
-            for go in [Msg.Open { id: "2-orders/1-create" }, .Tab { tab: .Params }, .Tab { tab: .Headers }, .Tab { tab: .Auth }, .Tab { tab: .Settings }, .Show { menu: .Methods }, .Close, .Yours, .Yours, .FolderPage { id: "2-orders" }, .EnvPage { name: "local" }, .KeySheet, .Close, .GoOpen { acts: false }, .Close, .New { folder: "" }] {
+            for go in [Msg.Open { id: "2-orders/1-create" }, .Tab { tab: .Params }, .Tab { tab: .Headers }, .Tab { tab: .Auth }, .Tab { tab: .Settings }, .Show { menu: .Methods }, .Close, .Yours, .Yours, .FolderPage { id: "2-orders" }, .EnvPage { name: "local" }, .KeySheet, .Close, .GoOpen { within: .All }, .Close, .New { folder: "" }] {
                 ui.dispatch_with(mut d.scene, mut d.s, go.clone(), draw_it, hear_it)
                 d.rest()
                 let bare = d.nameless()
@@ -608,5 +608,76 @@ test "the address gives its query to Params, and a variable is put where the men
         assert items.len() == 1 && items[0].label == "base"
         d.say(items[0].msg.clone())
         assert d.s.menu is .None && d.s.draft.url == "{{base}}"
+    }
+}
+
+test "a name typed after two braces is offered, and typing goes on behind it" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let _ = d.own_space()?
+        d.s.w.vars = [doe.core.Pair { name: "host", value: "https://x.io" }, doe.core.Pair { name: "order_id", value: "7" }, doe.core.Pair { name: "old_host", value: "" }]
+        d.say(.Type { slot: .Url, text: "" })
+        d.key("cmd+l")
+        d.type_in("{{ho")
+        assert d.s.draft.url == "{{ho" && d.s.menu is .Typed
+        assert names_typed(d.s).map({ n => n.0.clone() }) == ["host", "old_host"]
+        d.key("enter")
+        assert d.s.menu is .None && d.s.draft.url == "{{host}}" && d.s.jobs.is_empty()
+        d.type_in("/a/{{")
+        assert d.s.draft.url == "{{host}}/a/{{" && names_typed(d.s).len() == 3
+        d.key("down")
+        d.key("enter")
+        assert d.s.draft.url == "{{host}}/a/{{order_id}}"
+        d.type_in("/{{nothing")
+        assert d.s.menu is .None
+        d.type_in("}}?q={{h")
+        assert d.s.menu is .Typed
+        d.key("escape")
+        assert d.s.menu is .None && d.s.draft.url.ends_with("{{h")
+    }
+}
+
+test "the list of actions finds a theme, a font and a request, and what is only tried on goes back" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.say(.UseLanguage { code: "vi" })
+        d.say(.Tick)
+        let was = d.s.theme.name.clone()
+        d.key("cmd+shift+p")
+        d.type_in("tu tien")
+        assert d.s.go_text == "tu tien"
+        d.key("enter")
+        assert !d.s.going && d.s.theme.name == "Jade Night" && d.s.theme.name != was
+        d.key("cmd+shift+p")
+        d.type_in("list orders")
+        d.key("enter")
+        assert d.s.open == "2-orders/2-list"
+        d.key("cmd+shift+p")
+        d.type_in("doi font")
+        d.key("enter")
+        assert d.s.going && d.s.go_in == .Fonts && d.s.font == ""
+        d.say(.Tick)
+        d.key("down")
+        assert d.s.font == doe.core.SYSTEM_FONT && d.s.look.sans == ui.FACE_REGULAR
+        d.key("escape")
+        assert !d.s.going && d.s.font == "" && doe.core.load_look(d.s.home)?.font == ""
+        d.key("cmd+opt+t")
+        let on = d.s.theme.name.clone()
+        d.key("down")
+        assert d.s.theme.name != on
+        d.key("escape")
+        assert d.s.theme.name == on
+        d.say(.GoOpen { within: .CodeFonts })
+        d.say(.Tick)
+        d.key("down")
+        d.key("enter")
+        d.say(.Tick)
+        assert doe.core.load_look(d.s.home)?.code_font == doe.core.SYSTEM_FONT
+        let size = d.s.look.size
+        d.key("cmd+=")
+        d.say(.Tick)
+        assert d.s.look.size == size + 1.0 && doe.core.load_look(d.s.home)?.zoom == 1
+        d.key("cmd+0")
+        assert d.s.look.size == size
     }
 }

@@ -145,3 +145,21 @@ pub fn font_named(name: str, strong: bool) -> str needs { std.sys.Process, std.s
     for dir in ["${parent(bin)}/share/doe/fonts", "$bin/fonts"] { if there("$dir/$file") { return "$dir/$file" } }
     name.clone()
 }
+
+/// The families that can be read, in the order of the alphabet.
+pub fn fonts_here(fixed: bool) -> Vec<str> needs { doe.art.Shelf, std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let text = ""
+    if doe.tokens.on_mac() {
+        let out: Vec<u8> = std.Vec.zeroed_u8(65536)
+        let n = doe.art.Shelf.fonts(if fixed { 1 } else { 0 }, mut out)
+        text = std.text.from_utf8_lossy(out[0..n])
+    } else if program(["fc-list"]) is .Some(at) {
+        let args: Vec<str> = [if fixed { ":spacing=mono:lang=en" } else { ":lang=en" }, "family"]
+        let done: Option<std.sys.Output> = try std.sys.Process.run(std.sys.Command { args, ..std.sys.command(at) })
+        if done is .Some(done) { text = std.text.from_utf8_lossy(done.stdout) }
+    }
+    let names: Vec<str> = []
+    for line in text.split("\n") { let name = line.split(",")[0].trim(); if !name.is_empty() && !names.contains(name) { names.push(name.clone()) } }
+    names.sort()
+    names
+}

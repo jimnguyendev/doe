@@ -139,6 +139,45 @@ pub fn names_known(s: App) -> Vec<(str, str)> {
     out
 }
 
+/// Offers names while one is typed after {{ in the address, and stops when it is written out.
+pub fn suggest(mut s: App, was: str) {
+    let now = s.draft.url
+    if s.menu is .Typed { s.menu = .None }
+    let same: u64 = 0
+    while same < now.len() && same < was.len() && now.byte(now.len() - 1 - same) == was.byte(was.len() - 1 - same) { same += 1 }
+    let to = now.len() - same
+    if now.len() <= was.len() && !now[0..to].contains("{{") { return }
+    let .Some(open) = (try now[0..to].rfind("{{")).ok() else { return }
+    s.typed_from = open + 2
+    s.typed_to = to
+    let word = now[open + 2..to]
+    if word.contains("}") || word.contains("/") { return }
+    let found = names_typed(s)
+    if found.is_empty() || (found.len() == 1 && found[0].0 == word && now[to..].starts_with("}}")) { return }
+    s.menu = .Typed
+    s.menu_at = .Some(0)
+}
+
+/// Those that start with what was typed, then those that have it inside.
+pub fn names_typed(s: App) -> Vec<(str, str)> {
+    let word = std.text.lower(s.draft.url[s.typed_from..s.typed_to].trim())
+    let (first, then): (Vec<(str, str)>, Vec<(str, str)>) = ([], [])
+    for n in names_known(s) {
+        let low = std.text.lower(n.0)
+        if low.starts_with(word) { first.push(n.clone()) } else if low.contains(word) { then.push(n.clone()) }
+    }
+    for n in then { first.push(n.clone()) }
+    first
+}
+
+pub fn put_typed(mut s: App, name: str) {
+    let (url, from, to) = (s.draft.url.clone(), s.typed_from, s.typed_to)
+    let rest = if url[to..].starts_with("}}") { url[to + 2..].clone() } else { url[to..].clone() }
+    s.draft.url = "${url[0..from]}$name}}$rest"
+    s.menu = .None
+    s.focus = .Url
+}
+
 priv fn add_name(mut out: Vec<(str, str)>, name: str, from: str) { if !name.is_empty() && !out.any({ x => x.0 == name }) { out.push((name.clone(), from.clone())) } }
 
 pub fn put_name(mut s: App, into: NamePlace, name: str) {

@@ -29,8 +29,8 @@ pub fn seek_field<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, ke
     })
 }
 
-pub fn held_field<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg, on: Msg, off: Msg) {
-    field_with(mut v, l, key, label, value, f, send, { mut v => tells_held(mut v, on, off) })
+pub fn held_field<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg, on: Msg, off: Msg, keys: Vec<(ui.KeyIn, Msg)>) {
+    field_with(mut v, l, key, label, value, f, send, { mut v => tells_held(mut v, on, off); for k in keys { v.on_key(k.0, ui.Mods {}, k.1.clone()) } })
 }
 
 priv fn field_with<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg, on_field: |mut ui.View<Msg>| -> ()) {

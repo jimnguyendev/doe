@@ -9,7 +9,7 @@ pub fn update(mut s: App, move m: Msg) {
         .Plugged => {}
         .PlugSwitch(ix) => plug_switch(mut s, ix)
         .PlugAllow(id) => { s.agree = ""; s.ask(.AllowPlugin { id: id.clone() }) }
-        .PlugCommand { plugin, command } => { s.going = false; s.plug_asks.push(.Command { plugin: plugin.clone(), command: command.clone() }) }
+        .PlugCommand { plugin, command } => { go_close(mut s); s.plug_asks.push(.Command { plugin: plugin.clone(), command: command.clone() }) }
         .PanelEvent { plugin, name, value } => {
             for i in 0..s.panels.len() { if s.panels[i].id == plugin { if s.panels[i].panel is .Some(n) { s.panels[i].panel = .Some(typed_in(n, name, value)) } } }
             s.plug_asks.push(.Event { plugin: plugin.clone(), name: name.clone(), value: value.clone() })
@@ -87,6 +87,7 @@ pub fn update(mut s: App, move m: Msg) {
         .Send => send(mut s, false)
         .AskJson => ask_for_json(mut s)
         .TakeQuery => { s.menu = .None; doe.core.take_query(mut s.draft) ; s.tab = .Params }
+        .PutTyped(name) => put_typed(mut s, name)
         .PasteAddress => { s.menu = .None; s.ask(.PasteAddress) }
         .Name { into, name } => put_name(mut s, into, name)
         .PickBody(part) => s.ask(.PickBody { part })
@@ -232,7 +233,7 @@ pub fn update(mut s: App, move m: Msg) {
             reach(mut s, s.hits[s.hit].0)
         }
         .FindClose => { s.finding = false; s.find = ""; s.hits = [] }
-        .GoOpen(acts) => if s.going && s.go_acts == acts { s.going = false } else { s.going = true; s.sheet = false; s.go_acts = acts; s.go_text = ""; s.go_at = 0; s.menu = .None; s.focus = .Go }
+        .GoOpen(within) => if s.going && s.go_in == within { go_close(mut s) } else { go_open(mut s, within) }
         .MenuStep(by) => {
             let n = menu_items(s).len()
             if n > 0 { s.menu_at = .Some(if s.menu_at is .Some(at) { wrap(at, by, n) } else if by > 0 { 0 } else { n - 1 }) }
@@ -241,12 +242,11 @@ pub fn update(mut s: App, move m: Msg) {
             let items = menu_items(s)
             if s.menu_at is .Some(at) && at < items.len() { let to = items[at].msg.clone(); s.menu = .None; update(mut s, to) }
         }
-        .GoStep(by) => { let n = found(s).len(); if n > 0 { s.go_at = wrap(s.go_at, by, n) } }
-        .GoPick => {
-            let all = found(s)
-            s.going = false
-            if s.go_at < all.len() { match all[s.go_at] { .Request(id) => open_request(mut s, id), .Space(root) => update(mut s, .OpenSpace { root: root.clone() }), .Command { plugin, command, .. } => update(mut s, .PlugCommand { plugin: plugin.clone(), command: command.clone() }), .Act { id, .. } => if act_msg(s, id) is .Some(to) { update(mut s, to) } } }
-        }
+        .GoStep(by) => { let n = found(s).len(); if n > 0 { s.go_at = wrap(s.go_at, by, n); try_on(mut s) } }
+        .GoTo(ix) => { s.go_at = ix; go_pick(mut s) }
+        .Zoom(by) => zoom_to(mut s, s.zoom + by)
+        .ZoomUsual => zoom_to(mut s, 0)
+        .GoPick => go_pick(mut s)
         .Verify => s.draft.options.verify = !s.draft.options.verify
         .Cookies => s.draft.options.cookies = !s.draft.options.cookies
         .Careful => s.env_draft.careful = !s.env_draft.careful
@@ -352,8 +352,8 @@ pub fn update(mut s: App, move m: Msg) {
         .LoadTheirs => { s.theirs = false; s.draft = saved(s, s.open); show_draft(mut s) }
         .Agent(ix) => if ix < s.agents.len() { let id = s.agents[ix].request.clone(); if s.w.request(id) is .Some(_) { open_request(mut s, id) } }
         .UseLanguage(code) => { s.language = code.clone(); s.menu = .None; s.ask(.Language { code: code.clone() }) }
-        .Act(id) => { s.going = false; if act_msg(s, id) is .Some(to) { update(mut s, to) } }
-        .KeySheet => { s.sheet = !s.sheet; s.going = false; s.menu = .None }
+        .Act(id) => { go_close(mut s); if act_msg(s, id) is .Some(to) { update(mut s, to) } }
+        .KeySheet => { s.sheet = !s.sheet; go_close(mut s); s.menu = .None }
         .ChangeKeys => { s.sheet = false; s.ask(.ChangeKeys) }
         .UrlFocus => { s.page = .Request; s.focus = .Url }
         .CopyAll => { s.menu = .None; s.sel = .None; copy(mut s) }
@@ -378,12 +378,12 @@ priv fn typed(mut s: App, slot: Slot, text: str) {
     match slot {
         .Url => {
             let pasted = t.len() > s.draft.url.len() + 6 && doe.core.looks_like_curl(t)
-            s.draft.url = t
-            if pasted { s.problem = ""; s.ask(.Import) }
+            let was = std.mem.replace(mut s.draft.url, t)
+            if pasted { s.problem = ""; s.ask(.Import) } else { suggest(mut s, was) }
         }
         .Name => s.draft.name = t
         .Find => { s.find = t; search(mut s) }
-        .Go => { s.go_text = t; s.go_at = 0 }
+        .Go => { s.go_text = t; s.go_at = 0; try_on(mut s) }
         .Rename => s.rename_text = t
         .Auth(ix) => s.draft.auth = auth_set(s.draft.auth, ix, t)
         .FolderAuth(ix) => s.folder.auth = auth_set(s.folder.auth, ix, t)
@@ -695,7 +695,7 @@ priv fn follow_name(mut s: App, id: str, old: str, name: str) {
 priv fn close(mut s: App) {
     if !(s.menu is .None) { s.menu = .None }
     else if s.sheet { s.sheet = false }
-    else if s.going { s.going = false }
+    else if s.going { go_close(mut s) }
     else if s.yours { s.yours = false }
     else if s.confirm { s.confirm = false }
     else if s.reach.is_some() { s.reach = .None }
@@ -704,23 +704,6 @@ priv fn close(mut s: App) {
     else if s.finding { s.finding = false; s.find = ""; s.hits = [] }
     else if !s.problem.is_empty() { s.problem = "" }
     else { s.sel = .None }
-}
-
-pub fn go_list(s: App) -> Vec<str> {
-    let words: Vec<str> = []
-    for x in std.text.ascii_lower_str(s.go_text).split(" ") { if !x.is_empty() { words.push(x.clone()) } }
-    let first: Vec<str> = []
-    let rest: Vec<str> = []
-    for r in s.w.requests {
-        let name = std.text.ascii_lower_str(shown_name(r, r.id))
-        let all = "$name ${std.text.ascii_lower_str("${r.id} ${r.url} ${r.method}")}"
-        let held = true
-        let near = true
-        for x in words { if !all.contains(x) { held = false }; if !name.contains(x) { near = false } }
-        if held { if near { first.push(r.id.clone()) } else { rest.push(r.id.clone()) } }
-    }
-    for x in rest { first.push(x.clone()) }
-    first
 }
 
 pub fn wrap(at: u64, by: i64, n: u64) -> u64 {

@@ -1,0 +1,125 @@
+namespace doe.app
+
+/// Requests come first when they are what was asked for, and last in the list of actions.
+pub fn found(s: App) -> Vec<Found> {
+    let out: Vec<Found> = []
+    let words: Vec<str> = []
+    for x in doe.core.bare_letters(s.go_text).split(" ") { if !x.is_empty() { words.push(x.clone()) } }
+    match s.go_in {
+        .Themes => { add_themes(s, words, mut out); return out }
+        .Fonts | .CodeFonts => { add_fonts(s, words, s.go_in == .CodeFonts, mut out); return out }
+        .All => add_requests(s, words, mut out)
+        .Acts => {}
+    }
+    if words.is_empty() && s.go_in == .All { return out }
+    for a in doe.core.acts() {
+        if a.id == "go" || a.id == "actions" || !has(words, "${s.look.say(a.title)} ${a.title} ${a.group}") { continue }
+        if act_msg(s, a.id) is .Some(_) { out.push(.Act { id: a.id.clone(), title: a.title.clone() }) }
+    }
+    for p in s.plugs {
+        if !in_use(p) { continue }
+        for c in p.plugin.commands { if has(words, "${c.title} ${p.plugin.name}") { out.push(.Command { plugin: p.plugin.id.clone(), command: c.id.clone(), title: c.title.clone(), from: p.plugin.name.clone() }) } }
+    }
+    if words.is_empty() { return out }
+    for e in s.w.envs { if has(words, "${e.name} environment ${s.look.say("environment")}") { out.push(.Env { name: e.name.clone() }) } }
+    add_themes(s, words, mut out)
+    for l in s.languages { if has(words, "${l.1} language ${s.look.say("a language")}") { out.push(.Language { code: l.0.clone(), name: l.1.clone() }) } }
+    for r in s.recent { if r != s.w.root && has(words, "workspace $r") { out.push(.Space { root: r.clone() }) } }
+    if s.go_in == .Acts { add_requests(s, words, mut out) }
+    out
+}
+
+priv fn has(words: Vec<str>, text: str) -> bool { let all = doe.core.bare_letters(text); !words.any({ x => !all.contains(x) }) }
+
+priv fn add_themes(s: App, words: Vec<str>, mut out: Vec<Found>) { for i in 0..s.themes.len() { if has(words, "${s.look.say(s.themes[i].name)} ${s.themes[i].name} theme ${s.look.say("theme")}") { out.push(.Theme { ix: i }) } } }
+
+priv fn add_fonts(s: App, words: Vec<str>, code: bool, mut out: Vec<Found>) {
+    for name in ["", doe.core.SYSTEM_FONT, "OpenMono"] { if has(words, font_title(s, name, code)) { out.push(.Font { name: name.clone(), code }) } }
+    for name in if code { s.code_fonts.clone() } else { s.fonts.clone() } { if name != "OpenMono" && has(words, name) { out.push(.Font { name: name.clone(), code }) } }
+}
+
+priv fn add_requests(s: App, words: Vec<str>, mut out: Vec<Found>) {
+    let rest: Vec<Found> = []
+    for r in s.w.requests {
+        let name = doe.core.bare_letters(shown_name(r, r.id))
+        if !words.any({ x => !name.contains(x) }) { out.push(.Request { id: r.id.clone() }) }
+        else if has(words, "$name ${r.id} ${r.url} ${r.method}") { rest.push(.Request { id: r.id.clone() }) }
+    }
+    for x in rest { out.push(x.clone()) }
+}
+
+pub fn font_title(s: App, name: str, code: bool) -> str {
+    let l = s.look
+    if name.is_empty() {
+        let of_theme = if code { s.theme.mono.clone() } else { s.theme.font.clone() }
+        return l.say("The theme's own, ${if of_theme.is_empty() { l.say("the system font") } else { of_theme }}")
+    }
+    if name == doe.core.SYSTEM_FONT { l.say("The system font") } else { name.clone() }
+}
+
+pub fn go_open(mut s: App, within: Seek) {
+    go_close(mut s)
+    s.going = true
+    s.go_in = within
+    s.sheet = false
+    s.menu = .None
+    s.go_text = ""
+    s.go_at = 0
+    s.focus = .Go
+    if within == .Themes || within == .Fonts || within == .CodeFonts { s.go_was = .Some(Worn { theme: s.theme.clone(), font: s.font.clone(), code_font: s.code_font.clone() }) }
+    if (within == .Fonts || within == .CodeFonts) && s.fonts.is_empty() { s.ask(.ListFonts) }
+    at_current(mut s)
+}
+
+pub fn at_current(mut s: App) {
+    let all = found(s)
+    for i in 0..all.len() {
+        let on = match all[i] { .Theme(ix) => s.themes[ix].name == s.theme.name, .Font { name, code } => name == (if code { s.code_font } else { s.font }), _ => false }
+        if on { s.go_at = i }
+    }
+}
+
+/// What was only tried on goes back.
+pub fn go_close(mut s: App) {
+    s.going = false
+    if std.mem.replace(mut s.go_was, .None) is .Some(was) { s.theme = was.theme.clone(); s.font = was.font.clone(); s.code_font = was.code_font.clone(); relook(mut s) }
+}
+
+pub fn try_on(mut s: App) {
+    if s.go_was is .None { return }
+    let all = found(s)
+    if s.go_at < all.len() { wear(mut s, all[s.go_at]) }
+}
+
+priv fn wear(mut s: App, f: Found) {
+    match f {
+        .Theme(ix) => { s.theme = s.themes[ix].clone(); s.half_color = ("", "") }
+        .Font { name, code } => if code { s.code_font = name.clone() } else { s.font = name.clone() }
+        _ => return
+    }
+    relook(mut s)
+}
+
+pub fn go_pick(mut s: App) {
+    let all = found(s)
+    if s.go_at >= all.len() { return }
+    let it = all[s.go_at].clone()
+    s.go_was = .None
+    s.going = false
+    match it {
+        .Theme(ix) => update(mut s, .UseTheme { ix })
+        .Font { .. } => { wear(mut s, it); s.ask(.KeepFonts) }
+        .Env(name) => update(mut s, .UseEnv { name: name.clone() })
+        .Language { code, .. } => update(mut s, .UseLanguage { code: code.clone() })
+        .Request(id) => open_request(mut s, id)
+        .Space(root) => update(mut s, .OpenSpace { root: root.clone() })
+        .Command { plugin, command, .. } => update(mut s, .PlugCommand { plugin: plugin.clone(), command: command.clone() })
+        .Act { id, .. } => if act_msg(s, id) is .Some(to) { update(mut s, to) }
+    }
+}
+
+pub fn zoom_to(mut s: App, to: i64) {
+    s.zoom = std.num.min<i64>(std.num.max<i64>(to, doe.core.LEAST_ZOOM), doe.core.MOST_ZOOM)
+    relook(mut s)
+    s.ask(.KeepFonts)
+}

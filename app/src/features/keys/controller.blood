@@ -8,7 +8,7 @@ pub fn act_msg(s: App, id: str) -> Option<Msg> {
     let kept = here_now && !is_new(s.open)
     let answer = here_now && s.shown is .Some(_)
     let on = match id {
-        "open" | "spaces" | "guide" | "yours" | "keys" | "change-keys" | "actions" | "list" => true
+        "theme" | "font" | "code-font" | "bigger" | "smaller" | "usual-size" | "open" | "spaces" | "guide" | "yours" | "keys" | "change-keys" | "actions" | "list" => true
         "cancel" => touring(s) || is_flying(s, s.open)
         "save" => !s.w.root.is_empty()
         "send" => here_now || s.page is .Runner || s.page is .Folder
@@ -70,8 +70,14 @@ pub fn act_msg(s: App, id: str) -> Option<Msg> {
         "tests" => .Some(.Mode { mode: .Tests })
         "timing" => .Some(.Mode { mode: .Timing })
         "compare" => .Some(.Mode { mode: .Compare })
-        "go" => .Some(.GoOpen { acts: false })
-        "actions" => .Some(.GoOpen { acts: true })
+        "go" => .Some(.GoOpen { within: .All })
+        "actions" => .Some(.GoOpen { within: .Acts })
+        "theme" => .Some(.GoOpen { within: .Themes })
+        "font" => .Some(.GoOpen { within: .Fonts })
+        "code-font" => .Some(.GoOpen { within: .CodeFonts })
+        "bigger" => .Some(.Zoom { by: 1 })
+        "smaller" => .Some(.Zoom { by: -1 })
+        "usual-size" => .Some(.ZoomUsual)
         "next-request" => .Some(.NextRequest { by: 1 })
         "previous-request" => .Some(.NextRequest { by: -1 })
         "next-tab" => .Some(.NextTab { by: 1 })
@@ -115,28 +121,6 @@ pub fn next_request(mut s: App, by: i64) {
     for r in rows_of(s.w, []) { if !r.folder { ids.push(r.id.clone()) } }
     for i in 0..ids.len() { if ids[i] == s.open { let to = ids[wrap(i, by, ids.len())].clone(); open_request(mut s, to); return } }
     if ids.len() > 0 { let to = ids[0].clone(); open_request(mut s, to) }
-}
-
-pub fn found(s: App) -> Vec<Found> {
-    let out: Vec<Found> = []
-    if !s.go_acts { for id in go_list(s) { out.push(.Request { id: id.clone() }) } }
-    if s.go_text.trim().is_empty() && !s.go_acts { return out }
-    let words: Vec<str> = []
-    for x in std.text.ascii_lower_str(s.go_text).split(" ") { if !x.is_empty() { words.push(x.clone()) } }
-    if !s.go_acts { for r in s.recent { if r != s.w.root && !words.any({ x => !std.text.ascii_lower_str("workspace $r").contains(x) }) { out.push(.Space { root: r.clone() }) } } }
-    for a in doe.core.acts() {
-        let name = std.text.ascii_lower_str("${a.title} ${a.group}")
-        if words.any({ x => !name.contains(x) }) || a.id == "go" || a.id == "actions" { continue }
-        if act_msg(s, a.id) is .Some(_) { out.push(.Act { id: a.id.clone(), title: a.title.clone() }) }
-    }
-    for p in s.plugs {
-        if !in_use(p) { continue }
-        for c in p.plugin.commands {
-            let name = std.text.ascii_lower_str("${c.title} ${p.plugin.name}")
-            if !words.any({ x => !name.contains(x) }) { out.push(.Command { plugin: p.plugin.id.clone(), command: c.id.clone(), title: c.title.clone(), from: p.plugin.name.clone() }) }
-        }
-    }
-    out
 }
 
 pub fn key_in(c: doe.core.Chord) -> ui.KeyIn {

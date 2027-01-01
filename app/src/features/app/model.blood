@@ -135,6 +135,8 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         .PickSpace => if pick(mut s, .PickSpace, .Folder, s.look.say("Open"))? is .Some(root) { open_space(mut s, root, p)? }
         .Import => import(mut s, p)?
         .Theme(name) => keep_theme(mut s, name)?
+        .ListFonts => { s.fonts = fonts_here(false); s.code_fonts = fonts_here(true); at_current(mut s) }
+        .KeepFonts => keep_fonts(s)?
         .SaveTheme(theme) => save_theme(mut s, theme)?
         .PickPicture(place) => if pick(mut s, .PickPicture { place }, .File, s.look.say("Use"))? is .Some(path) { take_picture(mut s, path, place)? }
     }
@@ -345,11 +347,22 @@ pub fn read_state(s: App, name: str) -> str needs { std.sys.Fs } {
     match try std.sys.Fs.read("${s.state}/$name") { .Ok(b) => std.text.from_utf8_lossy(b), .Err(_) => "" }
 }
 
-pub fn relook(mut s: App) {
-    let talk = std.mem.replace(mut s.look.talk, doe.core.english())
+/// The theme with what the user set over it.
+pub fn worn(s: App) -> doe.core.Theme {
     let t = s.theme.clone()
     if s.no_back { t.picture = "" }
-    s.look = doe.tokens.look_of(t)
+    if !s.font.is_empty() { t.font = if s.font == doe.core.SYSTEM_FONT { "" } else { s.font.clone() } }
+    if !s.code_font.is_empty() { t.mono = if s.code_font == doe.core.SYSTEM_FONT { "" } else { s.code_font.clone() } }
+    t.size = zoomed(t.size, s.zoom)
+    t.mono_size = zoomed(t.mono_size, s.zoom)
+    t
+}
+
+priv fn zoomed(size: u64, by: i64) -> u64 { std.num.min<i64>(std.num.max<i64>(size.to_i64() + by, 9), 20).to_u64() }
+
+pub fn relook(mut s: App) {
+    let talk = std.mem.replace(mut s.look.talk, doe.core.english())
+    s.look = doe.tokens.look_of(worn(s))
     s.look.talk = talk
 }
 
@@ -418,9 +431,23 @@ pub fn keep_theme(mut s: App, name: str) needs { std.sys.Fs } fails { doe.core.P
     doe.core.save_look(s.home, look)?
 }
 
+priv fn keep_fonts(s: App) needs { std.sys.Fs } fails { doe.core.Problem } {
+    let look = doe.core.load_look(s.home) catch { _ => doe.core.LookFile { theme: id_of_theme(s, s.theme.name)? } }
+    look.font = s.font.clone()
+    look.code_font = s.code_font.clone()
+    look.zoom = s.zoom
+    doe.core.save_look(s.home, look)?
+}
+
 priv fn follow_look(mut s: App) needs { std.sys.Fs } {
     if !there("${s.home}/look.toml") { return }
     let .Ok(look) = try doe.core.load_look(s.home) else { return }
+    if s.go_was is .None && (look.font != s.font || look.code_font != s.code_font || look.zoom != s.zoom) {
+        s.font = look.font.clone()
+        s.code_font = look.code_font.clone()
+        s.zoom = look.zoom
+        relook(mut s)
+    }
     if look.theme == s.look_theme { return }
     s.look_theme = look.theme.clone()
     for t in s.themes { if (try id_of_theme(s, t.name)).ok() is .Some(n) && n == look.theme { s.theme = t.clone(); relook(mut s) } }

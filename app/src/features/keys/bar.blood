@@ -6,7 +6,7 @@ pub fn bar_menus() -> Vec<(str, Vec<str>)> {
         ("", ["yours", "change-keys", "-"])
         ("File", ["new", "new-folder", "-", "open", "spaces", "import", "-", "environment", "edit-environment", "-", "save", "close-tab", "reopen-tab"])
         ("Edit", ["find", "find-next", "find-previous", "-", "copy-response", "copy-story", "copy-curl", "-"])
-        ("View", ["list", "desk", "-", "only-request", "only-response", "edges", "-"])
+        ("View", ["list", "desk", "-", "only-request", "only-response", "edges", "-", "theme", "font", "code-font", "-", "bigger", "smaller", "usual-size", "-"])
         ("Request", ["send", "cancel", "run-folder", "-", "address", "method", "-", "params", "headers", "auth", "body", "settings", "-", "beautify", "-", "duplicate", "rename", "move", "delete", "undo"])
         ("Response", ["response-body", "response-headers", "response-sent", "tests", "timing", "compare", "-", "save-response", "-", "wrap", "raw", "fold-all", "unfold-all", "-", "runs", "older", "newer"])
         ("Go", ["go", "actions", "-", "next-request", "previous-request", "next-tab", "previous-tab", "last-tab"])

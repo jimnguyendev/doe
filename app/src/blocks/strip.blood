@@ -1,7 +1,7 @@
 /// The open requests, along the top. Closing one never loses what was typed in it.
 namespace doe.blocks
 
-pub struct Opened { pub name: str, pub method: str, pub on: bool = false, pub edited: bool = false, pub bad: bool = false }
+pub struct Opened { pub name: str, pub method: str, pub on: bool = false, pub edited: bool = false }
 
 pub fn strip<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, tabs: Vec<Opened>, open: |u64| -> Msg, close: |u64| -> Msg, menu: |u64, f32, f32| -> Msg) {
     for i in 0..tabs.len() {
@@ -14,10 +14,10 @@ pub fn strip<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, tabs: Vec<Opened>, op
             v.on_click(open(i))
             v.cursor(.Pointer)
             v.describe_radio(t.on)
-            v.describe_label(t.name)
+            v.describe_label(if t.edited { l.say("${t.name}, not saved") } else { t.name.clone() })
             v.text("m", match t.method { "DELETE" => "DEL", "OPTIONS" => "OPT", "PATCH" => "PAT", m => m.clone() }, v.style(ui.Style { font: l.tag(), color: .Some(l.method(t.method)) }))
             v.row("n", ui.Box { w: .Hug, max_w: 128.0, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v => doe.parts.text(mut v, l, "t", t.name, if t.on { .Body } else { .Quiet }) }
-            doe.parts.dot(mut v, "state", if t.edited { l.warn } else if t.bad { l.bad } else { ui.Color.clear() })
+            doe.parts.icon(mut v, "state", "pencil", 12.0, 10.5, ui.FACE_MEDIUM, if t.edited { l.quiet } else { ui.Color.clear() })
             doe.parts.icon_small(mut v, l, "x", "xmark", l.say("Close ${t.name}"), close(i))
         }
         v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind {

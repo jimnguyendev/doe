@@ -9,7 +9,7 @@ pub fn theme_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, t: doe.c
         v.on_click(move msg)
         v.cursor(.Pointer)
         v.describe_radio(on)
-        v.describe_label(t.name)
+        v.describe_label(l.say(t.name))
         let h: ui.Sizing = .Fixed { pt: 28.0 }
         v.row("s", ui.Box { w: .Fixed { pt: 52.0 }, h, style: v.style(ui.Style { radius: 5.0, bg: .Some(rgb(t.chrome)), border_w: 1.0, border: .Some(l.edge), clip_children: true }) }) { mut v =>
             v.spacer("side", .Fixed { pt: 12.0 }, .Fill)
@@ -23,7 +23,7 @@ pub fn theme_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, t: doe.c
                 }
             }
         }
-        doe.parts.text(mut v, l, "n", t.name, if on { .Label } else { .Quiet })
+        doe.parts.text(mut v, l, "n", l.say(t.name), if on { .Label } else { .Quiet })
         v.space()
         if on { doe.parts.symbol(mut v, "k", "checkmark", l.ink) }
     }
@@ -44,13 +44,13 @@ pub fn theme_card<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, t: doe.
         v.on_click(move msg)
         v.cursor(.Pointer)
         v.describe_radio(on)
-        v.describe_label(t.name)
+        v.describe_label(l.say(t.name))
         v.row("s", ui.Box { h: .Fixed { pt: 64.0 }, pad: ui.Insets { left: 22.0, top: 9.0, right: 5.0, bottom: 5.0 }, style: v.style(ui.Style { radius: l.corner_l(), bg: .Some(rgb(t.chrome)), border_w: if on { 2.0 } else { 1.0 }, border: .Some(if on { l.ink } else { l.edge }) }) }) { mut v =>
             v.col("sheet", ui.Box { w: .Fill, h: .Fill, gap: 5.0, pad: ui.Insets.all(6.0), style: v.style(ui.Style { radius: 3.0, bg: .Some(rgb(t.panel)) }) }) { mut v =>
                 v.row("m", ui.Box { gap: 3.0, h: .Fixed { pt: 5.0 } }) { mut v => for i in 0..4u64 { v.rect("c$i", ui.Box { w: .Fixed { pt: 5.0 }, h: .Fixed { pt: 5.0 }, style: v.style(ui.Style { radius: 2.5, bg: .Some(rgb([t.live, t.good, t.warn, t.bad][i])) }) }) } }
                 for (k, w, c) in [("a", 34.0f32, t.key), ("b", 46.0f32, t.string), ("d", 24.0f32, t.number)] { v.rect(k, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 2.5 }, style: v.style(ui.Style { radius: 1.0, bg: .Some(rgb(c)) }) }) }
             }
         }
-        v.row("n", ui.Box { h: .Fixed { pt: 16.0 }, align: .Center, justify: .Center }) { mut v => doe.parts.text(mut v, l, "t", t.name, if on { .Label } else { .Faint }) }
+        v.row("n", ui.Box { h: .Fixed { pt: 16.0 }, align: .Center, justify: .Center }) { mut v => doe.parts.text(mut v, l, "t", l.say(t.name), if on { .Label } else { .Faint }) }
     }
 }

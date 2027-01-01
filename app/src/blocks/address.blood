@@ -8,12 +8,13 @@ pub struct Address {
     pub sending: bool = false
     pub edited: bool = false
     pub held: bool = false
+    pub choosing: bool = false
     pub save_sign: str = ""
     pub send_sign: str = ""
     pub stop_sign: str = ""
 }
 
-pub enum AddressDo { Method, Send, Save, More, Url { text: str }, Held { on: bool }, Menu { x: f32, y: f32 } }
+pub enum AddressDo { Method, Send, Save, More, Url { text: str }, Held { on: bool }, Menu { x: f32, y: f32 }, Step { by: i64 }, Choose, Leave }
 
 pub fn address<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, a: Address, send: |move AddressDo| -> Msg) {
     let st = v.style(ui.Style { radius: l.corner_l(), bg: .Some(l.pane), border_w: 1.0, border: .Some(if a.held { l.live } else { l.line }), hover_border: .Some(if a.held { l.live } else { l.edge }), clip_children: true })
@@ -29,7 +30,8 @@ pub fn address<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, l: doe.tokens
         v.stack("url", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             mark_names(mut v, l, a.url)
             let (on, off) = (send(.Held { on: true }), send(.Held { on: false }))
-            doe.parts.held_field(mut v, l, "f", l.say("Address"), a.url, doe.parts.Field { hint: l.say("Enter an address, or paste a curl command"), mono: true, bare: true, in_box: true, h: 36.0 }, { move text => send(.Url { text }) }, on, off)
+            let keys: Vec<(ui.KeyIn, Msg)> = if a.choosing { [(.Down, send(.Step { by: 1 })), (.Up, send(.Step { by: -1 })), (.Enter, send(.Choose)), (.Tab, send(.Choose)), (.Escape, send(.Leave))] } else { [] }
+            doe.parts.held_field(mut v, l, "f", l.say("Address"), a.url, doe.parts.Field { hint: l.say("Enter an address, or paste a curl command"), mono: true, bare: true, in_box: true, h: 36.0 }, { move text => send(.Url { text }) }, on, off, keys)
         }
         v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind { .Down { button: .Right, .. } => .Send(send(.Menu { x: e.rect.x + e.x, y: e.rect.y + e.y })), _ => .Pass } }
         if a.edited { doe.parts.button(mut v, l, "save", l.say("Save"), doe.parts.Button { hint: a.save_sign.clone() }, send(.Save)) }

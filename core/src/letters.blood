@@ -1,0 +1,21 @@
+namespace doe.core
+
+priv const SAME: [(str, str); 7] = [
+    ("a", "àáảãạăằắẳẵặâầấẩẫậ"), ("e", "èéẻẽẹêềếểễệ"), ("i", "ìíỉĩị"), ("o", "òóỏõọôồốổỗộơờớởỡợ"), ("u", "ùúủũụưừứửữự"), ("y", "ỳýỷỹỵ"), ("d", "đ")
+]
+
+/// Lower case and without the marks of Vietnamese, so that "giao dien" finds "Giao diện".
+pub fn bare_letters(text: str) -> str {
+    let plain = true
+    for b in std.bytes.of_str(text) { if b >= 0x80 { plain = false } }
+    if plain { return std.text.ascii_lower_str(text) }
+    let out = std.text.lower(text)
+    for (letter, marked) in SAME { for c in marked.chars() { let m = std.text.from_scalar(c); if out.contains(m) { out = out.replace(m, letter) } } }
+    out
+}
+
+test "marks do not hide a word" {
+    assert bare_letters("Đổi GIAO DIỆN") == "doi giao dien"
+    assert bare_letters("List Orders") == "list orders"
+    assert bare_letters("注文 Ưu") == "注文 uu"
+}

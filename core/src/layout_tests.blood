@@ -31,7 +31,7 @@ test "the look is kept, and a missing file is the look Doe comes with" {
         let mine = LookFile { layout: "mine", theme: "day", plugins: ["b", "a"] }
         save_look(home, mine)?
         assert load_look(home)? == mine
-        for t in ["night", "day", "opencode", "tokyo-night", "catppuccin", "gruvbox", "rose-pine", "sakura", "tu-tiên", "tiên-cảnh"] { assert !load_theme(home, t)?.name.is_empty() }
+        for t in ["night", "day", "opencode", "tokyo-night", "catppuccin", "gruvbox", "rose-pine", "sakura", "jade-night", "misty-peaks"] { assert !load_theme(home, t)?.name.is_empty() }
         assert load_theme(home, "night")?.name == "Night" && load_layout(home, "stream")?.kind == .Stream
         std.sys.Fs.make_dir_all("$home/layouts")?
         std.sys.Fs.write("$home/layouts/mine.toml", std.bytes.of_str("kind = \"stream\"\nsplit = 5\n"))?

@@ -16,9 +16,9 @@ fn parts(mut v: ui.View<Ev>, s: Shot) {
     }
 }
 
-const ICONS: [str; 32] = [
+const ICONS: [str; 33] = [
     "sidebar.left", "plus", "minus", "xmark", "checkmark", "circle", "square", "ellipsis", "chevron.down", "chevron.up", "chevron.right", "magnifyingglass"
-    "square.on.square", "plus.square.on.square", "clock", "folder", "trash", "paintbrush", "photo", "tablecells", "square.and.arrow.down", "exclamationmark.triangle", "arrow.triangle.2.circlepath"
+    "square.on.square", "plus.square.on.square", "clock", "folder", "trash", "paintbrush", "pencil", "photo", "tablecells", "square.and.arrow.down", "exclamationmark.triangle", "arrow.triangle.2.circlepath"
     "gearshape", "slider.horizontal.3", "questionmark.circle", "keyboard", "play", "doc.on.doc", "stop.fill", "safari", "text.alignleft"
 ]
 
@@ -59,7 +59,7 @@ fn shelves(mut v: ui.View<Ev>, l: doe.tokens.Look) {
     shelf(mut v, l, "Strip") { mut v =>
         doe.blocks.strip(mut v, l, [
             doe.blocks.Opened { name: "Create order", method: "POST", on: true }, doe.blocks.Opened { name: "List orders", method: "GET", edited: true }
-            doe.blocks.Opened { name: "A name that is much too long for it", method: "DELETE", bad: true },
+            doe.blocks.Opened { name: "A name that is much too long for it", method: "DELETE" },
         ], { _i => Ev.Nothing }, { _i => Ev.Nothing }, { _i, _x, _y => Ev.Nothing })
     }
     shelf(mut v, l, "Pairs") { mut v =>

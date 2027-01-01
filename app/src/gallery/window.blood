@@ -22,7 +22,7 @@ fn window_shots(dir: str, args: Vec<str>) -> u8 needs { doe.wire.Sys, doe.script
             if args.contains("--tests") { s.mode = .Tests }
             if args.contains("--checks") { s.desk = .Checks }
             if args.contains("--menu") { doe.app.update(mut s, .Show { menu: .Runs }) }
-            if args.contains("--go") { doe.app.update(mut s, .GoOpen { acts: args.contains("--acts") }) }
+            if args.contains("--go") { doe.app.update(mut s, .GoOpen { within: if args.contains("--acts") { .Acts } else if args.contains("--themes") { .Themes } else if args.contains("--fonts") { .Fonts } else { .All } }); doe.app.work(mut s, p, 0); if args.contains("--type") { doe.app.update(mut s, .Type { slot: .Go, text: word(args, "--type") }) } }
             if args.contains("--sheet") { doe.app.update(mut s, .KeySheet) }
             if args.contains("--yours") { doe.app.update(mut s, .Yours) }
             if args.contains("--guide") { doe.app.update(mut s, .Guide) }

@@ -28,9 +28,9 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.
 
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
-    fonts(mut r, s.theme)
+    fonts(mut r, worn(s))
     let _ = dress(mut s, mut r)
-    let dressed = s.theme.clone()
+    let dressed = worn(s)
     s.now_ms = wall_ms()
     let crew = no_crew()
     let errands = no_errands()
@@ -66,7 +66,8 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.
         }
         keep_session(mut s, false)
         fill_bar(s, mut bar, pick)
-        if dressed.font != s.theme.font || dressed.mono != s.theme.mono { dressed = s.theme.clone(); fonts(mut r, dressed) }
+        let now = worn(s)
+        if dressed.font != now.font || dressed.mono != now.mono { dressed = now; fonts(mut r, dressed); r.invalidate_all() }
         if dress(mut s, mut r) { r.invalidate_all() }
     }
     keep_session(mut s, true)
@@ -155,6 +156,8 @@ priv fn shell(s: App, mut sh: ui.app.Shell<Win, Msg>) {
     sh.fd(s.files_fd, .Changed)
     sh.fd(s.bar_fd, .Picked)
     for fd in s.plug_fds { sh.fd(fd, .Plugged) }
+    // Asked for outside `turn`, by the menu bar or a job, which cannot move the keys themselves.
+    if !(s.focus is .None) { sh.every("focus", std.time.millis(1), .Tick) }
     if s.choosing || !s.errands.is_empty() { sh.every("chooser", std.time.millis(150), .Tick) }
     if s.plug_wait { sh.every("plugins", std.time.millis(50), .Plugged) }
     if s.now_ms < s.json_error_quiet_until_ms { sh.every("patience", std.time.millis(300), .Tick) }

@@ -45,7 +45,7 @@ priv fn strip_row(s: App, mut v: ui.View<Msg>) {
             if all.len() < s.tabs.len() { doe.parts.button(mut v, l, "all", "${s.tabs.len()}", doe.parts.Button { opens: true, on: s.menu is .Opened, says: l.say("All ${s.tabs.len()} open requests") }, .Show { menu: .Opened }) }
         }
         let careful = s.w.env(s.env) is .Some(e) && e.careful
-        if !s.env.is_empty() { doe.parts.dot(mut v, "d", if careful { l.bad } else { l.good }) }
+        if careful { doe.parts.icon(mut v, "d", "exclamationmark.triangle", 14.0, 11.5, ui.FACE_MEDIUM, l.bad) }
         doe.parts.button(mut v, l, "env", if s.env.is_empty() { l.say("No environment") } else { doe.parts.middle_cut(s.env, 20) }, doe.parts.Button { opens: true, says: s.env.clone() }, .Show { menu: .Envs })
         if !s.env.is_empty() {
             let name = s.env.clone()
@@ -67,7 +67,7 @@ priv fn opened(s: App, id: str) -> doe.blocks.Opened {
     for d in s.drafts { if d.id == id && id != s.open { r = d.clone() } }
     doe.blocks.Opened {
         name: if !r.name.is_empty() { r.name.clone() } else if is_new(id) { s.look.say("New request") } else { leaf(id) }, method: r.method.clone()
-        on: s.page is .Request && id == s.open, edited: is_dirty(s, id), bad: s.last.lookup(id) is .Some(x) && x.1
+        on: s.page is .Request && id == s.open, edited: is_dirty(s, id)
     }
 }
 
@@ -76,8 +76,8 @@ priv fn work_view(s: App, mut v: ui.View<Msg>) {
     if s.w.root.is_empty() { doe.parts.pane(mut v, l, "hello", .Fill, false) { mut v => guide_view(s, mut v) }; return }
     if s.page is .Request {
         let sending = is_flying(s, s.open)
-        doe.blocks.address(mut v, l, doe.blocks.Address { held: s.held == .Address, method: s.draft.method.clone(), url: s.draft.url.clone(), sending, edited: dirty(s), save_sign: s.sign("save"), send_sign: s.sign("send"), stop_sign: s.sign("cancel") }) { move d => match d {
-            .Method => .Show { menu: .Methods }, .Send => if sending { Msg.Cancel } else { .Send }, .Save => .Save, .More => .Show { menu: .More }, .Url(text) => .Type { slot: .Url, text }, .Held(on) => .Held { by: .Address, on }, .Menu { x, y } => .ShowAt { menu: .Address, x, y }
+        doe.blocks.address(mut v, l, doe.blocks.Address { choosing: s.menu is .Typed, held: s.held == .Address, method: s.draft.method.clone(), url: s.draft.url.clone(), sending, edited: dirty(s), save_sign: s.sign("save"), send_sign: s.sign("send"), stop_sign: s.sign("cancel") }) { move d => match d {
+            .Method => .Show { menu: .Methods }, .Send => if sending { Msg.Cancel } else { .Send }, .Save => .Save, .More => .Show { menu: .More }, .Url(text) => .Type { slot: .Url, text }, .Held(on) => .Held { by: .Address, on }, .Menu { x, y } => .ShowAt { menu: .Address, x, y }, .Step(by) => .MenuStep { by }, .Choose => .MenuPick, .Leave => .Close
         } }
     }
     match s.page {
@@ -159,22 +159,40 @@ priv fn floats(s: App, mut v: ui.View<Msg>) {
     if s.sheet { sheet_view(s, mut v) }
     if !(s.menu is .None) {
         let items = menu_items(s)
-        let w: f32 = match s.menu { .Methods => 148.0, .Spaces | .Opened => 260.0, .MoveTo => 240.0, .Row { .. } | .Marked | .ListMenu | .More => 212.0, .TabMenu { .. } => 232.0, .Runs => 322.0, .Reading | .PastRun { .. } => 242.0, .Reply { .. } | .Address => 272.0, .Names { .. } => 340.0, .Pair { .. } => 212.0, .Snippets => 220.0, _ => 190.0 }
+        let w: f32 = match s.menu { .Methods => 148.0, .Spaces | .Opened => 260.0, .MoveTo => 240.0, .Row { .. } | .Marked | .ListMenu | .More => 212.0, .TabMenu { .. } => 232.0, .Runs => 322.0, .Reading | .PastRun { .. } => 242.0, .Reply { .. } | .Address => 272.0, .Names { .. } | .Typed => 340.0, .Pair { .. } => 212.0, .Snippets => 220.0, _ => 190.0 }
         let most = s.h_pt - 16.0
         let h = std.num.min<f32>(items.len().to_f32() * 28.0 + 30.0, most)
-        let x = std.num.min<f32>(s.menu_x, s.w_pt - w - 8.0)
-        let y = std.num.max<f32>(8.0, std.num.min<f32>(s.menu_y, s.h_pt - h - 8.0))
-        doe.blocks.overlay(mut v, l, "menu", x, y, true, .Close) { mut v =>
+        let want = if s.menu is .Typed { work_x(s) + 46.0 + v.measure_text(s.draft.method, l.data_strong()) + v.measure_text(s.draft.url[0..s.typed_from], l.data()) } else { s.menu_x }
+        let x = std.num.min<f32>(want, s.w_pt - w - 8.0)
+        let y = std.num.max<f32>(8.0, std.num.min<f32>((if s.menu is .Typed { title_y(s) + doe.tokens.CONTROL_L + 2.0 } else { s.menu_y }), s.h_pt - h - 8.0))
+        doe.blocks.overlay(mut v, l, "menu", x, y, !(s.menu is .Typed), .Close) { mut v =>
             float_keys(s, mut v, { n => Msg.MenuStep { by: n } }, .MenuPick)
             doe.parts.menu(mut v, l, "menu", w, most, items, s.menu_at ?? 999)
         }
     }
 }
 
+priv fn found_row(s: App, f: Found, on: bool) -> doe.blocks.Entry {
+    let l = s.look
+    match f {
+        .Request(id) => if s.w.request(id) is .Some(r) { doe.blocks.Entry { name: shown_name(r, r.id), method: r.method.clone(), on, place: parent(r.id) } } else { doe.blocks.Entry { name: id.clone(), on } }
+        .Space(root) => doe.blocks.Entry { name: l.say("Switch to ${leaf(root)}"), act: true, on, place: homely(parent(root)) }
+        .Act { id, title } => doe.blocks.Entry { name: l.say(title), act: true, on, place: s.sign(id) }
+        .Command { title, from, .. } => doe.blocks.Entry { name: title.clone(), act: true, on, place: from.clone() }
+        .Theme(ix) => doe.blocks.Entry { name: l.say(s.themes[ix].name), act: true, on, place: if s.go_in == .Themes { "" } else { l.say("theme") } }
+        .Font { name, code } => doe.blocks.Entry { name: font_title(s, name, code), act: true, on }
+        .Env(name) => doe.blocks.Entry { name: name.clone(), act: true, on, place: l.say("environment") }
+        .Language { name, .. } => doe.blocks.Entry { name: name.clone(), act: true, on, place: l.say("a language") }
+    }
+}
+
 priv fn go_view(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     let all = found(s)
-    let ask = if s.go_acts { l.say("Find an action") } else { l.say("Go to a request, or find an action") }
+    let ask = match s.go_in {
+        .All => l.say("Go to a request, or find an action"), .Acts => l.say("Find an action, a theme, an environment or a request")
+        .Themes => l.say("Find a theme"), .Fonts => l.say("Find a font"), .CodeFonts => l.say("Find a font for code")
+    }
     doe.blocks.overlay(mut v, l, "go", (s.w_pt - 560.0) / 2.0, 96.0, true, .Close) { mut v =>
         float_keys(s, mut v, { n => Msg.GoStep { by: n } }, .GoPick)
         v.col("go", ui.Box { w: .Fixed { pt: 560.0 }, style: v.style(l.float_style()) }) { mut v =>
@@ -183,14 +201,7 @@ priv fn go_view(s: App, mut v: ui.View<Msg>) {
             v.spacer("g", .Fill, .Fixed { pt: 4.0 })
             let from = if s.go_at > 8 { s.go_at - 8 } else { 0 }
             for i in from..std.num.min<u64>(all.len(), from + 10) {
-                match all[i] {
-                    .Request(id) => if s.w.request(id) is .Some(r) {
-                        doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: if r.name.is_empty() { leaf(r.id) } else { r.name.clone() }, method: r.method.clone(), on: i == s.go_at, place: parent(r.id) }, .Open { id: r.id.clone() }, { _x, _y => Msg.None }, { _t => Msg.None })
-                    }
-                    .Space(root) => doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: l.say("Switch to ${leaf(root)}"), act: true, on: i == s.go_at, place: homely(parent(root)) }, .OpenSpace { root: root.clone() }, { _x, _y => Msg.None }, { _t => Msg.None })
-                    .Act { id, title } => doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: l.say(title), act: true, on: i == s.go_at, place: s.sign(id) }, .Act { id: id.clone() }, { _x, _y => Msg.None }, { _t => Msg.None })
-                    .Command { plugin, command, title, from } => doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: title.clone(), act: true, on: i == s.go_at, place: from.clone() }, .PlugCommand { plugin: plugin.clone(), command: command.clone() }, { _x, _y => Msg.None }, { _t => Msg.None })
-                }
+                doe.blocks.entry(mut v, l, i, found_row(s, all[i], i == s.go_at), .GoTo { ix: i }, { _x, _y => Msg.None }, { _t => Msg.None })
             }
             if all.is_empty() { v.row("none", ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => doe.parts.text(mut v, l, "t", l.say("Nothing matches."), .Quiet) } }
         }
@@ -258,6 +269,7 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
         .Row { id, folder } => row_items(l, mut out, id, folder)
         .Address => out = address_items(s)
         .Names(into) => out = names_items(s, into)
+        .Typed => for n in names_typed(s) { out.push(doe.parts.Item { label: n.0.clone(), note: n.1.clone(), msg: .PutTyped { name: n.0.clone() } }) }
         .Opened => for id in s.tabs {
             let t = opened(s, id)
             out.push(doe.parts.Item { label: t.name.clone(), note: t.method.clone(), on: t.on, msg: .Open { id: id.clone() } })

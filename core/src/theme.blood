@@ -327,7 +327,7 @@ height = 76
 show = 62
 "##
 
-pub const TU_TIEN: str = r##"name = "Tu Tiên"
+pub const TU_TIEN: str = r##"name = "Jade Night"
 dark = true
 
 [colors]
@@ -366,7 +366,7 @@ height = 76
 show = 62
 "##
 
-pub const TIEN_CANH: str = r##"name = "Tiên Cảnh"
+pub const TIEN_CANH: str = r##"name = "Misty Peaks"
 dark = false
 
 [colors]

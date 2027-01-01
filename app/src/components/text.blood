@@ -48,11 +48,6 @@ pub fn method_tag<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, method
     }
 }
 
-pub fn dot<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
-    let side: ui.Sizing = .Fixed { pt: 7.0 }
-    v.rect(key, ui.Box { w: side, h: side, style: v.style(ui.Style { radius: 3.5, bg: .Some(ink) }) })
-}
-
 pub fn rule<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str) {
     v.rect(key, ui.Box { h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(l.line) }) })
 }
