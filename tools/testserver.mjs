@@ -338,10 +338,13 @@ async function grpc(stream, headers) {
   const trailers = more => { stream.once('wantTrailers', () => stream.sendTrailers(more)); stream.end() }
   const good = { 'grpc-status': '0' }
   const messages = async function* () {
-    let all = Buffer.alloc(0)
+    let parts = [], have = 0, wanted = 5
     for await (const part of stream) {
-      all = Buffer.concat([all, part])
-      while (all.length >= 5 && all.length >= 5 + all.readUInt32BE(1)) { const n = 5 + all.readUInt32BE(1); yield all.subarray(5, n); all = all.subarray(n) }
+      parts.push(part); have += part.length
+      while (have >= wanted) {
+        const all = Buffer.concat(parts), n = 5 + all.readUInt32BE(1)
+        if (have >= n) { yield all.subarray(5, n); parts = [all.subarray(n)]; have -= n; wanted = 5 } else { parts = [all]; wanted = n }
+      }
     }
   }
   switch (method) {
