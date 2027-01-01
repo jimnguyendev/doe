@@ -69,7 +69,6 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | Chosen | Instead of | Why |
 | --- | --- | --- |
 | Address on top, request and response below, as in other clients | A new arrangement | An early design dropped the boxes and buttons people know, and nobody could use it. Doe differs in the response, in showing what agents did, and in how far it can be changed |
-| Methods have no colour of their own | Five colours | Colour is kept for what needs attention |
 | One model for the whole window | One for each feature | There is one workspace. Separate models would have to call each other |
 | The gallery draws each part to a PNG with the real renderer | A web page of parts | It is what the app will draw |
 | A pane that has the keys gets a coloured frame | The toolkit's ring | The ring was heavy on the editor and missing on the response |
