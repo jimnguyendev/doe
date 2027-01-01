@@ -1,0 +1,93 @@
+/// Getting started: what a first run shows, and what the question mark brings back later.
+namespace doe.app
+
+/// Enough themes to see that it is a choice; the settings have them all.
+priv const CARDS: u64 = 10
+
+pub fn guide_view(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    v.scroll("guide", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 24.0, right: 24.0, top: 28.0, bottom: 40.0 } }) { mut v =>
+        v.col("in", ui.Box { max_w: 640.0, gap: 26.0 }) { mut v =>
+            v.row("hello", ui.Box { align: .Start }) { mut v =>
+                v.col("t", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                    doe.parts.text(mut v, l, "t", if s.w.root.is_empty() { l.say("Welcome to Doe") } else { l.say("Getting started") }, .Title)
+                    doe.parts.para(mut v, l, "d", l.say("Requests are plain files in a folder. You, Git and your coding agent all work on the same ones."), .Quiet)
+                }
+                if !s.w.root.is_empty() { doe.parts.button(mut v, l, "x", l.say("Close"), doe.parts.Button {}, .Guide) }
+            }
+            if !s.problem.is_empty() && s.w.root.is_empty() { doe.parts.para(mut v, l, "p", l.say(s.problem), .Bad) }
+            begin_part(s, mut v)
+            looks_part(s, mut v)
+            keys_part(s, mut v)
+            agent_part(s, mut v)
+        }
+    }
+}
+
+priv fn step(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, name: str, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { gap: 10.0 }) { mut v =>
+        doe.parts.text(mut v, l, "h", name, .Heading)
+        body(mut v)
+    }
+}
+
+priv fn begin_part(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    step(mut v, l, "begin", l.say("Bring your requests")) { mut v =>
+        v.row("b", ui.Box { gap: 8.0 }) { mut v =>
+            doe.parts.button(mut v, l, "i", l.say("Import from Postman"), doe.parts.Button { kind: .Primary, large: true }, .Import)
+            doe.parts.button(mut v, l, "o", l.say("Open a folder"), doe.parts.Button { kind: .Framed, large: true, hint: s.sign("open") }, .PickSpace)
+            doe.parts.button(mut v, l, "s", l.say("Try the sample"), doe.parts.Button { kind: .Framed, large: true }, .Sample)
+        }
+        doe.parts.para(mut v, l, "w", l.say("Import also reads OpenAPI. A curl command goes straight into the address."), .Faint)
+        if s.w.root.is_empty() {
+            for i in 0..s.recent.len() {
+                v.row_ix(i, ui.Box {}) { mut v => doe.parts.button(mut v, l, "r", s.recent[i], doe.parts.Button { icon: "folder" }, .OpenSpace { root: s.recent[i].clone() }) }
+            }
+        }
+    }
+}
+
+priv fn looks_part(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    step(mut v, l, "looks", l.say("Language and theme")) { mut v =>
+        v.row("lang", ui.Box { gap: 4.0 }) { mut v =>
+            for i in 0..s.languages.len() {
+                let (code, name) = s.languages[i]
+                let on = s.speaks == code
+                v.row_ix(i, ui.Box { w: .Hug }) { mut v => doe.parts.button(mut v, l, "b", name, doe.parts.Button { on }, .UseLanguage { code: code.clone() }) }
+            }
+        }
+        for row in 0..2u64 {
+            v.row_at("cards", row, ui.Box { gap: 10.0 }) { mut v =>
+                for i in row * CARDS / 2..std.num.min<u64>(s.themes.len(), (row + 1) * CARDS / 2) { doe.blocks.theme_card(mut v, l, i, s.themes[i], s.themes[i].name == s.theme.name, .UseTheme { ix: i }) }
+            }
+        }
+        v.row("more", ui.Box { gap: 4.0, align: .Center }) { mut v => doe.parts.button(mut v, l, "b", l.say("All settings"), doe.parts.Button { icon: "gearshape", hint: s.sign("yours") }, .Yours) }
+    }
+}
+
+priv fn keys_part(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    step(mut v, l, "keys", l.say("Four shortcuts cover most of the day")) { mut v =>
+        for (id, words) in [("send", "Send the request"), ("go", "Find a request, a workspace or an action"), ("environment", "Switch environment"), ("new", "New request")] {
+            v.row(id, ui.Box { h: .Fixed { pt: 24.0 }, align: .Center }) { mut v =>
+                v.row("k", ui.Box { w: .Fixed { pt: 64.0 } }) { mut v => doe.parts.text(mut v, l, "s", s.sign(id), .Sign) }
+                doe.parts.text(mut v, l, "w", l.say(words), .Body)
+            }
+        }
+        doe.parts.para(mut v, l, "m", if doe.tokens.on_mac() { l.say("In the list, hold ⌘ or ⇧ and click to select several requests, then run, move or delete them together.") } else { l.say("In the list, hold Ctrl or Shift and click to select several requests, then run, move or delete them together.") }, .Faint)
+        v.row("all", ui.Box {}) { mut v => doe.parts.button(mut v, l, "b", l.say("All shortcuts"), doe.parts.Button { icon: "keyboard", hint: s.sign("keys") }, .KeySheet) }
+    }
+}
+
+priv fn agent_part(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    step(mut v, l, "agent", l.say("Let your agent in")) { mut v =>
+        doe.parts.para(mut v, l, "w", l.say("Run this once in a terminal. Your agent can then make, change and send requests here. Whatever it does shows up in this window."), .Quiet)
+        v.row("line", ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, gap: 6.0, pad: ui.Insets { left: 12.0, right: 4.0 }, style: v.style(ui.Style { radius: l.corner(), bg: .Some(l.hover) }) }) { mut v =>
+            doe.parts.text_line(mut v, l, "t", "claude mcp add doe -- doe mcp", .Data)
+            doe.parts.button(mut v, l, "c", l.say("Copy"), doe.parts.Button { icon: "doc.on.doc" }, .CopyAgentLine)
+        }
+    }
+}

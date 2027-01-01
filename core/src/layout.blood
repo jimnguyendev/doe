@@ -134,9 +134,9 @@ pub fn parse_look(text: str) -> LookFile fails { Broken } {
     let top = document(s)?
     only(s, top, ["layout", "theme", "plugins"])?
     let l = LookFile { layout: string(s, top, "layout", "side-by-side")?, theme: string(s, top, "theme", "night")?, plugins: strings(s, top, "plugins")? }
-    for named in [("layout", l.layout.clone()), ("theme", l.theme.clone())] {
-        if !is_plain_name(named.1) { fail broken(s, [named.0.clone()], "`${named.0}` must be the name of a file without .toml, in lower-case letters, digits and dashes.") }
-    }
+    if !is_plain_name(l.layout) { fail broken(s, ["layout"], "`layout` must be the name of a file without .toml, in lower-case letters, digits and dashes.") }
+    // Themes are named by people, in any alphabet: tu-tiên.toml. It may still not leave its folder.
+    if !(try clean_id(l.theme)).is_ok() || l.theme.contains("/") || l.theme.len() > 128 { fail broken(s, ["theme"], "`theme` must be the name of a file in themes, without .toml.") }
     check_plugin_ids(s, "plugins", l.plugins)?
     l
 }

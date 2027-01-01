@@ -3,7 +3,7 @@ namespace doe.blocks
 
 pub struct Opened { pub name: str, pub method: str, pub on: bool = false, pub edited: bool = false, pub bad: bool = false }
 
-pub fn strip<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, tabs: Vec<Opened>, open: |u64| -> Msg, close: |u64| -> Msg) {
+pub fn strip<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, tabs: Vec<Opened>, open: |u64| -> Msg, close: |u64| -> Msg, menu: |u64, f32, f32| -> Msg) {
     for i in 0..tabs.len() {
         let t = tabs[i]
         let st = v.style(ui.Style {
@@ -20,5 +20,10 @@ pub fn strip<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, tabs: Vec<Opened>, op
             if t.edited { doe.parts.dot(mut v, "e", l.warn) } else if t.bad { doe.parts.dot(mut v, "b", l.bad) }
             doe.parts.icon_small(mut v, l, "x", "xmark", l.say("Close ${t.name}"), close(i))
         }
+        v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind {
+            .Down { button: .Right, .. } => .Send(menu(i, e.rect.x + e.x, e.rect.y + e.y))
+            .Down { button: .Middle, .. } => .Send(close(i))
+            _ => .Pass
+        } }
     }
 }

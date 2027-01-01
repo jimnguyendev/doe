@@ -151,3 +151,16 @@ test "where state is kept" {
     assert history_dir("/s", "/work/my shop").starts_with("/s/history/my-shop-")
     assert history_dir("/s", "/work/a/") == history_dir("/s", "/work/a")
 }
+
+test "runs follow a request or a folder that is moved" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("doe")?
+        defer tmp.close_quiet()
+        let state = "${tmp.path()}/state"
+        for (i, id) in [(0u64, "a"), (1u64, "box/b"), (2u64, "boxes/c")] { history_add(state, "/w", Run { key: "176722560000$i-3fa9", request: id.clone(), status: 200 }, [])? }
+        history_follow(state, "/w", [("a", "box/a"), ("box/", "crate/")])?
+        let got: Vec<str> = []
+        for r in history_list(state, "/w", "", 10)? { got.push(r.request.clone()) }
+        assert got == ["boxes/c", "crate/b", "box/a"]
+    }
+}

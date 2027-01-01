@@ -17,7 +17,7 @@ fn window_shots(dir: str, args: Vec<str>) -> u8 needs { doe.wire.Sys, doe.script
             doe.app.relook(mut s)
             if args.contains("--vi") { s.language = "vi"; doe.app.speak(mut s) } else if args.contains("--en") { s.language = "en"; doe.app.speak(mut s) }
             s.now_ms = doe.app.wall_ms()
-            doe.app.open_space(mut s, root, p)?
+            if !root.is_empty() { doe.app.open_space(mut s, root, p)? }
             doe.app.work(mut s, p, 0)
             for x in id.split(",") { if !x.is_empty() { doe.app.open_request(mut s, x.clone()); doe.app.work(mut s, p, 0) } }
             if args.contains("--tests") { s.mode = .Tests }
@@ -26,6 +26,9 @@ fn window_shots(dir: str, args: Vec<str>) -> u8 needs { doe.wire.Sys, doe.script
             if args.contains("--go") { doe.app.update(mut s, .GoOpen { acts: args.contains("--acts") }) }
             if args.contains("--sheet") { doe.app.update(mut s, .KeySheet) }
             if args.contains("--yours") { doe.app.update(mut s, .Yours) }
+            if args.contains("--guide") { doe.app.update(mut s, .Guide) }
+            if args.contains("--tab-menu") { doe.app.update(mut s, .ShowAt { menu: .TabMenu { id: s.open.clone() }, x: 420.0, y: 96.0 }) }
+            if args.contains("--mark") { for x in word(args, "--mark").split(",") { doe.app.update(mut s, .Mark { id: x.clone(), through: false }) } }
             if args.contains("--folder") { doe.app.update(mut s, .FolderPage { id: word(args, "--folder") }) }
             if args.contains("--env") { doe.app.update(mut s, .EnvPage { name: word(args, "--env") }); doe.app.work(mut s, p, 0) }
             if args.contains("--narrow") { s.w_pt = 940.0; s.h_pt = 560.0 }

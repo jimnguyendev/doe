@@ -6,13 +6,27 @@ pub fn touring(s: App) -> bool { s.tour is .Some(t) && t.going }
 /// A run that has not started, of everything below a folder.
 pub fn tour_of(s: App, folder: str) -> Tour { Tour { folder: folder.clone(), walk: doe.script.Walk.new(s.w.below(folder), [], .None, false) } }
 
+/// The same for the marked rows of the list.
+pub fn tour_picked(s: App, ids: Vec<str>) -> Tour {
+    let t = Tour { folder: "", picked: ids.clone(), walk: doe.script.Walk.new([], [], .None, false) }
+    t.walk = doe.script.Walk.new(tour_requests(s, t), [], .None, false)
+    t
+}
+
+pub fn tour_requests(s: App, t: Tour) -> Vec<doe.core.Request> {
+    if t.picked.is_empty() { return s.w.below(t.folder) }
+    let out: Vec<doe.core.Request> = []
+    for r in s.w.requests { if t.picked.contains(r.id) { out.push(r.clone()) } }
+    out
+}
+
 pub fn with_tour(mut s: App, change: |mut Tour| -> ()) {
     if std.mem.replace(mut s.tour, .None) is .Some(t) { let now = t; change(mut now); s.tour = .Some(now) }
 }
 
 pub fn tour_go(mut s: App, sure: bool) {
     let .Some(t) = s.tour else { return }
-    let all = s.w.below(t.folder)
+    let all = tour_requests(s, t)
     if !sure && all.any({ r => asks_first(s, r.method) }) { with_tour(mut s) { mut t => t.asking = true }; return }
     with_tour(mut s) { mut t => {
         t.walk = doe.script.Walk.new(all, t.rows.clone(), .Some(t.times), t.bail)

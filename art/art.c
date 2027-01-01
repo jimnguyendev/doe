@@ -1,11 +1,14 @@
 // Pictures compiled into the program, so that a theme works wherever the app is put.
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
+#include <mach-o/dyld.h>
 #endif
+#include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static const uint8_t TU_TIEN[] = {
 #embed "tu-tien.jpg"
@@ -77,6 +80,20 @@ uint64_t doe_art_language(uint8_t *out, size_t room) {
     if (all) CFRelease(all);
     return n;
 }
+
+// Contents/MacOS/DoeApp has the command beside it in Contents/Resources/doe.
+uint64_t doe_art_tool(uint8_t *out, size_t room) {
+    char at[1024], real[PATH_MAX];
+    uint32_t size = sizeof at;
+    if (_NSGetExecutablePath(at, &size) != 0 || !realpath(at, real)) return 0;
+    char *cut = strstr(real, "/Contents/MacOS/");
+    if (!cut) return 0;
+    strcpy(cut, "/Contents/Resources/doe");
+    size_t n = strlen(real);
+    if (n > room || access(real, X_OK) != 0) return 0;
+    memcpy(out, real, n);
+    return n;
+}
 #else
 // The language of the messages, "vi-VN" for "vi_VN.UTF-8", by the order POSIX gives its variables.
 uint64_t doe_art_language(uint8_t *out, size_t room) {
@@ -89,6 +106,21 @@ uint64_t doe_art_language(uint8_t *out, size_t room) {
     size_t n = strcspn(set, ".@");
     if (n > room) return 0;
     for (size_t i = 0; i < n; i++) out[i] = set[i] == '_' ? '-' : (uint8_t)set[i];
+    return n;
+}
+
+// The command is in the folder of the app, and both are installed under these names.
+uint64_t doe_art_tool(uint8_t *out, size_t room) {
+    char real[PATH_MAX];
+    ssize_t got = readlink("/proc/self/exe", real, sizeof real - 1);
+    if (got <= 0) return 0;
+    real[got] = 0;
+    char *cut = strrchr(real, '/');
+    if (!cut || (size_t)(cut - real) + sizeof "/doe" > sizeof real) return 0;
+    strcpy(cut, "/doe");
+    size_t n = strlen(real);
+    if (n > room || access(real, X_OK) != 0) return 0;
+    memcpy(out, real, n);
     return n;
 }
 #endif

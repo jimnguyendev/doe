@@ -137,3 +137,165 @@ test "a command copied from a browser becomes the request" {
         assert d.s.draft.headers.any({ h => h.name == "accept" })
     }
 }
+
+test "text of a response can be taken with the pointer and copied" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.s.shown = .Some(Shown { run: doe.core.Run { status: 200, mime: "application/json" }, lines: doe.core.lay_out(std.bytes.of_str("{\"id\":42,\"name\":\"An Nguyen\"}"), "application/json") })
+        ui.dispatch_with(mut d.scene, mut d.s, .Mode { mode: .Body }, draw_it, hear_it)
+        d.rest()
+        // Down every line, from its left edge to past its end.
+        let got: Vec<str> = []
+        let y: f32 = 120.0
+        while y < 500.0 {
+            d.scene.input_with(mut d.s, .Down { x: 860.0, y }, draw_it, hear_it)
+            d.scene.input_with(mut d.s, .Move { x: 1250.0, y }, draw_it, hear_it)
+            d.scene.input_with(mut d.s, .Up { x: 1250.0, y }, draw_it, hear_it)
+            if d.s.sel is .Some(z) { got.push("$y:${z.a_line},${z.a_col}-${z.b_line},${z.b_col}") }
+            y += 10.0
+        }
+        assert got.any({ g => g.contains(":2,") && g.ends_with("-2,21") })
+        d.scene.input_with(mut d.s, .Wheel { x: 1000.0, y: 300.0, dy: 30.0, dx: 0.0 }, draw_it, hear_it)
+        d.key("cmd+a")
+        d.key("cmd+c")
+        assert d.s.sel is .Some(_)
+    }
+}
+
+/// A workspace of its own, since these change files.
+priv fn Sat.own_space(mut d: Sat) -> str needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let root = "${d.s.state}-space"
+    doe.core.init_workspace(root, "Own")?
+    for id in ["a", "b", "bb", "box/d", "box/e"] { doe.core.save_request(root, doe.core.Request { id: id.clone(), name: id.clone(), url: "https://x.io/$id" })? }
+    d.say(.OpenSpace { root: root.clone() })
+    root
+}
+
+priv fn Sat.say(mut d: Sat, move m: Msg) needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    ui.dispatch_with(mut d.scene, mut d.s, move m, draw_it, hear_it)
+    for _ in 0..3u64 { work(mut d.s, d.p, 0) }
+    d.rest()
+}
+
+priv fn ids(s: App) -> str { let out: Vec<str> = []; for r in s.w.requests { out.push(r.id.clone()) }; std.text.join(out, " ") }
+
+test "several requests are moved, deleted and brought back together" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let root = d.own_space()?
+        assert d.s.open == "a"
+        d.say(.Mark { id: "bb", through: false })
+        assert marked_tops(d.s) == ["a", "bb"]
+        d.say(.Mark { id: "b", through: true })
+        assert marked_tops(d.s) == ["b", "bb"]
+        d.say(.MoveAsk { id: "" })
+        d.say(.MoveTo { folder: "box" })
+        assert d.s.problem == ""
+        assert ids(d.s) == "a box/b box/bb box/d box/e"
+        assert d.s.marked.is_empty()
+        d.say(.Undo)
+        assert ids(d.s) == "a b bb box/d box/e"
+        d.say(.Mark { id: "box", through: false })
+        d.say(.Mark { id: "b", through: false })
+        d.say(.MarkedDelete)
+        assert ids(d.s) == "bb"
+        d.say(.Undo)
+        assert ids(d.s) == "a b bb box/d box/e" && there("$root/box/d.toml")
+    }
+}
+
+test "a request that is moved keeps its tab, its edits and its history" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let _ = d.own_space()?
+        let root = d.s.w.root.clone()
+        doe.core.history_add(d.s.state, root, doe.core.Run { key: doe.core.new_key(1767225600000), request: "a", status: 200 }, [])?
+        d.say(.Type { slot: .Url, text: "https://x.io/edited" })
+        d.say(.MoveAsk { id: "a" })
+        d.say(.MoveTo { folder: "box" })
+        assert d.s.problem == "" && d.s.open == "box/a" && d.s.tabs == ["box/a"]
+        assert d.s.draft.url == "https://x.io/edited" && is_dirty(d.s, "box/a")
+        let kept = ""
+        for x in doe.core.history_list(d.s.state, root, "", 10)? { kept.push("${x.request} ${x.status} ${x.error};") }
+        assert kept == "box/a 200 ;"
+        assert doe.core.history_list(d.s.state, root, "a", 10)?.is_empty()
+    }
+}
+
+test "open tabs and unsaved edits are there again in each workspace" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let root = d.own_space()?
+        d.say(.Open { id: "box/d" })
+        d.say(.Type { slot: .Url, text: "https://x.io/not-saved" })
+        d.say(.New { folder: "" })
+        d.say(.Type { slot: .Url, text: "https://x.io/brand-new" })
+        d.say(.OpenSpace { root: "examples/shop" })
+        assert d.s.w.name != "Own" && !d.s.tabs.contains("box/d")
+        d.say(.OpenSpace { root: root.clone() })
+        assert d.s.w.name == "Own" && d.s.tabs == ["a", "box/d", "~1"]
+        assert d.s.draft.url == "https://x.io/brand-new"
+        // An agent changes the file meanwhile: the edit stays, and the window says so.
+        d.say(.OpenSpace { root: "examples/shop" })
+        doe.core.save_request(root, doe.core.Request { id: "box/d", name: "d", url: "https://x.io/by-an-agent" })?
+        d.say(.OpenSpace { root: root.clone() })
+        d.say(.Open { id: "box/d" })
+        assert d.s.draft.url == "https://x.io/not-saved" && d.s.theirs
+    }
+}
+
+test "the pictures are switched off for every theme, and the theme keeps its own" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        for i in 0..d.s.themes.len() { if d.s.themes[i].name == "Sakura" { d.say(.UseTheme { ix: i }); break } }
+        assert d.s.theme.name == "Sakura" && band(d.s) > 0.0
+        d.say(.PictureSwitch { place: .Header })
+        d.say(.PictureSwitch { place: .Window })
+        assert band(d.s) == 0.0 && !theme_is_mine(d.s)
+        let again = begin(["--state", d.s.state.clone(), "--home", d.s.home.clone()])?
+        assert again.theme.name == "Sakura" && again.no_top && again.no_back && band(again) == 0.0
+        d.say(.PictureSwitch { place: .Header })
+        assert band(d.s) > 0.0
+    }
+}
+
+test "a theme named in look.toml from a terminal is put on" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        doe.core.save_look(d.s.home, doe.core.LookFile { theme: "tokyo-night" })?
+        at_home(mut d.s)?
+        assert d.s.theme.name == "Tokyo Night"
+    }
+}
+
+test "the first run offers a way in without a folder" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.say(.OpenSpace { root: "examples/shop" })
+        d.s.w = doe.core.Workspace {}
+        d.say(.Close)
+        assert d.nameless().is_empty()
+        for r in sample_requests() { assert doe.core.parse_request(r.id, doe.core.format_request(r))? == r }
+    }
+}
+
+test "a right click on a tab closes the others, those to its right, or the saved ones" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let _ = d.own_space()?
+        for id in ["b", "bb", "box/d"] { d.say(.Open { id: id.clone() }) }
+        d.say(.ShowAt { menu: .TabMenu { id: "b" }, x: 300.0, y: 30.0 })
+        assert menu_items(d.s).len() > 10 && d.nameless().is_empty()
+        d.say(.CloseTabs { which: .Right, id: "b" })
+        assert d.s.tabs == ["a", "b"] && d.s.open == "b" && d.s.menu is .None
+        for id in ["bb", "box/d"] { d.say(.New { folder: "" }); d.say(.Type { slot: .Url, text: "https://x.io/$id" }) }
+        d.say(.CloseTabs { which: .Saved, id: "b" })
+        assert d.s.tabs.len() == 2 && d.s.tabs.all({ t => is_new(t) })
+        d.say(.CloseTabs { which: .All, id: "b" })
+        assert !d.s.tabs.any({ t => t == "a" })
+        d.say(.Undo)
+        let back: u64 = 0
+        for t in d.s.tabs { if edited(d.s, t).url.starts_with("https://x.io/b") { back += 1 } }
+        assert back == 2
+    }
+}

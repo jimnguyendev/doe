@@ -15,16 +15,22 @@ const ICONS = {
   'chevron.up': ['chevron-up', 1.35],
   'circle': ['circle', 0.9],
   'clock': ['clock', 0.95],
+  'doc.on.doc': ['copy', 1],
   'ellipsis': ['ellipsis', 1],
   'exclamationmark.triangle': ['triangle-alert', 1],
   'folder': ['folder', 1],
+  'gearshape': ['settings', 1],
+  'keyboard': ['keyboard', 1],
   'magnifyingglass': ['search', 1],
   'minus': ['minus', 1.1],
   'paintbrush': ['paintbrush', 1],
   'photo': ['image', 1],
+  'play': ['play', 0.95],
   'plus': ['plus', 1.1],
   'plus.square.on.square': ['copy-plus', 1],
+  'questionmark.circle': ['circle-question-mark', 1],
   'sidebar.left': ['panel-left', 1],
+  'slider.horizontal.3': ['sliders-horizontal', 1],
   'square': ['square', 0.9],
   'square.and.arrow.down': ['download', 1],
   'square.on.square': ['copy', 1],
@@ -46,6 +52,16 @@ function arc(x0, y0, r, large, sweep, x1, y1) {
   if (!sweep && a1 > a0) a1 -= 2 * Math.PI
   return [ARC, cx, cy, r, a0, a1]
 }
+/** An arc of an oval, as curves: an arc of a circle, pressed flat. */
+function oval(x0, y0, rx, ry, large, sweep, x1, y1) {
+  const k = ry / rx, [, cx, cy, r, a0, a1] = arc(x0, y0 / k, rx, large, sweep, x1, y1 / k)
+  const parts = Math.ceil(Math.abs(a1 - a0) / (Math.PI / 2)), step = (a1 - a0) / parts, h = 4 / 3 * Math.tan(step / 4) * r
+  return Array.from({ length: parts }, (_, i) => {
+    const a = a0 + i * step, b = a + step
+    const at = (t, by) => [cx + r * Math.cos(t) - by * Math.sin(t), (cy + r * Math.sin(t) + by * Math.cos(t)) * k]
+    return [CURVE, ...at(a, 0), ...at(a, h), ...at(b, -h), ...at(b, 0)]
+  })
+}
 function path(d) {
   const out = []
   let x = 0, y = 0, sx = 0, sy = 0
@@ -64,7 +80,7 @@ function path(d) {
       else if (low === 'm' || low === 'l') line(at(0))
       else if (low === 'h') line([n[i] + (rel ? x : 0), y])
       else if (low === 'v') line([x, n[i] + (rel ? y : 0)])
-      else if (low === 'a') { const to = at(5); if (n[i] !== n[i + 1]) throw new Error('not a circle'); out.push(arc(x, y, n[i], n[i + 3], n[i + 4], ...to));[x, y] = to }
+      else if (low === 'a') { const to = at(5), a = [n[i + 3], n[i + 4]]; out.push(...(n[i] === n[i + 1] ? [arc(x, y, n[i], ...a, ...to)] : oval(x, y, n[i], n[i + 1], ...a, ...to)));[x, y] = to }
       else { const to = at(4); out.push([CURVE, x, y, ...at(0), ...at(2), ...to]);[x, y] = to }
     }
   }
@@ -88,7 +104,7 @@ for (const [name, [lucide, scale]] of Object.entries(ICONS)) {
   const svg = readFileSync(join(process.argv[2], `${lucide}.svg`), 'utf8')
   if (!svg.includes(`v${VERSION}`)) throw new Error(`${lucide}.svg is not of Lucide ${VERSION}`)
   const flat = shapes(svg).flat(), id = lucide.toUpperCase().replaceAll('-', '_')
-  rows += `priv const ${id}: [f32; ${flat.length}] = [${flat.map(num).join(', ')}]\n`
+  if (!rows.includes(`const ${id}:`)) rows += `priv const ${id}: [f32; ${flat.length}] = [${flat.map(num).join(', ')}]\n`
   arms += `        "${name}" => .Some(Shape { scale: ${num(scale)}, strokes: ${id}.to_vec() })\n`
 }
 writeFileSync(join(import.meta.dirname, '../app/src/components/icon_shapes.blood'), `/// The icons of systems without SF Symbols, from Lucide ${VERSION}. Its licence is in \`art/icons/LICENSE\`.

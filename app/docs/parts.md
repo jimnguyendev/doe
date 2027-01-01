@@ -157,7 +157,7 @@ The list on the left: section heads, folders, requests, and agents at work.
 
 ```blood
 section(mut v, l: doe.tokens.Look, key: str, name: str, body: |mut ui.View<Msg>| -> ())
-entry(mut v, l: doe.tokens.Look, ix: u64, e: Entry, move on_click: Msg, on_menu: |f32, f32| -> Msg)
+entry(mut v, l: doe.tokens.Look, ix: u64, e: Entry, move on_click: Msg, on_menu: |f32, f32| -> Msg, on_mark: |bool| -> Msg)
 square(mut v, l: doe.tokens.Look, key: str, name: str, tone: u64)
 chip(mut v, l: doe.tokens.Look, key: str, words: str)
 agent_row(mut v, l: doe.tokens.Look, ix: u64, who: str, when: str, doing: str, move msg: Msg)
@@ -208,7 +208,7 @@ ran_row(mut v, l: doe.tokens.Look, ix: u64, r: Ran, move msg: Msg)
 The open requests, along the top. Closing one never loses what was typed in it.
 
 ```blood
-strip(mut v, l: doe.tokens.Look, tabs: Vec<Opened>, open: |u64| -> Msg, close: |u64| -> Msg)
+strip(mut v, l: doe.tokens.Look, tabs: Vec<Opened>, open: |u64| -> Msg, close: |u64| -> Msg, menu: |u64, f32, f32| -> Msg)
 ```
 
 ### blocks/theme.blood
@@ -218,4 +218,5 @@ A theme to pick, shown in its own colours, and one of its colours to change.
 ```blood
 theme_row(mut v, l: doe.tokens.Look, ix: u64, t: doe.core.Theme, on: bool, move msg: Msg)
 color_row(mut v, l: doe.tokens.Look, ix: u64, name: str, now: u32, text: str, wrong: bool, send: |move str| -> Msg)
+theme_card(mut v, l: doe.tokens.Look, ix: u64, t: doe.core.Theme, on: bool, move msg: Msg)
 ```
