@@ -21,6 +21,7 @@ priv fn fill_options(h: Handle, o: doe.core.Options) needs { Sys } {
     Sys.num(h, FOLLOW, std.num.min(o.follow, 1000).to_i64())
     Sys.num(h, VERIFY, if o.verify { 1 } else { 0 })
     if o.proxy != "" { Sys.text(h, PROXY, o.proxy) }
+    if o.ca != "" { Sys.text(h, CA, o.ca) }
     if o.cert != "" { Sys.text(h, CERT, o.cert) }
     if o.key != "" { Sys.text(h, KEY, o.key) }
 }

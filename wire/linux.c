@@ -44,6 +44,17 @@ void sys_thread_begin(void) {
   pthread_setname_np(pthread_self(), "doe.wire");
 }
 
+int sys_random(void *p, size_t n) { return getentropy(p, n); }
+
+void sys_cond_wait(pthread_cond_t *c, pthread_mutex_t *m, int64_t ms) {
+  struct timespec t;
+  clock_gettime(CLOCK_REALTIME, &t);
+  t.tv_sec += ms / 1000;
+  t.tv_nsec += ms % 1000 * 1000000;
+  if (t.tv_nsec >= 1000000000) { t.tv_sec++; t.tv_nsec -= 1000000000; }
+  pthread_cond_timedwait(c, m, &t);
+}
+
 
 enum { REST_MS = 40 };
 static const uint32_t CHANGES = IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_MODIFY | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR;

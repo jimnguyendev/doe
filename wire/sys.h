@@ -10,6 +10,8 @@ void sys_poke(int fd);
 int sys_pipe(int p[2]);
 void sys_thread_attr(pthread_attr_t *a);
 void sys_thread_begin(void);
+int sys_random(void *p, size_t n);
+void sys_cond_wait(pthread_cond_t *c, pthread_mutex_t *m, int64_t ms);
 int sys_sha256(FILE *f, uint8_t out[32]);
 
 enum { BR_MORE, BR_END, BR_BAD };

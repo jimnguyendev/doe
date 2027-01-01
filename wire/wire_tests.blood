@@ -4,6 +4,8 @@ priv struct Server {
     child: std.sys.IoChild
     http: u64
     https: u64
+    grpc: u64
+    old: u64
     cert: str
     key: str
     tmp: std.r#test.TempDir
@@ -22,11 +24,13 @@ priv fn serve() -> Server needs { std.sys.Process, std.sys.Env, std.sys.Fs } fai
     let c = std.json.Cursor.new(line)
     let http = c.field("http")?.as_u64()?
     let https = c.field("https")?.as_u64()?
+    let grpc = c.field("grpc")?.as_u64()?
+    let old = c.field("old")?.as_u64()?
     let cert = c.field("cert")?.as_str()?
     let key = c.field("key")?.as_str()?
     let tmp = std.r#test.TempDir.with_prefix("doe-wire")?
     let state = std.path.join(std.r#test.TempDir.path(tmp), "state")
-    Server { http: http, https: https, cert: cert, key: key, child: move child, tmp: move tmp, state: state }
+    Server { http: http, https: https, grpc: grpc, old: old, cert: cert, key: key, child: move child, tmp: move tmp, state: state }
 }
 
 priv fn stop(move s: Server) needs { std.sys.Process, std.sys.Fs } {
@@ -299,6 +303,15 @@ test "https: HTTP/2, the certificate, and a client certificate" {
         r.options.cert = s.cert.clone()
         r.options.key = s.key.clone()
         assert said(s.ask(r)?).contains("\"cert\":\"localhost\"")
+        r.options.verify = true
+        r.options.ca = s.cert.clone()
+        assert s.ask(r)?.run.status == 200
+        r.options.ca = s.key.clone()
+        assert s.ask(r)?.run.error.starts_with("The certificate of localhost:${s.https} is not trusted: ")
+        r.options.ca = "tools/testserver.mjs"
+        assert s.ask(r)?.run.error.starts_with("The file tools/testserver.mjs has no certificate in PEM form")
+        r.options.ca = "/nope.pem"
+        assert s.ask(r)?.run.error == "Cannot read the file /nope.pem: No such file or directory."
         r.options.key = "/nope.pem"
         assert s.ask(r)?.run.error == "Cannot read the file /nope.pem: No such file or directory."
         assert s.ask(get("https://127.0.0.1:${s.http}/"))?.run.error.starts_with("No secure connection to 127.0.0.1:${s.http}: ")
@@ -405,6 +418,30 @@ test "a token is fetched once and kept in a private file until it ends" {
         pause(950)
         assert s.ask(r)?.run.status == 200
         assert s.get("/stats")?.contains("\"tokens\":4,")
+    }
+}
+
+test "a token that is over is renewed with its refresh token, and asked for anew when that is refused" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let r = get(s.at("/bearer"))
+        r.auth = .OAuth2 { token_url: s.at("/token?life=1&refresh=1"), client_id: "doe", client_secret: "made-up:secret", scope: "", user: "ada", password: "made-up-pass" }
+        assert s.ask(r)?.run.status == 200
+        for renewed in ["1", "2"] {
+            pause(950)
+            assert s.ask(r)?.run.status == 200
+            assert has_all(s.get("/stats")?, ["\"renewed\":${renewed},"])
+        }
+        assert s.get("/stats")?.contains("\"tokens\":3,")
+        pause(950)
+        let _ = s.get("/forget-refreshes")?
+        assert s.ask(r)?.run.status == 200
+        assert has_all(s.get("/stats")?, ["\"renewed\":2,", "\"tokens\":5,"])
+        let _ = s.get("/forget-tokens")?
+        assert s.ask(r)?.run.status == 401
+        assert s.ask(r)?.run.status == 200
+        assert has_all(s.get("/stats")?, ["\"renewed\":2,", "\"tokens\":6,"])
     }
 }
 

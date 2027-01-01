@@ -1,0 +1,553 @@
+namespace doe.wire
+
+priv fn brief(h: Heard) -> str {
+    match h {
+        .Open { status, .. } => "open ${status}",
+        .Came { bytes, text, .. } if text || bytes.len() < 40 || bytes[0] == '{' => "${if text { "text" } else { "bytes" }} ${std.text.from_utf8_lossy(bytes)}",
+        .Came { bytes, .. } => "bytes ${bytes.len()}",
+        .Closed { code, why } => if why == "" { "closed ${code}" } else { "closed ${code} ${why}" },
+        .Fell { why } => "fell ${why}",
+    }
+}
+
+/// Until `n` more were heard, or the last.
+priv fn listen(mut t: Talk, n: u64) -> str needs { Sys, std.sys.Clock } {
+    let out: Vec<str> = []
+    while out.len() < n && t.wait(8000) { for h in t.heard() { out.push(brief(h)) } }
+    std.text.join(out, " | ")
+}
+
+priv fn filled(n: u64) -> Vec<u8> { Vec.filled(n, 7) }
+
+priv const ALL: u64 = 1_000_000
+
+fn Server.ws(s: Server, path: str) -> doe.core.Ready { get("ws://127.0.0.1:${s.http}/ws/${path}") }
+
+fn Server.open(s: Server, r: doe.core.Ready) -> Talk needs { Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } { call_ws(r, .Cli, s.state, -1)? }
+
+/// Everything that is heard from a server that speaks first.
+fn Server.told(s: Server, path: str) -> str needs { Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
+    let t = s.open(s.ws(path))?
+    let all = listen(mut t, ALL)
+    let _ = t.finish()
+    all
+}
+
+fn Server.call(s: Server, method: str) -> Talk needs { Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+    call_grpc(get("grpc://127.0.0.1:${s.grpc}"), "/shop.Echo/${method}", .Cli, s.state, -1)?
+}
+
+test "a WebSocket says and hears text and bytes, and closes with a goodbye on both sides" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let t = s.open(s.ws("echo?a=1"))?
+        assert t.say("said before it was open", true)
+        assert listen(mut t, 2) == "open 101 | text said before it was open"
+        assert t.say("xin chào", true) && t.say([0, 255, 1], false) && t.say("", true)
+        let back: Vec<Heard> = []
+        while back.len() < 3 && t.wait(8000) { for h in t.heard() { back.push(h.clone()) } }
+        assert back[0] is .Came { bytes, text, at_us } && std.text.from_utf8_lossy(bytes) == "xin chào" && text && at_us > 0
+        assert back[1] is .Came { bytes, text, .. } && bytes == [0, 255, 1] && !text
+        assert back[2] is .Came { bytes, text, .. } && bytes.is_empty() && text
+        t.close(3001, "đã xong")
+        assert !t.say("too late", true)
+        assert listen(mut t, ALL) == "closed 3001 đã xong"
+        assert !t.wait(1000) && t.heard().is_empty()
+        let run = t.finish()
+        assert run.status == 101 && run.error == "" && run.http == 11 && run.method == "GET" && run.source == .Cli && run.address == "127.0.0.1"
+        assert run.url == "ws://127.0.0.1:${s.http}/ws/echo?a=1" && run.timing.sent > 0 && run.timing.first >= run.timing.sent && run.timing.total > run.timing.first
+        assert has_all(run.request_head, ["GET /ws/echo?a=1 HTTP/1.1\r\nHost: 127.0.0.1:${s.http}\r\n", "User-Agent: Doe\r\n", "Upgrade: websocket\r\n", "Sec-WebSocket-Version: 13\r\n"])
+        assert !run.request_head.contains("Extensions") && run.response_head.starts_with("HTTP/1.1 101 ") && run.response_head.ends_with("\r\n\r\n")
+        let u = s.open(s.ws("echo"))?
+        u.done_saying()
+        assert listen(mut u, ALL) == "open 101 | closed 1000"
+        let _ = u.finish()
+        assert has_all(s.get("/stats")?, ["{\"code\":3001,\"why\":\"đã xong\"}", "{\"code\":1000,\"why\":\"\"}"])
+    }
+}
+
+test "lengths of 7, 16 and 64 bits arrive whole both ways" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let t = s.open(s.ws("echo"))?
+        let u = s.open(s.ws("sum"))?
+        let _ = listen(mut t, 1)
+        let _ = listen(mut u, 1)
+        for n in [1u64, 125, 126, 127, 65_535, 65_536, 20_000_000] {
+            let bytes: Vec<u8> = Vec.filled(n, 0)
+            for i in 0..n { bytes[i] = (i * 7 % 251).to_u8() }
+            assert t.say(bytes, false) && u.say(bytes, false)
+            assert has_all(listen(mut u, 1), ["\"op\":2,\"size\":${n},\"sha256\":\"${std.enc.hex_32(std.crypto.sha256(bytes))}\""])
+            let got: Vec<Heard> = []
+            while got.is_empty() && t.wait(8000) { for h in t.heard() { got.push(h.clone()) } }
+            assert got.len() == 1 && got[0] is .Came { bytes: back, .. } && back == bytes
+        }
+        assert !t.say(filled(64 * 1_048_576 + 1), false)
+        let _ = t.finish()
+        let _ = u.finish()
+    }
+}
+
+test "pieces are put together around the ping between them, and pings are answered by themselves" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let t = s.open(s.ws("pieces"))?
+        assert t.say("Phở Hà Nội ngon", true)
+        assert listen(mut t, 3) == "open 101 | text Phở Hà Nội ngon | text pong between"
+        let _ = t.finish()
+        let u = s.open(s.ws("ping"))?
+        assert listen(mut u, 4) == "open 101 | text pong ping 0 | text pong ping 1 | text pong ping 2"
+        let _ = u.finish()
+        assert s.told("raw?early=1&hex=810568656c6c6f01026869800121880403e86f6b")? == "open 101 | text hello | text hi! | closed 1000 ok"
+        assert s.told("slowly?hex=810568656c6c6f01026869800121880403e86f6b")? == "open 101 | text hello | text hi! | closed 1000 ok"
+    }
+}
+
+test "a server that breaks the rules of WebSocket is told so and left" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let rules = "open 101 | fell 127.0.0.1:${s.http} did not keep to the rules of WebSocket, so Doe closed the connection: "
+        let cases: Vec<(str, str, str)> = [
+            ("c10161", "a frame uses an extension that was not agreed on", "1002"),
+            ("8181000000006100", "a frame of a server must not be masked", "1002"),
+            ("830161", "a frame is of an unknown kind", "1002"),
+            ("8b00", "a frame is of an unknown kind", "1002"),
+            ("0900", "a control frame is too long or in pieces", "1002"),
+            ("897e007e", "a control frame is too long or in pieces", "1002"),
+            ("800161", "a message goes on that never began", "1002"),
+            ("010161810162", "a message begins inside another", "1002"),
+            ("827f8000000000000000", "the length of a frame is impossible", "1002"),
+            ("827f0000000004000001", "a message is larger than 64 MB", "1009"),
+            ("8102c328", "a text is not UTF-8", "1007"),
+            ("8103eda080", "a text is not UTF-8", "1007"),
+            ("8102e1bb", "a text is not UTF-8", "1007"),
+            ("0101e18001bb", "a text is not UTF-8", "1007"),
+            ("880103", "it closed with a code that is not allowed", "1002"),
+            ("880203ed", "it closed with a code that is not allowed", "1002"),
+            ("880403e8c328", "its reason for closing is not UTF-8", "1007"),
+        ]
+        for (hex, why, code) in cases {
+            let said = s.told("raw?hex=${hex}")?
+            assert said == "${rules}${why}."
+            assert s.get("/stats")?.ends_with("{\"code\":${code},\"why\":\"\"}]}")
+        }
+        assert s.told("raw?hex=8800")? == "open 101 | closed 1005"
+    }
+}
+
+test "a server that does not open a WebSocket says what it said instead" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let place = "127.0.0.1:${s.http}"
+        let cases: Vec<(str, str)> = [
+            ("refuse?code=401", "${place} answered 401 and opened no WebSocket. Check how this request signs in."),
+            ("refuse?code=404&chunked=1", "${place} answered 404 and opened no WebSocket. Check the path."),
+            ("refuse?code=302&to=/login", "${place} answered 302 and opened no WebSocket. It points to /login."),
+            ("refuse?code=200&n=3000&chunked=1", "${place} answered 200 and opened no WebSocket. Check the path."),
+            ("bad-accept", "${place} agreed to a WebSocket, but not as it should: Sec-WebSocket-Accept does not belong to the key that was sent."),
+            ("extension", "${place} agreed to a WebSocket, but not as it should: it uses an extension nobody asked for."),
+            ("echo?protocol=chat", "${place} agreed to a WebSocket, but not as it should: it chose a subprotocol nobody asked for."),
+            ("garbage", "${place} answered with something that is not HTTP."),
+            ("hang-up", "${place} closed the connection without an answer."),
+            ("half-head", "${place} closed the connection: the head of its answer is not whole."),
+        ]
+        for (path, want) in cases {
+            let t = s.open(s.ws(path))?
+            assert listen(mut t, ALL) == "fell ${want}"
+            let body = std.text.from_utf8_lossy(t.refusal())
+            let run = t.finish()
+            assert run.error == want
+            if path.starts_with("refuse") {
+                assert body.starts_with("no such socket here. ") && body.ends_with("here. ") != path.contains("n=3000") && run.size == body.len()
+                assert run.response_head.contains("Content-Type: text/plain") && run.mime == "text/plain" && run.truncated == path.contains("n=3000")
+                if run.truncated { assert body.len() == 16_384 }
+                assert path.contains("code=${run.status}")
+            }
+        }
+        let r = s.ws("silent")
+        r.options.timeout_ms = 200
+        let late = s.open(r)?
+        assert listen(mut late, ALL) == "fell ${place} did not finish within 200 ms. Raise timeout_ms for this request to wait longer."
+        let _ = late.finish()
+        let gone = s.open(get("ws://127.0.0.1:1/"))?
+        assert listen(mut gone, ALL) == "fell Nothing is listening on 127.0.0.1:1."
+        assert gone.finish().status == 0
+    }
+}
+
+test "a WebSocket that ends without its goodbye" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let fell = "open 101 | fell 127.0.0.1:${s.http} closed the connection without closing the WebSocket first."
+        assert s.told("drop")? == fell
+        assert s.told("bye?code=1011&why=b%E1%BA%ADn")? == "open 101 | closed 1011 bận"
+        let t = s.open(s.ws("no-goodbye"))?
+        t.done_saying()
+        let from = std.sys.Clock.now()
+        assert listen(mut t, 2) == "open 101 | closed 1006"
+        let ms = (std.sys.Clock.now() - from) / 1_000_000
+        assert ms >= 4900 && ms < 7000
+        assert t.finish().error == ""
+    }
+}
+
+test "a WebSocket signs in, sends cookies and uses a subprotocol as an ordinary request does" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let first = doe.core.Ready { url: s.at("/cookies/set?session=made-up&theme=dark"), env: "dev" }
+        assert s.ask(first)?.run.status == 200
+        let r = s.ws("about?cookie=${encoded("seen=yes; Path=/; HttpOnly; Max-Age=600")}")
+        r.env = "dev"
+        r.options.cookies = true
+        r.secrets = ["made-up-tenant"]
+        r.headers = [row("X-Tenant", "made-up-tenant"), row("X-Empty", ""), row("Sec-WebSocket-Protocol", "graphql-ws, chat"), row("Sec-WebSocket-Extensions", "permessage-deflate"), row("connection", "close")]
+        r.auth = .Basic { user: "ada", password: "made-up-pass" }
+        let t = s.open(r)?
+        let got = listen(mut t, 2)
+        assert has_all(got, ["\"authorization\":\"Basic ${std.enc.base64_str("ada:made-up-pass", .Standard)}\"", "session=made-up", "theme=dark", "\"x-tenant\":\"made-up-tenant\"", "\"x-empty\":\"\"", "\"connection\":\"Upgrade\""])
+        assert !got.contains("permessage")
+        let run = t.finish()
+        assert !"${run.url}${run.request_head}${run.response_head}${run.error}".contains("made-up") && run.request_head.contains("Authorization: ••••\r\n") && run.request_head.contains("Cookie: ••••\r\n")
+        assert run.response_head.contains("Sec-WebSocket-Protocol: chat") && run.error == "Cancelled."
+        first.url = s.at("/cookies")
+        assert has_all(said(s.ask(first)?), ["\"seen\":\"yes\"", "\"session\":\"made-up\""])
+        let gone = s.ws("refuse?code=403&cookie=${encoded("session=; Path=/; Max-Age=0")}")
+        gone.env = "dev"
+        gone.options.cookies = true
+        let u = s.open(gone)?
+        let _ = listen(mut u, ALL)
+        let _ = u.finish()
+        assert !said(s.ask(first)?).contains("session")
+        let ways: Vec<(doe.core.Auth, str)> = [
+            (.Bearer { token: "made-up-token" }, "\"authorization\":\"Bearer made-up-token\""),
+            (.ApiKey { name: "X-Api-Key", value: "made-up-key", in_query: false }, "\"x-api-key\":\"made-up-key\""),
+            (.ApiKey { name: "key", value: "made-up-key", in_query: true }, "\"url\":\"/ws/about?key=made-up-key\""),
+            (.OAuth2 { token_url: s.at("/token"), client_id: "doe", client_secret: "made-up:secret", scope: "", user: "", password: "" }, "\"authorization\":\"Bearer "),
+        ]
+        for (auth, mark) in ways {
+            let a = s.ws("about")
+            a.auth = auth.clone()
+            let one = s.open(a)?
+            assert has_all(listen(mut one, 2), ["open 101", mark.clone()])
+            let run = one.finish()
+            assert !run.request_head.contains("made-up") && !run.url.contains("made-up")
+        }
+        r.auth = .OAuth2 { token_url: s.at("/token"), client_id: "doe", client_secret: "made-up-wrong", scope: "", user: "", password: "" }
+        let no = s.open(r)?
+        assert listen(mut no, ALL).starts_with("fell No token from the token server: it answered 401 invalid_client")
+        assert no.finish().status == 0
+        r.auth = .Digest { user: "ada", password: "made-up-pass" }
+        assert (try s.open(r)) is .Err(_)
+    }
+}
+
+test "a cookie of a WebSocket goes only where it belongs" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let set = ["a=1; Domain=evil.example", "b=1; Domain=0.0.1", "c=1; Path=/ws/about/deep", "d=1; Expires=Thu, 01 Jan 1970 00:00:00 GMT", "e=1; Expires=Fri, 01 Jan 2100 00:00:00 GMT", "f=1", "g", "h=x=y; Secure"]
+        for one in set {
+            let r = s.ws("refuse?code=403&cookie=${encoded(one)}")
+            r.options.cookies = true
+            let t = s.open(r)?
+            let _ = listen(mut t, ALL)
+            let _ = t.finish()
+        }
+        for path in ["about", "about/deep/er"] {
+            let r = s.ws(path)
+            r.options.cookies = true
+            let t = s.open(r)?
+            let got = listen(mut t, 2)
+            let _ = t.finish()
+            assert has_all(got, ["e=1", "f=1", "h=x=y"]) && !got.contains("a=1") && !got.contains("b=1") && !got.contains("d=1")
+            assert got.contains("\"cookie\":\"c=1; ") == path.ends_with("er")
+        }
+        let r = get("ws://localhost:${s.http}/ws/about")
+        r.options.cookies = true
+        let t = s.open(r)?
+        assert !listen(mut t, 2).contains("cookie")
+        let _ = t.finish()
+    }
+}
+
+test "wss, its certificate, the certificate of the client, and a proxy" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let r = get("wss://localhost:${s.https}/ws/about")
+        let no = s.open(r)?
+        assert listen(mut no, ALL).starts_with("fell The certificate of localhost:${s.https} is not trusted: ")
+        let _ = no.finish()
+        r.options.ca = s.cert.clone()
+        r.options.cert = s.cert.clone()
+        r.options.key = s.key.clone()
+        let t = s.open(r)?
+        assert has_all(listen(mut t, 2), ["open 101 | text ", "\"cert\":\"localhost\""])
+        assert t.say("over tls", true) && listen(mut t, 1) == "text over tls"
+        t.done_saying()
+        assert listen(mut t, ALL) == "closed 1000"
+        assert t.finish().timing.tls > 0
+        r.options.proxy = s.at("")
+        let p = s.open(r)?
+        assert listen(mut p, 1).starts_with("open 101")
+        assert p.finish().request_head.starts_with("GET /ws/about")
+        let plain = s.ws("echo")
+        plain.options.proxy = s.at("")
+        let q = s.open(plain)?
+        assert q.say("through", true) && listen(mut q, 2) == "open 101 | text through"
+        let _ = q.finish()
+        assert s.get("/stats")?.contains("\"proxied\":2,")
+        plain.options.proxy = "http://127.0.0.1:1"
+        let gone = s.open(plain)?
+        assert listen(mut gone, ALL) == "fell The proxy 127.0.0.1:1 does not answer."
+        let _ = gone.finish()
+    }
+}
+
+test "a flood waits at the server until it is heard, and is whole" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let t = s.open(s.ws("flood?n=150"))?
+        pause(1500)
+        let first = t.heard().len()
+        dbg("heard at once of 150: ${first}")
+        assert first > 60 && first < 70
+        let n = first
+        let last = ""
+        while last != "text done" && t.wait(8000) { for h in t.heard() { n += 1; last = brief(h) } }
+        assert n == 152 && last == "text done"
+        let _ = t.finish()
+        let tiny = s.open(s.ws("flood?size=0&n=300000"))?
+        let count: u64 = 0
+        last = ""
+        while last != "text done" && tiny.wait(8000) { for h in tiny.heard() { count += 1; last = brief(h) } }
+        assert count == 300_002
+        let _ = tiny.finish()
+    }
+}
+
+test "an idle WebSocket costs no processor time, and few wake-ups come for many messages" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let (rd, wr) = wake_pipe()?
+        let t = call_ws(s.ws("echo"), .App, s.state, wr)?
+        let g = call_grpc(get("http://127.0.0.1:${s.grpc}"), "shop.Echo/Both", .App, s.state, wr)?
+        let _ = listen(mut t, 1)
+        let _ = listen(mut g, 1)
+        pause(200)
+        let _ = pokes(rd)
+        let before = cpu_us()
+        pause(2000)
+        let used = cpu_us() - before
+        dbg("2 s idle: ${used} us")
+        assert used < 5000 && pokes(rd) == 0
+        let from = std.sys.Clock.now()
+        for i in 0..2000 { assert t.say("message ${i}", true) }
+        let heard: u64 = 0
+        let wakes: u64 = 0
+        while heard < 2000 {
+            let n = pokes(rd)
+            if n == 0 { pause(1) } else { wakes += n; heard += t.heard().len() }
+        }
+        let ms = (std.sys.Clock.now() - from) / 1_000_000
+        dbg("2000 echoes in ${ms} ms: ${wakes} wake-ups")
+        assert wakes <= ms * 20 / 1000 + 3
+        let _ = t.finish()
+        let _ = g.finish()
+    }
+}
+
+test "hanging up works at every stage and returns at once" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let slow: doe.core.Auth = .OAuth2 { token_url: s.at("/token?ms=5000"), client_id: "doe", client_secret: "made-up:secret", scope: "", user: "", password: "" }
+        for after in [0i64, 1, 5, 40] {
+            for path in ["silent", "echo", "flood?n=500", "slowly?hex=810568656c6c6f", "refuse?code=404", "no-goodbye", "token"] {
+                let r = s.ws(path)
+                if path == "token" { r.auth = slow.clone() }
+                let t = s.open(r)?
+                let _ = t.say("hello", true)
+                if path == "no-goodbye" { t.done_saying() }
+                pause(after)
+                let from = std.sys.Clock.now()
+                t.hang_up()
+                let _ = listen(mut t, ALL)
+                assert (path != "silent" && path != "token") || t.over
+                let _ = t.finish()
+                assert std.sys.Clock.now() - from < 1_000_000_000
+            }
+            for method in ["Never", "Both", "Flood", "Unary", "Break"] {
+                let t = s.call(method)?
+                let _ = t.say("hello", true)
+                pause(after)
+                let from = std.sys.Clock.now()
+                let _ = t.finish()
+                assert std.sys.Clock.now() - from < 1_000_000_000
+            }
+        }
+        let t = s.open(s.ws("echo"))?
+        let _ = listen(mut t, 1)
+        t.hang_up()
+        assert listen(mut t, ALL) == "fell Cancelled."
+        let run = t.finish()
+        assert run.status == 101 && run.error == "Cancelled."
+    }
+}
+
+test "gRPC: one message, a stream from the server, from the client, and both ways" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let one = s.call("Unary")?
+        assert one.say([8, 150, 1], false)
+        one.done_saying()
+        assert !one.say("more", false)
+        let got: Vec<Heard> = []
+        while one.wait(8000) { for h in one.heard() { got.push(h.clone()) } }
+        assert got.len() == 3 && got[1] is .Came { bytes, text, .. } && bytes == [8, 150, 1] && !text && brief(got[2]) == "closed 0"
+        let run = one.finish()
+        assert run.status == 200 && run.error == "" && run.http == 20 && run.method == "POST" && run.url == "grpc://127.0.0.1:${s.grpc}/shop.Echo/Unary" && run.mime == "application/grpc"
+        assert run.response_head.contains("grpc-status: 0\r\n") && run.response_head.ends_with("\r\n\r\n") && run.response_head.split("\r\n\r\n").len() == 2
+        assert has_all(run.request_head, ["POST /shop.Echo/Unary HTTP/2\r\n"])
+        let down = s.call("ServerStream")?
+        assert down.say("4", false)
+        down.done_saying()
+        assert listen(mut down, ALL) == "open 200 | bytes tick 1 | bytes tick 2 | bytes tick 3 | bytes tick 4 | closed 0"
+        let _ = down.finish()
+        let up = s.call("ClientStream")?
+        for i in 0..50 {
+            assert up.say(filled(i * 1000), false)
+            if i % 10 == 0 { pause(5) }
+        }
+        up.done_saying()
+        assert listen(mut up, ALL) == "open 200 | bytes 50 messages, 1225000 bytes | closed 0"
+        let _ = up.finish()
+        let both = s.call("Both")?
+        assert listen(mut both, 1) == "open 200"
+        for i in 0..20 {
+            assert both.say("turn ${i}", false)
+            assert listen(mut both, 1) == "bytes turn ${i}"
+        }
+        assert both.say(filled(20_000_000), false) && listen(mut both, 1) == "bytes 20000000"
+        assert both.say("", false) && listen(mut both, 1) == "bytes "
+        both.done_saying()
+        assert listen(mut both, ALL) == "closed 0"
+        let _ = both.finish()
+    }
+}
+
+test "gRPC: what it is told besides messages, and how it ends badly" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let place = "127.0.0.1:${s.grpc}"
+        let cases: Vec<(str, str, u64)> = [
+            ("Refuse", "open 200 | closed 7 not for you", 403),
+            ("Early", "open 200 | closed 3 enough", 400),
+            ("Nowhere", "open 200 | closed 12", 501),
+            ("Break", "open 200 | bytes half | fell ${place} ended the call without a grpc-status: ", 0),
+            ("Reset", "open 200 | bytes half | fell ${place} ended the call without a grpc-status: ", 0),
+            ("NoStatus", "open 200 | bytes one | fell ${place} ended the call without a grpc-status.", 0),
+            ("Cut", "open 200 | fell ${place} sent a message that cannot be read: it ends too early.", 200),
+            ("BadZip", "open 200 | fell ${place} sent a message that cannot be read: it says it is packed with gzip, but it cannot be unpacked.", 0),
+            ("Snappy", "open 200 | fell ${place} sent a message that cannot be read: it is packed with snappy, and Doe unpacks only gzip and deflate.", 0),
+            ("TooBig", "open 200 | fell ${place} sent a message that cannot be read: it is larger than 64 MB.", 0),
+            ("Html", "fell ${place} answered 502 with text/html, which is not gRPC. Check the address and the port.", 502),
+        ]
+        for (method, want, status) in cases {
+            let t = s.call(method)?
+            let got = listen(mut t, ALL)
+            dbg(got.clone())
+            assert got.starts_with(want)
+            let body = t.refusal()
+            assert body.len() == if method == "Html" { 16_384 } else { 0 }
+            assert t.finish().status == status
+        }
+        let r = get("http://${place}/?x=1")
+        r.secrets = ["made-up-secret"]
+        let t = call_grpc(r, "/shop.Echo/Fail", .Cli, s.state, -1)?
+        assert listen(mut t, ALL) == "open 200 | closed 5 no user \"Ngọc\"\nhere, ••••"
+        let run = t.finish()
+        assert run.status == 404 && run.error == "" && has_all(run.response_head, ["grpc-status: 5\r\n", "grpc-message: no user \"Ngọc\" here, ••••\r\n"])
+        let z = s.call("Zip")?
+        assert listen(mut z, ALL) == "open 200 | bytes 7000 | bytes plain | closed 0"
+        let _ = z.finish()
+        assert grpc_word(5) == "NOT_FOUND" && grpc_word(0) == "OK" && grpc_word(16) == "UNAUTHENTICATED" && grpc_word(99) == "99"
+    }
+}
+
+test "gRPC: metadata, signing in, TLS, a proxy, and servers that do not speak it" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let r = get("grpcs://localhost:${s.https}/")
+        r.options.ca = s.cert.clone()
+        r.headers = [row("X-Trace-Bin", "AAEC"), row("grpc-timeout", "5S")]
+        r.auth = .OAuth2 { token_url: s.at("/token"), client_id: "doe", client_secret: "made-up:secret", scope: "", user: "", password: "" }
+        for proxy in ["", s.at("")] {
+            r.options.proxy = proxy.clone()
+            let t = call_grpc(r, "/shop.Echo/About", .Cli, s.state, -1)?
+            assert has_all(listen(mut t, 2), ["\"te\":\"trailers\"", "\"content-type\":\"application/grpc\"", "\"authorization\":\"Bearer ", "\"x-trace-bin\":\"AAEC\"", "\"grpc-timeout\":\"5S\"", "\"user-agent\":\"Doe\"", "\"grpc-accept-encoding\":\"gzip\""])
+            assert listen(mut t, ALL) == "closed 0"
+            let run = t.finish()
+            assert run.http == 20 && run.timing.tls > 0 && run.response_head.contains("x-after: seen") && run.request_head.contains("••••")
+        }
+        r.auth = .Basic { user: "ada", password: "made-up-pass" }
+        r.url = "http://127.0.0.1:${s.grpc}"
+        let t = call_grpc(r, "/shop.Echo/About", .Cli, s.state, -1)?
+        assert has_all(listen(mut t, ALL), ["\"authorization\":\"Basic "])
+        let _ = t.finish()
+        assert s.get("/stats")?.contains("\"proxied\":2,")
+        r.options.proxy = ""
+        for (url, want) in [
+            ("https://localhost:${s.old}", "fell localhost:${s.old} speaks only HTTP/1.1, and gRPC needs HTTP/2. Check the port."),
+            (s.at(""), "fell 127.0.0.1:${s.http} does not speak HTTP/2 without TLS"),
+            ("http://localhost:${s.https}", "fell localhost:${s.https} does not speak HTTP/2 without TLS"),
+            ("http://127.0.0.1:1", "fell Nothing is listening on 127.0.0.1:1."),
+        ] {
+            r.url = url.clone()
+            let no = call_grpc(r, "/shop.Echo/Unary", .Cli, s.state, -1)?
+            let got = listen(mut no, ALL)
+            dbg(got.clone())
+            assert got.starts_with(want)
+            assert no.finish().status == 0
+        }
+    }
+}
+
+test "gRPC: a token the server no longer takes is asked for anew the next time, and a flood waits" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let r = get("http://127.0.0.1:${s.grpc}")
+        r.auth = .OAuth2 { token_url: s.at("/token"), client_id: "doe", client_secret: "made-up:secret", scope: "", user: "", password: "" }
+        for (status, tokens) in [("7", "1"), ("16", "1"), ("0", "2"), ("0", "2")] {
+            r.headers = [row("X-Status", status)]
+            let t = call_grpc(r, "/shop.Echo/Refuse", .Cli, s.state, -1)?
+            assert listen(mut t, ALL).starts_with("open 200 | closed ${status}")
+            let _ = t.finish()
+            assert s.get("/stats")?.contains("\"tokens\":${tokens},")
+        }
+        r.auth = .None
+        r.headers = [row("X-Mb", "150")]
+        let t = call_grpc(r, "/shop.Echo/Flood", .Cli, s.state, -1)?
+        pause(1500)
+        let n = t.heard().len()
+        dbg("heard at once of 150: ${n}")
+        assert n > 60 && n < 70
+        let last = ""
+        while t.wait(8000) { for h in t.heard() { n += 1; last = brief(h) } }
+        assert n == 152 && last == "closed 0"
+        let _ = t.finish()
+    }
+}

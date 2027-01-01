@@ -1,0 +1,192 @@
+namespace doe.wire
+
+/// A WebSocket or a gRPC call on its own thread. Ask `heard` after every byte on the descriptor.
+/// `finish` must be called once, also after a `hang_up`.
+pub struct Talk {
+    priv f: Flight
+    priv url: str
+    priv grpc: bool
+    priv over: bool = false
+}
+
+/// `Closed` or `Fell` is the last one. Both hide secrets, and so does the head; the bytes of `Came` are as they came.
+@derive(std.Eq)
+pub enum Heard {
+    /// The server agreed: 101 for a WebSocket, 200 for gRPC. One that refuses is `Fell`.
+    Open { status: u64, head: str }
+    /// `at_us` is since the start, as in `Timing`.
+    Came { bytes: Vec<u8>, text: bool, at_us: u64 }
+    /// The code of a WebSocket, 1005 when the server gave none and 1006 when it never answered our close.
+    /// For gRPC the grpc-status and grpc-message, also when that is 0.
+    Closed { code: u64, why: str }
+    Fell { why: str }
+}
+
+priv const H_OPEN: i32 = 1
+priv const H_CAME: i32 = 2
+priv const H_CLOSED: i32 = 3
+priv const WEBSOCKET: u32 = 1
+priv const GRPC: u32 = 2
+
+/// Opens a WebSocket. `ready.url` may be ws, wss, http or https. `fd` is as for `start`, -1 for none.
+pub fn call_ws(ready: doe.core.Ready, source: doe.core.Source, state: str, fd: i32) -> Talk needs { Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
+    let r = plain_talk(ready, "WebSocket", ["Connection", "Upgrade", "Sec-WebSocket-Key", "Sec-WebSocket-Version", "Sec-WebSocket-Extensions", "Content-Length", "Transfer-Encoding"])?
+    r.method = "GET"
+    r.url = spoken_as(ready.url, "ws://", "wss://")
+    let random = std.sys.Random.bytes(16) catch {
+        std.os.Errno { .. } => { fail doe.core.problem("The system gave no random bytes for the key of a WebSocket.") },
+    }
+    let key = std.enc.base64_str(random, .Standard)
+    let accept = std.enc.base64_str(std.crypto.sha1("${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11"), .Standard)
+    talk(r, ready.url, source, state, fd, WEBSOCKET, key, accept)?
+}
+
+/// Calls a method. `path` is `/pkg.Service/Method`; headers are its metadata, a deadline is `grpc-timeout` among them.
+/// `say` takes one message at a time, without the five bytes that go before it.
+pub fn call_grpc(ready: doe.core.Ready, path: str, source: doe.core.Source, state: str, fd: i32) -> Talk needs { Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+    let r = plain_talk(ready, "gRPC call", ["TE", "Content-Length", "Transfer-Encoding", "Connection", "grpc-accept-encoding", "grpc-encoding"])?
+    r.method = "POST"
+    let url = below(ready.url, path)
+    r.url = spoken_as(url, "grpc://", "grpcs://")
+    if !has(r.headers, "Content-Type") { r.headers.push(doe.core.Pair { name: "Content-Type", value: "application/grpc" }) }
+    r.headers.push(doe.core.Pair { name: "TE", value: "trailers" })
+    r.headers.push(doe.core.Pair { name: "grpc-accept-encoding", value: "gzip" })
+    talk(r, url, source, state, fd, GRPC, "", "")?
+}
+
+priv fn talk(r: doe.core.Ready, url: str, source: doe.core.Source, state: str, fd: i32, kind: u32, key: str, accept: str) -> Talk needs { Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+    let f = prepare(r, source, state, fd)?
+    Sys.talk(f.main, kind, key, accept)
+    let _ = f.step(false)
+    Talk { f: move f, url: url.clone(), grpc: kind == GRPC }
+}
+
+priv fn plain_talk(ready: doe.core.Ready, what: str, ours: Vec<str>) -> doe.core.Ready fails { doe.core.Problem } {
+    if ready.auth is .Digest { .. } || ready.auth is .Ntlm { .. } || ready.auth is .AwsSigV4 { .. } {
+        fail doe.core.problem("A ${what} cannot sign in with Digest, NTLM or an AWS signature. Use a bearer token, Basic, an API key or OAuth2.")
+    }
+    let r = ready.clone()
+    r.body = .Empty
+    r.options.follow = 0
+    r.headers = []
+    for row in ready.headers {
+        let own = false
+        for name in ours { if std.text.eq_ignore_ascii_case(name, row.name) { own = true } }
+        if !own { r.headers.push(row.clone()) }
+    }
+    if !has(r.headers, "Accept-Encoding") { r.headers.push(doe.core.Pair { name: "Accept-Encoding", value: "identity" }) }
+    r
+}
+
+priv fn spoken_as(url: str, plain: str, secure: str) -> str {
+    let low = std.text.ascii_lower_str(url)
+    if low.starts_with(secure) { "https://${url[secure.len()..]}" } else if low.starts_with(plain) { "http://${url[plain.len()..]}" } else { url.clone() }
+}
+
+priv fn below(url: str, path: str) -> str {
+    let end = url.len()
+    for stop in ["?", "#"] { if (try url.find(stop)) is .Ok(at) { end = std.num.min(end, at) } }
+    let rest = url[end..].clone()
+    while end > 0 && url[end - 1..end] == "/" { end -= 1 }
+    "${url[0..end]}${if path.starts_with("/") { "" } else { "/" }}${path}${rest}"
+}
+
+/// Everything new, in order. Never blocks.
+pub fn Talk.heard(mut t: Talk) -> Vec<Heard> needs { Sys } {
+    let out: Vec<Heard> = []
+    if t.over { return out }
+    let done = t.f.done()
+    let h = t.f.main
+    for _ in 0..stat(h, NEWS) {
+        let kind = Sys.next(h)
+        let bytes = read(h, R_HEARD, 0, stat(h, LEN_HEARD))
+        let code = stat(h, HEARD_CODE)
+        if kind == H_CAME { out.push(.Came { bytes: move bytes, text: stat(h, HEARD_TEXT) == 1, at_us: stat(h, HEARD_AT) }) } else {
+            let words = doe.core.mask(std.text.from_utf8_lossy(bytes), t.f.hides())
+            out.push(if kind == H_OPEN { .Open { status: code, head: words } } else { .Closed { code: code, why: words } })
+        }
+    }
+    if done {
+        t.over = true
+        let why = if Sys.stat(h, STARTED) == 0 { token_error(t.f) } else if Sys.stat(h, ERR) != 0 { sentence(h, t.f.ready.options) } else { "" }
+        if why != "" { out.push(.Fell { why: doe.core.mask(why, t.f.hides()) }) }
+    }
+    out
+}
+
+/// Waits this long for news. False when there was none, and once all was heard.
+pub fn Talk.wait(t: Talk, ms: u64) -> bool needs { Sys, std.sys.Clock } {
+    if t.over { return false }
+    let until = std.sys.Clock.now() / 1_000_000 + std.num.min(ms, MAX_MS)
+    loop {
+        if t.f.done() { return true }
+        let now = std.sys.Clock.now() / 1_000_000
+        let on = t.f.under_way()
+        if Sys.await_news(on, (std.num.max(until, now) - now).to_i64()) == 0 { return false }
+        if Sys.stat(t.f.main, STARTED) == 1 && Sys.stat(on, DONE) == 0 { return true }
+    }
+}
+
+fn Flight.under_way(f: Flight) -> Handle needs { Sys } {
+    for t in f.tokens { if Sys.stat(t, STARTED) == 1 && Sys.stat(t, DONE) == 0 { return t } }
+    f.main
+}
+
+/// Sends a message, or puts it behind those that wait. `text` matters to a WebSocket only.
+/// False when it is not taken: the talk is over or `done_saying` was called, the message is larger than 64 MB, or that much waits already.
+pub fn Talk.say(mut t: Talk, bytes: [u8], text: bool) -> bool needs { Sys } { Sys.say(t.f.main, bytes, if text { 1 } else { 0 }) == 1 }
+
+/// After what was said has gone out: closes a WebSocket with 1000, or tells a gRPC server that no more messages come.
+/// A gRPC method that takes one message wants this right after it, or its answer may not end.
+/// The last words of the server still have to be heard.
+pub fn Talk.done_saying(mut t: Talk) needs { Sys } { t.close(1000, "") }
+
+/// `done_saying` with a code and a reason of one's own, cut at 123 bytes. They matter to a WebSocket only.
+pub fn Talk.close(mut t: Talk, code: u64, why: str) needs { Sys } { Sys.leave(t.f.main, std.num.min(code, 65_535).to_u32(), why) }
+
+/// Breaks off at once, without waiting for the server.
+pub fn Talk.hang_up(mut t: Talk) needs { Sys } { t.f.cancel() }
+
+/// What a server sent in place of a WebSocket or of gRPC, such as a page that says 404: its first 16 KB, as they came. Empty until the talk fell.
+pub fn Talk.refusal(t: Talk) -> Vec<u8> needs { Sys } { if t.f.done() { read(t.f.main, R_BODY, 0, stat(t.f.main, BYTES)) } else { [] } }
+
+/// The run for the history. A talk that is not over is hung up first. For gRPC `status` is the HTTP status that goes with
+/// the grpc-status, 0 when none came; the real one is at the end of `response_head`.
+pub fn Talk.finish(move t: Talk) -> doe.core.Run needs { Sys, std.sys.Random } {
+    let Talk { f, url, grpc, .. } = move t
+    f.halt()
+    let shown = doe.core.mask(url, f.hides())
+    let said = if Sys.stat(f.main, STARTED) == 1 { Sys.stat(f.main, GRPC_STATUS) } else { -1 }
+    let status = stat(f.main, STATUS)
+    let fell = Sys.stat(f.main, ERR) != 0
+    if grpc && said == 16 && f.token_file != "" { forget_token(f.token_file) }
+    let run = (move f).land().run
+    run.url = shown
+    run.status = if said >= 0 { http_status(said.to_u64()) } else if grpc && fell && status == 200 && is_grpc(run.mime) { 0 } else { status }
+    run
+}
+
+priv fn is_grpc(mime: str) -> bool { std.text.ascii_lower_str(mime).starts_with("application/grpc") }
+
+priv fn http_status(grpc: u64) -> u64 {
+    match grpc {
+        0 => 200,
+        1 => 499,
+        3 | 9 | 11 => 400,
+        4 => 504,
+        5 => 404,
+        6 | 10 => 409,
+        7 => 403,
+        8 => 429,
+        12 => 501,
+        14 => 503,
+        16 => 401,
+        _ => 500,
+    }
+}
+
+/// The name of a grpc-status, such as NOT_FOUND for 5. A number that is none of them stays a number.
+pub fn grpc_word(code: u64) -> str {
+    let words = ["OK", "CANCELLED", "UNKNOWN", "INVALID_ARGUMENT", "DEADLINE_EXCEEDED", "NOT_FOUND", "ALREADY_EXISTS", "PERMISSION_DENIED", "RESOURCE_EXHAUSTED", "FAILED_PRECONDITION", "ABORTED", "OUT_OF_RANGE", "UNIMPLEMENTED", "INTERNAL", "UNAVAILABLE", "DATA_LOSS", "UNAUTHENTICATED"]
+    if code < words.len() { words[code].clone() } else { "${code}" }
+}

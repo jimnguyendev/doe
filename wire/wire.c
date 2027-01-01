@@ -1,5 +1,6 @@
 #include "sys.h"
 #include "wire.h"
+#include <ctype.h>
 #include <curl/curl.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -12,6 +13,7 @@
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #include <zlib.h>
 
@@ -72,6 +74,8 @@ static void tape_free(tape *t) { if (t->p && t->room > t->gone) munmap(t->p + t-
 enum { PLAIN, INFLATE, BROTLI };
 enum { POKE_EVERY_MS = 66 };
 
+typedef struct talk talk;
+
 typedef struct {
   CURL *c;
   CURLM *m, *shared;
@@ -82,14 +86,15 @@ typedef struct {
   tape body;
   buf hdr, sent, addr, url;
   char err[CURL_ERROR_SIZE], setup[CURL_ERROR_SIZE];
-  int64_t cap, wire, dns, tcp, tls, out, first, total, version, oserr;
+  int64_t cap, wire, dns, tcp, tls, out, first, total, version, oserr, limit_ms;
   atomic_int refs, started, cancel, done, truncated, status;
   int code;
   int fd, dirty, signs, set_cookie;
   int64_t last_poke, t0;
   uint32_t user;
   FILE *upload;
-  char *method, *jar;
+  char *method, *jar, *login, *password;
+  talk *talk;
   int coding, unpacking, whole;
   z_stream z;
   void *br;
@@ -116,7 +121,7 @@ int64_t sd_drain(int32_t fd) {
 }
 int32_t sd_isatty(int32_t fd) { return isatty(fd); }
 
-static int tell(job *j) {
+static int to_wait(job *j) {
   if (!j->dirty || j->fd < 0) return 1000;
   int64_t now = sys_now_us() / 1000, left = j->last_poke + POKE_EVERY_MS - now;
   if (left > 0) return (int)left;
@@ -296,6 +301,8 @@ uint64_t sd_new(void) {
   return (uint64_t)(uintptr_t)j;
 }
 
+static void talk_free(talk *t);
+
 static void drop(job *j) {
   if (atomic_fetch_sub(&j->refs, 1) != 1) return;
   if (j->shared) curl_multi_remove_handle(j->shared, j->c);
@@ -306,7 +313,8 @@ static void drop(job *j) {
   curl_mime_free(j->mime);
   if (j->upload) fclose(j->upload);
   if (j->fd >= 0) close(j->fd);
-  free(j->method); free(j->jar); tape_free(&j->body); free(j->hdr.p); free(j->sent.p); free(j->addr.p); free(j->url.p);
+  talk_free(j->talk);
+  free(j->method); free(j->jar); free(j->login); free(j->password); tape_free(&j->body); free(j->hdr.p); free(j->sent.p); free(j->addr.p); free(j->url.p);
   pthread_cond_destroy(&j->ended);
   pthread_mutex_destroy(&j->mu);
   free(j);
@@ -343,6 +351,35 @@ static void client_file(job *j, CURLoption path, CURLoption type, const char *s)
   if (n > 4 && (!strcasecmp(s + n - 4, ".p12") || !strcasecmp(s + n - 4, ".pfx"))) curl_easy_setopt(j->c, type, "P12");
 }
 
+static int add_file(buf *b, const char *path) {
+  char part[16384];
+  FILE *f = fopen(path, "rb");
+  if (!f) return errno;
+  errno = 0;
+  for (size_t n; (n = fread(part, 1, sizeof part, f)) > 0;) buf_add(b, part, n);
+  int e = ferror(f) ? (errno ? errno : EIO) : 0;
+  fclose(f);
+  return e;
+}
+
+// libcurl takes one list of authorities in place of its own, so the usual ones are put behind these.
+static void trust(job *j, const char *path) {
+  buf b = { 0 };
+  const char *usual = curl_version_info(CURLVERSION_NOW)->cainfo;
+  int e = add_file(&b, path);
+  if (e) unreadable(j, path, e);
+  else if (!buf_add(&b, "\n", 2) || !strstr((char *)b.p, "-----BEGIN "))
+    snprintf(j->setup, sizeof j->setup, "The file %.140s has no certificate in PEM form, which begins with -----BEGIN CERTIFICATE-----.", path);
+  else {
+    b.n--;
+    if (usual) add_file(&b, usual);
+    struct curl_blob all = { b.p, b.n, CURL_BLOB_COPY };
+    curl_easy_setopt(j->c, CURLOPT_CAINFO_BLOB, &all);
+    curl_easy_setopt(j->c, CURLOPT_PROXY_CAINFO_BLOB, &all);
+  }
+  free(b.p);
+}
+
 void sd_text(uint64_t h, uint32_t key, const uint8_t *p, size_t n) {
   job *j = J(h);
   CURL *c = j->c;
@@ -358,8 +395,8 @@ void sd_text(uint64_t h, uint32_t key, const uint8_t *p, size_t n) {
     case SD_URL: curl_easy_setopt(c, CURLOPT_URL, s); break;
     case SD_METHOD: free(j->method); j->method = s; return;
     case SD_BODY_FILE: body_file(j, s); break;
-    case SD_USER: curl_easy_setopt(c, CURLOPT_USERNAME, s); break;
-    case SD_PASS: curl_easy_setopt(c, CURLOPT_PASSWORD, s); break;
+    case SD_USER: curl_easy_setopt(c, CURLOPT_USERNAME, s); free(j->login); j->login = s; return;
+    case SD_PASS: curl_easy_setopt(c, CURLOPT_PASSWORD, s); free(j->password); j->password = s; return;
     case SD_PROXY:
       curl_easy_setopt(c, CURLOPT_PROXY, s);
       curl_easy_setopt(c, CURLOPT_NOPROXY, ""); // a proxy asked for is used for every host, whatever NO_PROXY says
@@ -367,6 +404,7 @@ void sd_text(uint64_t h, uint32_t key, const uint8_t *p, size_t n) {
     case SD_COOKIE_FILE: curl_easy_setopt(c, CURLOPT_COOKIEFILE, s); free(j->jar); j->jar = s; return;
     case SD_CERT: client_file(j, CURLOPT_SSLCERT, CURLOPT_SSLCERTTYPE, s); break;
     case SD_KEY: client_file(j, CURLOPT_SSLKEY, CURLOPT_SSLKEYTYPE, s); break;
+    case SD_CA: trust(j, s); break;
     case SD_SIGV4: curl_easy_setopt(c, CURLOPT_AWS_SIGV4, s); j->signs = 1; break;
   }
   free(s);
@@ -377,6 +415,7 @@ void sd_num(uint64_t h, uint32_t key, int64_t v) {
   CURL *c = j->c;
   switch (key) {
     case SD_TIMEOUT_MS:
+      j->limit_ms = v;
       curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, (long)v);
       if (v > 0 && v < 15000) curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, (long)v);
       break;
@@ -488,15 +527,20 @@ static void merge_cookies_into_jar(job *j, struct curl_slist *before) {
   if (l >= 0) close(l);
 }
 
-static int transfer(job *j) {
+static int drive(job *j) {
   int running = 1, left, code = CURLE_ABORTED_BY_CALLBACK;
-  if (curl_multi_add_handle(j->m, j->c)) return CURLE_OUT_OF_MEMORY;
   while (running && !atomic_load(&j->cancel)) {
     if (curl_multi_perform(j->m, &running)) { code = CURLE_OUT_OF_MEMORY; break; }
-    int sleep = tell(j);
+    int sleep = to_wait(j);
     if (running) curl_multi_poll(j->m, NULL, 0, sleep, NULL);
   }
   for (CURLMsg *m; (m = curl_multi_info_read(j->m, &left));) if (m->msg == CURLMSG_DONE) code = m->data.result;
+  return code;
+}
+
+static int transfer(job *j) {
+  if (curl_multi_add_handle(j->m, j->c)) return CURLE_OUT_OF_MEMORY;
+  int code = drive(j);
   curl_multi_remove_handle(j->m, j->c);
   return code;
 }
@@ -524,6 +568,8 @@ static int begin(job *j) {
   return 0;
 }
 
+#include "talk.c"
+
 static int end(job *j, int code) {
   CURL *c = j->c;
   char *s = NULL;
@@ -536,6 +582,10 @@ static int end(job *j, int code) {
   if (!j->out) j->out = off(c, CURLINFO_PRETRANSFER_TIME_T);
   j->first = off(c, CURLINFO_STARTTRANSFER_TIME_T);
   j->total = code == CURLE_ABORTED_BY_CALLBACK ? sys_now_us() - j->t0 : off(c, CURLINFO_TOTAL_TIME_T);
+  if (j->talk) {
+    j->total = sys_now_us() - j->t0;
+    if (j->talk->kind == WS) { j->out = j->talk->sent; j->first = j->talk->head; }
+  }
   j->wire = off(c, CURLINFO_SIZE_DOWNLOAD_T);
   j->version = lng(c, CURLINFO_HTTP_VERSION);
   j->oserr = lng(c, CURLINFO_OS_ERRNO);
@@ -551,17 +601,17 @@ static int end(job *j, int code) {
   }
   if (j->coding == INFLATE && j->unpacking) inflateEnd(&j->z);
   if (j->br) sys_br_free(j->br);
-  if (atomic_load(&j->truncated)) code = CURLE_OK;
-  else if (code && j->setup[0]) { say(j->err, j->setup); code = CURLE_BAD_CONTENT_ENCODING; }
+  if (atomic_load(&j->truncated) && !j->talk) code = CURLE_OK;
+  else if (code && (j->setup[0] || code >= SD_E_REFUSED)) { say(j->err, j->setup); if (!j->talk) code = CURLE_BAD_CONTENT_ENCODING; }
   else if (code && !j->err[0]) say(j->err, curl_easy_strerror(code));
   finish(j, code);
   return code;
 }
 
 static int work(job *j) {
-  if (!(j->m = j->m ? j->m : curl_multi_init())) { say(j->setup, "Too many files are open to send this request."); }
+  if (!j->m && !(j->m = curl_multi_init())) { say(j->setup, "Too many files are open to send this request."); }
   int code = begin(j);
-  return code ? code : end(j, transfer(j));
+  return code ? code : end(j, j->talk ? converse(j) : transfer(j));
 }
 
 int32_t sd_perform(uint64_t h) {
@@ -723,6 +773,16 @@ int64_t sd_stat(uint64_t h, uint32_t key) {
       pthread_mutex_unlock(&j->mu);
       return n;
     }
+    case SD_NEWS: {
+      pthread_mutex_lock(&j->mu);
+      int64_t n = (int64_t)j->talk->news;
+      pthread_mutex_unlock(&j->mu);
+      return n;
+    }
+    case SD_HEARD_CODE: return j->talk->now->code;
+    case SD_HEARD_TEXT: return j->talk->now->text;
+    case SD_HEARD_AT: return j->talk->now->at;
+    case SD_LEN_HEARD: return (int64_t)j->talk->now->n;
   }
   if (!atomic_load(&j->done)) return 0;
   switch (key) {
@@ -741,6 +801,7 @@ int64_t sd_stat(uint64_t h, uint32_t key) {
     case SD_LEN_ERR: return (int64_t)strlen(j->err);
     case SD_LEN_ADDR: return (int64_t)j->addr.n;
     case SD_LEN_URL: return (int64_t)j->url.n;
+    case SD_GRPC: return j->talk ? j->talk->status : -1;
   }
   return 0;
 }
@@ -760,6 +821,7 @@ size_t sd_read(uint64_t h, uint32_t what, uint64_t at, uint8_t *out, size_t n) {
     pthread_mutex_unlock(&j->mu);
     return r;
   }
+  if (what == SD_R_HEARD) return copy(&(buf){ j->talk->now->p, j->talk->now->n, 0 }, at, out, n);
   if (!atomic_load(&j->done)) return 0;
   if (what == SD_R_TAKE) return tape_copy(&j->body, at, out, n, 1);
   buf e = { (uint8_t *)j->err, strlen(j->err), 0 };
