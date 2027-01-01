@@ -1,4 +1,4 @@
-/// The JavaScript people write in a request, run by the system's own JavaScriptCore.
+/// The JavaScript people write in a request, run by JavaScriptCore on a Mac and by QuickJS-ng elsewhere.
 Package {
     name: "doe.script"
     src: "."
@@ -9,7 +9,8 @@ Package {
     ]
     ffi: Ffi {
         symbols: ["sj_*"]
-        common: Link { c_sources: ["script.c"], include_dirs: ["."], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
-        macos: Link { frameworks: ["JavaScriptCore", "CoreFoundation"] }
+        common: Link { include_dirs: ["."] }
+        macos: Link { c_sources: ["jsc.c"], c_flags: ["-std=c23", "-Wall", "-Wextra"], frameworks: ["JavaScriptCore", "CoreFoundation"] }
+        linux: Link { c_sources: ["quickjs.c", "quickjs/quickjs-amalgam.c"], c_flags: ["-std=c23", "-D_GNU_SOURCE", "-O2"], libs: ["m"] }
     }
 }

@@ -1,0 +1,21 @@
+namespace doe.core
+
+test "the body is told as it was sent, without secrets" {
+    let of = Ready { body: .Form { rows: [Pair { name: "a b", value: "1&2" }, Pair { name: "off", value: "x", on: false }, Pair { name: "pass", value: "made-up-9" }] } }
+    assert body_sent(of, ["made-up-9"]) == "a+b=1%262&pass=••••"
+    let gql = Ready { body: .GraphQL { query: "{ a(b: \"c\") }", variables: "{\"x\":1}" } }
+    assert body_sent(gql, []) == "{\"query\":\"{ a(b: \\\"c\\\") }\",\"variables\":{\"x\":1}}"
+    let parts = Ready { body: .Multipart { rows: [Part { name: "f", value: "/tmp/a.png", file: true }, Part { name: "n", value: "1" }] } }
+    assert body_sent(parts, []) == "f=@/tmp/a.png\nn=1"
+}
+
+test "a long body is cut between characters" {
+    let long = body_sent(Ready { body: .Text { text: "ă".repeat(20000), mime: "" } }, [])
+    assert long.len() < 16 * 1024 + 60 && long.contains("first 16 KB of 40000 bytes")
+}
+
+test "what was sent reads from the address down" {
+    let run = Run { method: "POST", url: "http://a.b/c", request_head: "POST /c HTTP/1.1\r\nHost: a.b\r\n\r\n", request_body: "{}" }
+    assert sent_text(run) == "POST http://a.b/c\nPOST /c HTTP/1.1\nHost: a.b\n\n{}"
+    assert sent_text(Run { method: "GET", url: "http://a.b/c" }) == "GET http://a.b/c\n(nothing reached the server)"
+}

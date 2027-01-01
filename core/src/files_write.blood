@@ -8,6 +8,7 @@ pub fn format_request(r: Request) -> str {
     if r.url != "" { entry(mut out, "url", quoted(r.url)) }
     if r.notes != "" { entry(mut out, "notes", long_text(r.notes)) }
     if !r.expect.is_empty() { entry(mut out, "expect", list(r.expect)) }
+    write_pairs(mut out, "path", r.path)
     write_pairs(mut out, "query", r.query)
     write_pairs(mut out, "headers", r.headers)
     write_auth(mut out, r.auth)
@@ -21,6 +22,8 @@ pub fn format_request(r: Request) -> str {
 pub fn format_folder(f: Folder) -> str {
     let out = ""
     if f.name != "" { entry(mut out, "name", quoted(f.name)) }
+    if f.notes != "" { entry(mut out, "notes", long_text(f.notes)) }
+    if !f.order.is_empty() { entry(mut out, "order", list(f.order)) }
     write_pairs(mut out, "headers", f.headers)
     write_auth(mut out, f.auth)
     write_pairs(mut out, "vars", f.vars)

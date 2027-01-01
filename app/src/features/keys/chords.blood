@@ -50,6 +50,9 @@ pub fn sign_in(m: doe.core.Keymap, act: str) -> str {
 /// How the first key of an action is drawn, "" when it has none.
 pub fn App.sign(s: App, act: str) -> str { sign_in(s.keymap, act) }
 
+/// The keys every text field has.
+pub fn edit_sign(key: str) -> str { chord_sign(doe.core.Chord { cmd: true, key: key.clone() }, doe.tokens.on_mac()) }
+
 /// The file a person starts from, saying what its names mean on this system.
 pub fn keys_start() -> str {
     let all = doe.core.keys_file()

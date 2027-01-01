@@ -1,0 +1,82 @@
+/// The order people chose for what is in a folder: `order = ["login", "create"]` in its
+/// `folder.toml`. A name stands for the request and the folder called so. What the list leaves out
+/// follows by name, so a file that a person, an agent or a merge adds needs no entry.
+namespace doe.core
+
+/// Where an item goes. The folder "" is the workspace itself.
+pub enum Slot {
+    First { folder: str }
+    Last { folder: str }
+    Before { id: str }
+    After { id: str }
+}
+
+/// Moves a request or a folder to `slot` and answers with its new id. Dropping a row does this.
+pub fn place(root: str, id: str, slot: Slot) -> str needs { std.sys.Fs } fails { Problem } {
+    let (folder, beside, after) = match slot {
+        .First { folder } => (folder.clone(), "", false),
+        .Last { folder } => (folder.clone(), "", true),
+        .Before { id: other } => (parent_of(other), other.clone(), false),
+        .After { id: other } => (parent_of(other), other.clone(), true),
+    }
+    existing(root, id)?
+    if beside == id { return id.clone() }
+    if beside != "" { existing(root, beside)? }
+    if folder != "" && !existing(root, folder)?.1 { fail problem("`$folder` is a request, not a folder.") }
+    // Read before anything moves, so that a file nobody can read stops it here.
+    let _ = folder_at(root, folder)?
+    let name = leaf_of(id)
+    let to = id_in(folder, name)
+    move_to(root, id, to)?
+    let f = folder_at(root, folder)?
+    let names = names_in_folder(root, f)?
+    names.retain() { n => n != name }
+    let at = if beside != "" { place_in_list(names, leaf_of(beside)) } else if after { names.len() } else { 0 }
+    if beside != "" && after { at += 1 }
+    f.order = names.slice(0, at)
+    f.order.push(name)
+    for n in names.slice(at, names.len()) { f.order.push(n.clone()) }
+    save_folder(root, f)?
+    to
+}
+
+fn parent_of(id: str) -> str { match std.bytes.rfind_byte(id, '/') { .Some(at) => id[..at].clone(), .None => "" } }
+
+fn leaf_of(id: str) -> str { match std.bytes.rfind_byte(id, '/') { .Some(at) => id[at + 1..].clone(), .None => id.clone() } }
+
+fn id_in(folder: str, name: str) -> str { if folder == "" { name.clone() } else { "$folder/$name" } }
+
+/// The folder as its file says, or a new one when it has none.
+fn folder_at(root: str, id: str) -> Folder needs { std.sys.Fs } fails { Problem } {
+    let w = Workspace {}
+    if id != "" || present(std.path.join(root, "folder.toml"))? { let _ = read_folder(root, id, mut w) }
+    for b in w.broken { fail problem("${b.path}${if b.line == 0 { "" } else { ":${b.line}" }}: ${b.why}") }
+    if w.folders.is_empty() { Folder { id: id.clone() } } else { w.folders[0].clone() }
+}
+
+/// The names of what is in the folder, in display order, each once.
+fn names_in_folder(root: str, f: Folder) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
+    let w = Workspace {}
+    let out: Vec<str> = []
+    for x in list_folder(root, f.id, f.order, mut w) { add_once(mut out, x.stem) }
+    for b in w.broken { fail problem("${b.path}: ${b.why}") }
+    out
+}
+
+/// Keeps the lists right after `from` became `to`, or went away when `to` is "". A list that cannot
+/// be read is left as it is: `broken` already names that file.
+fn reorder(root: str, from: str, to: str) needs { std.sys.Fs } fails { Problem } {
+    let dir = parent_of(from)
+    let f = match try folder_at(root, dir) { .Ok(f) => f, .Err(_) => return }
+    let at = place_in_list(f.order, leaf_of(from))
+    if at == f.order.len() { return }
+    let order: Vec<str> = []
+    // A folder and a request may share the name, and only one of them went.
+    let stays = names_in_folder(root, f)?.contains(leaf_of(from))
+    for i in 0..f.order.len() {
+        if i != at || stays { order.push(f.order[i].clone()) }
+        if i == at && to != "" && parent_of(to) == dir { add_once(mut order, leaf_of(to)) }
+    }
+    f.order = move order
+    save_folder(root, f)?
+}

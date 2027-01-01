@@ -87,6 +87,6 @@ priv fn nothing(s: App, mut v: ui.View<Msg>) {
     v.col("empty", ui.Box { pad: ui.Insets.xy(8.0, 6.0), gap: 10.0 }) { mut v =>
         if s.w.root.is_empty() { doe.parts.text(mut v, l, "t", l.say("Requests show up here."), .Quiet); return }
         doe.parts.para(mut v, l, "t", l.say("No requests yet. Make one, import a collection, or let an agent run doe new."), .Quiet)
-        doe.parts.button(mut v, l, "i", "Import", doe.parts.Button { kind: .Framed, icon: "square.and.arrow.down" }, .Import)
+        doe.parts.button(mut v, l, "i", l.say("Import"), doe.parts.Button { kind: .Framed, icon: "square.and.arrow.down" }, .Import)
     }
 }

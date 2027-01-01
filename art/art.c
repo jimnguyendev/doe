@@ -125,4 +125,9 @@ uint64_t doe_art_tool(uint8_t *out, size_t room) {
     memcpy(out, real, n);
     return n;
 }
+
+// Elsewhere the window has no menu bar.
+void doe_art_menu(const uint8_t *spec, size_t n, int fd) { (void)spec; (void)n; (void)fd; }
+void doe_art_menu_on(const uint8_t *on, size_t n) { (void)on; (void)n; }
+int32_t doe_art_menu_next(void) { return -1; }
 #endif

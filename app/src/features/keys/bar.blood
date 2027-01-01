@@ -1,0 +1,100 @@
+/// The menu bar of the Mac: every action of `core/keys.blood` where people look for it first.
+namespace doe.app
+
+/// The menus from left to right, each with its actions; "-" is a line. The first is the app's own.
+pub fn bar_menus() -> Vec<(str, Vec<str>)> {
+    [
+        ("", ["yours", "change-keys", "-"])
+        ("File", ["new", "new-folder", "-", "open", "spaces", "import", "-", "environment", "edit-environment", "-", "save", "close-tab", "reopen-tab"])
+        ("Edit", ["find", "find-next", "find-previous", "-", "copy-response", "copy-story", "copy-curl", "-"])
+        ("View", ["list", "desk", "-", "only-request", "only-response", "edges", "-"])
+        ("Request", ["send", "cancel", "run-folder", "-", "address", "method", "-", "params", "headers", "auth", "body", "settings", "-", "beautify", "-", "duplicate", "rename", "move", "delete", "undo"])
+        ("Response", ["response-body", "response-headers", "response-sent", "tests", "timing", "compare", "-", "save-response", "-", "wrap", "raw", "fold-all", "unfold-all", "-", "runs", "older", "newer"])
+        ("Go", ["go", "actions", "-", "next-request", "previous-request", "next-tab", "previous-tab", "last-tab"])
+        ("Window", [])
+        ("Help", ["guide", "keys"])
+    ]
+}
+
+/// What the system puts in the menus, to be called by its name in the language of the window.
+priv fn theirs_in_bar(l: doe.tokens.Look) -> Vec<(str, str)> {
+    [
+        ("Undo", l.say("Undo")), ("Redo", l.say("Redo")), ("Cut", l.say("Cut")), ("Copy", l.say("Copy")), ("Paste", l.say("Paste")), ("Select All", l.say("Select all"))
+        ("Hide Doe", l.say("Hide Doe")), ("Hide Others", l.say("Hide others")), ("Show All", l.say("Show all")), ("Quit Doe", l.say("Quit Doe"))
+        ("Enter Full Screen", l.say("Full screen")), ("Minimize", l.say("Minimize")), ("Zoom", l.say("Zoom")), ("Close", l.say("Close the window"))
+    ]
+}
+
+priv fn menu_title(l: doe.tokens.Look, name: str) -> str {
+    match name {
+        "File" => l.say("File"), "Edit" => l.say("Edit"), "View" => l.say("View"), "Request" => l.say("Request"), "Response" => l.say("Response")
+        "Go" => l.say("Go"), "Window" => l.say("Window"), "Help" => l.say("Help"), _ => ""
+    }
+}
+
+/// The text `art/menu.m` reads.
+pub fn bar_text(s: App) -> str {
+    let l = s.look
+    let all = doe.core.acts()
+    let out = ""
+    for (was, now) in theirs_in_bar(l) { out.push("T\t$was\t$now\n") }
+    for (name, ids) in bar_menus() {
+        out.push("M\t$name\t${menu_title(l, name)}\n")
+        for id in ids {
+            if id == "-" { out.push("-\n"); continue }
+            for i in 0..all.len() {
+                if all[i].id != id { continue }
+                let key = ""
+                let mods: u64 = 0
+                for b in s.keymap.binds {
+                    if b.act != id { continue }
+                    key = mac_key(b.chord.key)
+                    mods = (if b.chord.cmd { 1 } else { 0 }) + (if b.chord.shift { 2 } else { 0 }) + (if b.chord.opt { 4 } else { 0 }) + (if b.chord.ctrl { 8 } else { 0 })
+                    break
+                }
+                out.push("I\t$i\t${l.say(all[i].title)}\t$key\t$mods\n")
+            }
+        }
+    }
+    out
+}
+
+/// '1' for each action that can be used now, in the order of the table.
+pub fn bar_on(s: App) -> str {
+    let out = ""
+    for a in doe.core.acts() { out.push(if act_msg(s, a.id) is .Some(_) { "1" } else { "0" }) }
+    out
+}
+
+/// A key as a menu item wants it: one character, the arrows and such from Apple's own range. Tab would
+/// part the line, so the menu goes without showing it.
+priv fn mac_key(key: str) -> str {
+    if doe.core.function_key(key) is .Some(n) {
+        let f = ["\u{f704}", "\u{f705}", "\u{f706}", "\u{f707}", "\u{f708}", "\u{f709}", "\u{f70a}", "\u{f70b}", "\u{f70c}", "\u{f70d}", "\u{f70e}", "\u{f70f}"]
+        return f[n.to_u64() - 1].clone()
+    }
+    match key {
+        "enter" => "\r", "tab" => "", "space" => " ", "escape" => "\u{1b}", "backspace" => "\u{8}", "delete" => "\u{7f}"
+        "up" => "\u{f700}", "down" => "\u{f701}", "left" => "\u{f702}", "right" => "\u{f703}"
+        "home" => "\u{f729}", "end" => "\u{f72b}", "pageup" => "\u{f72c}", "pagedown" => "\u{f72d}", "insert" => "\u{f727}"
+        _ => key.clone()
+    }
+}
+
+/// Sends the bar what changed since `was`: its words and keys, and which actions can be used.
+pub fn fill_bar(s: App, mut was: (str, str), pick: i32) needs { doe.art.Shelf } {
+    let on = bar_on(s)
+    if on != was.1 { doe.art.Shelf.menu_on(on); was.1 = on }
+    let text = bar_text(s)
+    if text != was.0 { doe.art.Shelf.menu(text, pick); was.0 = text }
+}
+
+/// Does what was chosen in the bar.
+pub fn from_bar(mut s: App) needs { doe.art.Shelf } {
+    let all = doe.core.acts()
+    while true {
+        let at = doe.art.Shelf.menu_next()
+        if at < 0 { return }
+        if at.to_u64() < all.len() { update(mut s, .Act { id: all[at.to_u64()].id.clone() }) }
+    }
+}

@@ -13,3 +13,11 @@ Files made by or taken from other products. They are test data and are not edite
 | `openapi/bruno-*` | `e2e/tests/import/openapi/fixtures`, github.com/usebruno/bruno | MIT |
 | `openapi/yaak-petstore.yaml` | `plugins/importer-openapi/tests/fixtures`, github.com/mountain-loop/yaak (the Swagger Petstore document) | MIT, Yaak |
 | `openapi/httpbin.yaml`, `openapi/nasa-apod.yaml` | the APIs.guru directory, copied from Yaak's `real-world` fixtures, which list their URLs | CC0-1.0 (APIs.guru) |
+| `har/chrome.har` | Chrome 159's own HAR writer (`models/har` of its DevTools, driven over the debugging port), a page of ours with made-up credentials, 2027-01-01 | ours |
+| `har/playwright.har` | the same page recorded by Playwright 1.66 | ours |
+| `har/yaak-proxy.har` | `crates-proxy/yaak-proxy-lib/tests/fixtures/export.har`, github.com/mountain-loop/yaak | MIT, Yaak |
+| `insomnia/*` | `e2e/tests/import/insomnia/fixtures`, github.com/usebruno/bruno | MIT |
+| `bruno/request.bru`, `bruno/oauth2/` | `packages/bruno-lang/v2/tests/fixtures` and the `.bru` files and `bruno.json` of `packages/bruno-tests/collection_oauth2`, github.com/usebruno/bruno | MIT |
+| `http/eshop-catalog.http` | `src/Catalog.API/Catalog.API.http`, github.com/dotnet/eShop | MIT |
+| `http/restclient-*` | the examples in the README of github.com/Huachao/vscode-restclient, each as a file | MIT |
+| `http/dot-http-response-handler.http` | the example of a response handler in the README of github.com/bayne/dot-http | Apache-2.0 |

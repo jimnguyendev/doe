@@ -1,0 +1,33 @@
+namespace doe.core
+
+test "an import keeps the order of its file and changes nothing that is there" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-keep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = std.r#test.TempDir.path(tmp)
+        init_workspace(root, "Demo")?
+        save_request(root, Request { id: "zebra" })?
+        let got = from_postman("{\"info\":{\"name\":\"c\"},\"variable\":[{\"key\":\"v\",\"value\":\"1\"}],\"item\":[{\"name\":\"login\",\"request\":\"x.test\"},{\"name\":\"Do\",\"item\":[{\"name\":\"2\",\"request\":\"x.test\"},{\"name\":\"1\",\"request\":\"x.test\"}]},{\"name\":\"a\",\"request\":\"x.test\"}]}")?
+        assert ids(got.requests) == "login do/2 do/1 a"
+        assert std.text.join(keep_import(root, got, "", false)?.made, " ") == "login do/2 do/1 a"
+        let w = open_workspace(root)?
+        assert ids(w.requests) == "zebra login do/2 do/1 a"
+        assert w.vars == [Pair { name: "v", value: "1" }]
+
+        let again = keep_import(root, got, "", false)?
+        assert again.made.is_empty() && again.left.len() == 5
+        assert std.text.join(keep_import(root, got, "", true)?.made, " ") == "login-2 do/2-2 do/1-2 a-2"
+        keep_import(root, got, "in/side", false)?
+        assert ids(open_workspace(root)?.below("in")) == "in/side/login in/side/do/2 in/side/do/1 in/side/a"
+
+        // In order by name already, so no list is written.
+        let plain = from_postman("{\"info\":{},\"item\":[{\"name\":\"a\",\"request\":\"x.test\"},{\"name\":\"b\",\"request\":\"x.test\"}]}")?
+        keep_import(root, plain, "plain", false)?
+        assert !present("$root/plain/folder.toml")?
+    }
+}
+
+test "an OpenAPI document keeps the order of its paths" {
+    let i = from_openapi("openapi: 3.0.0\npaths:\n  /z:\n    post: {summary: make, tags: [t]}\n    get: {summary: get, tags: [t]}\n  /a:\n    get: {summary: a}\n")?
+    assert std.text.join(i.order, " ") == "t t/make t/get a"
+}

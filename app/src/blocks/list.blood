@@ -36,9 +36,9 @@ pub fn section<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, name: str
 }
 
 pub fn entry<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, e: Entry, move on_click: Msg, on_menu: |f32, f32| -> Msg, on_mark: |bool| -> Msg) {
-    let st = v.style(ui.Style {
+    let st = v.style(l.pressable(ui.Style {
         radius: l.corner(), bg: .Some(if e.marked { l.thin(l.live, 0.2) } else if e.on { l.chosen() } else { ui.Color.clear() }), hover_bg: .Some(if e.marked { l.thin(l.live, 0.26) } else if e.on { l.chosen() } else { l.hover }), pressed_bg: .Some(l.press)
-    })
+    }))
     let left = 8.0 + e.depth.to_f32() * 12.0
     v.row_ix(ix, ui.Box { h: .Fixed { pt: doe.tokens.ROW }, align: .Center, gap: 8.0, pad: ui.Insets { left, right: 8.0 }, style: st }) { mut v =>
         v.on_click(move on_click)
@@ -86,7 +86,7 @@ pub fn chip<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, words: str) 
 
 /// One agent: who, and what it did last.
 pub fn agent_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, who: str, when: str, doing: str, move msg: Msg) {
-    let st = v.style(ui.Style { radius: l.corner(), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
+    let st = v.style(l.pressable(ui.Style { radius: l.corner(), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) }))
     v.row_at("agent", ix, ui.Box { h: .Fixed { pt: doe.tokens.ROW }, align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
         v.on_click(move msg)
         v.cursor(.Pointer)
@@ -99,7 +99,7 @@ pub fn agent_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, who: str
 
 /// A file that could not be read as a request, and why. A press shows it in its folder.
 pub fn broken_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, id: str, why: str, move msg: Msg) {
-    let st = v.style(ui.Style { radius: l.corner(), pad: ui.Insets.xy(8.0, 6.0), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
+    let st = v.style(l.pressable(ui.Style { radius: l.corner(), pad: ui.Insets.xy(8.0, 6.0), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) }))
     v.col_at("broken", ix, ui.Box { gap: 2.0, style: st }) { mut v =>
         v.on_click(move msg)
         v.cursor(.Pointer)

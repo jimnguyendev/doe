@@ -1,0 +1,14 @@
+namespace doe.core
+
+test "every generated name gives a whole value, new each time" {
+    provide { std.sys.Host } {
+        for name in made_up_names() {
+            let got = resolved_in(Request { url: "x.io", auth: .None, body: .Text { text: "{{$name}}", mime: "" } }, "dev")?
+            let .Text { text, .. } = got.body else { fail problem("no text") }
+            if text.is_empty() || text.contains("{{") || text.contains("|") || text.contains("%") { fail problem("$name made `$text`") }
+        }
+        let same = make_up("%a%a%a%a%a%a%a%a%a%a%a%a")?
+        assert make_up("%a%a%a%a%a%a%a%a%a%a%a%a")? != same
+        assert refusal_of(Request { url: "x.io/{{$$randomBs}}", auth: .None }, "dev").starts_with("$$randomBs is not built in. Use one such as")
+    }
+}

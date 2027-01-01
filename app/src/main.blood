@@ -13,11 +13,13 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Ra
 priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.frame.Frame, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let (out, into) = doe.wire.wake_pipe()?
     let (saw, watch) = doe.wire.wake_pipe()?
+    let (picked, pick) = doe.wire.wake_pipe()?
     let p = Pipes { out, into, saw, watch }
     let args = std.os.args()
     let s = begin(args)?
     s.flights_fd = out
     s.files_fd = saw
+    s.bar_fd = picked
     let asked = look_up(s)
     let given = if args.is_empty() || args[0].starts_with("-") { "" } else { args[0].clone() }
     let first = if !given.is_empty() { given.clone() } else if !asked.0.is_empty() { asked.0.clone() } else if s.recent.is_empty() { "" } else { s.recent[0].clone() }
@@ -34,12 +36,14 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.
     s.now_ms = wall_ms()
     let crew = no_crew()
     let errands = no_errands()
+    let bar = ("", "")
     while r.next(mut s, shell, view, turn) {
         s.now_ms = wall_ms()
         s.seen = true
         for a in std.mem.replace(mut s.frame_asks, []) { doe.frame.act(a) }
         let (framed, maximized) = (doe.frame.own(), doe.frame.maximized())
         if framed != s.framed || maximized != s.maximized { s.framed = framed; s.maximized = maximized; r.invalidate_all() }
+        if s.picked { s.picked = false; let _ = doe.wire.Sys.drain(picked); from_bar(mut s); r.invalidate_all() }
         let busy = s.landed || s.changed || s.jobs.len() > 0 || touring(s)
         if s.landed { s.landed = false; let _ = doe.wire.Sys.drain(out); landed(mut s) }
         if s.changed {
@@ -63,6 +67,7 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.
             if s.jobs.len() > 0 { work(mut s, p, r.window_handle(.Main)); r.invalidate_all() }
         }
         keep_session(mut s, false)
+        fill_bar(s, mut bar, pick)
         if dressed.font != s.theme.font || dressed.mono != s.theme.mono { dressed = s.theme.clone(); fonts(mut r, dressed) }
         if dress(mut s, mut r) { r.invalidate_all() }
     }
@@ -153,9 +158,11 @@ priv fn shell(s: App, mut sh: ui.app.Shell<Win, Msg>) {
     sh.on_change() { i => Msg.Sized { w: i.w, h: i.h } }
     sh.fd(s.flights_fd, .Landed)
     sh.fd(s.files_fd, .Changed)
+    sh.fd(s.bar_fd, .Picked)
     for fd in s.plug_fds { sh.fd(fd, .Plugged) }
     if s.choosing || !s.errands.is_empty() { sh.every("chooser", std.time.millis(150), .Tick) }
     if s.plug_wait { sh.every("plugins", std.time.millis(50), .Plugged) }
+    if s.now_ms < s.patient_until { sh.every("patience", std.time.millis(300), .Tick) }
     // Every tick draws the window again, so at rest it only comes often enough for "5 min ago".
     if s.toast.is_empty() && s.flying.is_empty() { sh.every("rest", std.time.seconds(20), .Tick) } else { sh.every("tick", std.time.seconds(1), .Tick) }
 }
@@ -168,6 +175,7 @@ fn turn(mut s: App, move m: Msg, mut c: ui.Cmds<Msg>) {
         .None => {}
         .Go => c.focus(win.child("go").child("down").child("across").child("go").child("f").child("f"))
         .Url => c.focus(win.child("cols").child("work").child("address").child("url").child("f").child("f"))
+        .Answer => c.focus(win.child("cols").child("work").child("panes").child("answer").child("pane").child("text"))
         .Find => c.focus(win.child("cols").child("work").child("panes").child("answer").child("pane").child("head").child("fb").child("f").child("f"))
         .Rename => for i in 0..s.rows.len() { if s.rows[i].id == s.renaming { c.focus(win.child("cols").child("side").child("rows").index(i).child("f").child("f")) } }
     }

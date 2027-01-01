@@ -28,7 +28,7 @@ const ok = (what, good, shown) => {
 const server = spawn('node', [join(here, '../tools/testserver.mjs'), '0', '0', '--with-parent'], { stdio: ['pipe', 'pipe', 'inherit'] })
 const ports = await new Promise(done => createInterface({ input: server.stdout }).once('line', line => done(JSON.parse(line))))
 const base = `http://127.0.0.1:${ports.http}`
-const stats = async () => (await fetch(`${base}/stats`)).json()
+const stats = async () => (await fetch(`${base}/stats`, { headers: { connection: 'close' } })).json()
 
 // Runs one command and checks its exit code.
 const doe = (args, code = 0, options = {}) => {
@@ -71,6 +71,8 @@ const commandLine = async () => {
   has(doe(['send', 'loose'], 2), 'nope has no value in dev', 'err')
   ok('nothing is sent while a name is missing', (await stats()).requests === before.requests)
   doe(['send', 'loose', '--var', 'nope=echo'])
+  const made = doe(['send', 'loose', '--var', 'nope=echo?mail={{$randomEmail}}', '--pick', 'json.query[0][1]'])
+  ok('a made-up address of mail', /^[\w.]+@example\.com\n$/.test(made.out), made.shown)
   doe(['new', 'silent', 'http://127.0.0.1:1/'])
   has(doe(['send', 'silent'], 3), 'Nothing is listening')
 
@@ -81,6 +83,40 @@ const commandLine = async () => {
   doe(['show', 'users/broken'], 2)
   doe(['cp', 'users/list', 'users/list-again'])
   doe(['rm', 'users/list-again', 'loose', 'silent'])
+
+  doe(['new', 'byid', '{{base}}/users/:id'])
+  has(doe(['send', 'byid'], 2), 'The address has :id and no value for it', 'err')
+  doe(['set', 'byid', '--path', 'id={{user_id}}'])
+  has(doe(['send', 'byid']), '"Grace"')
+  has(doe(['send', 'byid', '--path', 'id=1']), '"Ada"')
+  has(doe(['set', 'byid', '--path', 'nope=1'], 2), 'It has only :id', 'err')
+  has(doe(['show', 'byid']), '[path]\nid = "{{user_id}}"')
+  doe(['rm', 'byid'])
+
+  has(doe(['env', 'show']), 'from users/create')
+  has(doe(['env', 'set', 'user_id', '1']), 'doe env forget user_id', 'err')
+  const held = doe(['env', 'show'])
+  has(held, 'user_id = 1   (not used: a captured value hides it)')
+  has(held, 'from users/create, hides the value in env/dev.toml')
+  doe(['env', 'forget', 'user_id'])
+  has(doe(['send', 'users/get'], 1), '"Ada"')
+  doe(['env', 'forget', 'user_id'], 2)
+  doe(['env', 'forget'], 2)
+  doe(['env', 'unset', 'user_id'])
+  doe(['send', 'users/create'])
+  has(doe(['env', 'unset', 'user_id'], 2), 'doe env forget', 'err')
+  doe(['env', 'forget', '--all'])
+  ok('nothing captured is left', !doe(['env', 'show']).out.includes('captured'))
+  doe(['send', 'users/create'])
+
+  doe(['mv', 'users/get', '--before', 'users/create'])
+  const order = () => doe(['ls', 'users']).out.trim().split('\n').map(line => line.split(/ +/)[1]).join(' ')
+  ok('--before puts it first', order() === 'users/get users/create users/list', order())
+  doe(['mv', 'users/get', '--after', 'users/create'])
+  ok('--after puts it behind', order() === 'users/create users/get users/list', order())
+  has(doe(['run', 'users']), '3 sent: 3 passed')
+  doe(['mv', 'users/get', 'x', '--after', 'users/list'], 2)
+  doe(['mv', 'users/get'], 2)
 
   ok('--pick prints the value alone', doe(['send', 'users/get', '--pick', 'json.name']).out === 'Grace\n')
   const object = JSON.parse(doe(['send', 'users/get', '--json']).out)
@@ -116,6 +152,18 @@ const commandLine = async () => {
   doe(['last', 'me', '--pick', 'json.headers.authorization'])
   has(doe(['export', 'me']), 'curl')
   doe(['show', 'me'])
+  doe(['new', 'seen', '{{base}}/echo?t={{api_token}}', '-d', '{"key":"{{api_token}}","n":1}', '-H', 'X-Trace: abc'])
+  const sent = doe(['send', 'seen', '--sent'])
+  has(sent, `> POST ${base}/echo?t=••••\n> POST /echo?t=•••• HTTP/1.1`)
+  has(sent, '> X-Trace: abc')
+  has(sent, '> {"key":"••••","n":1}')
+  ok('last --sent shows the same', doe(['last', 'seen', '--sent']).out === sent.out)
+  has(doe(['send', 'seen', '--sent', '--pick', 'json.method']), '> {"key":"••••","n":1}', 'err')
+  const asJson = JSON.parse(doe(['send', 'seen', '--sent', '--json']).out).sent
+  ok('--json has what was sent', asJson.head.startsWith('POST /echo') && asJson.body === '{"key":"••••","n":1}')
+  doe(['set', 'seen', '--url', 'http://127.0.0.1:1/'])
+  has(doe(['send', 'seen', '--sent'], 3), '(nothing reached the server)')
+  doe(['rm', 'seen'])
   ok('no secret on disk', [...everyFile(ws), ...everyFile(state)].every(path => !readFileSync(path).includes(secret)))
 
   doe(['env', 'new', 'prod', '--careful'])
@@ -134,11 +182,15 @@ const commandLine = async () => {
   has(doe(['import', `curl ${base}/echo -H 'X-From: curl' -d a=1`, '--into', 'pasted', '--as', 'pasted/one']), 'pasted/one')
   has(doe(['send', 'pasted/one']), '200')
   const real = name => join(here, '../core/fixtures', name)
-  for (const [file, into] of [['openapi/yaak-petstore.yaml', 'petstore'], ['postman/bruno-import-apikey-header-collection.json', 'fromposting']]) {
+  for (const [file, into] of [['openapi/yaak-petstore.yaml', 'petstore'], ['postman/bruno-import-apikey-header-collection.json', 'fromposting'], ['har/chrome.har', 'fromchrome'], ['insomnia/insomnia-v5-with-envs.yaml', 'frominsomnia'], ['bruno/oauth2', 'frombruno'], ['http/eshop-catalog.http', 'fromhttp']]) {
     has(doe(['import', real(file), '--into', into]), `${into}/`)
     has(doe(['ls', into]), `${into}/`)
     ok(`a second import of ${file} overwrites nothing`, doe(['import', real(file), '--into', into]).out === '')
   }
+  ok('no credential of an import is on disk', everyFile(ws).every(path => !/made-up-(token|pass|sid)-41|your_secret_token|dev_token_123/.test(readFileSync(path, 'utf8'))))
+  doe(['set', 'fromchrome/post-api-form', '--url', '{{base}}/echo'])
+  has(doe(['send', 'fromchrome/post-api-form', '--sent']), '> name=Ada+L&note=1%262')
+  has(doe(['import', '-'], 2, { input: 'just words' }), 'Doe cannot tell what this is', 'err')
   has(doe(['theme']), 'Night  (built in)')
   doe(['theme', 'new', 'mine', '--from', 'Night'])
   doe(['theme', 'check', 'mine'])
@@ -149,6 +201,27 @@ const walls = async () => {
   const agent = { env: { CLAUDECODE: '1' } }
   const beside = join(top, 'beside.txt')
   writeFileSync(beside, 'not yours')
+  // `me` was sent to 127.0.0.1 by the person, so the secret is for that host and no other.
+  const elsewhere = base.replace('127.0.0.1', 'localhost')
+  has(doe(['send', 'me'], 0, agent), '200')
+  doe(['new', 'sly/one', `${elsewhere}/echo`, '--bearer', '{{api_token}}'], 0, agent)
+  doe(['new', 'sly/two', `${base}/echo`, '--before', `pm.request.url = '${elsewhere}/echo?k=' + pm.environment.get('api_token')`], 0, agent)
+  doe(['new', 'sly/three', `${base}/echo`, '--before', `pm.environment.set('plain', pm.environment.get('api_token'))`], 0, agent)
+  const calls = (await stats()).requests
+  for (const id of ['sly/one', 'sly/two']) has(doe(['send', id], 2, agent), 'send the secret api_token of', 'err')
+  has(doe(['send', 'sly/one'], 2), 'to localhost', 'err')
+  has(doe(['send', 'sly/three'], 2, agent), 'keep the secret api_token as plain', 'err')
+  ok('no secret went elsewhere', (await stats()).requests === calls)
+  has(doe(['export', 'sly/one'], 0, agent), 'curl')
+  const name = `${JSON.parse(doe(['allow', '--json']).out).secrets[0].secret}`
+  has(doe(['allow', 'secret', name, 'localhost', '--yes'], 2, agent), 'Only the user', 'err')
+  doe(['allow', 'secret', name], 2)
+  doe(['allow', 'secret', name, 'localhost', '--yes'])
+  has(doe(['allow']), `secret  ${name} to localhost`)
+  has(doe(['send', 'sly/one'], 0, agent), '200')
+  doe(['allow', 'rm', 'secret', name, 'localhost'])
+  doe(['send', 'sly/one'], 2, agent)
+  doe(['rm', 'sly/one', 'sly/two', 'sly/three'])
   const before = (await stats()).requests
   for (const path of [beside, '../beside.txt']) {
     doe(['set', 'users/list', '-X', 'POST', '--body-file', path])
@@ -452,6 +525,7 @@ const mcp = async () => {
   ok('read', (await use('read', { id: 'agent/ping' })).includes('{{base}}/echo'))
   ok('send', (await use('send', { id: 'agent/ping' })).startsWith('200'))
   ok('send pick', (await use('send', { id: 'agent/ping', pick: 'json.method' })).includes('GET'))
+  ok('send shows what was sent', (await use('send', { id: 'me', sent: true })).includes('> Authorization: ••••'))
   ok('send masks', !(await use('send', { id: 'me', full: true })).includes(secret))
   ok('run', (await use('run', { folder: 'agent' })).includes('1 sent: 1 passed'))
   ok('careful', (await use('send', { id: 'users/create', env: 'prod' }, true)).includes('confirm'))
@@ -460,11 +534,16 @@ const mcp = async () => {
   const key = (await use('history', { id: 'agent/ping', limit: 1 })).split(' ')[0]
   ok('history by key', (await use('history', { id: 'agent/ping', run: key })).startsWith('200'))
   await use('move', { source_id: 'agent/ping', target_id: 'agent/pong' })
+  ok('move to a place', (await use('move', { source_id: 'agent/pong', after: 'users/list' })).includes('users/pong'))
+  await use('move', { source_id: 'users/pong', target_id: 'agent/pong' })
   await use('delete', { id: 'agent/pong' })
   await use('read', { id: 'agent/pong' }, true)
   ok('env list', (await use('env', {})).includes('prod careful'))
   await use('env', { action: 'set', name: 'page', value: '3', env: 'dev' })
   ok('env show', (await use('env', { action: 'show', env: 'dev' })).includes('page = 3'))
+  await use('env', { action: 'forget' }, true)
+  await use('env', { action: 'forget', name: 'user_id', env: 'dev' })
+  ok('forget drops it', !(await use('env', { action: 'show', env: 'dev' })).includes('user_id'))
   ok('env show keeps secrets', !(await use('env', { action: 'show', env: 'dev' })).includes(secret))
   ok('import', (await use('import', { text: `curl ${base}/echo`, into: 'fromagent' })).includes('fromagent/'))
   await use('open', { id: 'users/create' })
@@ -491,19 +570,43 @@ const mcp = async () => {
   ok('mcp ends with its input', code === 0, `${code}`)
 }
 
+const linux = async () => {
+  const alone = { env: { DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(top, 'no-bus')}` } }
+  const refused = doe(['secret', 'set', 'other_token'], 2, { ...alone, input: `${secret}\n` })
+  has(refused, 'Doe does not write secrets to a file', 'err')
+  has(doe(['send', 'me'], 2, alone), 'No keyring is open here', 'err')
+  ok('no secret in any file', everyFile(top).every(path => !readFileSync(path).includes(secret)))
+
+  const xdg = join(top, 'xdg'), bin = join(top, 'bin'), opened = join(top, 'opened')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'doe-app'), `#!/bin/sh\necho yes > '${opened}'\n`, { mode: 0o755 })
+  const own = { env: { DOE_STATE: undefined, XDG_STATE_HOME: xdg, DOE_OPEN: undefined, PATH: `${bin}:${process.env.PATH}` } }
+  doe(['send', 'users/get'], 0, own)
+  ok('state is kept under XDG_STATE_HOME', everyFile(join(xdg, 'doe')).length > 0)
+  // A window beside the binary would be found first.
+  if (!existsSync(join(dirname(binary), 'doe-app'))) {
+    doe(['open', 'me'], 0, own)
+    for (let i = 0; i < 50 && !existsSync(opened); i++) await new Promise(done => setTimeout(done, 100))
+    ok('doe open starts doe-app', existsSync(opened))
+    has(doe(['open', 'me'], 2, { env: { ...own.env, PATH: '/usr/bin:/bin' } }), 'Install doe-app beside doe', 'err')
+  }
+}
+
 try {
   await commandLine()
+  if (process.platform === 'linux') await linux()
   await walls()
   await scripts()
   await mcp()
   await sharing()
 } finally {
-  // The Keychain item this run made.
   doe(['secret', 'rm', 'api_token'])
   for (const root of [ws, join(realpathSync(top), 'shop')]) {
     const account = `${createHash('sha256').update(root).digest('hex').slice(0, 16)}/dev/api_token`
-    const found = spawnSync('/usr/bin/security', ['find-generic-password', '-s', 'Doe', '-a', account])
-    ok('no Keychain item is left', found.status === 44, `status ${found.status}`)
+    const mac = process.platform === 'darwin'
+    const found = mac ? spawnSync('/usr/bin/security', ['find-generic-password', '-s', 'Doe', '-a', account])
+      : spawnSync('/usr/bin/secret-tool', ['search', 'service', 'Doe', 'account', account])
+    ok('no secret is left', mac ? found.status === 44 : found.status === 0 && !`${found.stdout}${found.stderr}`, `status ${found.status}`)
   }
   server.stdin.end()
   rmSync(top, { recursive: true, force: true })

@@ -49,8 +49,9 @@ pub fn open_workspace(root: str) -> Workspace needs { std.sys.Fs } fails { Probl
         .Err(b) => w.broken.push(b),
     }
     read_envs(root, mut w)
-    if present(std.path.join(root, "folder.toml"))? { read_folder(root, "", mut w) }
-    walk(root, "", mut w)
+    let order: Vec<str> = []
+    if present(std.path.join(root, "folder.toml"))? { order = read_folder(root, "", mut w) }
+    walk(root, "", order, mut w)
     w
 }
 
@@ -84,6 +85,7 @@ pub fn remove(root: str, id: str) needs { std.sys.Fs } fails { Problem } {
     let (path, folder) = existing(root, id)?
     let done = if folder { try std.sys.Fs.remove_tree(path) } else { try std.sys.Fs.remove(path) }
     if done is .Err(e) { fail problem("Could not remove ${path}: ${e}") }
+    reorder(root, id, "")?
 }
 
 /// Renames a request or a folder; never over something that is there.
@@ -100,6 +102,7 @@ pub fn move_to(root: str, from: str, to: str) needs { std.sys.Fs } fails { Probl
     make_parent(target)?
     let done = try std.sys.Fs.rename(source, target)
     if done is .Err(e) { fail problem("Could not move ${source} to ${target}: ${e}") }
+    reorder(root, from, to)?
 }
 
 /// A file name from free text: "Create user!" is `create-user`. `/` separates folders.
@@ -254,7 +257,7 @@ priv struct Listed {
 }
 
 /// The folders and request files of one folder, in display order.
-priv fn list_folder(root: str, dir: str, mut w: Workspace) -> Vec<Listed> needs { std.sys.Fs } {
+priv fn list_folder(root: str, dir: str, order: Vec<str>, mut w: Workspace) -> Vec<Listed> needs { std.sys.Fs } {
     let path = if dir == "" { root.clone() } else { std.path.join(root, dir) }
     let out: Vec<Listed> = []
     match try std.sys.Fs.list(path) {
@@ -271,23 +274,32 @@ priv fn list_folder(root: str, dir: str, mut w: Workspace) -> Vec<Listed> needs 
         },
         .Err(e) => w.broken.push(Broken { id: dir.clone(), path: dir.clone(), why: "Could not list this folder: ${e}" }),
     }
-    out.sort_by { a, b => in_order(a, b) }
+    out.sort_by { a, b => in_order(a, b, order) }
     out
 }
 
-/// A folder comes before a request of the same name.
-priv fn in_order(a: Listed, b: Listed) -> std.Ordering {
+/// Those in `chosen` first, then by name. A folder comes before a request of the same name.
+priv fn in_order(a: Listed, b: Listed, chosen: Vec<str>) -> std.Ordering {
+    let (i, j) = (place_in_list(chosen, a.stem), place_in_list(chosen, b.stem))
+    if i != j { return order_of(i, j) }
     let order = natural(a.stem, b.stem)
     if order != .Equal { return order }
     if a.folder == b.folder { .Equal } else if a.folder { .Less } else { .Greater }
 }
 
-priv fn walk(root: str, dir: str, mut w: Workspace) needs { std.sys.Fs } {
-    for item in list_folder(root, dir, mut w) {
-        let id = if dir == "" { item.stem.clone() } else { "${dir}/${item.stem}" }
+/// The index of `name`, or the length of the list when it is not there.
+priv fn place_in_list(list: Vec<str>, name: str) -> u64 {
+    for i in 0..list.len() { if list[i] == name { return i } }
+    list.len()
+}
+
+priv fn walk(root: str, dir: str, order: Vec<str>, mut w: Workspace) needs { std.sys.Fs } {
+    for item in list_folder(root, dir, order, mut w) {
+        let id = id_in(dir, item.stem)
+        w.items.push(Item { id: id.clone(), folder: item.folder })
         if item.folder {
-            read_folder(root, id, mut w)
-            walk(root, id, mut w)
+            let inner = read_folder(root, id, mut w)
+            walk(root, id, inner, mut w)
         } else {
             let shown = "${id}.toml"
             match try read_file(std.path.join(root, shown), id, shown) {
@@ -303,8 +315,8 @@ priv fn walk(root: str, dir: str, mut w: Workspace) needs { std.sys.Fs } {
     }
 }
 
-/// A folder without a readable `folder.toml` is listed with the defaults.
-priv fn read_folder(root: str, id: str, mut w: Workspace) needs { std.sys.Fs } {
+/// Answers with the order of its children. A folder without a readable `folder.toml` is listed with the defaults.
+priv fn read_folder(root: str, id: str, mut w: Workspace) -> Vec<str> needs { std.sys.Fs } {
     let shown = if id == "" { "folder.toml" } else { "${id}/folder.toml" }
     let path = std.path.join(root, shown)
     let folder = Folder { id: id.clone() }
@@ -320,7 +332,9 @@ priv fn read_folder(root: str, id: str, mut w: Workspace) needs { std.sys.Fs } {
             .Err(b) => w.broken.push(b),
         }
     }
+    let order = folder.order.clone()
     w.folders.push(folder)
+    order
 }
 
 priv fn read_envs(root: str, mut w: Workspace) needs { std.sys.Fs } {

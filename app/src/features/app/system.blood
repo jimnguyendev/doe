@@ -133,7 +133,7 @@ priv fn chooser_args(want: Want, zenity: bool, home: str) -> Vec<str> {
 }
 
 priv fn panel(want: Want, prompt: str) -> Option<str> needs { ui.desktop.Host } fails { doe.core.Problem } {
-    if want is .Save(name) { return ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(name.clone()) }) catch { _ => fail doe.core.problem("The save panel did not open.") } }
+    if want is .Save(name) { return ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(name.clone()), prompt: .Some(prompt.clone()) }) catch { _ => fail doe.core.problem("The file chooser did not open.") } }
     let folder = want is .Folder
     let o = ui.desktop.OpenFileOptions { prompt: .Some(prompt.clone()), can_choose_files: !folder, can_choose_directories: folder }
     match try ui.desktop.open_files(o) {

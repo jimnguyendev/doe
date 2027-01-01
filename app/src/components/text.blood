@@ -36,7 +36,10 @@ pub fn para<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, words: str, 
 
 /// One line that is cut at its box rather than wrapped or pushed over its neighbour.
 pub fn text_line<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, words: str, as_: Words) {
-    v.row(key, ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v => text(mut v, l, "t", words, as_) }
+    let (font, ink) = as_.dressed(l)
+    // Given the height of two lines, the toolkit breaks the text in two.
+    let one = std.f32.round(font.effective_pt() * 1.5)
+    v.row(key, ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v => v.text_box("t", words, .Fill, .Fixed { pt: one }, v.style(ui.Style { font: ui.Font { line_height: one, ..font }, color: .Some(ink) })) }
 }
 
 /// The method of a request, in a fixed column so names line up.

@@ -112,6 +112,9 @@ priv fn veil(ink: ui.Color, ground: ui.Color, share: f32) -> ui.Color {
 /// A colour laid thinly over the sheet.
 pub fn Look.thin(l: Look, c: ui.Color, share: f32) -> ui.Color { veil(c, l.panel, share) }
 
+/// Behind text that is selected: the colour the toolkit gives a selection in its own fields.
+pub fn Look.taken(_l: Look) -> ui.Color { ui.Color.srgb(88u8, 132u8, 255u8, 0.32) }
+
 /// The ground under a word that wants to be seen: its own colour, washed out.
 pub fn Look.tint(l: Look, c: ui.Color) -> ui.Color { ui.Color.mix_srgb(l.panel, c, if l.dark { 0.22 } else { 0.14 }) }
 
@@ -129,6 +132,11 @@ pub fn Look.swatch(l: Look, n: u64) -> ui.Color {
     ui.Color.mix_srgb(all[n % 6], rgb(0x000000), if l.dark { 0.38 } else { 0.0 })
 }
 pub fn Look.on_swatch(_l: Look) -> ui.Color { rgb(0xffffff) }
+
+/// What can be pressed. Its line takes colour when the keyboard is on it, as a pane's does.
+pub fn Look.pressable(l: Look, base: ui.Style) -> ui.Style {
+    ui.Style { border_w: 1.0, border: .Some(base.border ?? ui.Color.clear()), pressed_border: .Some(l.live), pressed_bg: .Some(base.pressed_bg ?? l.press), ..base }
+}
 
 /// Corners. A control inside a pane is rounder than square but tighter than the pane.
 pub fn Look.corner(l: Look) -> f32 { l.radius * 0.7 }

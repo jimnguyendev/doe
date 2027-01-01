@@ -5,7 +5,7 @@ namespace doe.blocks
 
 pub enum PairEdit { Name { ix: u64, text: str }, Value { ix: u64, text: str }, Flip { ix: u64 }, Remove { ix: u64 } }
 
-pub fn pairs<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, rows: Vec<doe.core.Pair>, add: str, flush: bool, send: |move PairEdit| -> Msg) {
+pub fn pairs<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, rows: Vec<doe.core.Pair>, add: str, flush: bool, send: |move PairEdit| -> Msg, on_menu: |u64, f32, f32| -> Msg) {
     doe.parts.grouped(mut v, l, key, !flush) { mut v =>
         for i in 0..rows.len() + 1 {
             if i > 0 { v.rect("r$i", ui.Box { h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(l.line) }) }) }
@@ -32,9 +32,10 @@ pub fn pairs<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: st
                     doe.parts.field(mut v, l, "f", l.say("Value"), value, doe.parts.Field { hint: l.say("value"), mono: !ghost, bare: true, off, h: 32.0 }) { move text => send(.Value { ix: i, text }) }
                 }
                 if !ghost {
-                    v.row("x", ui.Box { w: .Fixed { pt: 32.0 }, h: .Fill, align: .Center }) { mut v => doe.parts.icon_button(mut v, l, "b", "xmark", l.say("Remove $name"), false, send(.Remove { ix: i })) }
+                    v.row("x", ui.Box { w: .Fixed { pt: 32.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v => doe.parts.icon_small(mut v, l, "b", "xmark", l.say("Remove $name"), send(.Remove { ix: i })) }
                 }
             }
+            if !ghost { v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind { .Down { button: .Right, .. } => .Send(on_menu(i, e.rect.x + e.x, e.rect.y + e.y)), _ => .Pass } } }
         }
         if flush { doe.parts.rule(mut v, l, "end") }
     }

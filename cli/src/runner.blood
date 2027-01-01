@@ -67,7 +67,7 @@ pub fn run_folder(ask: Ask, mut r: Reply) needs { doe.wire.Sys, doe.script.Engin
                 entry.logs = shot.run.logs.clone()
                 entry.error = shot.run.error.clone()
                 entry.skipped = shot.skipped
-                if json { line = run_json(shot.run, [], false, shot.captured, shot.skipped) }
+                if json { line = run_json(shot.run, [], false, shot.captured, shot.skipped, false) }
             },
             .Err(why) => {
                 code = CODE_SETUP

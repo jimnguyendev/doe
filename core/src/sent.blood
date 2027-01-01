@@ -1,0 +1,52 @@
+/// What really went out, for a person who asks why a server answered as it did.
+namespace doe.core
+
+const SENT_KEPT: u64 = 16 * 1024
+
+/// The body of `r` as text, with `secrets` hidden and cut to `SENT_KEPT`.
+fn body_sent(r: Ready, secrets: Vec<str>) -> str {
+    let text = mask(body_text(r.body), secrets)
+    if text.len() <= SENT_KEPT { return text }
+    let end = SENT_KEPT
+    let bytes: [u8] = text
+    while end > 0 && bytes[end] & 0xC0 == 0x80 { end -= 1 }
+    "${text[..end]}\n… first 16 KB of ${text.len()} bytes"
+}
+
+fn body_text(body: Body) -> str {
+    match body {
+        .Empty => "",
+        .Json { text } | .Text { text, .. } => text.clone(),
+        .Form { rows } => form_text(rows),
+        .GraphQL { query, variables } => {
+            let vars = if variables.trim().is_empty() { "" } else { ",\"variables\":$variables" }
+            "{\"query\":${std.json.encode(query)}$vars}"
+        }
+        .Multipart { rows } => {
+            let out: Vec<str> = []
+            for p in rows { if p.on { out.push("${p.name}=${if p.file { "@" } else { "" }}${p.value}") } }
+            std.text.join(out, "\n")
+        }
+        .File { path, .. } => "@$path",
+    }
+}
+
+fn form_text(rows: Vec<Pair>) -> str {
+    let out = ""
+    for row in rows {
+        if !row.on { continue }
+        if !out.is_empty() { out.push("&") }
+        std.url.push_query(mut out, row.name, row.value)
+    }
+    out
+}
+
+/// The address, then the head as it was written to the server, then the body. After a redirect
+/// the head is that of the last request.
+pub fn sent_text(run: Run) -> str {
+    let out = "${run.method} ${run.url}\n"
+    let head = run.request_head.replace("\r\n", "\n").trim_end()
+    out.push(if head.is_empty() { "(nothing reached the server)" } else { head })
+    if !run.request_body.is_empty() { out.push("\n\n${run.request_body}") }
+    out
+}

@@ -1,0 +1,37 @@
+namespace doe.core
+
+const NESTED: str = "{\"a\":{\"b\":[1,{\"x y\":\"q\\\",[\",\"id\":-2}],\"c\":[]},\"list\":[[true],\"t\"]}"
+
+test "every line names the value it shows, and the name finds it again" {
+    let l = lay_out(std.bytes.of_str(NESTED), "application/json")
+    let got: Vec<str> = []
+    for i in 0..l.len() { got.push(l.place_at(i) ?? "?") }
+    assert got == [
+        "json", "json.a", "json.a.b", "json.a.b[0]", "json.a.b[1]", "json.a.b[1][\"x y\"]", "json.a.b[1].id", "json.a.b[1]", "json.a.b", "json.a.c", "json.a"
+        "json.list", "json.list[0]", "json.list[0][0]", "json.list[0]", "json.list[1]", "json.list", "json",
+    ]
+    assert json_text(l.body, got[5])? == .Some("q\",[")
+    assert json_at(l.body, got[6])? == .Some("-2")
+    assert json_at(l.body, got[1])? is .Some(t) && t.starts_with("{\"b\"")
+    assert lay_out(std.bytes.of_str("plain"), "text/plain").place_at(0) is .None
+}
+
+test "a long string is one value on all its lines" {
+    let l = lay_out(std.bytes.of_str("[\"${"abc ".repeat(3000)}\",7]"), "application/json")
+    assert l.len() > 5
+    assert l.place_at(1) == .Some("json[0]") && l.place_at(l.len() - 3) == .Some("json[0]") && l.place_at(l.len() - 2) == .Some("json[1]")
+}
+
+test "a name for a value comes from its path" {
+    assert name_from("json.data.access_token") == "access_token"
+    assert name_from("json.items[0].id") == "id"
+    assert name_from("json.items[0]") == "items"
+    assert name_from("json[0]") == "value"
+}
+
+test "JSON is laid out with the names in it kept" {
+    assert tidy_json("{\"a\":{{n}},\"b\":[ ],\"c\":[1,\"x, {{y}}\"],\"d\":{}}") == "{\n  \"a\": {{n}},\n  \"b\": [],\n  \"c\": [\n    1,\n    \"x, {{y}}\"\n  ],\n  \"d\": {}\n}"
+    let once = tidy_json(NESTED)
+    assert tidy_json(once) == once
+    assert tidy_json("{\"a\":{\"b\":{\"c\":1}}}") == "{\n  \"a\": {\n    \"b\": {\n      \"c\": 1\n    }\n  }\n}"
+}

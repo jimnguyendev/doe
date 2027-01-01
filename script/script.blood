@@ -47,7 +47,7 @@ pub struct Before {
 @derive(std.Json) struct Info { requestName: str, requestId: str, environment: str, iteration: u64, iterationCount: u64 }
 @derive(std.Json) struct Asked { method: str, url: str, query: Vec<Named>, headers: Vec<Named>, mode: str, raw: str, form: Vec<Named> }
 @derive(std.Json) struct Came { status: u64, reason: str, ms: f64, size: u64, headers: Vec<Named> }
-@derive(std.Json) struct Input { after: bool, names: Vec<Named>, row: Vec<Named>, cookies: Vec<Named>, info: Info, request: Asked, response: Option<Came> }
+@derive(std.Json) struct Input { after: bool, names: Vec<Named>, row: Vec<Named>, made: Vec<Named>, cookies: Vec<Named>, info: Info, request: Asked, response: Option<Came> }
 @derive(std.Json)
 struct Output {
     tests: Vec<Test>, logs: Vec<str>, errors: Vec<str>, skip: bool, jump: bool, next: str
@@ -62,11 +62,12 @@ pub fn plan(w: doe.core.Workspace, r: doe.core.Request, env: str, overrides: Vec
         return Before { plan: doe.core.plan(w, r, env, overrides, state)?, request: r.clone(), said: doe.core.Said {}, pass: pass.clone(), over: overrides.clone() }
     }
     let (chosen, scope) = doe.core.names_for_script(w, r, env, overrides, state, text_of(code))?
-    let out = run(code, Input { after: false, names: names_in(scope.names), row: names_in(pass.row), cookies: [], info: info_of(r, chosen, pass), request: asked(r, r.url, .None), response: .None }, "")?
+    let out = run(code, Input { after: false, names: names_in(scope.names), row: names_in(pass.row), made: names_in(doe.core.made_up_rows()), cookies: [], info: info_of(r, chosen, pass), request: asked(r, r.url, .None), response: .None }, "")?
     if !out.errors.is_empty() { fail doe.core.problem("Not sent. The script of ${doe.core.mask(out.errors[0], scope.secrets)}") }
     let said = said_by(out, scope.secrets, "before sending")
+    doe.core.refuse_kept(scope, said.kept)?
     doe.core.captured_forget(state, w.root, chosen, said.dropped)?
-    doe.core.captured_save(state, w.root, chosen, said.kept)?
+    doe.core.captured_save(state, w.root, chosen, said.kept, r.id)?
     let to = r.clone()
     if out.changed { change(mut to, out) }
     let all: Vec<doe.core.Pair> = []
@@ -86,7 +87,7 @@ pub fn settle(b: Before, w: doe.core.Workspace, mut ran: doe.core.Run, body: [u8
     if !code.is_empty() {
         let (_, scope) = doe.core.names_for_script(w, b.request, b.plan.env, b.over.clone(), state, text_of(code))?
         let input = Input {
-            after: true, names: names_in(scope.names), row: names_in(b.pass.row), cookies: cookies_in(ran.response_head), info: info_of(b.request, b.plan.env, b.pass)
+            after: true, names: names_in(scope.names), row: names_in(b.pass.row), made: names_in(doe.core.made_up_rows()), cookies: cookies_in(ran.response_head), info: info_of(b.request, b.plan.env, b.pass)
             request: asked(b.request, ran.url, .Some(b.plan.ready.headers.clone()))
             response: .Some(Came { status: ran.status, reason: reason_in(ran.response_head), ms: ran.timing.total.to_f64() / 1000.0, size: ran.size, headers: headers_in(ran.response_head) })
         }
@@ -97,6 +98,7 @@ pub fn settle(b: Before, w: doe.core.Workspace, mut ran: doe.core.Run, body: [u8
         for t in more.tests { said.tests.push(t.clone()) }
         for t in more.logs { said.logs.push(t.clone()) }
         for t in more.secrets { said.secrets.push(t.clone()) }
+        doe.core.refuse_kept(scope, more.kept)?
         said.kept = more.kept.clone()
         said.dropped = more.dropped.clone()
         if out.jump { next = .Some(out.next.clone()) }

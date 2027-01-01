@@ -21,6 +21,7 @@ priv fn shot_code(shot: Shot) -> u8 {
 pub fn send(ask: Ask, mut r: Reply) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { doe.core.Problem } {
     let s = open_space(ask)?
     let q = request_of(s, ask.args.word(0))?
+    set_path(mut q, ask.args.all("path"), [])?
     confirm(s, ask, [q.clone()])?
     let plain = !(ask.args.has("json") || ask.args.has("pick") || ask.args.has("output"))
     let asked = ask.given is .None && plain && (ask.args.has("stream") || wants_events(q))
@@ -31,7 +32,7 @@ pub fn send(ask: Ask, mut r: Reply) needs { doe.wire.Sys, doe.script.Engine, std
     let shot = shoot(s, ask, q, streamed, doe.script.Pass {})?
     r.failing(shot_code(shot))
     if ask.args.has("json") && !ask.args.has("pick") {
-        r.say(run_json(shot.run, shot.body, ask.args.has("full"), shot.captured, shot.skipped))
+        r.say(run_json(shot.run, shot.body, ask.args.has("full"), shot.captured, shot.skipped, ask.args.has("sent")))
         return
     }
     if shot.skipped {
@@ -43,6 +44,7 @@ pub fn send(ask: Ask, mut r: Reply) needs { doe.wire.Sys, doe.script.Engine, std
     }
     if streamed {
         report_head(mut r, shot, true)
+        if ask.args.has("sent") { r.note(sent_lines(shot.run)) }
         return
     }
     report(s, ask, mut r, shot)?
@@ -53,12 +55,14 @@ pub fn report(s: Space, ask: Ask, mut r: Reply, shot: Shot) needs { std.sys.Fs }
     let path = ask.args.one("pick")
     if ask.args.has("pick") {
         report_head(mut r, shot, true)
+        if ask.args.has("sent") { r.note(sent_lines(shot.run)) }
         let found = doe.core.json_text(shot.body, path)?
         let .Some(value) = found else { fail doe.core.problem("The response has no $path.") }
         r.say(value)
         return
     }
     report_head(mut r, shot, false)
+    if ask.args.has("sent") { r.say("${sent_lines(shot.run)}\n") }
     if ask.args.has("head") {
         r.out.push_str(shot.run.response_head.trim())
         r.out.push_str("\n\n")
@@ -81,6 +85,13 @@ priv fn report_head(mut r: Reply, shot: Shot, aside: bool) {
     if !shot.captured.is_empty() { lines.push("captured: ${std.text.join(shot.captured, ", ")}") }
     for line in console_lines(shot.run) { lines.push(line.clone()) }
     for line in lines { if aside { r.note(line) } else { r.say(line) } }
+}
+
+/// What went out, marked as curl -v marks it.
+priv fn sent_lines(run: doe.core.Run) -> str {
+    let out: Vec<str> = []
+    for line in doe.core.sent_text(run).split("\n") { out.push(if line.is_empty() { ">" } else { "> $line" }) }
+    std.text.join(out, "\n")
 }
 
 priv fn wants_events(q: doe.core.Request) -> bool {
@@ -114,6 +125,7 @@ fn shoot(s: Space, ask: Ask, q: doe.core.Request, streamed: bool, pass: doe.scri
     needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { doe.core.Problem } {
     let values = pass.row.clone()
     for v in overrides(ask.args)? { values.push(v.clone()) }
+    if ask.source != .Agent { let _ = doe.core.ask_person(s.state, s.root, doe.core.wanted(s.w, q, ask.args.one("env"), values, s.state)?)? }
     let before = doe.script.plan(s.w, q, ask.args.one("env"), values, s.state, pass)?
     let next = before.next.clone()
     if before.skip {

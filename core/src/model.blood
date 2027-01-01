@@ -68,6 +68,8 @@ pub struct Request {
     pub method: str = "GET"
     pub url: str = ""
     pub notes: str = ""
+    /// Values for the `:name` parts of the address.
+    pub path: Vec<Pair> = []
     pub query: Vec<Pair> = []
     pub headers: Vec<Pair> = []
     pub auth: Auth = .Inherit
@@ -85,6 +87,9 @@ pub struct Request {
 pub struct Folder {
     pub id: str = ""
     pub name: str = ""
+    pub notes: str = ""
+    /// Its children by file name without `.toml`, those to show and run first. The rest follow by name.
+    pub order: Vec<str> = []
     pub auth: Auth = .Inherit
     pub headers: Vec<Pair> = []
     pub vars: Vec<Pair> = []
@@ -111,7 +116,11 @@ pub struct Broken {
     pub why: str
 }
 
-/// A workspace folder, read whole. `requests` and `folders` are in display order.
+/// A request or a folder, by its id.
+@derive(std.Eq)
+pub struct Item { pub id: str, pub folder: bool }
+
+/// A workspace folder, read whole. `requests`, `folders` and `items`, which has both, are in display order.
 pub struct Workspace {
     pub root: str = ""
     pub name: str = ""
@@ -119,6 +128,7 @@ pub struct Workspace {
     pub vars: Vec<Pair> = []
     pub folders: Vec<Folder> = []
     pub requests: Vec<Request> = []
+    pub items: Vec<Item> = []
     pub envs: Vec<Env> = []
     pub broken: Vec<Broken> = []
 }
@@ -188,6 +198,8 @@ pub struct Run {
     pub address: str = ""
     pub request_head: str = ""
     pub response_head: str = ""
+    /// The body as it was sent, its first 16 KB. A file is named, not read.
+    pub request_body: str = ""
     /// What was expected, then the tests of the scripts.
     pub checks: Vec<Check> = []
     /// What the scripts wrote to the console.

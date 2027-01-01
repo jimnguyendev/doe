@@ -44,7 +44,6 @@ void sys_thread_begin(void) {
   pthread_setname_np(pthread_self(), "doe.wire");
 }
 
-// ---- hearing when files change
 
 enum { REST_MS = 40 };
 static const uint32_t CHANGES = IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_MODIFY | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR;
@@ -132,7 +131,6 @@ static int begin(watcher *w) {
   return 0;
 }
 
-// Whether this event brings or takes away a root, or a folder on the way to one.
 static int moves_root(const watcher *w, const struct inotify_event *e, const char *dir) {
   int gone = (e->mask & (IN_DELETE_SELF | IN_MOVE_SELF)) != 0;
   for (int i = 0; i < w->root_n; i++) {
@@ -142,7 +140,6 @@ static int moves_root(const watcher *w, const struct inotify_event *e, const cha
   return 0;
 }
 
-// Reads what happened. 1 when there is something to tell.
 static int take_events(watcher *w) {
   _Alignas(struct inotify_event) char b[65536];
   int tell = 0, again = 0;

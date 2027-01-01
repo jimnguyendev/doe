@@ -1,0 +1,237 @@
+/// `.http` and `.rest` files of VS Code's REST Client, the JetBrains editors and Visual Studio.
+namespace doe.core
+
+const HTTP_FILE_CALLS: [(str, str); 9] = [
+    ("client.global.set(", "pm.environment.set("),
+    ("client.global.get(", "pm.environment.get("),
+    ("client.test(", "pm.test("),
+    ("client.log(", "console.log("),
+    ("request.variables.set(", "pm.variables.set("),
+    ("request.variables.get(", "pm.variables.get("),
+    ("response.body", "pm.response.json()"),
+    ("response.status", "pm.response.code"),
+    ("response.headers.valueOf(", "pm.response.headers.get("),
+]
+
+fn looks_like_http(text: str) -> bool {
+    let first = true
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() || t.starts_with("#") || t.starts_with("//") || t.starts_with("@") { continue }
+        if request_line(t, first) is .Some(_) { return true }
+        first = false
+    }
+    false
+}
+
+fn request_line(line: str, alone: bool) -> Option<(str, str)> {
+    let t = line.trim()
+    let gap = t.find(" ") ?? t.len()
+    let word = t[..gap]
+    let is_verb = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT", "GRAPHQL"].any({ v => v == word })
+    if !is_verb && !(alone && (t.starts_with("http://") || t.starts_with("https://") || (t.starts_with("{{") && t.contains("}}")))) { return .None }
+    let url = if is_verb { t[gap..].trim().clone() } else { t.clone() }
+    if (try url.find(" HTTP/")) is .Ok(at) { url = url[..at].trim().clone() }
+    if url.is_empty() { return .None }
+    .Some((if is_verb { word.clone() } else { "GET" }, url))
+}
+
+fn from_http(text: str) -> Imported fails { Problem } {
+    let p = Intake {}
+    let wanted: Vec<(str, Pair)> = []
+    let inexact: Vec<str> = []
+    let plain = swap_refs(text.replace("\r\n", "\n")) { inner => http_ref(inner, mut wanted, mut inexact) }
+    for what in inexact { p.skip("the file", if what.starts_with("$$") { "{{$what}} as it is written; Doe's own value stands in its place" } else { "{{$what}}, which is not a plain place in a response" }) }
+    let names: Map<str, u64> = Map.new<str, u64>()
+    let title = ""
+    let lines: Vec<str> = []
+    for line in plain.split("\n") {
+        if !line.starts_with("###") {
+            lines.push(line.clone())
+            continue
+        }
+        http_request(mut p, lines, title, mut names)
+        lines.clear()
+        title = line.trim_matches("#").trim().clone()
+    }
+    http_request(mut p, lines, title, mut names)
+    if p.out.requests.is_empty() { fail problem("There is no request in this file. A request starts with a line such as: GET https://example.com/users") }
+    for (name, row) in wanted {
+        let .Some(at) = names.lookup(name) else {
+            p.skip("the file", "${row.name}, which is taken from $name; no request has that name")
+            continue
+        }
+        if !p.out.requests[at].capture.any({ c => c.name == row.name }) { p.out.requests[at].capture.push(row.clone()) }
+    }
+    Ok_imported(p.out.clone())
+}
+
+fn http_ref(inner: str, mut wanted: Vec<(str, Pair)>, mut inexact: Vec<str>) -> str {
+    let words = inner.split_whitespace()
+    if words.is_empty() { return "{{}}" }
+    let more = words.len() > 1
+    let first = words[0].clone()
+    let name = match first {
+        "$$guid" | "$$random.uuid" => "$$uuid",
+        "$$processEnv" if more => return "{{$$env.${words[1].replace("%", "")}}}",
+        "$$dotenv" if more => return "{{${words[1].replace("%", "")}}}",
+        "$$datetime" | "$$localDatetime" => "$$isoTimestamp",
+        "$$timestamp" | "$$randomInt" => first.clone(),
+        "$$isoTimestamp" => first.clone(),
+        "$$random.integer" | "$$random.integer()" => "$$randomInt",
+        "$$random.email" => "$$randomEmail",
+        _ => first.clone(),
+    }
+    let exact = first == "$$datetime" && more && words[1] == "iso8601" && words.len() == 2
+    if first.starts_with("$$") && !exact && (more || first == "$$localDatetime") { add_once(mut inexact, inner) }
+    for (mark, place) in [(".response.body.", "json."), (".response.headers.", "header.")] {
+        if (try name.find(mark)) is .Ok(at) {
+            let path = name[at + mark.len()..].clone().replace("$$.", "").replace("$$", "")
+            if check_syntax("$place$path exists".replace(".[", "[")) is .Some(_) { add_once(mut inexact, inner); break }
+            let owner = name[..at].clone()
+            let last = split_owned_by(path, ".")
+            let own = "${owner}_${last[last.len() - 1].replace("[", "_").replace("]", "")}"
+            let pair = Pair { name: own.clone(), value: "$place$path".replace(".[", "[") }
+            if !wanted.any({ w => w.1 == pair }) { wanted.push((owner, pair)) }
+            return "{{$own}}"
+        }
+    }
+    "{{${if name.starts_with("%") { name[1..].clone() } else { name }}}}"
+}
+
+fn http_request(mut p: Intake, lines: Vec<str>, title: str, mut names: Map<str, u64>) {
+    let r = Request {}
+    let name = title.clone()
+    let tag = ""
+    let notes: Vec<str> = []
+    let before = ""
+    let at: u64 = 0
+    while at < lines.len() {
+        let line = lines[at].trim().clone()
+        at += 1
+        if line.starts_with("#") || line.starts_with("//") {
+            let said = line.trim_matches(if line.starts_with("#") { "#" } else { "/" }).trim().clone()
+            if !said.starts_with("@") { if !said.is_empty() { notes.push(said) }; continue }
+            let words = said.split_whitespace()
+            match words[0] {
+                "@name" if words.len() > 1 => { tag = words[1].clone(); if name.is_empty() { name = tag.clone() } },
+                "@no-redirect" => r.options.follow = 0,
+                "@no-cookie-jar" => r.options.cookies = false,
+                "@prompt" | "@note" | "@no-log" => {},
+                _ => p.skip("the file", "the line $said"),
+            }
+            continue
+        }
+        if line.starts_with("@") && line.contains("=") {
+            let eq = line.find("=") ?? 1
+            let value = line[eq + 1..].trim().clone()
+            if value.len() > 1 && value.starts_with("\"") && value.ends_with("\"") { value = value[1..value.len() - 1].clone() }
+            add_missing(mut p.out.vars, [Pair { name: line[1..eq].trim().clone(), value }])
+            continue
+        }
+        if line.starts_with("< ") {
+            before.push(http_script(lines, mut at, line))
+            continue
+        }
+        if line.is_empty() { continue }
+        let .Some(asked) = request_line(line, true) else {
+            p.skip("the file", "the line $line")
+            continue
+        }
+        r.method = asked.0.clone()
+        r.url = asked.1.clone()
+        break
+    }
+    if r.url.is_empty() { return }
+    while at < lines.len() && (lines[at].starts_with(" ") || lines[at].starts_with("\t")) && !lines[at].trim().is_empty() {
+        r.url.push(lines[at].trim())
+        at += 1
+    }
+    let mark = r.url.find("?") ?? r.url.len()
+    let query = if mark < r.url.len() { r.url[mark + 1..].clone() } else { "" }
+    r.url = r.url[..mark].clone()
+    add_query(mut r.query, query)
+    while at < lines.len() && !lines[at].trim().is_empty() {
+        let line = lines[at].trim().clone()
+        let note = line.starts_with("#") || line.starts_with("//")
+        let colon = line.find(":") ?? 0
+        if colon == 0 && !note { break }
+        at += 1
+        if note { continue }
+        r.headers.push(Pair { name: line[..colon].trim().clone(), value: line[colon + 1..].trim().clone() })
+    }
+    if name.is_empty() { name = "${r.method} ${url_path(r.url)}" }
+    r.name = name.clone()
+    r.notes = std.text.join(notes, "\n")
+    r.id = unique_id("", name, mut p.taken)
+    for x in path_names(r.url) { r.path.push(Pair { name: x.clone(), value: "{{$x}}" }) }
+    let after = http_body(mut p, mut r, lines, at)
+    let own: Vec<str> = ["client.", "response.", "request.", "$$"]
+    for code in [before.clone(), after.clone()] { if code.starts_with("< ") || code.starts_with("> ") { p.skip(name, "the script in ${code[2..]}") } }
+    r.script = Script {
+        before: if before.starts_with("< ") { "" } else { p.script(name, before, HTTP_FILE_CALLS.to_vec(), own) }
+        after: if after.starts_with("> ") { "" } else { p.script(name, after, HTTP_FILE_CALLS.to_vec(), own) }
+    }
+    r.auth = http_auth(mut r.headers)
+    if !tag.is_empty() { names.insert(tag, p.out.requests.len()) }
+    p.add(name, move r)
+}
+
+fn http_script(lines: Vec<str>, mut at: u64, line: str) -> str {
+    if !line.contains("{%") { return line.clone() }
+    let code = line[(line.find("{%") ?? 0) + 2..].clone()
+    while !code.contains("%}") && at < lines.len() { code.push("\n${lines[at]}"); at += 1 }
+    code[..code.find("%}") ?? code.len()].trim().clone()
+}
+
+fn http_body(mut p: Intake, mut r: Request, lines: Vec<str>, from: u64) -> str {
+    let at = from
+    let kept: Vec<str> = []
+    let script = ""
+    while at < lines.len() {
+        let line = lines[at].clone()
+        at += 1
+        if line.starts_with("> ") { script.push(http_script(lines, mut at, line)) }
+        else if line.starts_with(">> ") || line.starts_with(">>! ") || line.starts_with("<> ") { p.skip(r.name.clone(), "the line $line") }
+        else { kept.push(line) }
+    }
+    let text = std.text.join(kept, "\n").trim_matches("\n").trim_end().clone()
+    if text.is_empty() { return script }
+    let mime = std.text.ascii_lower_str(sent_header(r.headers, "Content-Type"))
+    let graphql = r.method == "GRAPHQL" || std.text.eq_ignore_ascii_case(sent_header(r.headers, "X-Request-Type"), "graphql")
+    if graphql {
+        r.method = if r.method == "GRAPHQL" { "POST" } else { r.method.clone() }
+        drop_header(mut r.headers, "X-Request-Type")
+        let split = text.find("\n\n{") ?? text.len()
+        r.body = .GraphQL { query: text[..split].clone(), variables: text[split..].trim().clone() }
+        return script
+    }
+    if text.starts_with("<") && !text.contains("\n") && (text.starts_with("< ") || text.starts_with("<@")) {
+        let gap = text.find(" ") ?? text.len()
+        if text.starts_with("<@") { p.skip(r.name.clone(), "filling in the names inside its file") }
+        r.body = .File { path: text[gap..].trim().clone(), mime: sent_header(r.headers, "Content-Type") }
+        return script
+    }
+    if mime.starts_with("application/x-www-form-urlencoded") { text = text.replace("\n", "") }
+    if mime.starts_with("multipart/") { text = text.replace("\n", "\r\n") }
+    p.body(mut r, r.name.clone(), text, if text.starts_with("{") || text.starts_with("[") { "application/json" } else { "text/plain" })
+    script
+}
+
+/// REST Client also takes `Basic user password`, not encoded.
+fn http_auth(mut headers: Vec<Pair>) -> Auth {
+    let value = sent_header(headers, "Authorization")
+    if value.is_empty() { return .Inherit }
+    let words = value.split_whitespace()
+    let scheme = std.text.ascii_lower_str(words[0])
+    let auth = auth_from_header(value)
+    if (scheme == "basic" || scheme == "digest") && auth.is_none() {
+        let login = if words.len() > 2 { words.slice(1, 3) } else if words.len() == 2 { split_owned_by(words[1].clone(), ":") } else { [] }
+        if login.len() == 2 {
+            auth = .Some(if scheme == "basic" { .Basic { user: login[0].clone(), password: login[1].clone() } } else { .Digest { user: login[0].clone(), password: login[1].clone() } })
+        }
+    }
+    let .Some(found) = auth else { return .Inherit }
+    drop_header(mut headers, "Authorization")
+    found
+}

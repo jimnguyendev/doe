@@ -1,0 +1,35 @@
+/// A response on screen, and how it is read.
+namespace doe.app
+
+pub struct Shown {
+    pub run: doe.core.Run = doe.core.Run {}
+    pub lines: doe.core.Lines
+    pub kind: Kind = .Text
+    pub head: doe.core.Lines = doe.core.raw_lines([])
+    pub sent: doe.core.Lines = doe.core.raw_lines([])
+    pub sent_head: u64 = 0
+    pub sent_note: str = ""
+    pub folds: doe.core.Folds = doe.core.no_folds()
+    pub raw: bool = false
+    pub live: bool = false
+}
+
+pub enum Kind {
+    Text
+    Picture { what: str, w: u32, h: u32, pixels: doe.core.Picture }
+    Binary { what: str }
+}
+
+pub enum ReadAct {
+    Wrap, Raw
+    FoldAll, UnfoldAll, Fold { line: u64 }
+    Save, Browser
+    Value { line: u64 }, Path { line: u64 }, Expect { line: u64 }, Capture { line: u64 }
+    HeaderValue { line: u64 }, Line { line: u64 }, FindTaken
+}
+
+pub struct Live {
+    pub bytes: u64 = 0
+    pub since_ms: u64 = 0
+    pub away: bool = false
+}

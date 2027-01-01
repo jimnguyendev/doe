@@ -1,0 +1,103 @@
+/// A response on its way in and out: shown while it arrives, decoded, saved, opened elsewhere.
+namespace doe.app
+
+pub fn show(mut s: App, run: doe.core.Run, move body: Vec<u8>) {
+    let arrived = s.shown is .Some(was) && was.live
+    let x = Shown { run: run.clone(), lines: doe.core.raw_lines([]), kind: kind_of(body, run.mime) }
+    x.lines = if x.kind is .Text { doe.core.lay_out(move body, run.mime) } else { doe.core.raw_lines(move body) }
+    x.head = doe.core.raw_lines(std.bytes.of_str(std.text.join(header_lines(run.response_head), "\n")))
+    let sent: Option<str> = .None
+    for b in s.bodies { if b.0 == run.key { sent = .Some(b.1.clone()) } }
+    lay_sent(mut x, sent)
+    let same = arrived && !x.lines.is_json()
+    s.shown = .Some(move x)
+    if !same { s.top = 0.0; s.left = 0.0; s.sel = .None }
+    s.before = .None
+    s.notes = Map.new()
+    s.panels = []
+    s.plug_asks.push(.Shown)
+    if same { hold(mut s) }
+    if s.finding { let at = s.top; search(mut s); if same { s.top = at } }
+}
+
+priv fn kind_of(body: [u8], mime: str) -> Kind {
+    if doe.core.picture_about(body) is .Some((what, w, h)) && !mime.contains("json") {
+        if (try doe.core.read_picture(body)) is .Ok(p) { return .Picture { what, w, h, pixels: p } }
+    }
+    if doe.core.binary_name(body, mime) is .Some(what) { .Binary { what } } else { .Text }
+}
+
+pub fn keep_body(mut s: App, key: str, ready: doe.core.Ready) {
+    let hide = s.hide.clone()
+    for x in ready.secrets { hide.push(x.clone()) }
+    let words = body_words(ready.body)
+    if words.len() > MOST_KEPT { words = "${words[0..std.text.floor_char_boundary(words, MOST_KEPT)]}\n…" }
+    s.bodies.push((key.clone(), doe.core.mask(words, hide)))
+    if s.bodies.len() > 60 { let _ = try s.bodies.remove(0) }
+}
+
+priv const MOST_KEPT: u64 = 400_000
+priv const MOST_LIVE: u64 = 4_000_000
+priv const QUICK_MS: u64 = 500
+
+pub fn grow(mut s: App) needs { doe.wire.Sys } {
+    for i in 0..s.flying.len() {
+        let f = s.flying[i]
+        if f.touring || f.tab != s.open || f.live.away || f.flight.status() == 0 { continue }
+        let have = f.flight.bytes()
+        if have == 0 { continue }
+        let live = s.shown is .Some(x) && x.live
+        if !live {
+            let since = if f.live.since_ms == 0 { s.now_ms } else { f.live.since_ms }
+            s.flying[i].live.since_ms = since
+            if s.now_ms < since + QUICK_MS && !is_events(s.flying[i].flight.so_far(0)) { continue }
+            s.flying[i].live.bytes = 0
+            let run = doe.core.Run { status: s.flying[i].flight.status(), method: s.flying[i].before.plan.ready.method.clone(), at_ms: since }
+            s.shown = .Some(Shown { run, lines: doe.core.raw_lines([]), live: true })
+            s.top = 0.0
+            s.left = 0.0
+            s.sel = .None
+            s.hits = []
+        }
+        let at = s.flying[i].live.bytes
+        let end = at_end(s)
+        let fresh = if at > MOST_LIVE { [] } else { s.flying[i].flight.so_far(at) }
+        let hide = s.hide.clone()
+        for x in s.flying[i].before.plan.ready.secrets { hide.push(x.clone()) }
+        let whole = ready_part(fresh, !hide.is_empty())
+        let clean = doe.core.mask_bytes(fresh[0..whole], hide)
+        s.flying[i].live.bytes = at + whole
+        let took = (s.now_ns - std.num.min<u64>(s.now_ns, s.flying[i].since_ns)) / 1000
+        with_shown(mut s) { mut x => { x.lines.add(clean); x.run.size = have; x.run.timing.total = took } }
+        if end { s.top = 1.0e12 }
+        hold(mut s)
+    }
+}
+
+priv fn ready_part(b: [u8], hiding: bool) -> u64 {
+    if hiding { return if std.bytes.rfind_byte(b, '\n') is .Some(at) { at + 1 } else { 0 } }
+    let n = b.len()
+    while n > 0 && n + 4 > b.len() && (b[n - 1] & 0xC0) == 0x80 { n -= 1 }
+    if n > 0 && b[n - 1] >= 0xC0 { n - 1 } else { b.len() }
+}
+
+priv fn is_events(b: [u8]) -> bool {
+    for w in ["data:", "event:", "id:", "retry:", ":"] { if b.starts_with(std.bytes.of_str(w)) { return true } }
+    false
+}
+
+pub fn save_body(mut s: App, name: str) needs { ui.desktop.Host, std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
+    let .Some(x) = s.shown else { return }
+    let .Some(path) = pick(mut s, .SaveBody { name: name.clone() }, .Save { name: name.clone() }, s.look.say("Save"))? else { return }
+    std.sys.Fs.write_atomic(path, x.lines.body) catch { _ => fail doe.core.problem("$path cannot be written.") }
+    let words = if x.run.truncated { "Saved ${leaf(path)}, as far as it came" } else { "Saved ${leaf(path)}" }
+    s.say(words, false)
+}
+
+pub fn show_page(mut s: App) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let .Some(x) = s.shown else { return }
+    let dir = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/doe-pages"
+    let path = "$dir/${if x.run.key.is_empty() { "page" } else { x.run.key.clone() }}.html"
+    if try { if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, 448)? }; std.sys.Fs.write_atomic(path, x.lines.body)? } is .Err(_) { fail doe.core.problem("$path cannot be written.") }
+    open_outside(mut s, path, false)?
+}

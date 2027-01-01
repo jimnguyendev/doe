@@ -6,7 +6,7 @@ test "one folder per tag, one request per operation, base in env" {
         assert i.folders.len() == 3 && i.requests.len() == 8
         assert i.envs[0].vars[0] == Pair { name: "base", value: "https://api.example.com/v1" }
         let one = request_named(i, "Get user by ID")
-        assert one.url == "{{base}}/users/{{userId}}" && one.id == "users/get-user-by-id"
+        assert one.url == "{{base}}/users/:userId" && one.path[0].name == "userId" && one.id == "users/get-user-by-id"
         assert one.auth == .Bearer { token: "{{token}}" }
         assert request_named(i, "User login").auth == .None
         let list = request_named(i, "Get all users")
