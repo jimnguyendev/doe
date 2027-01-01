@@ -163,7 +163,6 @@ fn SignIn.let_in(mut s: SignIn, now: u64) needs { std.sys.Net } {
     }
 }
 
-/// The newest guests stay when there are too many: whoever holds connections open must not keep the browser out.
 fn SignIn.serve(mut s: SignIn, now: u64) needs { std.sys.Net, Sys, std.sys.Fs } {
     let all = std.mem.take(mut s.guests)
     let spare = all.len() - std.num.min(all.len(), GUESTS_MOST)
@@ -194,7 +193,6 @@ fn SignIn.serve(mut s: SignIn, now: u64) needs { std.sys.Net, Sys, std.sys.Fs } 
     }
 }
 
-/// False once the other side is gone. What comes after an answer is thrown away.
 fn Guest.listen(mut g: Guest) -> bool needs { std.sys.Net } {
     for _ in 0..8 {
         if g.answered { g.heard.clear() }
@@ -208,7 +206,6 @@ fn Guest.listen(mut g: Guest) -> bool needs { std.sys.Net } {
     true
 }
 
-/// No script, no picture and nothing of what was asked: whoever holds this port could otherwise be made to show it.
 fn Guest.answer(mut g: Guest, status: str, words: str, now: u64) needs { std.sys.Net } {
     let page = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Doe</title><p>${words}</p></html>\n"
     let out = std.bytes.Bytes.new()
@@ -247,7 +244,6 @@ fn SignIn.judge(s: SignIn, heard: [u8]) -> Verdict {
     if code == "" { strange } else { .Code { code: move code } }
 }
 
-/// What a server said, fit to be shown: on one line, and without the code, the verifier and the secrets.
 fn SignIn.told(s: SignIn, text: str) -> str {
     let hide = hidden(s.ready)
     for x in [s.code.clone(), s.verifier.clone(), s.state.clone()] { hide.push(x.clone()) }

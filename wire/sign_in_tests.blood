@@ -22,7 +22,6 @@ fn Server.app(s: Server, port: u16, token_query: str) -> doe.core.Ready needs { 
     }
 }
 
-/// What a browser does with the address: it follows the one redirect and shows what it finds there.
 priv fn browse(mut g: SignIn, state: str) -> (Signing, str) needs { Sys, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
     let browser = start(get(g.address()), .Cli, state, -1)?
     let until = std.sys.Clock.now() + 20_000_000_000

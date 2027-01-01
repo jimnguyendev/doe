@@ -9,7 +9,6 @@ pub struct Flight {
     /// How many of `tokens` ask with the refresh token that was kept.
     priv renewals: u64
     priv refresh: str
-    /// A person signed in for the token, so no other can be asked for without them.
     priv signed: bool
     priv fd: i32
     priv hide: Vec<str>

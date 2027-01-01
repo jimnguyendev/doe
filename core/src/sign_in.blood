@@ -131,7 +131,6 @@ pub fn plan_sign_in(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, st
     ready
 }
 
-/// Only the host, the auth and the options of a request, so that a value the rest of it needs may still be missing.
 fn for_sign_in(w: Workspace, r: Request) -> (Workspace, Request) fails { Problem } {
     let sent = effective(w, r)
     let signs = sent.auth is .OAuth2 { auth_url, .. } && !auth_url.is_empty()

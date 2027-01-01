@@ -39,7 +39,6 @@ pub fn logout(ask: Ask, mut r: Reply)
     r.note(if had { "Signed out. Doe has forgotten the token." } else { "Nobody was signed in for ${q.id}${if ready.env.is_empty() { "" } else { " in ${ready.env}" }}." })
 }
 
-/// The address goes to the program as it is, never through a shell.
 fn browse(address: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { doe.core.Problem } {
     let none = doe.core.problem("No browser opened by itself.")
     let run: Vec<str> = []

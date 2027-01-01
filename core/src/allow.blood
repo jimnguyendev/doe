@@ -120,7 +120,6 @@ fn hosts_of(r: Request) -> Vec<str> {
     hosts_in(all)
 }
 
-/// An app often has no secret, so nothing else says where the token of a person may go, or the code it is traded for.
 fn sign_ins(r: Request, env: str) -> Vec<Reach> {
     let out: Vec<Reach> = []
     if r.auth is .OAuth2 { token_url, client_id, auth_url, .. } && !auth_url.is_empty() {

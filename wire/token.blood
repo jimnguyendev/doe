@@ -99,7 +99,6 @@ priv fn life_ms(c: std.json.Cursor) -> u64 {
     std.num.min(seconds, LONGEST_LIFE_MS / 1000) * 1000
 }
 
-/// A new sign-in can help, as the server wants nothing of the one that was kept. A wrong client or a server in trouble is not that.
 priv fn is_turned_down(ask: Handle) -> bool needs { Sys } {
     let status = stat(ask, STATUS)
     if Sys.stat(ask, ERR) != 0 || (status != 400 && status != 401 && status != 403) { return false }
@@ -123,7 +122,6 @@ priv fn token_error(f: Flight) -> str needs { Sys } {
     "No token from the token server: ${said}"
 }
 
-/// A sign-in belongs to its environment too, so that one made for a test is not used where it counts.
 priv fn token_path(r: doe.core.Ready, state: str) -> str needs { std.sys.Fs } fails { doe.core.Problem } {
     let all = ""
     if r.auth is .OAuth2 { token_url, client_id, client_secret, scope, user, password, auth_url, .. } {
@@ -158,7 +156,6 @@ priv fn keep_token(path: str, grant: Grant, old: str, now_ms: u64, signed: bool)
 
 priv fn forget_token(path: str) needs { Sys } { let _ = Sys.keep(path, "") }
 
-/// The API wants nothing of the token this flight came with. Another Doe may have kept a newer one meanwhile, which stays.
 fn Flight.drop_token(f: Flight) needs { Sys, std.sys.Fs } {
     if f.token_file == "" { return }
     if !f.signed { forget_token(f.token_file); return }
