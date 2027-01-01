@@ -1,0 +1,416 @@
+namespace doe.proto
+
+fn fixture(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("proto/fixtures/$name")?
+}
+
+fn from_sources(first: str) -> Types needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, doe.core.Problem } {
+    let files: Map<str, str> = []
+    for name in ["common.proto", "kinds.proto", "old.proto"] { files.insert(name.clone(), fixture(name)?) }
+    read_files(first, { name => files.lookup(name) })?
+}
+
+fn text_types(text: str) -> Types fails { doe.core.Problem } {
+    let source = text.clone()
+    read_files("a.proto", { name => if name == "a.proto" { .Some(source.clone()) } else { .None } })?
+}
+
+fn descriptor_files() -> Vec<Vec<u8>> needs { std.sys.Fs } fails { std.sys.IoError, doe.core.Problem } {
+    let set = std.sys.Fs.read("proto/fixtures/set.binpb")?
+    let out: Vec<Vec<u8>> = []
+    for (from, to) in spans(set.view_of(), 1)? { out.push(set.view_of()[from..to].to_vec()) }
+    out
+}
+
+struct Case {
+    kind: str
+    input: str
+    hex: str
+    json: str
+}
+
+fn member(v: std.json.Value, name: str) -> str { if v.get_view(name) is .Some(found) { found.as_str() ?? "" } else { "" } }
+
+fn cases() -> Vec<Case> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, doe.core.Problem } {
+    let all = parse_json(fixture("expected.json")?)?
+    let out: Vec<Case> = []
+    for i in 0..all.len() {
+        let .Some(one) = all.at_view(i) else { break }
+        out.push(Case { kind: member(one.to_owned(), "type"), input: member(one.to_owned(), "input"), hex: member(one.to_owned(), "hex"), json: member(one.to_owned(), "json") })
+    }
+    out
+}
+
+fn sources_for(name: str) -> Types needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, doe.core.Problem } {
+    from_sources(if name.starts_with("oracle.old.") { "old.proto" } else { "kinds.proto" })?
+}
+
+fn same_json(a: std.json.Value, b: std.json.Value) -> bool {
+    match a {
+        .Number { value } => {
+            let .Some(x) = (try std.num.parse_f64(value.text)).ok() else { return false }
+            let .Some(y) = b.as_f64() else { return false }
+            x == y || std.f64.to_f32(x) == std.f64.to_f32(y)
+        }
+        .Object { keys, values } => {
+            let .Object { keys: other, values: theirs } = b else { return false }
+            if keys.len() != other.len() { return false }
+            let any = keys.len() > 0 && a.get_view("@type").is_some()
+            for i in 0..keys.len() {
+                let .Some(found) = b.get_view(keys[i]) else { return false }
+                if (!any && keys[i] != other[i]) || !same_json(values[i], found.to_owned()) { return false }
+            }
+            true
+        }
+        .List { items } => {
+            let .List { items: other } = b else { return false }
+            if items.len() != other.len() { return false }
+            for i in 0..items.len() {
+                if !same_json(items[i], other[i]) { return false }
+            }
+            true
+        }
+        _ => "$a" == "$b",
+    }
+}
+
+fn check_cases(files: bool) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, doe.core.Problem } {
+    let described = read_descriptors(descriptor_files()?)?
+    let all = cases()?
+    assert all.len() >= 20
+    let wrong: Vec<str> = []
+    for c in all {
+        let parsed = sources_for(c.kind)?
+        let bytes = if files { encode(parsed, c.kind, c.input)? } else { encode(described, c.kind, c.input)? }
+        if std.enc.hex_str(bytes.view_of()) != c.hex { wrong.push("encode ${c.input}\n  got  ${std.enc.hex_str(bytes.view_of())}\n  want ${c.hex}") }
+        let theirs = std.enc.hex_decode_vec(c.hex) catch { _ => fail doe.core.problem("bad hex") }
+        let said = if files { decode(parsed, c.kind, theirs.view_of())? } else { decode(described, c.kind, theirs.view_of())? }
+        if !same_json(parse_json(said)?, parse_json(c.json)?) { wrong.push("decode ${c.hex}\n  got  $said\n  want ${c.json}") }
+        let again = if files { encode(parsed, c.kind, said)? } else { encode(described, c.kind, said)? }
+        if std.enc.hex_str(again.view_of()) != c.hex { wrong.push("again $said\n  got  ${std.enc.hex_str(again.view_of())}\n  want ${c.hex}") }
+    }
+    assert std.text.join(wrong, "\n") == ""
+}
+
+test "bytes and JSON match the oracle for types read from .proto files" {
+    provide { std.sys.SystemFs } { check_cases(true)? }
+}
+
+test "bytes and JSON match the oracle for types read from descriptors" {
+    provide { std.sys.SystemFs } { check_cases(false)? }
+}
+
+fn outline(t: Types) -> Map<str, str> fails { doe.core.Problem } {
+    let out: Map<str, str> = []
+    for m in t.messages {
+        if !m.name.starts_with("oracle.") { continue }
+        let lines: Vec<str> = [m.about.clone()]
+        for f in m.fields {
+            let one = if f.oneof is .Some(i) { m.oneofs[i].clone() } else { "" }
+            lines.push("${f.name} ${f.json_name} ${f.number} ${scalar_word(f.kind)} ${f.type_name} ${f.repeated} ${f.map} $one ${f.presence} ${f.required} ${f.packed} ${f.default_text} ${f.deprecated} ${f.about}")
+        }
+        out.insert(m.name.clone(), std.text.join(lines, "\n"))
+    }
+    for e in t.enums {
+        if e.name.starts_with("oracle.") { out.insert(e.name.clone(), print_type(t, e.name)?) }
+    }
+    for s in t.services { out.insert(s.name.clone(), print_type(t, s.name)?) }
+    out
+}
+
+test "reading .proto files gives what protoc's descriptors give" {
+    provide { std.sys.SystemFs } {
+        let described = outline(read_descriptors(descriptor_files()?)?)?
+        let seen: u64 = 0
+        for first in ["kinds.proto", "old.proto"] {
+            let parsed = outline(from_sources(first)?)?
+            for name in parsed.keys() {
+                assert parsed.lookup(name) == described.lookup(name)
+                seen += 1
+            }
+        }
+        assert seen == described.len()
+    }
+}
+
+test "a printed type reads back as the same type" {
+    provide { std.sys.SystemFs } {
+        let t = from_sources("kinds.proto")?
+        let lists = print_type(t, ".oracle.kinds.Lists")?
+        assert lists.contains("  repeated oracle.common.Point points = 6;\n") || lists.contains("  repeated common.Point points = 6;\n")
+        let nest = print_type(t, "oracle.kinds.Nest")?
+        assert nest.contains("map<int64, Leaf> by_id = 3;") && nest.contains("oneof pick {") && nest.contains("message Leaf {")
+        assert print_type(t, "oracle.kinds.Colour")?.starts_with("// A colour.\n// Two lines.\nenum Colour {\n")
+        let finder = print_type(t, "oracle.kinds.Finder")?
+        assert finder.contains("// One thing.\n  rpc Find(Nest) returns (Nest);") && finder.contains("rpc Watch(Nest.Leaf) returns (stream Known);")
+        let scalars = print_type(t, "oracle.kinds.Scalars")?
+        let enum_text = print_type(t, "oracle.kinds.Colour")?
+        let back = text_types("syntax = \"proto3\"; package oracle.kinds; $enum_text $scalars")?
+        assert print_type(back, "oracle.kinds.Scalars")? == scalars
+    }
+}
+
+test "calls are found by their gRPC path" {
+    provide { std.sys.SystemFs } {
+        let t = from_sources("kinds.proto")?
+        let .Some((s, c)) = t.call("/oracle.kinds.Finder/Send") else { fail doe.core.problem("no call") }
+        let call = t.services[s].calls[c].name.clone()
+        assert call == "Send" && t.services[s].calls[c].sends_many && !t.services[s].calls[c].gets_many && t.services[s].calls[c].deprecated
+        assert t.services[s].calls[c].output == "google.protobuf.Empty"
+        assert t.call("oracle.kinds.Finder/Nope").is_none() && t.call("nothing").is_none()
+    }
+}
+
+fn refusal(t: Types, name: str, json: str) -> str {
+    try { let _ = encode(t, name, json)?
+        "accepted" } catch { doe.core.Problem { message } => message.clone() }
+}
+
+test "encode says where the JSON is wrong" {
+    provide { std.sys.SystemFs } {
+        let t = from_sources("kinds.proto")?
+        let lists = "oracle.kinds.Lists"
+        assert refusal(t, lists, "{\"points\":[{},{},{\"lat\":\"x\"}]}") == "points[2].lat: x is not a number."
+        assert refusal(t, lists, "{\"nope\":1}").starts_with("nope: oracle.kinds.Lists has no such field; it has d, s,")
+        assert refusal(t, lists, "{\"s\":[null]}").starts_with("s[0]: null")
+        assert refusal(t, "oracle.kinds.Nest", "{\"word\":\"a\",\"count\":1}").starts_with("count: word is already set")
+        assert refusal(t, "oracle.kinds.Nest", "{\"byName\":{\"a\":1.5}}").starts_with("byName[\"a\"]: 1.5 is not")
+        assert refusal(t, "oracle.kinds.Scalars", "{\"i32\":2147483648}").contains("does not fit int32")
+        assert refusal(t, "oracle.kinds.Scalars", "{\"u32\":-1}").starts_with("u32: ")
+        assert refusal(t, "oracle.kinds.Scalars", "{\"colour\":\"GREEN\"}").contains("use COLOUR_UNSET, RED, BLUE.")
+        assert refusal(t, "oracle.kinds.Scalars", "{\"f\":1e39}").contains("too large for a float")
+        assert refusal(t, "oracle.kinds.Scalars", "{\"blob\":\"a\"}").contains("not base64")
+        assert refusal(t, "oracle.kinds.Scalars", "{\"i32\":1,\"i32\":2}").contains("given twice")
+        assert refusal(t, "oracle.kinds.Scalars", "{,}").starts_with("This is not valid JSON")
+        assert refusal(t, "oracle.kinds.Known", "{\"at\":\"2027-02-30T00:00:00Z\"}").starts_with("at: ")
+        assert refusal(t, "oracle.kinds.Known", "{\"mask\":\"a_b\"}").contains("lowerCamelCase")
+        assert refusal(t, "oracle.kinds.Known", "{\"any\":{\"@type\":\"x/no.Such\"}}").contains("is not loaded")
+        assert refusal(t, "no.Such", "{}").starts_with("There is no message named no.Such")
+        assert refusal(from_sources("old.proto")?, "oracle.old.Order", "{}") == "id: is required; give it a value."
+    }
+}
+
+fn read_as_m(t: Types, hex: str) -> str fails { doe.core.Problem } {
+    let bytes = std.enc.hex_decode_vec(hex) catch { _ => fail doe.core.problem("bad hex") }
+    decode(t, "M", bytes.view_of())?
+}
+
+test "decode reads packed and unpacked, merges, skips the unknown and keeps the last of a oneof" {
+    let t = text_types("syntax = \"proto3\"; message M { repeated int32 n = 1; M inner = 2; oneof o { string a = 3; int32 b = 4; } int32 x = 5; }")?
+    assert read_as_m(t, "0801080208030a020405")? == "{\"n\":[1,2,3,4,5]}"
+    assert read_as_m(t, "1202280112030a0107")? == "{\"inner\":{\"n\":[7],\"x\":1}}"
+    assert read_as_m(t, "1a01612007")? == "{\"b\":7}"
+    assert read_as_m(t, "20071a0161")? == "{\"a\":\"a\"}"
+    assert read_as_m(t, "f8060153aa010170542805")? == "{\"x\":5}"
+    assert read_as_m(t, "2800")? == "{}"
+    assert read_as_m(t, "2a0161")? == "{}"
+}
+
+fn survives(t: Types, message: str, bytes: [u8]) -> bool {
+    try { let _ = decode(t, message, bytes)?
+        true } catch { doe.core.Problem { .. } => false }
+}
+
+test "cut and damaged bytes give a Problem, never a trap" {
+    provide { std.sys.SystemFs } {
+        let refused: u64 = 0
+        for c in cases()? {
+            let t = sources_for(c.kind)?
+            let bytes = std.enc.hex_decode_vec(c.hex) catch { _ => fail doe.core.problem("bad hex") }
+            for end in 0..bytes.len() {
+                if !survives(t, c.kind, bytes.view_of()[0..end]) { refused += 1 }
+            }
+            for i in 0..bytes.len() {
+                for flip in [1u8, 7, 128, 255] {
+                    let bad = bytes.clone()
+                    bad[i] = bad[i] ^ flip
+                    if !survives(t, c.kind, bad.view_of()) { refused += 1 }
+                }
+            }
+        }
+        assert refused > 100
+        let deep = text_types("message M { optional M m = 1; }")?
+        let bytes: Vec<u8> = []
+        for _ in 0..200 {
+            let next = chunk_field(1, bytes.view_of())
+            bytes = next
+        }
+        assert !survives(deep, "M", bytes.view_of())
+        assert !survives(deep, "M", [10u8, 255, 255, 255, 255, 255, 255, 255, 255, 127])
+        let json = "{}"
+        for _ in 0..200 { json = "{\"m\":$json}" }
+        assert refusal(deep, "M", json) != "accepted"
+    }
+}
+
+fn reads(text: str) -> bool {
+    try { let _ = text_types(text)?
+        true } catch { doe.core.Problem { .. } => false }
+}
+
+test "cut and damaged .proto and descriptor input gives a Problem, never a trap or a loop" {
+    provide { std.sys.SystemFs } {
+        let source = fixture("old.proto")?
+        for end in 0..source.len() {
+            let _ = reads(source[0..end])
+        }
+        for at in 0..source.len() {
+            for junk in ["{", "}", "\"", "/*", ";", "<", "=", "é", "."] {
+                let _ = reads("${source[0..at]}$junk${source[at..]}")
+            }
+        }
+        for file in descriptor_files()? {
+            let step = file.len() / 150 + 1
+            let i: u64 = 0
+            while i < file.len() {
+                let bad = file.clone()
+                bad[i] = bad[i] ^ 91
+                let one: Vec<Vec<u8>> = [move bad]
+                let _ = try read_descriptors(one)
+                let cut: Vec<Vec<u8>> = [file.view_of()[0..i].to_vec()]
+                let _ = try read_descriptors(cut)
+                i += step
+            }
+        }
+    }
+}
+
+fn said(text: str) -> str {
+    try { let _ = text_types(text)?
+        "read" } catch { doe.core.Problem { message } => message.clone() }
+}
+
+fn described_field_bytes(name: str, number: u8, label: u8, type_name: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    put_chunk(mut out, 1, std.bytes.of_str(name).view_of())
+    out.push_bytes([24u8, number, 32, label])
+    put_chunk(mut out, 6, std.bytes.of_str(type_name).view_of())
+    out.view_of().to_vec()
+}
+
+test "a map entry that holds a list, which would never end, is refused" {
+    let entry = std.bytes.Bytes.new()
+    put_chunk(mut entry, 1, std.bytes.of_str("E").view_of())
+    put_chunk(mut entry, 2, described_field_bytes("key", 1, 1, ".E").view_of())
+    put_chunk(mut entry, 2, described_field_bytes("value", 2, 3, ".E").view_of())
+    put_chunk(mut entry, 7, [56u8, 1])
+    let file = std.bytes.Bytes.new()
+    put_chunk(mut file, 4, entry.view_of())
+    let files: Vec<Vec<u8>> = [file.view_of().to_vec()]
+    assert (try read_descriptors(files)).is_err()
+}
+
+test "what .proto text is refused says the file and line" {
+    assert said("message A {\n  B b = 1;\n}") == "a.proto:2: B is not a known type; import the file that defines it or fix the name."
+    assert said("message A {\n  optional group G = 1 {} }").starts_with("a.proto:2: groups are not supported")
+    assert said("import \"gone.proto\";") == "a.proto:1: gone.proto was not found; put it where the other .proto files are or fix the import."
+    assert said("message A { optional int32 a = 1; optional int32 b = 1; }").contains("used twice")
+    assert said("message A {} message A {}").contains("defined twice")
+    assert said("syntax = \"proto4\";").contains("proto4 is unknown")
+    assert said("message A {").starts_with("a.proto:1: expected a name")
+    let nested = ""
+    for _ in 0..200 { nested.push("message A {") }
+    assert said(nested).contains("too deeply")
+}
+
+test "names follow protobuf scoping, editions and the built-in imports work" {
+    let t = text_types("""
+        edition = "2023";
+        package a.b;
+        import "google/protobuf/type.proto";
+        import "google/protobuf/descriptor.proto";
+        import "google/protobuf/api.proto";
+        option features.field_presence = IMPLICIT;
+        extend google.protobuf.FieldOptions { string tag = 50000; }
+        message T {}
+        message Outer {
+            option (custom.one) = { a: 1 b: [ "x;}" ] };
+            message T { message U {} }
+            T near = 1 [(tag) = "x"];
+            .a.b.T far = 2;
+            b.T part = 3;
+            T.U deep = 4;
+            int32 plain = 5;
+            int32 kept = 6 [features.field_presence = EXPLICIT];
+            repeated int32 packed = 7;
+            repeated int32 loose = 8 [features.repeated_field_encoding = EXPANDED];
+            google.protobuf.Type kind = 9;
+        }
+        """)?
+    let .Some(at) = t.message("a.b.Outer") else { fail doe.core.problem("no Outer") }
+    let names: Vec<str> = []
+    for f in t.messages[at].fields { names.push("${f.type_name}${f.presence}${f.packed}") }
+    assert names[0..4] == ["a.b.Outer.Ttruefalse", "a.b.Ttruefalse", "a.b.Ttruefalse", "a.b.Outer.T.Utruefalse"]
+    assert names[4..8] == ["falsefalse", "truefalse", "falsetrue", "falsefalse"]
+    assert t.message("google.protobuf.Any").is_some()
+}
+
+test "an example fills every field and encodes" {
+    provide { std.sys.SystemFs } {
+        for first in ["kinds.proto", "old.proto"] {
+            let t = from_sources(first)?
+            for m in t.messages {
+                if m.map_entry || !m.name.starts_with("oracle.") { continue }
+                let json = example(t, m.name)?
+                let bytes = encode(t, m.name, json)?
+                assert m.fields.is_empty() || !bytes.is_empty()
+            }
+        }
+        let t = from_sources("kinds.proto")?
+        let nest = parse_json(example(t, "oracle.kinds.Nest")?)?
+        assert nest.get_view("word").is_some() && nest.get_view("count").is_none() && nest.get_view("other").is_none()
+    }
+    let loops = text_types("message A { required A a = 1; optional B b = 2; } message B { repeated A a = 1; map<string, B> m = 2; }")?
+    assert example(loops, "A")?.contains("\"b\"")
+    let wide = ""
+    for i in 0..30u64 {
+        wide.push("message M$i {")
+        for j in 0..30u64 { wide.push(" optional M${(i + j + 1) % 30} f$j = ${j + 1};") }
+        wide.push("}")
+    }
+    assert example(text_types(wide)?, "M0")?.len() < 400_000
+}
+
+test "several JSON values are cut apart" {
+    assert split_json("{\"a\":\"}{\"}\n{\"b\":[{}]},  {} ") == ["{\"a\":\"}{\"}", "{\"b\":[{}]}", "{}"]
+    assert split_json("").is_empty() && split_json(" \n").is_empty()
+    assert split_json("{\"a\":") == ["{\"a\":"]
+    assert split_json("}]1{}\"x\\") == ["}]1", "{}", "\"x\\"]
+}
+
+fn reply(hex: str) -> Reflected fails { doe.core.Problem } {
+    let bytes = std.enc.hex_decode_vec(hex) catch { _ => fail doe.core.problem("bad hex") }
+    read_reflection(bytes.view_of())?
+}
+
+test "reflection messages match protoc" {
+    assert std.enc.hex_str(list_services_request().view_of()) == "3a012a"
+    assert std.enc.hex_str(symbol_request("a.B").view_of()) == "2203612e42"
+    assert std.enc.hex_str(file_request("x.proto").view_of()) == "1a07782e70726f746f"
+    let .Services(names) = reply("0a016812033a012a320e0a050a03612e420a050a03632e44")? else { fail doe.core.problem("no services") }
+    assert names == ["a.B", "c.D"]
+    let .Files(files) = reply("22070a036162630a00")? else { fail doe.core.problem("no files") }
+    assert files.len() == 2 && files[0].len() == 3 && files[1].is_empty()
+    let .Refused { code, message } = reply("3a120805120e6e6f20737563682073796d626f6c")? else { fail doe.core.problem("no error") }
+    assert code == 5 && message == "no such symbol"
+    assert (try reply("")).is_err() && (try reply("3a")).is_err()
+}
+
+test "a server that leaves imports out is asked for them, and built-in ones are not needed" {
+    provide { std.sys.SystemFs } {
+        let own: Vec<Vec<u8>> = []
+        for file in descriptor_files()? {
+            let name = string_at(file.view_of(), 1)?
+            if name == "kinds.proto" { own.push(file.clone()) }
+        }
+        assert missing_files(own)? == ["common.proto"]
+        for file in descriptor_files()? {
+            if string_at(file.view_of(), 1)? == "common.proto" {
+                own.push(file.clone())
+                own.push(file.clone())
+            }
+        }
+        assert missing_files(own)?.is_empty()
+        assert read_descriptors(own)?.message("google.protobuf.Any").is_some()
+    }
+}

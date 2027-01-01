@@ -1,0 +1,287 @@
+namespace doe.proto
+
+const DEEPEST_DESCRIPTOR: u64 = 64
+
+struct FileContext {
+    syntax: Syntax
+    features: Features
+    comments: Map<str, str> = []
+}
+
+fn chunk_text(b: [u8], p: Piece) -> str {
+    if p.wire != LEN { return "" }
+    std.text.from_utf8_lossy(b[p.from..p.to])
+}
+
+fn string_at(b: [u8], number: u64) -> str fails { doe.core.Problem } {
+    let out = ""
+    for p in pieces(b)? {
+        if p.number == number { out = chunk_text(b, p) }
+    }
+    out
+}
+
+fn spans(b: [u8], number: u64) -> Vec<(u64, u64)> fails { doe.core.Problem } {
+    let out: Vec<(u64, u64)> = []
+    for p in pieces(b)? {
+        if p.number == number && p.wire == LEN { out.push((p.from, p.to)) }
+    }
+    out
+}
+
+fn number_at(b: [u8], number: u64) -> Option<u64> fails { doe.core.Problem } {
+    let out: Option<u64> = .None
+    for p in pieces(b)? {
+        if p.number == number && p.wire == VARINT { out = .Some(p.value) }
+    }
+    out
+}
+
+fn options_flag(b: [u8], options: u64, flag: u64) -> bool fails { doe.core.Problem } {
+    let out = false
+    for (from, to) in spans(b, options)? {
+        if number_at(b[from..to], flag)? is .Some(v) { out = v != 0 }
+    }
+    out
+}
+
+fn read_features(b: [u8], options: u64, features: u64, mut out: Features) fails { doe.core.Problem } {
+    for (from, to) in spans(b, options)? {
+        let inside = b[from..to]
+        for (start, end) in spans(inside, features)? {
+            let set = inside[start..end]
+            if number_at(set, 1)? is .Some(v) {
+                out.implicit = v == 2
+                out.required = v == 3
+            }
+            if number_at(set, 3)? is .Some(v) { out.expanded = v == 2 }
+            if number_at(set, 5)? is .Some(v) { out.delimited = v == 2 }
+        }
+    }
+}
+
+fn read_comments(b: [u8], mut comments: Map<str, str>) fails { doe.core.Problem } {
+    for (from, to) in spans(b, 9)? {
+        let info = b[from..to]
+        for (start, end) in spans(info, 1)? {
+            let location = info[start..end]
+            let comment = string_at(location, 3)?.trim()
+            if comment.is_empty() { continue }
+            let path = ""
+            for p in pieces(location)? {
+                if p.number != 1 || p.wire != LEN { continue }
+                let packed = location[p.from..p.to]
+                let at: u64 = 0
+                while at < packed.len() {
+                    let step = read_varint(packed, mut at)?
+                    path.push("$step.")
+                }
+            }
+            let lines: Vec<str> = []
+            for line in comment.split("\n") { lines.push(line.trim()) }
+            comments.insert(path, std.text.join(lines, "\n"))
+        }
+    }
+}
+
+fn FileContext.about(f: FileContext, path: str) -> str { f.comments.lookup(path) ?? "" }
+
+fn kind_numbered(n: u64) -> Option<Kind> {
+    match n {
+        1 => .Some(.Double),
+        2 => .Some(.Float),
+        3 => .Some(.Int64),
+        4 => .Some(.Uint64),
+        5 => .Some(.Int32),
+        6 => .Some(.Fixed64),
+        7 => .Some(.Fixed32),
+        8 => .Some(.Bool),
+        9 => .Some(.String),
+        11 => .Some(.Message),
+        12 => .Some(.Bytes),
+        13 => .Some(.Uint32),
+        14 => .Some(.Enum),
+        15 => .Some(.Sfixed32),
+        16 => .Some(.Sfixed64),
+        17 => .Some(.Sint32),
+        18 => .Some(.Sint64),
+        _ => .None,
+    }
+}
+
+fn described_message(mut d: Draft, b: [u8], f: FileContext, scope: str, path: str, depth: u64, outer: Features) fails { doe.core.Problem } {
+    if depth >= DEEPEST_DESCRIPTOR { fail doe.core.problem("A descriptor nests messages too deeply.") }
+    let name = joined(scope, string_at(b, 1)?)
+    let features = outer
+    read_features(b, 7, 12, mut features)?
+    let m = Message { name: name.clone(), about: f.about(path) }
+    m.deprecated = options_flag(b, 7, 3)?
+    m.map_entry = options_flag(b, 7, 7)?
+    let at = d.add_message(move m, name)?
+    for (from, to) in spans(b, 8)? { d.types.messages[at].oneofs.push(string_at(b[from..to], 1)?) }
+    let real: u64 = d.types.messages[at].oneofs.len()
+    let i: u64 = 0
+    for (from, to) in spans(b, 2)? {
+        let field = b[from..to]
+        if number_at(field, 17)? == .Some(1) && number_at(field, 9)? is .Some(index) { real = std.num.min(real, index) }
+        described_field(mut d, field, f, at, "${path}2.$i.", features)?
+        i += 1
+    }
+    d.types.messages[at].oneofs.truncate(real)
+    i = 0
+    for (from, to) in spans(b, 3)? {
+        described_message(mut d, b[from..to], f, name, "${path}3.$i.", depth + 1, features)?
+        i += 1
+    }
+    i = 0
+    for (from, to) in spans(b, 4)? {
+        described_enum(mut d, b[from..to], f, name, "${path}4.$i.")?
+        i += 1
+    }
+}
+
+fn described_field(mut d: Draft, b: [u8], f: FileContext, message: u64, path: str, outer: Features) fails { doe.core.Problem } {
+    let name = string_at(b, 1)?
+    let scope = d.types.messages[message].name.clone()
+    let place = "$scope.$name"
+    let type_number = number_at(b, 5)? ?? 0
+    if type_number == 10 { fail doe.core.problem("$place: groups are not supported; declare the field as a message.") }
+    let label = number_at(b, 4)? ?? 1
+    let json_name = string_at(b, 10)?
+    if json_name.is_empty() { json_name = default_json_name(name) }
+    let field = Field { name: name.clone(), json_name: json_name, number: number_at(b, 3)? ?? 0, about: f.about(path) }
+    field.repeated = label == 3
+    field.required = label == 2
+    field.deprecated = options_flag(b, 8, 3)?
+    field.default_text = string_at(b, 7)?
+    let optional3 = number_at(b, 17)? == .Some(1)
+    if !optional3 && number_at(b, 9)? is .Some(index) {
+        if index >= d.types.messages[message].oneofs.len() { fail doe.core.problem("$place: the descriptor names a oneof it does not have.") }
+        field.oneof = .Some(index)
+    }
+    let features = outer
+    read_features(b, 8, 21, mut features)?
+    let packed: Option<bool> = .None
+    for (from, to) in spans(b, 8)? {
+        if number_at(b[from..to], 2)? is .Some(v) { packed = .Some(v != 0) }
+    }
+    let word = if optional3 { "optional" } else { "" }
+    settle_presence(mut field, f.syntax, word, features, packed)
+    if f.syntax == .Editions && features.delimited && type_number == 11 {
+        fail doe.core.problem("$place: delimited (group) encoding is not supported.")
+    }
+    if kind_numbered(type_number) is .Some(kind) {
+        field.kind = kind
+        field.packed = field.packed && can_pack(kind)
+        if !(kind is .Message | .Enum) { return d.add_field(message, move field, .None)? }
+    }
+    let written = string_at(b, 6)?
+    d.add_field(message, move field, .Some(Wanted { written: written, scope: scope, place: place }))?
+}
+
+fn described_enum(mut d: Draft, b: [u8], f: FileContext, scope: str, path: str) fails { doe.core.Problem } {
+    let e = Enum { name: joined(scope, string_at(b, 1)?), about: f.about(path) }
+    e.deprecated = options_flag(b, 3, 3)?
+    let i: u64 = 0
+    for (from, to) in spans(b, 2)? {
+        let value = b[from..to]
+        let number = number_at(value, 2)? ?? 0
+        e.values.push(EnumValue { name: string_at(value, 1)?, number: signed32(number), deprecated: options_flag(value, 3, 1)?, about: f.about("${path}2.$i.") })
+        i += 1
+    }
+    let place = e.name.clone()
+    d.add_enum(move e, place)?
+}
+
+fn signed32(value: u64) -> i64 {
+    let low = value & 0xffff_ffff
+    if low >= 0x8000_0000 { low.to_i64() - 0x1_0000_0000 } else { low.to_i64() }
+}
+
+fn described_service(mut d: Draft, b: [u8], f: FileContext, scope: str, path: str) fails { doe.core.Problem } {
+    let s = Service { name: joined(scope, string_at(b, 1)?), about: f.about(path) }
+    s.deprecated = options_flag(b, 3, 33)?
+    let service = d.types.services.len()
+    let i: u64 = 0
+    for (from, to) in spans(b, 2)? {
+        let method = b[from..to]
+        let name = string_at(method, 1)?
+        let place = "${s.name}.$name"
+        let call = Call { name: name, about: f.about("${path}2.$i."), input: "", output: "" }
+        call.sends_many = number_at(method, 5)? == .Some(1)
+        call.gets_many = number_at(method, 6)? == .Some(1)
+        call.deprecated = options_flag(method, 4, 33)?
+        d.calls.push((service, i, false, Wanted { written: string_at(method, 2)?, scope: s.name.clone(), place: place.clone() }))
+        d.calls.push((service, i, true, Wanted { written: string_at(method, 3)?, scope: s.name.clone(), place: place }))
+        s.calls.push(move call)
+        i += 1
+    }
+    let place = s.name.clone()
+    d.add_service(move s, place)?
+}
+
+fn described_file(mut d: Draft, b: [u8]) fails { doe.core.Problem } {
+    let scope = string_at(b, 2)?
+    let syntax = match string_at(b, 12)? {
+        "proto3" => Syntax.Proto3,
+        "editions" => Syntax.Editions,
+        _ => Syntax.Proto2,
+    }
+    let f = FileContext { syntax: syntax, features: Features {} }
+    read_features(b, 8, 50, mut f.features)?
+    read_comments(b, mut f.comments)?
+    d.add_package(scope)
+    let i: u64 = 0
+    for (from, to) in spans(b, 4)? {
+        described_message(mut d, b[from..to], f, scope, "4.$i.", 0, f.features)?
+        i += 1
+    }
+    i = 0
+    for (from, to) in spans(b, 5)? {
+        described_enum(mut d, b[from..to], f, scope, "5.$i.")?
+        i += 1
+    }
+    i = 0
+    for (from, to) in spans(b, 6)? {
+        described_service(mut d, b[from..to], f, scope, "6.$i.")?
+        i += 1
+    }
+}
+
+/// The imports of these descriptors that are neither among them nor built in, to ask a server for.
+pub fn missing_files(descriptors: Vec<Vec<u8>>) -> Vec<str> fails { doe.core.Problem } {
+    let have: Set<str> = []
+    for d in descriptors { have.insert(string_at(d.view_of(), 1)?) }
+    let out: Vec<str> = []
+    for d in descriptors {
+        let b = d.view_of()
+        for (from, to) in spans(b, 3)? {
+            let name = std.text.from_utf8_lossy(b[from..to])
+            if built_in(name).is_none() && have.insert(name.clone()) { out.push(name) }
+        }
+    }
+    out
+}
+
+/// Each item is one serialized `google.protobuf.FileDescriptorProto`; a file given twice is read once.
+pub fn read_descriptors(descriptors: Vec<Vec<u8>>) -> Types fails { doe.core.Problem } {
+    let d = Draft { types: Types {} }
+    let seen: Set<str> = []
+    let wanted: Vec<str> = []
+    for file in descriptors {
+        let b = file.view_of()
+        if !seen.insert(string_at(b, 1)?) { continue }
+        described_file(mut d, b)?
+        for (from, to) in spans(b, 3)? { wanted.push(std.text.from_utf8_lossy(b[from..to])) }
+    }
+    let next: u64 = 0
+    while next < wanted.len() {
+        let name = wanted[next].clone()
+        next += 1
+        if !seen.insert(name.clone()) { continue }
+        if built_in(name) is .Some(text) {
+            for (import, _, _) in parse_file(mut d, name, text)? { wanted.push(import.clone()) }
+        }
+    }
+    link(move d)?
+}

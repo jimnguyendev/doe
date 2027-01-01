@@ -1,0 +1,306 @@
+namespace doe.proto
+
+/// The bytes of `message` as compact proto3 JSON. Fields the type does not have are left out.
+pub fn decode(t: Types, message: str, bytes: [u8]) -> str fails { doe.core.Problem } {
+    let at = message_named(t, message)?
+    let out = std.bytes.Bytes.new()
+    decode_message(t, at, bytes, "", 0, mut out)?
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn occurrences(t: Types, message: u64, b: [u8]) -> Vec<Vec<Piece>> fails { doe.core.Problem } {
+    let found: Vec<Vec<Piece>> = []
+    let numbers: Map<u64, u64> = []
+    for i in 0..t.messages[message].fields.len() {
+        let none: Vec<Piece> = []
+        found.push(move none)
+        numbers.insert(t.messages[message].fields[i].number, i)
+    }
+    let at: u64 = 0
+    while at < b.len() {
+        let piece = next_piece(b, mut at)?
+        let .Some(field) = numbers.lookup(piece.number) else { continue }
+        if !fits_wire(t.messages[message].fields[field], piece.wire) { continue }
+        if t.messages[message].fields[field].oneof is .Some(one) {
+            for i in 0..found.len() {
+                if i != field && t.messages[message].fields[i].oneof == .Some(one) { found[i].clear() }
+            }
+        }
+        found[field].push(piece)
+    }
+    found
+}
+
+fn fits_wire(f: Field, wire: u64) -> bool {
+    wire == wire_of(f.kind) || (f.repeated && can_pack(f.kind) && wire == LEN)
+}
+
+fn decode_message(t: Types, message: u64, b: [u8], path: str, depth: u64, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    if depth >= DEEPEST { fail at_path(path, "nested more than 100 deep; this is not read.") }
+    match special(t.messages[message].name) {
+        .Plain => {
+            out.push_str("{")
+            decode_fields(t, message, b, path, depth, false, mut out)?
+            out.push_str("}")
+        }
+        .Timestamp => decode_moment(b, path, true, mut out)?,
+        .Duration => decode_moment(b, path, false, mut out)?,
+        .Struct => decode_only(t, message, b, path, depth, "{}", mut out)?,
+        .ListValue => decode_only(t, message, b, path, depth, "[]", mut out)?,
+        .Value => decode_value(t, message, b, path, depth, mut out)?,
+        .FieldMask => decode_mask(b, mut out)?,
+        .Wrapper => {
+            let found = occurrences(t, message, b)?
+            if found.is_empty() { fail at_path(path, "${t.messages[message].name} has no value field.") }
+            decode_single(t, message, 0, b, found[0], path, depth, mut out)?
+        }
+        .Any => decode_any(t, b, path, depth, mut out)?,
+    }
+}
+
+fn decode_fields(t: Types, message: u64, b: [u8], path: str, depth: u64, after: bool, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let found = occurrences(t, message, b)?
+    let written = after
+    for i in 0..found.len() {
+        if found[i].is_empty() { continue }
+        let name = t.messages[message].fields[i].json_name.clone()
+        let here = child(path, name)
+        let value = std.bytes.Bytes.new()
+        if t.messages[message].fields[i].map {
+            decode_map(t, message, i, b, found[i], here, depth, mut value)?
+        } else if t.messages[message].fields[i].repeated {
+            decode_repeated(t, message, i, b, found[i], here, depth, mut value)?
+        } else {
+            if is_unsaid(t.messages[message].fields[i], found[i]) { continue }
+            decode_single(t, message, i, b, found[i], here, depth, mut value)?
+        }
+        if written { out.push_str(",") }
+        written = true
+        out.push_str(json_text(name))
+        out.push_str(":")
+        out.push_bytes(value.view_of())
+    }
+}
+
+fn is_unsaid(f: Field, found: Vec<Piece>) -> bool {
+    if f.presence || f.required || found.is_empty() { return false }
+    let last = found[found.len() - 1]
+    if last.wire == LEN { return last.from == last.to }
+    if f.kind is .Int32 | .Uint32 | .Sint32 | .Enum { return last.value & 0xffff_ffff == 0 }
+    last.value == 0
+}
+
+fn decode_single(t: Types, message: u64, field: u64, b: [u8], found: Vec<Piece>, path: str, depth: u64, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let kind = t.messages[message].fields[field].kind
+    if kind is .Message {
+        let inner = message_named(t, t.messages[message].fields[field].type_name)?
+        let body = std.bytes.Bytes.new()
+        for p in found { body.push_bytes(b[p.from..p.to]) }
+        decode_message(t, inner, body.view_of(), path, depth + 1, mut out)?
+        return
+    }
+    let piece = if found.is_empty() { Piece { number: 0, wire: wire_of(kind) } } else { found[found.len() - 1] }
+    decode_scalar(t, t.messages[message].fields[field], b, piece, path, mut out)?
+}
+
+fn decode_repeated(t: Types, message: u64, field: u64, b: [u8], found: Vec<Piece>, path: str, depth: u64, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let kind = t.messages[message].fields[field].kind
+    let count: u64 = 0
+    out.push_str("[")
+    for p in found {
+        if p.wire == LEN && can_pack(kind) {
+            let packed = b[p.from..p.to]
+            let at: u64 = 0
+            while at < packed.len() {
+                let one = Piece { number: p.number, wire: wire_of(kind), value: read_packed(packed, mut at, kind)? }
+                if count > 0 { out.push_str(",") }
+                decode_scalar(t, t.messages[message].fields[field], packed, one, item(path, count), mut out)?
+                count += 1
+            }
+            continue
+        }
+        if count > 0 { out.push_str(",") }
+        if kind is .Message {
+            let inner = message_named(t, t.messages[message].fields[field].type_name)?
+            decode_message(t, inner, b[p.from..p.to], item(path, count), depth + 1, mut out)?
+        } else {
+            decode_scalar(t, t.messages[message].fields[field], b, p, item(path, count), mut out)?
+        }
+        count += 1
+    }
+    out.push_str("]")
+}
+
+fn read_packed(b: [u8], mut at: u64, kind: Kind) -> u64 fails { doe.core.Problem } {
+    let wire = wire_of(kind)
+    if wire == I64 { return read_fixed(b, mut at, 8)? }
+    if wire == I32 { return read_fixed(b, mut at, 4)? }
+    read_varint(b, mut at)?
+}
+
+fn signed64(value: u64) -> i64 {
+    if value >> 63 == 0 { return value.to_i64() }
+    -((value ^ u64.MAX).to_i64()) - 1
+}
+
+fn zigzag(value: u64) -> i64 {
+    signed64((value >> 1) ^ (if value & 1 == 1 { u64.MAX } else { 0 }))
+}
+
+fn push_float(mut out: std.bytes.Bytes, x: f64, narrow: bool) {
+    if std.f64.is_nan(x) {
+        out.push_str("\"NaN\"")
+    } else if !std.f64.is_finite(x) {
+        out.push_str(if x > 0.0 { "\"Infinity\"" } else { "\"-Infinity\"" })
+    } else {
+        let text = ""
+        if narrow { std.text.push_f32_shortest(mut text, std.f64.to_f32(x)) } else { std.text.push_f64_shortest(mut text, x) }
+        let kept = if text.ends_with(".0") { text.len() - 2 } else { text.len() }
+        out.push_str(text[0..kept])
+    }
+}
+
+fn decode_scalar(t: Types, field: Field, b: [u8], p: Piece, path: str, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let v = p.value
+    match field.kind {
+        .Bool => out.push_str(if v != 0 { "true" } else { "false" }),
+        .String => {
+            let text = std.text.from_utf8_slice(b[p.from..p.to]) catch {
+                _ => fail at_path(path, "the string is not valid UTF-8; the field may really be bytes.")
+            }
+            out.push_str(json_text(text))
+        }
+        .Bytes => {
+            out.push_str("\"")
+            out.push_str(std.enc.base64_str(b[p.from..p.to], .Standard))
+            out.push_str("\"")
+        }
+        .Double => push_float(mut out, std.f64.from_bits(v), false),
+        .Float => push_float(mut out, std.f32.to_f64(std.f32.from_bits((v & 0xffff_ffff).to_u32())), true),
+        .Enum => {
+            let number = signed32(v)
+            if field.type_name == NULL_VALUE {
+                out.push_str("null")
+            } else if value_name(t, field.type_name, number) is .Some(name) {
+                out.push_str(json_text(name))
+            } else {
+                out.push_i64(number)
+            }
+        }
+        .Int32 | .Sfixed32 => out.push_i64(signed32(v)),
+        .Sint32 => out.push_i64(zigzag(v & 0xffff_ffff)),
+        .Uint32 | .Fixed32 => out.push_u64(v & 0xffff_ffff),
+        .Int64 | .Sfixed64 => push_quoted(mut out, "${signed64(v)}"),
+        .Sint64 => push_quoted(mut out, "${zigzag(v)}"),
+        .Uint64 | .Fixed64 => push_quoted(mut out, "$v"),
+        .Message => fail at_path(path, "a message is not a scalar."),
+    }
+}
+
+fn push_quoted(mut out: std.bytes.Bytes, digits: str) {
+    out.push_str("\"")
+    out.push_str(digits)
+    out.push_str("\"")
+}
+
+fn value_name(t: Types, type_name: str, number: i64) -> Option<str> {
+    let at = t.enumeration(type_name)?
+    for e in t.enums[at].values {
+        if e.number == number { return .Some(e.name.clone()) }
+    }
+    .None
+}
+
+fn decode_map(t: Types, message: u64, field: u64, b: [u8], found: Vec<Piece>, path: str, depth: u64, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let entry = message_named(t, t.messages[message].fields[field].type_name)?
+    let (key_field, value_field) = entry_fields(t.messages[entry])?
+    let entries: Map<str, str> = []
+    for p in found {
+        let body = b[p.from..p.to]
+        let inside = occurrences(t, entry, body)?
+        let key = std.bytes.Bytes.new()
+        decode_single(t, entry, key_field, body, inside[key_field], path, depth, mut key)?
+        let name = std.text.from_utf8_lossy(key.view_of())
+        if !name.starts_with("\"") { name = "\"$name\"" }
+        let value = std.bytes.Bytes.new()
+        decode_single(t, entry, value_field, body, inside[value_field], "$path[$name]", depth + 1, mut value)?
+        entries.insert(name, std.text.from_utf8_lossy(value.view_of()))
+    }
+    out.push_str("{")
+    let count: u64 = 0
+    entries.for_each({ key, value =>
+        if count > 0 { out.push_str(",") }
+        out.push_str(key)
+        out.push_str(":")
+        out.push_str(value)
+        count += 1
+    })
+    out.push_str("}")
+}
+
+fn decode_only(t: Types, message: u64, b: [u8], path: str, depth: u64, empty: str, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let found = occurrences(t, message, b)?
+    if found.is_empty() || found[0].is_empty() {
+        out.push_str(empty)
+    } else if t.messages[message].fields[0].map {
+        decode_map(t, message, 0, b, found[0], path, depth, mut out)?
+    } else {
+        decode_repeated(t, message, 0, b, found[0], path, depth, mut out)?
+    }
+}
+
+fn decode_value(t: Types, message: u64, b: [u8], path: str, depth: u64, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let found = occurrences(t, message, b)?
+    for i in 0..found.len() {
+        if found[i].is_empty() { continue }
+        let last = found[i][found[i].len() - 1]
+        if t.messages[message].fields[i].kind is .Double && !std.f64.is_finite(std.f64.from_bits(last.value)) {
+            fail at_path(path, "a google.protobuf.Value cannot hold NaN or Infinity in JSON.")
+        }
+        decode_single(t, message, i, b, found[i], path, depth, mut out)?
+        return
+    }
+    out.push_str("null")
+}
+
+fn two_numbers(b: [u8]) -> (i64, i64) fails { doe.core.Problem } {
+    (signed64(number_at(b, 1)? ?? 0), signed32(number_at(b, 2)? ?? 0))
+}
+
+fn decode_moment(b: [u8], path: str, instant: bool, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let (seconds, nanos) = two_numbers(b)?
+    let text = if instant { timestamp_text(seconds, nanos) } else { duration_text(seconds, nanos) }
+    let .Some(said) = text else { fail at_path(path, "the seconds and nanos are out of range for JSON.") }
+    push_quoted(mut out, said)
+}
+
+fn decode_mask(b: [u8], mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let paths: Vec<str> = []
+    for (from, to) in spans(b, 1)? { paths.push(camel_path(std.text.from_utf8_lossy(b[from..to]))) }
+    out.push_str(json_text(std.text.join(paths, ",")))
+}
+
+fn decode_any(t: Types, b: [u8], path: str, depth: u64, mut out: std.bytes.Bytes) fails { doe.core.Problem } {
+    let url = string_at(b, 1)?
+    let body = std.bytes.Bytes.new()
+    for (from, to) in spans(b, 2)? { body.push_bytes(b[from..to]) }
+    if url.is_empty() && body.is_empty() {
+        out.push_str("{}")
+        return
+    }
+    out.push_str("{\"@type\":")
+    out.push_str(json_text(url))
+    if any_target(t, url) is .Some(target) {
+        if special(t.messages[target].name) is .Plain {
+            if depth + 1 >= DEEPEST { fail at_path(path, "nested more than 100 deep; this is not read.") }
+            decode_fields(t, target, body.view_of(), path, depth + 1, true, mut out)?
+        } else {
+            out.push_str(",\"value\":")
+            decode_message(t, target, body.view_of(), child(path, "value"), depth + 1, mut out)?
+        }
+    } else {
+        out.push_str(",\"@base64\":")
+        push_quoted(mut out, std.enc.base64_str(body.view_of(), .Standard))
+    }
+    out.push_str("}")
+}

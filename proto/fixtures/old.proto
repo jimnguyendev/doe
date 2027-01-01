@@ -1,0 +1,21 @@
+syntax = "proto2";
+
+package oracle.old;
+
+message Order {
+  required string id = 1;
+  optional int32 count = 2 [default = 7];
+  optional string note = 3 [default = "none"];
+  repeated int32 loose = 4;
+  repeated sint32 tight = 5 [packed = true];
+  optional State state = 6 [default = SHUT];
+  extensions 100 to 199;
+  enum State {
+    OPEN = 1;
+    SHUT = 2;
+  }
+}
+
+extend Order {
+  optional string tag = 100;
+}
