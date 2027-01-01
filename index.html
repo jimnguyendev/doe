@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Doe, an API client you share with your coding agent</title>
+<meta name="description" content="A native API client for macOS and Linux. Requests are text files in your repository, and the calls your coding agent makes through Doe show up in your window.">
+<meta name="theme-color" content="#05090c">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Doe, an API client you share with your coding agent">
+<meta property="og:description" content="Requests are text files in your repository, and the calls your coding agent makes through Doe show up in your window.">
+<meta property="og:url" content="https://jimnguyendev.github.io/doe/">
+<meta property="og:image" content="https://jimnguyendev.github.io/doe/img/og.jpg">
+<meta property="og:image:alt" content="The Doe logo: a white doe in a forest at night.">
+<link rel="canonical" href="https://jimnguyendev.github.io/doe/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="preload" href="fonts/openmono-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/literata.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="img/forest-lit.webp" as="image" type="image/webp">
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="bar wrap">
+  <a class="brand" href="#top" aria-label="Doe, back to top"><img src="img/favicon.svg" width="30" height="30" alt="">Doe</a>
+  <nav aria-label="Page">
+    <a href="#plugins">Plugins</a>
+    <a href="#story">Story</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/jimnguyendev/doe">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+
+<section class="hero" id="top">
+  <div class="scene" aria-hidden="true">
+    <img src="img/forest-dark.webp" width="2560" height="1600" alt="">
+    <img class="lit" src="img/forest-lit.webp" width="2560" height="1600" alt="">
+  </div>
+  <div class="wrap hero-text">
+    <h1>An API client you share with your coding agent</h1>
+    <p class="lead">You use the window and the agent uses the command line. You both work on the same folder of requests, and the calls it makes through Doe show up in your window.</p>
+    <div class="command">
+      <code tabindex="0">curl -fsSL https://raw.githubusercontent.com/jimnguyendev/doe/main/install.sh | sh</code>
+      <button type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/jimnguyendev/doe/main/install.sh | sh">Copy</button>
+    </div>
+    <p class="small">For macOS on Apple silicon, and Linux. 14&nbsp;MB, no account, Apache 2.0.</p>
+  </div>
+</section>
+
+<section class="wrap dark-calls" aria-labelledby="calls-h">
+  <div class="intro">
+    <h2 id="calls-h">What did the agent actually send?</h2>
+    <p>Say you ask an agent to test ordering and paying in a shop. It runs a pile of curl commands and reports back with one line. To check it, you scroll up through the terminal.</p>
+    <p class="how">Move over the box below, or tap it, to see the ten calls behind that line.</p>
+  </div>
+
+  <div class="night" id="night">
+    <p class="said"><span>agent</span> The order and payment flow works.</p>
+    <div class="calls">
+      <ol class="rows unlit" aria-hidden="true"></ol>
+      <ol class="rows shown" id="rows">
+        <li><b>GET</b><span>/v1/orders</span><i class="bad">401</i><em>Sign in first</em></li>
+        <li><b>POST</b><span>/v1/token</span><i class="bad">401</i><em>The password is wrong</em></li>
+        <li><b>POST</b><span>/v1/token</span><i>200</i><em>Bearer, for 3600 s</em></li>
+        <li><b>GET</b><span>/v1/orders</span><i>200</i><em>0 orders</em></li>
+        <li><b>POST</b><span>/v1/orders</span><i class="bad">422</i><em>An order needs at least one item</em></li>
+        <li><b>POST</b><span>/v1/orders</span><i>201</i><em>ord_00001, 618300 VND</em></li>
+        <li><b>GET</b><span>/v1/orders/ord_00001</span><i>200</i><em>pending_payment</em></li>
+        <li><b>PATCH</b><span>/v1/orders/ord_00001</span><i>200</i><em>address changed</em></li>
+        <li><b>POST</b><span>/v1/payments</span><i>200</i><em>a link to pay</em></li>
+        <li><b>POST</b><span>/v1/payments/ipn</span><i class="bad">500</i><em>vnp_SecureHash was not sent</em></li>
+      </ol>
+    </div>
+    <button type="button" class="lamp" id="lamp">Show all ten</button>
+  </div>
+
+  <p class="after">Four of them failed, including the last one, where the shop is told about the payment. If the agent sends them through Doe, they are in your window with the request, the response and the time. You can open one, send it again or save it as a test. <span class="note">These are real responses from the <a href="https://github.com/jimnguyendev/doe/tree/main/examples/shop">example shop</a> in the repository.</span></p>
+</section>
+
+<section class="window" aria-labelledby="window-h">
+  <div class="wrap wide">
+    <div class="intro">
+    <h2 id="window-h">The agent’s requests are in your list</h2>
+    <p>When the agent adds or sends a request, the window updates by itself. Each run is marked with who sent it. In this picture Claude Code has just created an order. Doe comes with ten themes, and the buttons below switch between them.</p>
+    </div>
+    <figure class="shot" id="shot">
+      <img id="theme-a" src="img/theme-misty-peaks.webp" width="1920" height="1200" alt="The window of Doe: requests on the left, the body and test script of Create an order in the middle, and its 201 response on the right, marked Claude Code, just now.">
+      <img id="theme-b" width="1920" height="1200" alt="" aria-hidden="true" hidden>
+    </figure>
+    <div class="themes" role="radiogroup" aria-label="Theme of the window">
+      <button type="button" role="radio" aria-checked="true" data-theme="misty-peaks">Misty Peaks</button>
+      <button type="button" role="radio" aria-checked="false" data-theme="jade-night">Jade Night</button>
+      <button type="button" role="radio" aria-checked="false" data-theme="sakura">Sakura</button>
+      <button type="button" role="radio" aria-checked="false" data-theme="night">Night</button>
+      <button type="button" role="radio" aria-checked="false" data-theme="day">Day</button>
+      <button type="button" role="radio" aria-checked="false" data-theme="tokyo-night">Tokyo Night</button>
+      <button type="button" role="radio" aria-checked="false" data-theme="catppuccin">Catppuccin</button>
+      <button type="button" role="radio" aria-checked="false" data-theme="gruvbox">Gruvbox</button>
+      <button type="button" role="radio" aria-checked="false" data-theme="rose-pine">Rose Pine</button>
+      <button type="button" role="radio" aria-checked="false" data-theme="opencode">opencode</button>
+    </div>
+    <div class="pair">
+      <div>
+        <h3>Make a theme from a picture</h3>
+        <pre tabindex="0"><code>doe theme new Sky --picture sky.jpg --top</code></pre>
+      </div>
+      <div>
+        <h3>Install a theme from GitHub</h3>
+        <pre tabindex="0"><code>doe add you/my-look</code></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap use" aria-labelledby="use-h">
+  <h2 id="use-h">What else it does</h2>
+
+  <div class="row">
+    <div>
+      <h3>Requests are files</h3>
+      <p>Each request is a small TOML file in your repository. When you change an endpoint, the change to its request goes in the same pull request. If you stop using Doe, you still have the files.</p>
+      <p><code>doe import</code> reads Postman, Insomnia, Bruno, OpenAPI, HAR and curl.</p>
+    </div>
+    <pre tabindex="0"><code><span class="c"># orders/create.toml</span>
+method = <span class="s">"POST"</span>
+url = <span class="s">"{{base}}/orders"</span>
+expect = [<span class="s">"status == 201"</span>, <span class="s">"json.id exists"</span>]
+
+[body]
+type = <span class="s">"json"</span>
+text = <span class="s">'''
+{ "sku": "TEE-BLK-M", "quantity": 2 }
+'''</span>
+
+[capture]
+order_id = <span class="s">"json.id"</span></code></pre>
+  </div>
+
+  <div class="row">
+    <div>
+      <h3>Tests</h3>
+      <p>A simple check is one line, like <code>status == 201</code>. For anything longer, write JavaScript with the <code>pm</code> API you know from Postman. If an imported script calls something Doe doesn’t have, it tells you which.</p>
+      <p>You can run a folder once per row of a CSV file, and get a JUnit report for CI.</p>
+    </div>
+    <pre tabindex="0"><code>pm.test(<span class="s">'the voucher is taken off'</span>, () =&gt; {
+  const order = pm.response.json()
+  pm.expect(order.total).to.eql(618300)
+})
+
+<span class="c">$</span> doe run orders --data users.csv \
+    --report result.xml</code></pre>
+  </div>
+
+  <div class="row flip">
+    <div>
+      <h3>Load tests</h3>
+      <p>Right-click a folder and choose Load test. Doe runs the requests in it as many users at once, each with their own login, and tells you if the test passed. It can also search for how many users your server can take. All the load comes from your computer, up to 5,000 users.</p>
+    </div>
+    <figure class="shot"><img loading="lazy" src="img/load.webp" width="2056" height="1190" alt="A load test that passed: 300 users climbing over 40 seconds, with p95 at 10 ms below the allowed 30 ms."></figure>
+  </div>
+
+  <div class="row">
+    <div>
+      <h3>Large responses</h3>
+      <p>Doe is written in Blood and draws on the GPU, with no browser inside. It lays out a 100&nbsp;MB response in 0.14&nbsp;s.</p>
+      <p>With nothing open, Doe uses 77&nbsp;MB. GetCat uses less, about 50. <a href="https://github.com/jimnguyendev/doe/blob/main/docs/performance.md">How it was measured</a></p>
+    </div>
+    <figure class="memory">
+      <figcaption>Most memory used while showing 50 MB of JSON, formatted</figcaption>
+      <dl>
+        <div style="--v:.04"><dt>Doe 0.1.0</dt><dd>175 MB</dd></div>
+        <div style="--v:.0478" class="other"><dt>GetCat 1.8.0</dt><dd>209 MB</dd></div>
+        <div style="--v:1" class="other"><dt>Postman 12.42.3</dt><dd>4373 MB</dd></div>
+      </dl>
+    </figure>
+  </div>
+</section>
+
+<section class="wrap secrets" aria-labelledby="secrets-h">
+  <h2 id="secrets-h">Secrets and production</h2>
+  <ul>
+    <li><strong>The agent can’t read your secrets</strong> They are kept in the Keychain, or the keyring on Linux. In files, history and output it sees <code>••••</code>.</li>
+    <li><strong>A secret is tied to a host</strong> Doe only sends it to a host you have sent it to yourself, or have allowed.</li>
+    <li><strong>Writes to production need a yes</strong> Mark an environment as careful and the window asks before each write. On the command line the agent has to add <code>--yes</code>, and it is told to ask you first.</li>
+  </ul>
+  <p>This only covers calls made through Doe. An agent with a shell can still run curl. <a href="https://github.com/jimnguyendev/doe/blob/main/docs/security.md">Read the rules and how each is tested</a></p>
+</section>
+
+<section class="wrap plugins" id="plugins" aria-labelledby="plugins-h">
+  <div class="intro">
+    <h2 id="plugins-h">Plugins</h2>
+    <p>A plugin is a program, in any language, that reads and writes lines of JSON. It can add notes next to a response, a panel or a command, or change a request before it is sent. There are four in the repository, each under 60 lines.</p>
+  </div>
+
+  <article class="plugin">
+    <div>
+      <h3>Token reader</h3>
+      <p>Shows who a JWT belongs to and when it expires, next to the line it is on. It also adds a command that copies the claims.</p>
+      <p class="facts">JavaScript, no network, no secrets</p>
+    </div>
+    <figure class="shot"><img loading="lazy" src="img/plugin-token.webp" width="2058" height="400" alt="A response with an access token. Beside it the plugin has written: sub cus_8Kq2, role staff, expires in 60 min."></figure>
+    <pre tabindex="0"><code>doe add jimnguyendev/doe/examples/plugins/token-reader</code></pre>
+  </article>
+
+  <div class="two">
+    <article class="plugin">
+      <div>
+        <h3>Human times</h3>
+        <p>Shows how long ago a date was, so you don’t have to work it out from UTC.</p>
+        <p class="facts">JavaScript, no network, no secrets</p>
+      </div>
+      <figure class="shot"><img loading="lazy" src="img/plugin-times.webp" width="1105" height="790" alt="An order whose dates have notes beside them: 3 days ago, yesterday, 3 hours ago, tomorrow."></figure>
+      <pre tabindex="0"><code>doe add jimnguyendev/doe/examples/plugins/human-times</code></pre>
+    </article>
+    <article class="plugin">
+      <div>
+        <h3>Latency budget</h3>
+        <p>Set a limit in milliseconds. The panel shows what used it up and how much is left.</p>
+        <p class="facts">JavaScript, no network, no secrets</p>
+      </div>
+      <figure class="shot"><img loading="lazy" src="img/plugin-latency.webp" width="1105" height="790" alt="A panel with a budget of 500 ms, 87 ms to spare, and bars for the time spent waiting and downloading."></figure>
+      <pre tabindex="0"><code>doe add jimnguyendev/doe/examples/plugins/latency-budget</code></pre>
+    </article>
+  </div>
+
+  <article class="plugin">
+    <div>
+      <h3>Sign request</h3>
+      <p>Adds an HMAC SHA-256 signature right before a request is sent. On the left is the request as you write it, with the key in a header. On the right is what the server gets: the signature, without the key.</p>
+      <p class="facts">Python, no network, needs access to secrets</p>
+    </div>
+    <figure class="shot"><img loading="lazy" src="img/plugin-sign.webp" width="2058" height="519" alt="On the left the header X-Signing-Key with a variable. On the right the request as it was sent, with X-Timestamp and X-Signature and without the key."></figure>
+    <pre tabindex="0"><code>doe add jimnguyendev/doe/examples/plugins/sign-request</code></pre>
+  </article>
+
+  <div class="pair agree">
+    <div>
+      <h3>What you see before you install one</h3>
+      <pre tabindex="0"><code>plugin token-reader
+  Token reader 0.1.0 runs: node main.js
+  It says: Opens a JWT beside the line
+  It gets the responses you open,
+  with their requests.
+  Secrets: no. Known tokens and passwords
+  are hidden from it. One inside a
+  response is not.
+  Network: no.</code></pre>
+      <p>Plugins run in a sandbox and can’t read your files. They get the network only if you agree to it, and Doe asks again when the plugin changes. If a plugin that changes requests fails, the request isn’t sent.</p>
+    </div>
+    <div>
+      <h3>Write your own</h3>
+      <pre tabindex="0"><code><span class="c"># plugin.toml</span>
+id = <span class="s">"human-times"</span>
+name = <span class="s">"Human times"</span>
+version = <span class="s">"0.1.0"</span>
+about = <span class="s">"Says how long ago a date was"</span>
+run = [<span class="s">"node"</span>, <span class="s">"main.js"</span>]
+hooks = [<span class="s">"annotate"</span>]
+
+<span class="c"># main.js answers on stdout</span>
+{<span class="s">"id"</span>: 1, <span class="s">"notes"</span>: [
+  {<span class="s">"line"</span>: 6, <span class="s">"text"</span>: <span class="s">"3 days ago"</span>}]}</code></pre>
+      <p>You need a <code>plugin.toml</code> and a program. Push the folder to GitHub and others can install it with <code>doe add</code>. <a href="https://github.com/jimnguyendev/doe/tree/main/examples/plugins">Source of the four plugins</a></p>
+    </div>
+  </div>
+</section>
+
+<section class="wrap next" aria-labelledby="next-h">
+  <div class="intro">
+    <h2 id="next-h">Coming in 0.2.0</h2>
+    <p>WebSocket, gRPC and GraphQL are built and being tested. They are not in the version you install today.</p>
+  </div>
+  <div class="two">
+    <figure>
+      <div class="shot"><img loading="lazy" src="img/next-talk.webp" width="824" height="690" alt="A WebSocket conversation: one message sent, six received with their times, and the selected one formatted below."></div>
+      <figcaption>A WebSocket connection. Messages you send and receive are in one list, and test scripts can read them.</figcaption>
+    </figure>
+    <figure>
+      <div class="shot"><img loading="lazy" src="img/next-schema.webp" width="824" height="690" alt="A GraphQL schema as a tree with checkboxes. Orders, id and status are ticked."></div>
+      <figcaption>A GraphQL schema. Doe asks the server for it, and ticking a field adds it to your query.</figcaption>
+    </figure>
+  </div>
+  <p>For gRPC, you pick a method and Doe writes an example message. It uses server reflection, or your <code>.proto</code> files. A Windows version is being tested too.</p>
+</section>
+
+<section class="story" id="story" aria-labelledby="story-h">
+  <div class="wrap story-grid">
+    <img class="face" loading="lazy" src="img/icon.webp" width="720" height="720" alt="The logo: a white doe made of light, looking to the right, in a forest at night.">
+    <div class="prose">
+      <h2 id="story-h">Why it is called Doe</h2>
+      <p>I’m a fan of Alan Rickman, and of his Severus Snape most of all.</p>
+      <p>In the last Harry Potter book, Harry is camping in a forest in winter when a silver doe made of light walks up to him. He follows it to a frozen pool with the sword he needs at the bottom, and then it disappears. He has no idea who sent it.</p>
+      <p>Snape sent it. By then nearly everyone believes he is a traitor, but he has been helping Harry for years. Harry only finds out when he gets to see Snape’s memories.</p>
+      <p>That doe is where the name comes from.</p>
+
+      <h3>What that has to do with an API client</h3>
+      <p>My coding agent makes more API calls than I do now. When it’s done it tells me everything works, and I have to take its word for it, because the calls are somewhere up in the terminal.</p>
+      <p>I wanted to be able to go back and look at what it did, the way Harry does with the memories. That’s why the agent’s calls show up in the same window as mine.</p>
+
+      <h3>The other Doe</h3>
+      <p>Half the API examples out there have a user called John Doe. I only noticed that later, but it settled the name. It’s also just three letters to type.</p>
+
+      <h3>The logo</h3>
+      <p>The first logo was a brown deer. The doe in the book is made of light, so I changed it to a white one in a dark forest. A doe can turn each ear on its own, so one ear points forward, to where the request went, and the other is turned back to listen for the response.</p>
+      <p class="sign">Jim, who makes Doe</p>
+    </div>
+  </div>
+</section>
+
+<section class="wrap install" id="install" aria-labelledby="install-h">
+  <h2 id="install-h">Install</h2>
+  <div class="command">
+    <code tabindex="0">curl -fsSL https://raw.githubusercontent.com/jimnguyendev/doe/main/install.sh | sh</code>
+    <button type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/jimnguyendev/doe/main/install.sh | sh">Copy</button>
+  </div>
+  <p>macOS 15 or later on Apple silicon, or <a href="https://github.com/jimnguyendev/doe/blob/main/docs/linux.md">Linux</a> with glibc 2.38 or later. The script verifies the download and doesn’t need sudo. The app isn’t notarized by Apple yet, so macOS blocks the zip if you download it in a browser. Use the script instead.</p>
+  <div class="pair">
+    <div>
+      <h3>Import a Postman collection</h3>
+      <pre tabindex="0"><code>mkdir api &amp;&amp; cd api &amp;&amp; doe init
+doe import ~/Downloads/shop.postman_collection.json
+doe open</code></pre>
+    </div>
+    <div>
+      <h3>Connect your agent</h3>
+      <pre tabindex="0"><code>claude mcp add doe -- doe mcp
+<span class="c"># or as a skill</span>
+npx skills add jimnguyendev/doe</code></pre>
+    </div>
+  </div>
+  <h3>What’s missing in 0.1.0</h3>
+  <p>There is no OAuth2 sign-in page, no Windows release, and no WebSocket, gRPC or GraphQL explorer. The <a href="https://github.com/jimnguyendev/doe/blob/main/docs/limits.md">full list</a> is in the repository. If you’re blocked by something, <a href="https://github.com/jimnguyendev/doe/issues">open an issue</a>.</p>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><a href="https://github.com/jimnguyendev/doe">GitHub</a> <a href="https://github.com/jimnguyendev/doe/releases">Releases</a> <a href="https://github.com/jimnguyendev/doe/blob/main/docs/security.md">Security</a> <a href="https://github.com/jimnguyendev/doe/blob/main/LICENSE">Apache 2.0</a></p>
+    <p class="note">Doe isn’t connected to the Harry Potter books or films, or to the people who own them. I just like that scene. The forest and the doe on this page were drawn for Doe.</p>
+  </div>
+</footer>
+
+<p class="hidden" role="status" id="status"></p>
+<script src="page.js" defer></script>
+</body>
+</html>
