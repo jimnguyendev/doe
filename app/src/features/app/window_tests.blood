@@ -442,3 +442,19 @@ test "a JSON body is beautified from its button and its keys, and undone" {
         assert d.scene.rect_of(head.child("tidy")) is .None
     }
 }
+
+test "the tabs of a request stand still when another opens" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.s.draft.body = .Json { text: "{}" }
+        d.s.draft.auth = .Bearer { token: "{{token}}" }
+        let row = ui.key("window").child("cols").child("work").child("panes").child("ask").child("upper").child("head").child("t")
+        for w in [1280.0f32, 1100.0, 940.0] {
+            d.s.w_pt = w
+            d.say(.Tab { tab: .Body })
+            let was = d.scene.rect_of(row)
+            assert was.is_some()
+            for t in TABS { d.say(.Tab { tab: t }); assert d.scene.rect_of(row) == was }
+        }
+    }
+}

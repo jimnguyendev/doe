@@ -13,11 +13,10 @@ pub fn ask_view(s: App, mut v: ui.View<Msg>) {
         doe.parts.pane_head(mut v, l, "head") { mut v =>
             let at: u64 = 0
             for i in 0..TABS.len() { if TABS[i] == s.tab { at = i } }
-            let tabs = ask_tabs(l, s.w, s.draft)
-            // What the button on the right already says is not said twice.
-            if s.tab == .Body || s.tab == .Auth { tabs[at].note = "" }
-            let menu: Option<(str, Msg)> = if s.tab == .Body { .Some((l.say(BODY_KINDS[body_kind(s.draft.body)]), .Show { menu: .BodyKinds })) } else if s.tab == .Auth { .Some((l.say(AUTH_KINDS[auth_kind(s.draft.auth)]), .Show { menu: .AuthKinds })) } else { .None }
-            tabs_and_menu(mut v, l, w, tabs, at, menu, if s.tab == .Body && tidied(s) is .Some(which) { .Some(Msg.Edit { which, act: .Tidy }) } else { .None }) { i => Msg.Tab { tab: TABS[i] } }
+            let (body, auth) = (l.say(BODY_KINDS[body_kind(s.draft.body)]), l.say(AUTH_KINDS[auth_kind(s.draft.auth)]))
+            let menu: Option<(str, Msg)> = if s.tab == .Body { .Some((body.clone(), .Show { menu: .BodyKinds })) } else if s.tab == .Auth { .Some((auth.clone(), .Show { menu: .AuthKinds })) } else { .None }
+            let tidy: Option<Msg> = if s.tab == .Body && tidied(s) is .Some(which) { .Some(.Edit { which, act: .Tidy }) } else { .None }
+            tabs_and_menu(mut v, l, w, ask_tabs(l, s.w, s.draft), at, body, menu, tidied(s) is .Some(_), tidy) { i => Msg.Tab { tab: TABS[i] } }
         }
         match s.tab {
             .Body => body_form(s, mut v, w - 2.0, inner)
@@ -40,7 +39,7 @@ pub fn ask_view(s: App, mut v: ui.View<Msg>) {
             ]
             let at: u64 = 0
             for i in 0..DESKS.len() { if DESKS[i] == s.desk { at = i } }
-            tabs_and_menu(mut v, l, w, tabs, at, if s.desk == .Checks { .None } else { .Some((l.say("Insert"), Msg.Show { menu: .Snippets })) }, .None) { i => Msg.Desk { desk: DESKS[i] } }
+            tabs_and_menu(mut v, l, w, tabs, at, l.say("Insert"), if s.desk == .Checks { .None } else { .Some((l.say("Insert"), Msg.Show { menu: .Snippets })) }, false, .None) { i => Msg.Desk { desk: DESKS[i] } }
         }
         match s.desk {
             .After => code(s, mut v, "code", l.say("Test script"), l.say("pm.test(\"…\", () => { … }), or press Insert"), 3, "text/javascript", w - 2.0, low - doe.tokens.BAR - 2.0)
@@ -50,24 +49,29 @@ pub fn ask_view(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn tabs_and_menu(mut v: ui.View<Msg>, l: doe.tokens.Look, w: f32, tabs0: Vec<doe.parts.Tab>, at: u64, menu: Option<(str, Msg)>, tidy: Option<Msg>, pick: |u64| -> Msg) {
+/// Room is kept for the menu called `first` and for the button that tidies even while neither is
+/// there, so that no tab moves when another opens.
+priv fn tabs_and_menu(mut v: ui.View<Msg>, l: doe.tokens.Look, w: f32, tabs0: Vec<doe.parts.Tab>, at: u64, first: str, menu: Option<(str, Msg)>, tidies: bool, tidy: Option<Msg>, pick: |u64| -> Msg) {
     let tabs = tabs0.clone()
-    let kind = if menu is .Some(m) { v.measure_text(m.0, l.body()) + 38.0 } else { 0.0 }
-    let wide = if tidy is .Some(_) { v.measure_text(l.say("Beautify"), l.body()) + 24.0 } else { 0.0 }
-    let narrow = if tidy is .Some(_) { doe.tokens.CONTROL } else { 0.0 }
-    let in_words = doe.parts.tabs_w(mut v, l, tabs) + kind + wide <= w - 14.0
-    let word = kind + if in_words { wide } else { narrow }
+    let bare = tabs0.clone()
+    for t in mut bare { t.note = "" }
+    let kind = v.measure_text(first, l.body()) + 30.0
+    let word = if tidies { v.measure_text(l.say("Beautify"), l.body()) + 18.0 } else { 0.0 }
+    let icon = if tidies { doe.tokens.CONTROL + 2.0 } else { 0.0 }
     let room = w - 14.0
-    if doe.parts.tabs_w(mut v, l, tabs) + word > room { for t in mut tabs { t.note = "" } }
-    let fits = doe.parts.tabs_w(mut v, l, tabs) + word <= room
-    if fits || doe.parts.tabs_w(mut v, l, tabs) + 32.0 + narrow <= room { doe.parts.tabs(mut v, l, "t", tabs, at, pick) } else { doe.parts.tabs_tight(mut v, l, "t", tabs, at, pick) }
+    let loose = doe.parts.tabs_w(mut v, l, tabs) + kind + word <= room
+    let (noted, plain) = (doe.parts.tabs_tight_w(mut v, l, tabs), doe.parts.tabs_tight_w(mut v, l, bare))
+    let in_words = loose || plain + kind + word <= room
+    if !loose && noted + kind + (if in_words { word } else { icon }) > room { tabs = bare }
+    let left = room - (if loose { doe.parts.tabs_w(mut v, l, tabs) } else { doe.parts.tabs_tight_w(mut v, l, tabs) }) - (if tidy is .None { 0.0 } else if in_words { word } else { icon })
+    if loose { doe.parts.tabs(mut v, l, "t", tabs, at, pick) } else { doe.parts.tabs_tight(mut v, l, "t", tabs, at, pick) }
     v.space()
     if tidy is .Some(msg) {
         if in_words { doe.parts.button(mut v, l, "tidy", l.say("Beautify"), doe.parts.Button {}, msg.clone()) }
         else { doe.parts.icon_button(mut v, l, "tidy", "text.alignleft", l.say("Beautify"), false, msg.clone()) }
     }
     if menu is .Some(m) {
-        if fits { doe.parts.button(mut v, l, "k", m.0, doe.parts.Button { opens: true }, m.1.clone()) }
+        if v.measure_text(m.0, l.body()) + 30.0 <= left { doe.parts.button(mut v, l, "k", m.0, doe.parts.Button { opens: true }, m.1.clone()) }
         else { doe.parts.icon_button(mut v, l, "k", "chevron.down", m.0, false, m.1.clone()) }
     }
 }
@@ -91,9 +95,8 @@ priv fn sent(rows: Vec<doe.core.Pair>) -> str {
 
 priv fn ask_tabs(l: doe.tokens.Look, w: doe.core.Workspace, r: doe.core.Request) -> Vec<doe.parts.Tab> {
     let auth = match doe.core.effective(w, r).auth { .Inherit => "", .None => l.say("None"), .Bearer { .. } => l.say("Bearer"), .Basic { .. } => l.say("Basic"), .OAuth2 { .. } => l.say("OAuth"), .ApiKey { .. } => l.say("Key"), _ => l.say("On") }
-    let body = match r.body { .Empty => "", .GraphQL { .. } => l.say("GraphQL"), b => l.say(BODY_KINDS[body_kind(b)]) }
     [
-        doe.parts.Tab { name: l.say("Body"), note: body }, doe.parts.Tab { name: l.say("Params"), note: sent(r.query) }, doe.parts.Tab { name: l.say("Headers"), note: sent(r.headers) }
+        doe.parts.Tab { name: l.say("Body"), note: if r.body is .Empty { "" } else { "•" } }, doe.parts.Tab { name: l.say("Params"), note: sent(r.query) }, doe.parts.Tab { name: l.say("Headers"), note: sent(r.headers) }
         doe.parts.Tab { name: l.say("Auth"), note: auth }, doe.parts.Tab { name: l.say("Settings") },
     ]
 }
