@@ -23,6 +23,7 @@ void sd_cancel(uint64_t h);
 void sd_talk(uint64_t h, uint32_t kind, const uint8_t *key, size_t kn, const uint8_t *accept, size_t an);
 int32_t sd_say(uint64_t h, const uint8_t *p, size_t n, uint32_t text);
 void sd_close(uint64_t h, uint32_t code, const uint8_t *why, size_t n);
+void sd_once(uint64_t h);
 int32_t sd_next(uint64_t h);
 int32_t sd_await(uint64_t h, int64_t ms);
 

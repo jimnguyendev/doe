@@ -24,6 +24,7 @@ shareable extern service Sys {
     fn talk(h: Handle, kind: u32, key: [u8], accept: [u8]) -> () = "sd_talk"
     fn say(h: Handle, bytes: [u8], text: u32) -> i32 = "sd_say"
     fn leave(h: Handle, code: u32, why: [u8]) -> () = "sd_close"
+    fn once(h: Handle) -> () = "sd_once"
     fn next(h: Handle) -> i32 = "sd_next"
     fn await_news(h: Handle, ms: i64) -> i32 = "sd_await"
     fn gather(users: u32) -> Group = "sd_crowd_new"

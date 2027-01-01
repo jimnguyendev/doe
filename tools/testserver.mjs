@@ -39,8 +39,11 @@ const echo = (req, url, data) => ({
 })
 const fields = line => Object.fromEntries([...line.matchAll(/(\w+)=(?:"([^"]*)"|([^\s,]+))/g)].map(m => [m[1], m[2] ?? m[3]]))
 const repeat = async (res, chunk, bytes) => {
-  for (let sent = 0; sent < bytes; sent += chunk.length)
-    if (!res.write(chunk)) await new Promise(next => { res.once('drain', next); res.once('close', next) })
+  for (let sent = 0; sent < bytes && !res.destroyed; sent += chunk.length)
+    if (!res.write(chunk)) await new Promise(next => {
+      const on = () => { res.off('drain', on); res.off('close', on); next() }
+      res.once('drain', on); res.once('close', on)
+    })
 }
 
 function digest(req, url, res) {
@@ -343,6 +346,7 @@ async function grpc(stream, headers) {
     case 'TooBig': begin(); stream.write(Buffer.from([0, 5, 0, 0, 0])); return
     case 'Html': stream.respond({ ':status': 502, 'content-type': 'text/html' }); return stream.end('<h1>Bad gateway</h1>'.repeat(2000))
     case 'Never': return
+    case 'Slow': begin(); await new Promise(next => setTimeout(next, 600)); stream.write(message(Buffer.from('late'))); return trailers(good)
     case 'Flood': begin(); await repeat(stream, message(Buffer.alloc(1 << 20, 7)), Number(headers['x-mb']) << 20); return trailers(good)
     default: stream.respond({ ':status': 200, 'content-type': 'application/grpc', 'grpc-status': '12' }, { endStream: true })
   }
