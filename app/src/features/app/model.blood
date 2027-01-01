@@ -172,7 +172,7 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         .SaveBody(name) => save_body(mut s, name)?
         .ShowPage => show_page(mut s)?
         .PasteAddress => if ui.engine.host_clipboard_read(window) is .Some(text) { update(mut s, .Type { slot: .Url, text: text.trim().clone() }) }
-        .PickBody(part) => if pick(mut s, .PickBody { part }, .File, s.look.say("Use"))? is .Some(path) { use_file(mut s, path, part) }
+        .PickBody(part) => if pick(mut s, .PickBody { part }, .File, s.look.say("Use"))? is .Some(path) { use_file(mut s, path, part); doe.core.allow_chosen(s.state, s.w.root, path)? }
         .SaveSpace { name, vars, folder } => { doe.core.save_settings(s.w.root, name, s.w.default_env, vars)?; if s.w.folders.any({ f => f.id.is_empty() }) || doe.core.format_folder(folder) != doe.core.format_folder(doe.core.Folder {}) { doe.core.save_folder(s.w.root, folder)? }; reload(mut s)? }
         .Paste(which) => if ui.engine.host_clipboard_read(window) is .Some(text) { put_in(mut s, which, text) }
         .PickSpace => if pick(mut s, .PickSpace, .Folder, s.look.say("Open"))? is .Some(root) { open_space(mut s, root, p)? }

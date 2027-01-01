@@ -48,6 +48,17 @@ pub fn allow(state: str, root: str, x: Reach) needs { std.sys.Fs } fails { Probl
     keep_allowed(state, root, all)?
 }
 
+/// Call this only for a file the person chose in a dialog of the system. A link in the workspace to a file elsewhere is still asked about.
+pub fn allow_chosen(state: str, root: str, path: str) needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    if !path.starts_with("$root/") && outside(root, path) is .Some(at) { allow(state, root, .File { path: at })? }
+}
+
+/// Where a file is, when that is not in the workspace.
+fn outside(root: str, path: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    let (home, at) = (real_path(root), real_path(workspace_path(root, path)))
+    if at.starts_with(if home.ends_with("/") { home.clone() } else { "$home/" }) { .None } else { .Some(at) }
+}
+
 pub fn disallow(state: str, root: str, x: Reach) needs { std.sys.Fs } fails { Problem } {
     let all = allowed_in(state, root)?
     all.retain() { a => a != x }
@@ -81,12 +92,7 @@ fn beyond(w: Workspace, r: Request, used: Vec<str>, scope: Scope) -> Vec<Reach> 
         .Multipart { rows } => for p in rows { if p.file { files.push(p.value.clone()) } },
         _ => {},
     }
-    let home = real_path(root)
-    for f in files {
-        if f.is_empty() { continue }
-        let at = real_path(workspace_path(root, f))
-        if !at.starts_with(if home.ends_with("/") { home.clone() } else { "$home/" }) { ask_once(mut out, .File { path: move at }, allowed) }
-    }
+    for f in files { if !f.is_empty() && outside(root, f) is .Some(at) { ask_once(mut out, .File { path: at }, allowed) } }
     out
 }
 

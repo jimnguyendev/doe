@@ -692,6 +692,19 @@ test "the colours over a body step aside while an input method puts a word toget
     }
 }
 
+test "the first change of the text size keeps the theme Doe comes with" {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let first = doe.core.parse_theme(doe.core.bundled()[0])?.name
+        assert d.s.theme.name == first
+        d.key("cmd+=")
+        d.say(.Tick)
+        at_home(mut d.s)?
+        assert d.s.zoom == 1 && d.s.theme.name == first
+        assert doe.core.load_theme(d.s.home, doe.core.load_look(d.s.home)?.theme)?.name == first
+    }
+}
+
 test "the list of actions finds a theme, a font and a request, and what is only tried on goes back" {
     provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?

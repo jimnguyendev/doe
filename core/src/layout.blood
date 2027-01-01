@@ -107,7 +107,7 @@ priv fn check_plugin_ids(s: Source_, key: str, ids: Vec<str>) fails { Broken } {
 pub struct LookFile {
     /// The name of a file in `layouts` without `.toml`, or of a layout that comes with Doe.
     pub layout: str = "side-by-side"
-    pub theme: str = "night"
+    pub theme: str = FIRST_THEME
     /// Plugins in use, in the order they run.
     pub plugins: Vec<str> = []
     /// Over those of the theme. `SYSTEM_FONT` is the one of the system.
@@ -121,6 +121,7 @@ pub struct LookFile {
 }
 
 pub const SYSTEM_FONT: str = "system"
+pub const FIRST_THEME: str = "silver-doe"
 pub const LEAST_ZOOM: i64 = -3
 pub const MOST_ZOOM: i64 = 8
 
@@ -139,7 +140,7 @@ pub fn parse_look(text: str) -> LookFile fails { Broken } {
     let s = Source_ { id: "look", path: "look.toml", text: text.clone() }
     let top = document(s)?
     only(s, top, ["layout", "theme", "plugins", "font", "code_font", "zoom", "line_height", "radius"])?
-    let l = LookFile { layout: string(s, top, "layout", "side-by-side")?, theme: string(s, top, "theme", "night")?, plugins: strings(s, top, "plugins")?, font: string(s, top, "font", "")?, code_font: string(s, top, "code_font", "")?, zoom: (try std.num.parse_i64(string(s, top, "zoom", "0")?)).ok() ?? MOST_ZOOM + 1, line_height: over(s, top, "line_height", LEAST_LINE, MOST_LINE)?, radius: over(s, top, "radius", 0, MOST_RADIUS)? }
+    let l = LookFile { layout: string(s, top, "layout", "side-by-side")?, theme: string(s, top, "theme", FIRST_THEME)?, plugins: strings(s, top, "plugins")?, font: string(s, top, "font", "")?, code_font: string(s, top, "code_font", "")?, zoom: (try std.num.parse_i64(string(s, top, "zoom", "0")?)).ok() ?? MOST_ZOOM + 1, line_height: over(s, top, "line_height", LEAST_LINE, MOST_LINE)?, radius: over(s, top, "radius", 0, MOST_RADIUS)? }
     if !is_plain_name(l.layout) { fail broken(s, ["layout"], "`layout` must be the name of a file without .toml, in lower-case letters, digits and dashes.") }
     if !(try clean_id(l.theme)).is_ok() || l.theme.contains("/") || l.theme.len() > 128 { fail broken(s, ["theme"], "`theme` must be the name of a file in themes, without .toml.") }
     if l.zoom < LEAST_ZOOM || l.zoom > MOST_ZOOM { fail broken(s, ["zoom"], "`zoom` is the points added to the text, from $LEAST_ZOOM to $MOST_ZOOM.") }

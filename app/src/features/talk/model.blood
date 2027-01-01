@@ -174,6 +174,7 @@ priv fn knows_now(mut s: App, key: str, url: str, move knows: Knows) {
 
 pub fn pick_proto(mut s: App) needs { ui.desktop.Host, std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
     let .Some(path) = pick(mut s, .PickProto, .File, s.look.say("Use"))? else { return }
+    doe.core.allow_chosen(s.state, s.w.root, path)?
     s.draft.proto = if path.starts_with("${s.w.root}/") { path[s.w.root.len() + 1..].clone() } else { path }
     s.ask(.Learn { request: s.draft.clone() })
 }
