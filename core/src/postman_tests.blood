@@ -93,7 +93,7 @@ test "an environment's secrets are names only" {
     provide { std.sys.SystemFs } {
         let i = import_fixture("postman/bruno-globals-env.json")?
         assert i.vars.len() == 5
-        assert skipped_has(i, "doe env set secretApiToken VALUE -e ENV")
+        assert skipped_has(i, "doe secret set secretApiToken -e ENV")
         for v in i.vars { assert v.value != "global-secret-token-67890" }
         let env = import_fixture("postman/yaak-environment.json")?.envs[0].clone()
         assert env.name == "my-environment" && env.vars.len() == 2
@@ -151,4 +151,12 @@ test "hostile input is refused or read, never a trap" {
     for _ in 0..100_000 { deep.push("{\"item\":[") }
     let refused = try { from_postman(deep)?.name } catch { Problem { message } => "no" }
     assert refused == "no"
+}
+
+test "descriptions are kept as notes, and what has no place is named" {
+    let i = from_postman("{\"info\":{\"name\":\"c\",\"description\":\"All of it\"},\"item\":[{\"name\":\"f\",\"description\":{\"content\":\"A folder\"},\"item\":[{\"name\":\"r\",\"response\":[],\"request\":{\"method\":\"GET\",\"description\":\"Reads\",\"proxy\":{\"host\":\"h\"},\"url\":{\"raw\":\"x.test/:id?q=1\",\"variable\":[{\"key\":\"id\",\"value\":\"1\",\"description\":\"Of the\\nuser\"}],\"query\":[{\"key\":\"q\",\"value\":\"1\",\"description\":\"Search\"}]}}}]}]}")?
+    assert i.folders[0].notes == "All of it" && i.folders[1].notes == "A folder"
+    assert i.requests[0].notes == "Reads\n\n- id (path): Of the user\n- q (query): Search"
+    assert i.skipped == ["f/r: its proxy"]
+    assert (try parse_folder("f", format_folder(i.folders[1]))) == .Ok(i.folders[1].clone())
 }

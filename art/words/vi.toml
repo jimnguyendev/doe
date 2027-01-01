@@ -470,7 +470,7 @@ language = "Tiếng Việt"
 "Cannot read the file {}: {}." = "Không đọc được file {}: {}."
 
 # Lỗi: Keychain
-"The Keychain holds something for {} that is not text. Set it again with: doe env set {} VALUE" = "Keychain đang giữ cho {} thứ không phải chữ. Đặt lại bằng: doe env set {} GIÁ_TRỊ"
+"The Keychain holds something for {} that is not text. Set it again with: doe secret set {} -e ENV" = "Keychain đang giữ cho {} thứ không phải chữ. Đặt lại bằng: doe secret set {} -e MÔI_TRƯỜNG"
 "The value of {} is too long for the Keychain tool, which takes about 3900 plain or 2900 other characters. Keep it in a file and point the request at that file." = "Giá trị của {} quá dài với Keychain (khoảng 3900 ký tự thường hoặc 2900 ký tự khác). Để trong file rồi trỏ request tới file đó."
 "The Keychain did not keep the value of {} as it was given. Try again, or look for it in Keychain Access under {}." = "Keychain không giữ đúng giá trị của {}. Thử lại, hoặc tìm trong Keychain Access ở mục {}."
 "The Keychain did not answer about {} for two minutes. Unlock it or answer its question, then try again." = "Keychain không trả lời về {} trong hai phút. Mở khoá hoặc trả lời hộp thoại, rồi thử lại."

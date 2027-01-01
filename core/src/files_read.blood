@@ -41,10 +41,11 @@ pub fn parse_folder(id: str, text: str) -> Folder fails { Broken } {
     let path = if id == "" { "folder.toml" } else { "${id}/folder.toml" }
     let s = Source_ { id: id.clone(), path, text: text.clone() }
     let top = document(s)?
-    only(s, top, ["name", "order", "auth", "headers", "headers_off", "vars", "vars_off", "script"])?
+    only(s, top, ["name", "notes", "order", "auth", "headers", "headers_off", "vars", "vars_off", "script"])?
     Folder {
         id: id.clone(),
         name: string(s, top, "name", "")?,
+        notes: string(s, top, "notes", "")?,
         order: strings(s, top, "order")?,
         auth: auth(s, top)?,
         headers: pairs(s, top, "headers")?,

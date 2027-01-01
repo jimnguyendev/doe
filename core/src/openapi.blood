@@ -199,7 +199,7 @@ pub fn from_openapi(bytes: [u8]) -> Imported fails { Problem } {
     for name in ["token", "password", "api_key", "client_secret"] {
         if a.secrets.contains(name) {
             env.secrets.push(name.clone())
-            a.skip("$name: set it with: doe env set $name VALUE -e dev")
+            a.skip("$name: set it with: doe secret set $name -e dev")
         }
     }
     for name in ["username", "client_id"] {

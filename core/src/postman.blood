@@ -10,6 +10,31 @@ struct Postman {
     taken: Set<str>
 }
 
+/// Says which fields of `node` are neither read nor empty.
+fn Postman.leave(mut p: Postman, label: str, node: std.json.Value, known: str) {
+    let read = known.split(" ")
+    for key in keys_of(node) {
+        let v = child_of(node, key)
+        let empty = v.is_null() || (v.is_str() && scalar_text(v).is_empty()) || ((v.is_array() || v.is_object()) && v.len() == 0) || scalar_text(v) == "false"
+        if !read.contains(key) && !key.starts_with("_") && !empty { p.skip(label, "its $key") }
+    }
+}
+
+/// The descriptions of rows, one line each, for the notes: a row in a file has no place for them.
+fn described(kind: str, rows: Vec<std.json.Value>) -> str {
+    let out = ""
+    for row in rows {
+        let text = one_line(description_of(row))
+        if !text.is_empty() { out.push("- ${text_of(row, "key")} ($kind): $text\n") }
+    }
+    out
+}
+
+/// The description, then those of the rows.
+fn notes_with(text: str, rows: str) -> str {
+    if text.is_empty() || rows.is_empty() { "$text$rows".trim_end().clone() } else { "${text.trim_end()}\n\n${rows.trim_end()}" }
+}
+
 fn Postman.skip(mut p: Postman, label: str, what: str) {
     p.out.skipped.push("$label: $what")
 }
@@ -39,7 +64,9 @@ fn read_collection(mut p: Postman, collection: std.json.Value) {
     p.out.vars = postman_vars(mut p, label, list_of(collection, key))
     let auth = postman_auth(mut p, label, collection)
     let script = scripts_in(mut p, label, collection)
-    if auth != .Inherit || script != (Script {}) { p.out.folders.push(Folder { id: "", name: p.out.name.clone(), auth, script }) }
+    let notes = notes_with(description_of(info), described("variable", list_of(collection, key)))
+    p.leave(label, collection, "info item event auth variable variables")
+    if auth != .Inherit || script != (Script {}) || !notes.is_empty() { p.out.folders.push(Folder { name: p.out.name.clone(), notes, auth, script }) }
     read_items(mut p, collection, "", "")
 }
 
@@ -54,12 +81,13 @@ fn read_items(mut p: Postman, node: std.json.Value, parent: str, prefix: str) {
             let folder = Folder {
                 id: id.clone(),
                 name: name.clone(),
+                notes: notes_with(description_of(item), described("variable", list_of(item, "variable"))),
                 auth: postman_auth(mut p, label, item),
                 vars: postman_vars(mut p, label, list_of(item, "variable")),
                 script: scripts_in(mut p, label, item),
             }
             p.out.folders.push(folder)
-            if item.get_view("description").is_some() { p.skip(label, "folder description") }
+            p.leave(label, item, "id uid name description item variable event auth protocolProfileBehavior")
             read_items(mut p, item, id, "$label/")
         } else if item.get_view("request").is_some() {
             read_request(mut p, item, parent, name, label)
@@ -93,7 +121,7 @@ fn postman_vars(mut p: Postman, label: str, rows: Vec<std.json.Value>) -> Vec<Pa
         if name.is_empty() { name = text_of(row, "id") }
         if name.is_empty() { continue }
         if text_of(row, "type") == "secret" {
-            p.skip(label, "the secret variable $name was not written; set it with: doe env set $name VALUE -e ENV")
+            p.skip(label, "the secret variable $name was not written; set it with: doe secret set $name -e ENV")
             continue
         }
         out.push(Pair { name: name, value: text_of(row, "value"), on: !is_true(row, "disabled") })
@@ -113,7 +141,7 @@ fn read_environment(mut p: Postman, doc: std.json.Value) {
         if text_of(row, "type") == "secret" {
             env.secrets.push(name.clone())
             let target = if globals { "ENV" } else { env.name.clone() }
-            p.skip(title, "the secret $name was not written; set it with: doe env set $name VALUE -e $target")
+            p.skip(title, "the secret $name was not written; set it with: doe secret set $name -e $target")
             continue
         }
         let pair = Pair { name: name, value: text_of(row, "value"), on: text_of(row, "enabled") != "false" }
@@ -210,12 +238,20 @@ fn read_request(mut p: Postman, item: std.json.Value, parent: str, name: str, la
         }
         postman_url(mut r, child_of(source, "url"))
         r.headers = postman_headers(source)
+        p.leave(label, source, "method url header body auth description certificate")
+        let file = child_of(source, "certificate")
+        r.options.cert = text_of(child_of(file, "cert"), "src")
+        r.options.key = text_of(child_of(file, "key"), "src")
+        let url = child_of(source, "url")
+        r.notes = "${described("path", list_of(url, "variable"))}${described("query", list_of(url, "query"))}${described("header", list_of(source, "header"))}"
+        for key in ["urlencoded", "formdata"] { r.notes.push(described("form", list_of(child_of(source, "body"), key))) }
         r.auth = postman_auth(mut p, label, source)
         postman_body(mut p, mut r, label, source)
-        r.notes = description_of(source)
     }
-    if r.notes.is_empty() { r.notes = description_of(item) }
-    postman_behaviour(mut r, child_of(item, "protocolProfileBehavior"))
+    let about = description_of(source)
+    r.notes = notes_with(if about.is_empty() { description_of(item) } else { about }, r.notes)
+    p.leave(label, item, "id uid name description request event protocolProfileBehavior")
+    postman_behaviour(mut p, mut r, label, child_of(item, "protocolProfileBehavior"))
     r.script = scripts_in(mut p, label, item)
     if !r.script.after.is_empty() && plain_checks(r.script.after) is .Some(simple) {
         r.expect = simple.expect.clone()
@@ -240,13 +276,15 @@ fn unknown_made_up(r: Request) -> Vec<str> {
     out
 }
 
-fn postman_behaviour(mut r: Request, b: std.json.Value) {
+fn postman_behaviour(mut p: Postman, mut r: Request, label: str, b: std.json.Value) {
     if text_of(b, "followRedirects") == "false" {
         r.options.follow = 0
     } else if whole(text_of(b, "maxRedirects")) is .Some(n) {
         r.options.follow = n
     }
     if text_of(b, "strictSSL") == "false" { r.options.verify = false }
+    if is_true(b, "disableCookies") { r.options.cookies = false }
+    p.leave(label, b, "followRedirects maxRedirects strictSSL disableCookies disableBodyPruning")
 }
 
 fn joined_parts(url: std.json.Value, key: str, sep: str) -> str {
@@ -376,6 +414,7 @@ fn postman_parts(mut p: Postman, label: str, rows: Vec<std.json.Value>) -> Vec<P
     for row in rows {
         let name = text_of(row, "key")
         let on = !is_true(row, "disabled")
+        if !text_of(row, "contentType").is_empty() { p.skip(label, "the content type of the field $name") }
         if text_of(row, "type") != "file" {
             out.push(Part { name: name, value: text_of(row, "value"), on: on })
             continue

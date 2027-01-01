@@ -87,6 +87,7 @@ pub struct Request {
 pub struct Folder {
     pub id: str = ""
     pub name: str = ""
+    pub notes: str = ""
     /// Its children by file name without `.toml`, those to show and run first. The rest follow by name.
     pub order: Vec<str> = []
     pub auth: Auth = .Inherit

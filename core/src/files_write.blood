@@ -22,6 +22,7 @@ pub fn format_request(r: Request) -> str {
 pub fn format_folder(f: Folder) -> str {
     let out = ""
     if f.name != "" { entry(mut out, "name", quoted(f.name)) }
+    if f.notes != "" { entry(mut out, "notes", long_text(f.notes)) }
     if !f.order.is_empty() { entry(mut out, "order", list(f.order)) }
     write_pairs(mut out, "headers", f.headers)
     write_auth(mut out, f.auth)

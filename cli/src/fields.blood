@@ -138,8 +138,8 @@ pub fn set_path(mut q: doe.core.Request, given: Vec<str>, removed: Vec<str>) fai
 }
 
 pub fn edit_folder(mut f: doe.core.Folder, a: Args) fails { doe.core.Problem } {
-    for name in ["method", "url", "notes", "path", "no-path", "query", "no-query", "data", "form", "part", "mime", "body-file", "graphql", "variables", "expect", "no-expect", "capture", "no-capture", "timeout", "follow", "insecure", "verify"] {
-        if a.has(name) { fail doe.core.problem("A folder has no --$name. It has a name, headers, auth and variables.") }
+    for name in ["method", "url", "path", "no-path", "query", "no-query", "data", "form", "part", "mime", "body-file", "graphql", "variables", "expect", "no-expect", "capture", "no-capture", "timeout", "follow", "insecure", "verify"] {
+        if a.has(name) { fail doe.core.problem("A folder has no --$name. It has a name, notes, headers, auth and variables.") }
     }
     for what in a.all("clear") {
         match what {
@@ -150,6 +150,7 @@ pub fn edit_folder(mut f: doe.core.Folder, a: Args) fails { doe.core.Problem } {
         }
     }
     if a.has("name") { f.name = a.one("name") }
+    if a.has("notes") { f.notes = a.one("notes") }
     put_rows(mut f.headers, a.all("header"), a.all("no-header"), ":", "header", true)?
     put_rows(mut f.vars, a.all("var"), [], "=", "variable", false)?
     if auth_of(a)? is .Some(auth) { f.auth = auth.clone() }
