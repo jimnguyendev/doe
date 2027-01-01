@@ -28,7 +28,7 @@ pub enum Slot {
 }
 
 @derive(std.Eq)
-pub enum Menu { None, Methods, Envs, Spaces, BodyKinds, AuthKinds, FolderAuthKinds, More, Runs, Reading, Modes, Snippets, Languages, Row { id: str, folder: bool }, Marked, MoveTo, TabMenu { id: str }, ListMenu, Opened, Reply { line: u64 }, Pair { table: Table, ix: u64 }, Editor { which: u64 }, PastRun { ix: u64 } }
+pub enum Menu { None, Methods, Envs, Spaces, BodyKinds, AuthKinds, FolderAuthKinds, More, Runs, Reading, Modes, Snippets, Languages, Row { id: str, folder: bool }, Marked, MoveTo, TabMenu { id: str }, ListMenu, Opened, Reply { line: u64 }, Pair { table: Table, ix: u64 }, Editor { which: u64 }, PastRun { ix: u64 }, Env { name: str } }
 
 @derive(std.Copy, std.Eq)
 pub enum Focus { None, Go, Find, Rename, Url, Answer }
@@ -100,7 +100,7 @@ pub enum Msg {
     GoOpen { acts: bool }, GoStep { by: i64 }, GoPick, MenuStep { by: i64 }, MenuPick
     Verify, Cookies, Careful
     SecretSave { ix: u64 }, SecretAdd, SecretGone { ix: u64 }
-    SaveEnv, NewEnv, DefaultEnv
+    SaveEnv, NewEnv, CopyEnv { name: str }, DeleteEnv { name: str }, DefaultEnv { name: str }
     Yours
     UseTheme { ix: u64 }, CopyTheme, ThemeSize { by: i64, mono: bool }, RevealTheme
     /// Shows or hides the theme's picture, whatever the theme. Asks for one when the theme has none.
@@ -139,6 +139,7 @@ pub enum Job {
     SaveEnv { env: doe.core.Env, was: str }
     DefaultEnv { name: str }
     Remove { ids: Vec<str> }
+    RemoveEnv { name: str }, RestoreEnv { gone: GoneEnv }
     /// Files of requests and folders, each from its old id to its new one.
     Move { moves: Vec<(str, str)> }
     Restore { folders: Vec<doe.core.Folder>, requests: Vec<doe.core.Request> }
@@ -189,6 +190,9 @@ pub enum PicturePlace { Theme, Window, Header }
 @derive(std.Copy, std.Eq)
 pub enum PictureStep { Strength, Panes, Height, Show }
 
+
+/// An environment that was deleted, with the values of its secrets, which are in the Keychain no more.
+pub struct GoneEnv { pub env: doe.core.Env, pub values: Vec<(str, str)> = [], pub used: bool = false, pub first: bool = false }
 
 /// A text of several lines with its own undo.
 pub struct Text {
@@ -372,6 +376,7 @@ pub struct App {
     pub undo_moves: Vec<(str, str)> = []
     pub undo_tabs: Vec<str> = []
     pub undo_open: str = ""
+    pub undo_env: Option<GoneEnv> = .None
     /// Tabs just closed with something in them that no file holds.
     pub dropped: Vec<doe.core.Request> = []
     pub theirs: bool = false

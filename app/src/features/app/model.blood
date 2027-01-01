@@ -31,13 +31,35 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
             doe.core.save_env(s.w.root, env)?
             if !was.is_empty() && was != env.name {
                 for n in env.secrets { if doe.core.secret_get(s.w.root, was, n)? is .Some(v) { doe.core.secret_set(s.w.root, env.name, n, v)?; doe.core.secret_remove(s.w.root, was, n)? } }
-                doe.core.remove(s.w.root, "env/$was")?
+                doe.core.remove_env(s.w.root, was)?
                 if s.env == was { s.env = env.name.clone() }
+                if s.w.default_env == was { doe.core.save_settings(s.w.root, s.w.name, env.name, s.w.vars)? }
             }
             if s.env.is_empty() { s.env = env.name.clone() }
             reload(mut s)?
         }
         .DefaultEnv(name) => { doe.core.save_settings(s.w.root, s.w.name, name, s.w.vars)?; reload(mut s)? }
+        .RemoveEnv(name) => {
+            let .Some(env) = s.w.env(name) else { return }
+            let values: Vec<(str, str)> = []
+            for n in env.secrets { if doe.core.secret_get(s.w.root, name, n)? is .Some(v) { values.push((n.clone(), v)) } }
+            doe.core.remove_env(s.w.root, name)?
+            for (n, _) in values { doe.core.secret_remove(s.w.root, name, n)? }
+            let gone = GoneEnv { env, values, used: s.env == name, first: s.w.default_env == name }
+            if gone.first { doe.core.save_settings(s.w.root, s.w.name, "", s.w.vars)? }
+            if gone.used { s.env = "" }
+            reload(mut s)?
+            forget_undo(mut s)
+            s.undo_env = .Some(move gone)
+            s.say("Deleted $name", true)
+        }
+        .RestoreEnv(gone) => {
+            doe.core.save_env(s.w.root, gone.env)?
+            for (n, v) in gone.values { doe.core.secret_set(s.w.root, gone.env.name, n, v)? }
+            if gone.first { doe.core.save_settings(s.w.root, s.w.name, gone.env.name, s.w.vars)? }
+            if gone.used { s.env = gone.env.name.clone() }
+            reload(mut s)?
+        }
         .Remove(ids) => { for id in ids { doe.core.remove(s.w.root, id)? }; reload(mut s)? }
         .Move(moves) => {
             let runs: Vec<(str, str)> = []
@@ -130,9 +152,7 @@ pub fn open_space(mut s: App, root: str, p: Pipes) needs { doe.wire.Sys, std.sys
     s.drafts = []
     s.based = Map.new()
     unmark(mut s)
-    s.undo = []
-    s.undo_folders = []
-    s.undo_moves = []
+    forget_undo(mut s)
     s.closed = []
     s.tabs = []
     s.fresh = []
