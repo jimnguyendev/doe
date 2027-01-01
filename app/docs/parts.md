@@ -81,6 +81,7 @@ The small text after a name says what is set there, so nothing set is hidden fro
 tabs(mut v, l: doe.tokens.Look, key: str, items: Vec<Tab>, at: u64, pick: |u64| -> Msg)
 tabs_tight(mut v, l: doe.tokens.Look, key: str, items: Vec<Tab>, at: u64, pick: |u64| -> Msg)
 tabs_w(mut v, l: doe.tokens.Look, items: Vec<Tab>)
+tabs_tight_w(mut v, l: doe.tokens.Look, items: Vec<Tab>)
 pane_head(mut v, l: doe.tokens.Look, key: str, body: |mut ui.View<Msg>| -> ())
 ```
 

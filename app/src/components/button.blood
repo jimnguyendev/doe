@@ -31,7 +31,7 @@ pub fn button<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str
         .Primary => (l.go, l.on_go, ui.Color.mix_srgb(l.go, l.on_go, 0.12), ui.Color.mix_srgb(l.go, l.on_go, 0.22))
         .Framed => (l.raise, l.ink, ui.Color.over_srgb(l.raise, l.ink, 0.05), ui.Color.over_srgb(l.raise, l.ink, 0.10))
         .Quiet => (if b.on { l.pick } else { clear }, if b.on { l.ink } else { l.quiet }, if b.on { l.pick } else { l.hover }, l.press)
-        .Danger => (l.thin(l.bad, 0.13), l.bad, l.thin(l.bad, 0.20), l.thin(l.bad, 0.28))
+        .Danger => (l.thin(l.bad, 0.09), l.bad, l.thin(l.bad, 0.16), l.thin(l.bad, 0.24))
     }
     let framed = b.kind is .Framed
     let st = v.style(l.pressable(ui.Style {

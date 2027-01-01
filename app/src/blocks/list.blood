@@ -37,7 +37,7 @@ pub fn section<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, name: str
 
 pub fn entry<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, e: Entry, move on_click: Msg, on_menu: |f32, f32| -> Msg, on_mark: |bool| -> Msg) {
     let st = v.style(l.pressable(ui.Style {
-        radius: l.corner(), bg: .Some(if e.marked { l.thin(l.live, 0.2) } else if e.on { l.chosen() } else { ui.Color.clear() }), hover_bg: .Some(if e.marked { l.thin(l.live, 0.26) } else if e.on { l.chosen() } else { l.hover }), pressed_bg: .Some(l.press)
+        radius: l.corner(), bg: .Some(if e.marked { l.marked() } else if e.on { l.chosen() } else { ui.Color.clear() }), hover_bg: .Some(if e.marked { l.thin(l.live, 0.18) } else if e.on { l.chosen() } else { l.hover }), pressed_bg: .Some(l.press)
     }))
     let left = 8.0 + e.depth.to_f32() * 12.0
     v.row_ix(ix, ui.Box { h: .Fixed { pt: doe.tokens.ROW }, align: .Center, gap: 8.0, pad: ui.Insets { left, right: 8.0 }, style: st }) { mut v =>

@@ -60,7 +60,8 @@ pub const COLORS: [(str, str); 14] = [
 pub const QUIET: f64 = 0.70
 pub fn Theme.quiet(t: Theme) -> u32 { mix(t.ink, t.panel, std.num.max<f64>(QUIET, t.least() + 0.08)) }
 
-/// As little of `ink` as still reads on every ground of the theme.
+/// As little of `ink` as still reads on every ground of the theme, also with the pointer over it or
+/// chosen.
 pub fn Theme.faint(t: Theme) -> u32 { mix(t.ink, t.panel, t.least()) }
 
 priv fn Theme.least(t: Theme) -> f64 {
@@ -68,7 +69,9 @@ priv fn Theme.least(t: Theme) -> f64 {
     let share = if t.picture.is_empty() { 0.5 } else { 0.74 }
     while share < 0.9 {
         let c = mix(t.ink, t.panel, share)
-        if contrast(c, t.chrome) >= 4.5 && contrast(c, t.panel) >= 4.5 && contrast(c, t.raise) >= 4.5 { return share }
+        let reads = true
+        for g in [t.chrome, t.panel, t.raise] { if contrast(c, mix(t.ink, g, if t.dark { 0.09 } else { 0.05 })) < 4.5 { reads = false } }
+        if reads { return share }
         share += 0.02
     }
     share
