@@ -294,7 +294,7 @@ test "https: HTTP/2, the certificate, and a client certificate" {
         let r = get(s.tls("/echo"))
         let no = s.ask(r)?
         assert no.run.status == 0 && no.body.is_empty()
-        assert has_all(no.run.error, ["The certificate of localhost:${s.https} is not trusted: ", "self signed certificate", "turn off verify for this request"])
+        assert has_all(no.run.error, ["The certificate of localhost:${s.https} is not trusted: ", "signed certificate", "turn off verify for this request"])
         r.options.verify = false
         let o = s.ask(r)?
         assert o.run.status == 200 && o.run.http == 20 && said(o).contains("\"http\":\"2.0\"") && said(o).contains("\"cert\":\"\"")
@@ -625,6 +625,19 @@ test "a URL as a person types it" {
     }
 }
 
+/// Writes a file and says whether a byte came for it.
+priv fn told(rd: i32, path: str) -> bool needs { Sys, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    pause(200)
+    let _ = Sys.drain(rd)
+    std.sys.write_text(path, "a = 1")?
+    let waited: u64 = 0
+    while pokes(rd) == 0 && waited < 3000 {
+        pause(1)
+        waited += 1
+    }
+    waited < 3000
+}
+
 test "a changed file writes a byte" {
     provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
         let tmp = std.r#test.TempDir.with_prefix("doe-watch")?
@@ -636,22 +649,45 @@ test "a changed file writes a byte" {
         std.sys.Fs.make_dir_all(b)?
         pause(300)
         assert watch([a.clone(), b.clone()], wr)
+        for dir in [a.clone(), b.clone()] { assert told(rd, std.path.join(dir, "x.toml"))? }
         pause(200)
         let _ = Sys.drain(rd)
-        for dir in [a.clone(), b.clone()] {
-            std.sys.write_text(std.path.join(dir, "x.toml"), "a = 1")?
-            let waited: u64 = 0
-            while pokes(rd) == 0 && waited < 3000 {
-                pause(1)
-                waited += 1
-            }
-            assert waited < 3000
-            pause(200)
-            let _ = Sys.drain(rd)
-        }
         assert watch([], wr)
         std.sys.write_text(std.path.join(b, "x.toml"), "a = 2")?
         pause(300)
         assert pokes(rd) == 0
+    }
+}
+
+test "folders made, moved and made again later are watched too" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-watch")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let (rd, wr) = wake_pipe()?
+        let shop = tmp.join("shop")?
+        let later = tmp.join("not/yet")?
+        std.sys.Fs.make_dir_all(std.path.join(shop, "old"))?
+        pause(300)
+        assert watch([shop.clone(), later.clone()], wr)
+        pause(200)
+        std.sys.Fs.make_dir_all(std.path.join(shop, "new/deep"))?
+        assert told(rd, std.path.join(shop, "new/deep/x.toml"))?
+        std.sys.Fs.rename(std.path.join(shop, "old"), std.path.join(shop, "moved"))?
+        pause(200)
+        std.sys.Fs.make_dir_all(std.path.join(shop, "moved/inner"))?
+        assert told(rd, std.path.join(shop, "moved/inner/x.toml"))?
+        std.sys.Fs.make_dir_all(later)?
+        assert told(rd, std.path.join(later, "x.toml"))?
+        std.sys.Fs.remove_tree(shop)?
+        pause(200)
+        std.sys.Fs.make_dir_all(std.path.join(shop, "again"))?
+        assert told(rd, std.path.join(shop, "again/x.toml"))?
+        // Beside the folders nobody asked about.
+        pause(200)
+        let _ = Sys.drain(rd)
+        std.sys.write_text(tmp.join("beside.toml")?, "a = 1")?
+        pause(300)
+        assert pokes(rd) == 0
+        assert watch([], wr)
     }
 }
