@@ -1,5 +1,6 @@
 #include <JavaScriptCore/JavaScriptCore.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,11 +11,17 @@ extern void JSContextGroupSetExecutionTimeLimit(JSContextGroupRef, double, shoul
 
 static const uint8_t PM[] = {
 #embed "pm.js"
-};
+, 0 };
+
+// A group holds the compiled code, so the next script starts in a fifth of the time. Each script
+// has its own globals all the same.
+static _Atomic(JSContextGroupRef) spare;
+enum : uint64_t { LARGE = 1u << 20 };
 
 typedef struct {
     JSContextGroupRef group;
     JSGlobalContextRef js;
+    bool spent;
     char *out;
     size_t out_len;
 } run;
@@ -58,7 +65,8 @@ static void keep_error(run *r, JSValueRef error) {
 uint64_t sj_open(double limit_s) {
     run *r = calloc(1, sizeof *r);
     if (!r) return 0;
-    r->group = JSContextGroupCreate();
+    r->group = atomic_exchange(&spare, NULL);
+    if (!r->group) r->group = JSContextGroupCreate();
     JSContextGroupSetExecutionTimeLimit(r->group, limit_s, ended, NULL);
     r->js = JSGlobalContextCreateInGroup(r->group, NULL);
     return (uint64_t)(uintptr_t)r;
@@ -68,46 +76,59 @@ void sj_close(uint64_t h) {
     run *r = (run *)(uintptr_t)h;
     if (!r) return;
     JSGlobalContextRelease(r->js);
-    JSContextGroupRelease(r->group);
+    JSContextGroupRef none = NULL;
+    if (r->spent || !atomic_compare_exchange_strong(&spare, &none, r->group)) JSContextGroupRelease(r->group);
     free(r->out);
     free(r);
 }
 
 void sj_give(uint64_t h, const uint8_t *name, uint64_t name_len, const uint8_t *value, uint64_t value_len) {
     run *r = (run *)(uintptr_t)h;
+    if (value_len > LARGE) r->spent = true;
     JSStringRef k = text_of(name, name_len), v = text_of(value, value_len);
     JSObjectSetProperty(r->js, JSContextGetGlobalObject(r->js), k, JSValueMakeString(r->js, v), kJSPropertyAttributeNone, NULL);
     JSStringRelease(k);
     JSStringRelease(v);
 }
 
-static int32_t eval_named(run *r, const uint8_t *code, uint64_t code_len, int32_t only_check, JSStringRef url) {
+static int32_t run_it(run *r, JSStringRef code, JSStringRef url) {
+    JSValueRef error = NULL, value = JSEvaluateScript(r->js, code, NULL, url, 1, &error);
+    if (value) {
+        keep(r, value);
+        return 0;
+    }
+    // Running out of time is an exception that holds no error object.
+    bool late = error && !JSValueIsObject(r->js, error);
+    r->spent = r->spent || late;
+    keep_error(r, error);
+    return late ? 3 : 1;
+}
+
+int32_t sj_eval(uint64_t h, const uint8_t *code, uint64_t code_len, int32_t only_check) {
+    run *r = (run *)(uintptr_t)h;
     JSStringRef s = text_of(code, code_len);
     JSValueRef error = NULL;
     int32_t state = 0;
     if (!JSCheckScriptSyntax(r->js, s, NULL, 1, &error)) {
         state = 2;
         keep_error(r, error);
-    } else if (!only_check) {
-        JSValueRef value = JSEvaluateScript(r->js, s, NULL, url, 1, &error);
-        if (value) keep(r, value);
-        else {
-            // Running out of time is an exception that holds no error object.
-            state = error && !JSValueIsObject(r->js, error) ? 3 : 1;
-            keep_error(r, error);
-        }
-    }
+    } else if (!only_check) state = run_it(r, s, NULL);
     JSStringRelease(s);
     return state;
 }
 
-int32_t sj_eval(uint64_t h, const uint8_t *code, uint64_t code_len, int32_t only_check) {
-    return eval_named((run *)(uintptr_t)h, code, code_len, only_check, NULL);
-}
-
 int32_t sj_begin(uint64_t h) {
+    static _Atomic(JSStringRef) library;
+    JSStringRef code = atomic_load(&library), none = NULL;
+    if (!code) {
+        code = JSStringCreateWithUTF8CString((const char *)PM);
+        if (!atomic_compare_exchange_strong(&library, &none, code)) {
+            JSStringRelease(code);
+            code = none;
+        }
+    }
     JSStringRef url = JSStringCreateWithUTF8CString("pm.js");
-    int32_t state = eval_named((run *)(uintptr_t)h, PM, sizeof PM, 0, url);
+    int32_t state = run_it((run *)(uintptr_t)h, code, url);
     JSStringRelease(url);
     return state;
 }

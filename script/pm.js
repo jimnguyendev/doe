@@ -18,7 +18,7 @@
   const refuse = (name, instead) => () => { throw new Error(`${name} is not available in Doe. ${instead}`) }
 
   const log = level => (...a) => {
-    if (out.logs.length === 500) { out.logs.push('… more lines were left out'); return }
+    if (out.logs.length === 500) { out.logs.push('\u2026 more lines were left out'); return }
     if (out.logs.length < 500) out.logs.push(((level ? `${level}: ` : '') + a.map(show).join(' ')).slice(0, 20000))
   }
   root.console = { log: log(''), info: log(''), debug: log(''), warn: log('warning'), error: log('error'), table: log(''), clear() {} }
@@ -60,7 +60,7 @@
     below(n) { return this.compare(v => v < n, `be below ${brief(n)}`) }
     most(n) { return this.compare(v => v <= n, `be at most ${brief(n)}`) }
     within(a, b) { return this.compare(v => v >= a && v <= b, `be within ${a}..${b}`) }
-    closeTo(n, d) { return this.must(Math.abs(this.v - n) <= d, `be close to ${n} ± ${d}`) }
+    closeTo(n, d) { return this.must(Math.abs(this.v - n) <= d, `be close to ${n} \u00b1 ${d}`) }
     a(type) { const t = String(type).toLowerCase(); return this.must(kind(this.v) === t, `be ${/^[aeiou]/.test(t) ? 'an' : 'a'} ${t}`) }
     instanceof(c) { return this.must(this.v instanceof c, `be an instance of ${c.name}`) }
     include(x) {
@@ -355,13 +355,16 @@
   const pad = (b, little) => { const m = [...b, 0x80]; while (m.length % 64 !== 56) m.push(0); const hi = Math.floor(b.length / 0x20000000), lo = b.length << 3 >>> 0; const w = n => [n >>> 24, n >>> 16 & 255, n >>> 8 & 255, n & 255]; const l = little ? [...w(lo).reverse(), ...w(hi).reverse()] : [...w(hi), ...w(lo)]; for (const x of l) m.push(x); return m }
   const words = (m, i, little) => Array.from({ length: 16 }, (_, j) => { const k = i + j * 4; return little ? m[k] | m[k + 1] << 8 | m[k + 2] << 16 | m[k + 3] << 24 : m[k] << 24 | m[k + 1] << 16 | m[k + 2] << 8 | m[k + 3] })
   const bytes = (h, little) => h.flatMap(x => { const b = [x >>> 24, x >>> 16 & 255, x >>> 8 & 255, x & 255]; return little ? b.reverse() : b })
-  const primes = []; for (let n = 2; primes.length < 64; n++) if (primes.every(p => n % p)) primes.push(n)
-  const frac = x => (x - Math.floor(x)) * 0x100000000 | 0
-  const K256 = primes.map(p => frac(Math.cbrt(p))), H256 = primes.slice(0, 8).map(p => frac(Math.sqrt(p)))
-  const KMD5 = Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 0x100000000) | 0)
+  const once = make => { let made; return () => made ??= make() }
+  const for256 = once(() => {
+    const primes = []; for (let n = 2; primes.length < 64; n++) if (primes.every(p => n % p)) primes.push(n)
+    const frac = x => (x - Math.floor(x)) * 0x100000000 | 0
+    return { K256: primes.map(p => frac(Math.cbrt(p))), H256: primes.slice(0, 8).map(p => frac(Math.sqrt(p))) }
+  })
+  const forMd5 = once(() => Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 0x100000000) | 0))
   const SMD5 = [[7, 12, 17, 22], [5, 9, 14, 20], [4, 11, 16, 23], [6, 10, 15, 21]]
   const sha256 = b => {
-    const m = pad(b), h = [...H256]
+    const { K256, H256 } = for256(), m = pad(b), h = [...H256]
     for (let i = 0; i < m.length; i += 64) {
       const w = words(m, i)
       for (let t = 16; t < 64; t++) { const a = w[t - 15], c = w[t - 2]; w[t] = w[t - 16] + (rotr(a, 7) ^ rotr(a, 18) ^ a >>> 3) + w[t - 7] + (rotr(c, 17) ^ rotr(c, 19) ^ c >>> 10) | 0 }
@@ -383,7 +386,7 @@
     return bytes(h)
   }
   const md5 = b => {
-    const m = pad(b, true), h = [0x67452301, 0xefcdab89 | 0, 0x98badcfe | 0, 0x10325476]
+    const KMD5 = forMd5(), m = pad(b, true), h = [0x67452301, 0xefcdab89 | 0, 0x98badcfe | 0, 0x10325476]
     for (let i = 0; i < m.length; i += 64) {
       const w = words(m, i, true)
       let [A, B, C, D] = h

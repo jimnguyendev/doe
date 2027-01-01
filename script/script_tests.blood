@@ -141,3 +141,14 @@ test "replaceIn makes the same values as a request" {
         for line in lines { assert !line.is_empty() && !line.contains("{{") && !line.contains("[") && !line.contains("%") }
     }
 }
+
+test "a script leaves nothing behind for the next one" {
+    provide { Engine, std.sys.Clock.Live } {
+        let marks = "globalThis.left = 1; Array.prototype.left = 1; Object.prototype.left = 1; JSON.parse = () => ({}); pm.expect = null; Promise.resolve().then(() => { globalThis.late = 1 })"
+        assert bad(run([("first", marks)], ask(true, [], BODY), BODY)?) == ""
+        let looks = "pm.test('clean', () => { pm.expect([typeof left, typeof late, typeof [].left, typeof ({}).left].join()).to.equal('undefined,undefined,undefined,undefined'); pm.expect(pm.response.json().id).to.equal(7) })"
+        let out = run([("second", looks)], ask(true, [], BODY), BODY)?
+        assert bad(out) == ""
+        assert out.tests.len() == 1
+    }
+}
