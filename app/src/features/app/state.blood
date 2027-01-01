@@ -73,7 +73,7 @@ pub enum Msg {
     PasteAddress, Name { into: NamePlace, name: str }, PickBody { part: Option<u64> }
     ReachAllow, ReachNo
     Save
-    New { folder: str }, NewFolder { folder: str }, Duplicate { id: str }, Delete { id: str }, Undo
+    New { folder: str }, NewFolder { folder: str }, Duplicate { id: str }, DropEdits { id: str }, Delete { id: str }, Undo
     StartRename { id: str }, EndRename
     Mark { id: str, through: bool }, MarkNone, MarkedRun, MarkedDuplicate, MarkedDelete
     /// Opens the list of folders to move to: one row, or all marked ones when empty.

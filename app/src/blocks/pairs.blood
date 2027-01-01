@@ -20,7 +20,7 @@ pub fn pairs<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: st
                     }
                 } else {
                     v.row("on", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                        doe.parts.check(mut v, l, "c", if off { l.say("Send $name") } else { l.say("Keep $name without sending it") }, !off, send(.Flip { ix: i }))
+                        doe.parts.check(mut v, l, "c", l.say("Use $name"), !off, send(.Flip { ix: i }))
                     }
                 }
                 doe.parts.rule_v(mut v, l, "a")

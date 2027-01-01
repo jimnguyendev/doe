@@ -119,6 +119,8 @@ language = "Tiếng Việt"
 # Address and tabs
 "Close" = "Đóng"
 "Discard" = "Bỏ thay đổi"
+"Discard changes" = "Bỏ thay đổi"
+"Changes discarded" = "Đã bỏ thay đổi"
 "{} is not saved yet. What you typed is still on its page." = "{} chưa lưu. Những gì đã nhập vẫn còn ở trang đó."
 "The new environment" = "Môi trường mới"
 "Close {}" = "Đóng {}"
@@ -135,8 +137,7 @@ language = "Tiếng Việt"
 "careful" = "cẩn thận"
 
 # Names and values
-"Send {}" = "Gửi {}"
-"Keep {} without sending it" = "Giữ {} nhưng không gửi"
+"Use {}" = "Dùng {}"
 "Name" = "Tên"
 "Value" = "Giá trị"
 "value" = "giá trị"

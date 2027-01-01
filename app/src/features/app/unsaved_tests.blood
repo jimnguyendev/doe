@@ -245,3 +245,22 @@ test "the newest value of a secret is the one that is kept, and none is removed 
         assert doe.core.secret_get(root, "new", "other")? is .None && d.s.secret_set == ["probe"]
     }
 }
+
+test "edits of a request can be thrown away, and the undo brings them back" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let _ = d.own_space()?
+        for elsewhere in [false, true] {
+            d.say(.Open { id: "a" })
+            let was = d.s.draft.url.clone()
+            d.say(url_to("https://x.io/mine"))
+            if elsewhere { d.say(.Open { id: "b" }) }
+            d.say(.DropEdits { id: "a" })
+            assert !is_dirty(d.s, "a")
+            d.say(.Undo)
+            assert d.s.open == "a" && d.s.draft.url == "https://x.io/mine" && is_dirty(d.s, "a")
+            d.say(.DropEdits { id: "a" })
+            assert d.s.draft.url == was
+        }
+    }
+}

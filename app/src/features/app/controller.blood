@@ -108,10 +108,21 @@ pub fn update(mut s: App, move m: Msg) {
             show_draft(mut s)
             s.menu = .None
         }
+        .DropEdits(id) => {
+            let was = edited(s, id)
+            s.menu = .None
+            forget_undo(mut s)
+            s.dropped = [was]
+            s.drafts.retain() { d => d.id != id }
+            if s.open == id { put_draft(mut s, saved(s, id)) }
+            s.say("Changes discarded", true)
+        }
         .Delete(id) => delete(mut s, [id.clone()])
         .Undo => {
             if s.undo.len() > 0 || s.undo_folders.len() > 0 || s.aside.len() > 0 { undelete(mut s) }
-            for r in std.mem.replace(mut s.dropped, []) { let id = r.id.clone(); s.drafts.push(r.clone()); open_request(mut s, id) }
+            for r in std.mem.replace(mut s.dropped, []) {
+                if s.open == r.id { put_draft(mut s, r.clone()) } else { let id = r.id.clone(); s.drafts.push(r.clone()); open_request(mut s, id) }
+            }
             if s.undo_moves.len() > 0 { let back = s.undo_moves.clone(); move_all(mut s, back) }
             if s.undo_order.len() > 0 { s.ask(.Order { folders: s.undo_order.clone() }) }
             if std.mem.replace(mut s.undo_env, .None) is .Some(gone) { s.ask(.RestoreEnv { gone }) }
@@ -319,7 +330,7 @@ pub fn update(mut s: App, move m: Msg) {
         .Guide => { s.menu = .None; s.yours = false; keep(mut s); s.page = if s.page is .Guide { .Request } else { .Guide } }
         .CopyAgentLine => s.ask(.AgentLine)
         .KeepMine => s.theirs = false
-        .LoadTheirs => { s.theirs = false; s.draft = saved(s, s.open); show_draft(mut s) }
+        .LoadTheirs => put_draft(mut s, saved(s, s.open))
         .Agent(ix) => if ix < s.agents.len() { if !s.agents[ix].load.is_empty() { let a = s.agents[ix].clone(); load_news(mut s, a.load, a.request, a.ids); return }; let id = s.agents[ix].request.clone(); if s.w.request(id) is .Some(_) { open_request(mut s, id) } }
         .UseLanguage(code) => { s.language = code.clone(); s.menu = .None; s.ask(.Language { code: code.clone() }) }
         .Act(id) => { go_close(mut s); if act_msg(s, id) is .Some(to) { update(mut s, to) } }
@@ -446,6 +457,14 @@ pub fn open_request(mut s: App, id: str) {
     s.desk = if s.draft.script.after.is_empty() && !(s.draft.expect.is_empty() && s.draft.capture.is_empty()) { .Checks } else { .After }
     show_draft(mut s)
     s.ask(.Runs { id: id.clone() })
+}
+
+priv fn put_draft(mut s: App, r: doe.core.Request) {
+    s.theirs = false
+    s.page = .Request
+    s.draft = r.clone()
+    show_draft(mut s)
+    s.ask(.Runs { id: s.open.clone() })
 }
 
 pub fn show_draft(mut s: App) {
