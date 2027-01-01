@@ -2,6 +2,8 @@
 /// The small text after a name says what is set there, so nothing set is hidden from view.
 namespace doe.parts
 
+priv const TIGHT: f32 = 5.0
+
 pub struct Tab {
     pub name: str
     pub note: str = ""
@@ -11,7 +13,7 @@ pub struct Tab {
 
 pub fn tabs<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, items: Vec<Tab>, at: u64, pick: |u64| -> Msg) { tab_row(mut v, l, key, items, at, doe.tokens.S8, pick) }
 
-pub fn tabs_tight<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, items: Vec<Tab>, at: u64, pick: |u64| -> Msg) { tab_row(mut v, l, key, items, at, 5.0, pick) }
+pub fn tabs_tight<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, items: Vec<Tab>, at: u64, pick: |u64| -> Msg) { tab_row(mut v, l, key, items, at, TIGHT, pick) }
 
 priv fn tab_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, items: Vec<Tab>, at: u64, pad: f32, pick: |u64| -> Msg) {
     v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: doe.tokens.BAR - 1.0 } }) { mut v =>
@@ -36,9 +38,13 @@ priv fn tab_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, items: V
     }
 }
 
-pub fn tabs_w<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, items: Vec<Tab>) -> f32 {
+pub fn tabs_w<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, items: Vec<Tab>) -> f32 { row_w(mut v, l, items, doe.tokens.S8) }
+
+pub fn tabs_tight_w<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, items: Vec<Tab>) -> f32 { row_w(mut v, l, items, TIGHT) }
+
+priv fn row_w<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, items: Vec<Tab>, pad: f32) -> f32 {
     let w: f32 = 0.0
-    for t in items { w += v.measure_text(t.name, l.body()) + 2.0 * doe.tokens.S8 + (if t.note.is_empty() { 0.0 } else { 5.0 + v.measure_text(t.note, l.small()) }) }
+    for t in items { w += v.measure_text(t.name, l.body()) + 2.0 * pad + (if t.note.is_empty() { 0.0 } else { 5.0 + v.measure_text(t.note, l.small()) }) }
     w
 }
 

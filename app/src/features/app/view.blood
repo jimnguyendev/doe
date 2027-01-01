@@ -121,7 +121,7 @@ priv fn told(s: App, mut v: ui.View<Msg>) {
         }
     }
     if !s.left_out.is_empty() {
-        doe.parts.card(mut v, l, "left", l.say("${s.left_out.len()} things in that file have no place here. ${s.left_out[0]}"), false) { mut v =>
+        doe.parts.card(mut v, l, "left", l.say("To check after this import (${s.left_out.len()}): ${s.left_out[0]}"), false) { mut v =>
             doe.parts.button(mut v, l, "c", l.say("Copy the list"), doe.parts.Button {}, .CopyLeftOut)
             doe.parts.button(mut v, l, "x", l.say("Dismiss"), doe.parts.Button {}, .LeftOutSeen)
         }
