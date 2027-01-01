@@ -22,3 +22,10 @@
 ## Giá trị tự sinh
 
 Một bảng mẫu trong `core/src/made_up.blood` (`[a|b]`, `%d`, `{{$tên}}`), script nhận đúng bảng đó nên request và `replaceIn` không lệch nhau. Email dùng `example.com`, số điện thoại dùng dải `555-01xx`, IPv6 dùng `2001:db8::/32`, để không trúng người thật.
+
+## Xem thứ đã gửi (`--sent`)
+
+- Header lấy từ libcurl, là thứ đã ghi ra socket, không dựng lại từ file. Sau redirect thì đó là request cuối.
+- Body lưu trong history ở field `request_body`, đã che secret và cắt ở 16 KB. Body là file thì chỉ ghi `@đường-dẫn`.
+- In với dấu `> ` như `curl -v`. Đi kèm `--pick` thì phần này ra stderr để stdout chỉ còn giá trị.
+- Cửa sổ dùng `sent_text(run)`.

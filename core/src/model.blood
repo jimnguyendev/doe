@@ -198,6 +198,8 @@ pub struct Run {
     pub address: str = ""
     pub request_head: str = ""
     pub response_head: str = ""
+    /// The body as it was sent, its first 16 KB. A file is named, not read.
+    pub request_body: str = ""
     /// What was expected, then the tests of the scripts.
     pub checks: Vec<Check> = []
     /// What the scripts wrote to the console.

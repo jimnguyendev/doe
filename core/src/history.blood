@@ -56,6 +56,7 @@ struct IndexLine {
     address: str = ""
     request_head: str = ""
     response_head: str = ""
+    request_body: str = ""
     checks: Vec<IndexCheck> = []
     logs: Vec<str> = []
 }
@@ -72,7 +73,7 @@ fn index_line(r: Run) -> str {
         source: match r.source { .App => "app", .Cli => "cli", .Agent => "agent" }, who: r.who.clone(),
         at_ms: r.at_ms, method: r.method.clone(), url: r.url.clone(), status: r.status, http: r.http, error: r.error.clone(),
         timing: [t.dns, t.tcp, t.tls, t.sent, t.first, t.total], size: r.size, truncated: r.truncated, mime: r.mime.clone(),
-        address: r.address.clone(), request_head: r.request_head.clone(), response_head: r.response_head.clone(), checks: move checks, logs: r.logs.clone(),
+        address: r.address.clone(), request_head: r.request_head.clone(), response_head: r.response_head.clone(), request_body: r.request_body.clone(), checks: move checks, logs: r.logs.clone(),
     })
 }
 
@@ -88,7 +89,7 @@ fn run_from_line(bytes: [u8]) -> Run {
         at_ms: l.at_ms, method: l.method.clone(), url: l.url.clone(), status: l.status, http: l.http, error: l.error.clone(),
         timing: Timing { dns: t[0], tcp: t[1], tls: t[2], sent: t[3], first: t[4], total: t[5] },
         size: l.size, truncated: l.truncated, mime: l.mime.clone(), address: l.address.clone(),
-        request_head: l.request_head.clone(), response_head: l.response_head.clone(), checks: move checks, logs: l.logs.clone(),
+        request_head: l.request_head.clone(), response_head: l.response_head.clone(), request_body: l.request_body.clone(), checks: move checks, logs: l.logs.clone(),
     }
 }
 

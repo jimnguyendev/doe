@@ -103,6 +103,7 @@ A value from `capture` or `pm.environment.set` is used before the one in the env
 ## Read little
 
 - `--pick json.items[0].id` prints one value.
+- `doe send ID --sent` also shows what went out: the address, the headers and the body, secrets hidden. Look there first when a server answers in an unexpected way. `doe last ID --sent` shows it for an old run.
 - `doe last ID` shows the last response again without sending; `--full` or `-o FILE` for all of it.
 - `doe diff ID` shows what changed between the last two runs.
 - `doe history [ID]` lists runs. `--json` on any command gives one object.
