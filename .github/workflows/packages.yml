@@ -27,7 +27,7 @@ jobs:
           sudo apt-get install -qy clang-19 lld-19 pkg-config libcurl4-openssl-dev zlib1g-dev libbrotli-dev \
             libwayland-dev wayland-protocols libxcb1-dev libxcb-randr0-dev libxkbcommon-dev \
             libfreetype-dev libharfbuzz-dev libfontconfig-dev \
-            bubblewrap xvfb imagemagick mesa-vulkan-drivers libsecret-tools
+            bubblewrap xvfb imagemagick mesa-vulkan-drivers libsecret-tools gnome-keyring dbus-daemon
           for tool in clang clang++; do sudo ln -sf "/usr/bin/$tool-19" "/usr/local/bin/$tool"; done
           for tool in lld ld.lld; do sudo ln -sf "/usr/bin/$tool-19" "/usr/local/bin/$tool"; done
       - name: Install Blood
@@ -42,8 +42,14 @@ jobs:
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
           sh tools/linux/setup.sh
           echo "BLOOD_CC=$HOME/.local/share/doe-build/bin/doe-clang" >> "$GITHUB_ENV"
+      # Ubuntu keeps programs from making a user namespace, which bwrap needs for the walls around a plugin.
+      - name: Let bwrap work
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Unit tests
-        run: for p in core cli wire script load app; do blood test "doe.$p"; done
+        run: |
+          dbus-run-session -- bash -ec '
+            printf "\n" | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            for p in core cli wire script load app; do echo "== doe.$p"; blood test "doe.$p"; done'
       - name: Pack
         run: node tools/linux/package.mjs
       - name: Install the archive and test the command in it
@@ -51,7 +57,9 @@ jobs:
           mkdir try && tar -xzf build/doe-*.tar.gz -C try
           sh try/doe-*/install.sh
           ~/.local/bin/doe --version
-          node cli/e2e.mjs ~/.local/bin/doe
+          dbus-run-session -- bash -ec '
+            printf "\n" | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            node cli/e2e.mjs ~/.local/bin/doe'
       - name: Open the window
         run: |
           xvfb-run -a -s "-screen 0 1280x800x24" sh -c '
