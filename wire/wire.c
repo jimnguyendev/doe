@@ -815,6 +815,7 @@ int64_t sd_stat(uint64_t h, uint32_t key) {
   switch (key) {
     case SD_STARTED: return atomic_load(&j->started);
     case SD_DONE: return atomic_load(&j->done);
+    case SD_CALLED_OFF: return atomic_load(&j->cancel);
     case SD_TRUNCATED: return atomic_load(&j->truncated);
     case SD_STATUS: return atomic_load(&j->status);
     case SD_BYTES_BODY: {

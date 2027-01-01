@@ -100,7 +100,7 @@ fn beyond(w: Workspace, r: Request, used: Vec<str>, scope: Scope) -> Vec<Reach> 
         if w.env(scope.env) is .Some(e) && e.careful && r.auth is .OAuth2 { token_url, auth_url, .. } && auth_url.is_empty() && !token_url.is_empty() {
             ask_once(mut out, .Token { env: scope.env.clone(), url: token_url.clone() }, allowed)
         }
-        for x in sign_ins(r, scope.env) { ask_once(mut out, x, allowed) }
+        for x in sign_ins(r, scope.env, trust_of(root, r.options)) { ask_once(mut out, x, allowed) }
         for host in hosts_of(r) { for name in secrets_reached(w, r, used, scope) { ask_once(mut out, .Secret { env: scope.env.clone(), name: name.clone(), host: host.clone() }, allowed) } }
     }
     for name in used { if name.starts_with(ENV_PREFIX) { ask_once(mut out, .Shell { name: name[ENV_PREFIX.len()..].clone() }, allowed) } }
@@ -126,12 +126,12 @@ fn hosts_of(r: Request) -> Vec<str> {
     hosts_in(all)
 }
 
-fn sign_ins(r: Request, env: str) -> Vec<Reach> {
+fn sign_ins(r: Request, env: str, trust: str) -> Vec<Reach> {
     let out: Vec<Reach> = []
     if r.auth is .OAuth2 { token_url, client_id, auth_url, .. } && !auth_url.is_empty() {
         let hosts: Vec<str> = []
-        for to in [place_at(r.url, r.options.verify), host_and_port(r.options.proxy), place_at(token_url, r.options.verify)] { if !to.is_empty() { add_once(mut hosts, to) } }
-        for host in hosts { out.push(.SignIn { env: env.clone(), client: client_id.clone(), from: place_at(auth_url, true), host: host.clone() }) }
+        for to in [place_at(r.url, trust), host_and_port(r.options.proxy), place_at(token_url, trust)] { if !to.is_empty() { add_once(mut hosts, to) } }
+        for host in hosts { out.push(.SignIn { env: env.clone(), client: client_id.clone(), from: place_at(auth_url, ""), host: host.clone() }) }
     }
     out
 }
@@ -145,16 +145,24 @@ fn hosts_in(urls: Vec<str>) -> Vec<str> {
     out
 }
 
-/// A host, with what makes it another place for a token: a port of its own, no encryption, or nobody who checks who answers.
+/// Who says that a server is who it claims to be: "" for the authorities of the system, else a word that stands before the
+/// place. An authority from a file is known by what is in the file, for that can be changed.
+fn trust_of(root: str, o: Options) -> str needs { std.sys.Fs, std.sys.Env } {
+    if !o.verify { return "unverified-" }
+    if o.ca.is_empty() { return "" }
+    "ca-${short_hash(std.text.from_utf8_lossy(std.sys.Fs.read(workspace_path(root, o.ca)) ?? []))}-"
+}
+
+/// A host, with what makes it another place for a token: a port of its own, no encryption, or somebody else who says who answers.
 /// This machine is the same place either way.
-fn place_at(url: str, checked: bool) -> str {
+fn place_at(url: str, trust: str) -> str {
     let place = host_and_port(url)
     let host = host_at(url)
     let scheme = std.text.ascii_lower_str(url.trim()[..past_scheme(url.trim())].clone())
     let open = match scheme { "http://" | "ws://" | "grpc://" => true, "" | "//" => is_local_host(host), _ => false }
     let usual = if open { ":80" } else { ":443" }
     if place.ends_with(usual) && place.len() - usual.len() == (if host.contains(":") { host.len() + 2 } else { host.len() }) { place = place[..place.len() - usual.len()].clone() }
-    if host.is_empty() || is_this_machine(host) { place } else if open { "http://$place" } else if checked { place } else { "unverified-https://$place" }
+    if host.is_empty() || is_this_machine(host) { place } else if open { "http://$place" } else if trust.is_empty() { place } else { "${trust}https://$place" }
 }
 
 fn host_and_port(url: str) -> str {

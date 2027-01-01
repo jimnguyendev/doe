@@ -98,6 +98,7 @@ function token(req, url, data, res) {
   const basic = req.headers.authorization?.startsWith('Basic ') ? Buffer.from(req.headers.authorization.slice(6), 'base64').toString().split(':').map(decodeURIComponent) : null
   const [id, secret] = basic && !url.searchParams.has('body_only') ? basic : [form.get('client_id'), form.get('client_secret')]
   if (id !== 'doe' || secret !== 'made-up:secret') return json(res, 401, { error: 'invalid_client', error_description: 'Unknown client' })
+  if (url.searchParams.has('pad')) return json(res, 400, { error: 'invalid_scope', error_description: 'x'.repeat(Number(url.searchParams.get('pad'))) + secret })
   const grant = form.get('grant_type')
   if (grant === 'password' && (form.get('username') !== 'ada' || form.get('password') !== 'made-up-pass')) return json(res, 400, { error: 'invalid_grant', error_description: 'Wrong user or password' })
   if (grant === 'refresh_token') {
@@ -235,7 +236,7 @@ async function answer(req, res) {
     case 'app': apps.set(url.searchParams.get('id'), { redirect: url.searchParams.get('redirect'), secret: url.searchParams.get('secret') ?? '' }); return json(res, 200, {})
     case 'authorize': return authorize(req, url, res)
     case 'grant': return grant(req, url, data, res)
-    case 'leak': return json(res, 200, { given: (req.headers.authorization ?? '').replace('Bearer ', '') })
+    case 'leak': return json(res, q('status', 200), { given: (req.headers.authorization ?? '').replace('Bearer ', '') })
     case 'forget-refreshes': refreshes.clear(); families.clear(); return json(res, 200, {})
     case 'forget-tokens': tokens.clear(); return json(res, 200, {})
     case 'gzip': case 'br': case 'deflate': {

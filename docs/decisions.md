@@ -37,7 +37,7 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | Chosen | Instead of | Why |
 | --- | --- | --- |
 | A sign-in belongs to its app, the host where the person signed in and the environment, and goes to the hosts they signed in for. Another host is asked about | Trusting any request with the same client | An app often has no secret, so the rule for secrets never asks. A changed request could take the token, or the code, to another host |
-| The place of a token is the host with its port, and says `http://` or `unverified-https://` when the way there is open | The host alone, as for secrets | A token is made by a server and goes to few places, so asking once more costs little |
+| The place of a token is the host with its port, and says `http://`, `unverified-https://` or `ca-…-https://` when the way there is open or somebody else vouches for it | The host alone, as for secrets | A token is made by a server and goes to few places, so asking once more costs little |
 | A question before the browser opens, only when the token goes further than the server of the page | Always, or never | Most requests for a first sign-in are fine, and a page of a known company says nothing of where the token goes |
 | `localhost` listens on `127.0.0.1` and `::1`, and fails when either is taken | `127.0.0.1` only | A browser may pick either. Another program on the free one would be given the code |
 | Before it listens, Doe tries to connect to the port | Relying on the system to refuse | A Mac lets Doe take the port next to a program that listens on every address, and the callers of that program would come to Doe |

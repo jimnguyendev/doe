@@ -67,6 +67,13 @@ test "a sign-in goes only to the hosts of the request a person signed in for" {
             assert tried(w, state, Request { url: url.clone(), ..sent.clone() }) == asks.replace("evil.example", place)
         }
         assert tried(w, state, Request { options: Options { verify: false }, ..sent.clone() }) == asks.replace("evil.example", "unverified-https://api.shop.vn")
+        std.sys.Fs.make_dir_all(w.root)?
+        let told: Vec<str> = []
+        for text in ["one", "two"] {
+            std.sys.Fs.write_atomic("${w.root}/own.pem", text)?
+            told.push(tried(w, state, Request { options: Options { ca: "own.pem" }, ..sent.clone() }))
+        }
+        assert told.all({ t => t.contains("https://api.shop.vn, where it has not been before") && t.contains("'ca-") }) && told[0] != told[1]
         let stolen = browser_auth()
         if stolen is .OAuth2 { auth_url, client_id, scope, .. } { stolen = .OAuth2 { auth_url: auth_url.clone(), token_url: "https://evil.example/token", client_id: client_id.clone(), client_secret: "", scope: scope.clone(), user: "", password: "" } }
         assert tried(w, state, Request { auth: stolen.clone(), ..sent.clone() }) == asks
@@ -114,6 +121,6 @@ test "a token's place tells another port and a way without protection apart" {
         ("https://API.shop.vn:443/x", "api.shop.vn"), ("api.shop.vn/x", "api.shop.vn"), ("wss://api.shop.vn?u=http://b/", "api.shop.vn"), ("https://api.shop.vn:/x", "api.shop.vn"), ("https://u:p@api.shop.vn:81", "api.shop.vn:81")
         ("http://api.shop.vn:80/x", "http://api.shop.vn"), ("ws://api.shop.vn", "http://api.shop.vn"), ("http://api.shop.vn:443", "http://api.shop.vn:443"), ("10.0.0.7/x", "http://10.0.0.7")
         ("http://localhost:80", "localhost"), ("http://127.0.0.1:4600/x", "127.0.0.1:4600"), ("http://[::1]:81/", "[::1]:81"), ("http://[::1]/", "[::1]"), ("", "")
-    ] { assert place_at(url, true) == place }
-    assert place_at("https://api.shop.vn:8443", false) == "unverified-https://api.shop.vn:8443" && place_at("https://localhost", false) == "localhost"
+    ] { assert place_at(url, "") == place }
+    assert place_at("https://api.shop.vn:8443", "unverified-") == "unverified-https://api.shop.vn:8443" && place_at("https://localhost", "unverified-") == "localhost"
 }

@@ -88,6 +88,7 @@ priv const HEARD_AT: u32 = 23
 priv const LEN_HEARD: u32 = 24
 priv const GRPC_STATUS: u32 = 25
 priv const NEWS: u32 = 26
+priv const CALLED_OFF: u32 = 27
 
 priv const R_BODY: u32 = 1
 priv const R_HEAD: u32 = 2
