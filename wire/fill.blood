@@ -84,9 +84,9 @@ priv fn fill_auth(h: Handle, r: doe.core.Ready) needs { Sys } fails { doe.core.P
             refuse_line_breaks("bearer token", token)?
             if !has(r.headers, "Authorization") { Sys.header(h, "Authorization: Bearer ${token}", 1) }
         },
-        .Basic { user, password } => { login(h, 1, user, password) },
-        .Digest { user, password } => { login(h, 2, user, password) },
-        .Ntlm { user, password } => { login(h, 3, user, password) },
+        .Basic { user, password } => { login(h, 1, user, password)? },
+        .Digest { user, password } => { login(h, 2, user, password)? },
+        .Ntlm { user, password } => { login(h, 3, user, password)? },
         .ApiKey { name, value, in_query } => {
             if !in_query { header(h, doe.core.Pair { name: name.clone(), value: value.clone() }, [value.clone()])? }
         },
@@ -95,14 +95,16 @@ priv fn fill_auth(h: Handle, r: doe.core.Ready) needs { Sys } fails { doe.core.P
                 fail doe.core.problem("AWS can sign a multipart body only for s3. Send a file, text or JSON body to ${service}.")
             }
             refuse_line_breaks("AWS session token", session_token)?
-            login(h, 1, access_key, secret_key)
+            login(h, 1, access_key, secret_key)?
             Sys.text(h, SIGV4, "aws:amz:${aws_region}:${service}")
             if session_token != "" { Sys.header(h, "X-Amz-Security-Token: ${session_token}", 1) }
         },
     }
 }
 
-priv fn login(h: Handle, kind: i64, user: str, password: str) needs { Sys } {
+priv fn login(h: Handle, kind: i64, user: str, password: str) needs { Sys } fails { doe.core.Problem } {
+    // For Digest and NTLM without a user, libcurl has Windows log in as the person who is signed in.
+    if std.os.windows() && kind != 1 && user.is_empty() { fail doe.core.problem("This login has no user, and Windows would use your own account. Fill in the user.") }
     Sys.num(h, AUTH, kind)
     Sys.text(h, USER, user)
     Sys.text(h, PASS, password)

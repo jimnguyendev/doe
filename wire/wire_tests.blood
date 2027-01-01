@@ -363,6 +363,9 @@ test "what cannot be a request is refused before anything is sent" {
         bad[3].url = s.at("/echo\n")
         bad[4].auth = .Bearer { token: "made-up\r\nX-B: 2" }
         bad[5].body = .GraphQL { query: "{ a }", variables: "{oops" }
+        if std.os.windows() {
+            for auth in [doe.core.Auth.Ntlm { user: "", password: "" }, doe.core.Auth.Digest { user: "", password: "" }] { bad.push(doe.core.Ready { auth: auth.clone(), ..get(s.at("/ntlm")) }) }
+        }
         for r in bad { assert (try s.ask(r)) is .Err(_) }
         assert before.contains("\"requests\":0,") && s.get("/stats")?.contains("\"requests\":0,")
     }

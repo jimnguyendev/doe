@@ -25,6 +25,7 @@ An agent that has a shell can run `curl`, or the system's own tool for secrets. 
 | A value of the shell and a file outside the workspace each need a yes | `allow_tests`, first two |
 | Credentials stay with their host when a redirect leaves it | `wire_tests`: "a redirect keeps what belongs to the host and nothing elsewhere" |
 | A locked or cancelled Keychain is an error, not a missing secret | `secrets_tests` |
+| On Windows, Digest and NTLM without a user are refused. The system would log in as the person who is signed in | `wire_tests`: "what cannot be a request is refused before anything is sent" |
 | A credential found in an import is not written to disk | `cli/e2e.mjs`: "no credential of an import is on disk" |
 
 ## Writing where it hurts

@@ -55,9 +55,14 @@ function ntlm(req, res) {
   const message = Buffer.from((req.headers.authorization ?? '').replace('NTLM ', ''), 'base64')
   if (message.length < 12) return json(res, 401, {}, { 'www-authenticate': 'NTLM', connection: 'keep-alive' })
   if (message.readUInt32LE(8) === 1) {
-    const two = Buffer.alloc(48)
-    two.write('NTLMSSP\0', 0, 'latin1'); two.writeUInt32LE(2, 8); two.writeUInt32LE(48, 16)
-    two.writeUInt32LE(0x00008201, 20); randomBytes(8).copy(two, 24); two.writeUInt32LE(48, 44)
+    // Windows answers only a server that names itself and takes keys of 128 bits.
+    const name = Buffer.from('DOE', 'utf16le')
+    const known = Buffer.concat([...[2, 1].flatMap(kind => [Buffer.from([kind, 0, name.length, 0]), name]), Buffer.alloc(4)])
+    const two = Buffer.concat([Buffer.alloc(48), name, known])
+    two.write('NTLMSSP\0', 0, 'latin1'); two.writeUInt32LE(2, 8)
+    two.writeUInt16LE(name.length, 12); two.writeUInt16LE(name.length, 14); two.writeUInt32LE(48, 16)
+    two.writeUInt32LE(0xa08a8205, 20); randomBytes(8).copy(two, 24)
+    two.writeUInt16LE(known.length, 40); two.writeUInt16LE(known.length, 42); two.writeUInt32LE(48 + name.length, 44)
     return json(res, 401, {}, { 'www-authenticate': `NTLM ${two.toString('base64')}` })
   }
   const at = message.readUInt32LE(40)
