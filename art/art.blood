@@ -9,6 +9,8 @@ pub shareable extern service Shelf {
     fn menu_on(on: [u8]) -> () = "doe_art_menu_on"
     fn fonts(fixed: u8, mut out: [u8]) -> u64 = "doe_art_fonts"
     fn han(language: [u8]) -> () = "doe_art_han"
+    /// Windows only. A program would be started, so give it only what Doe wrote.
+    fn open(path: [u8], as_text: u8) -> i32 = "doe_art_open"
     fn menu_next() -> i32 = "doe_art_menu_next"
 }
 

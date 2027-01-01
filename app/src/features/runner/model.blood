@@ -1,7 +1,7 @@
 namespace doe.app
 
 pub fn tour_step(mut s: App, p: Pipes)
-    needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let step: Option<doe.script.Step> = .None
     with_tour(mut s) { mut t => { step = t.walk.next(); if step is .None { t.going = false } } }
     let .Some(now) = step else { return }
@@ -38,7 +38,7 @@ pub fn tour_failed(mut s: App, id: str, at: u64, why: str) {
     tour_note(mut s, doe.script.Entry { iteration: at, id: id.clone(), method: r.method.clone(), url: r.url.clone(), error: why.clone() }, .None)
 }
 
-pub fn tour_landed(mut s: App, id: str, move before: doe.script.Before, came: doe.core.Run, body: Vec<u8>) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+pub fn tour_landed(mut s: App, id: str, move before: doe.script.Before, came: doe.core.Run, body: Vec<u8>) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let run = came.clone()
     let next: Option<str> = .None
     let wrong = ""

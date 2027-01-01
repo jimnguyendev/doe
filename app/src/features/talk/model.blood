@@ -25,7 +25,7 @@ priv fn begin_talk(mut s: App, tab: str, move before: doe.script.Before, move ty
     s.talks.push(Talking { chat: move chat, tab: tab.clone(), before: move before, since_ns: std.sys.Clock.now(), at_ms: s.now_ms, until: until.clone() })
 }
 
-pub fn talks_turn(mut s: App) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+pub fn talks_turn(mut s: App) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let i: u64 = 0
     while i < s.talks.len() {
         let news = s.talks[i].chat.hear()
@@ -41,7 +41,7 @@ pub fn talks_turn(mut s: App) needs { doe.wire.Sys, doe.script.Engine, std.sys.F
     }
 }
 
-priv fn talk_over(mut s: App, move t: Talking) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+priv fn talk_over(mut s: App, move t: Talking) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let Talking { chat, tab, before, until, left, .. } = move t
     let (run, body) = (move chat).finish()
     if left { return }
@@ -54,7 +54,7 @@ pub fn leave_talk(mut s: App, i: u64, why: str) needs { doe.wire.Sys, std.sys.Cl
     s.talks[i].chat.leave(why)
 }
 
-pub fn say_now(mut s: App, text: str) needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+pub fn say_now(mut s: App, text: str) needs { doe.core.CredStore, doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let .Some(i) = talking(s) else { return }
     let r = doe.core.Request { body: .Messages { rows: [doe.core.Pair { name: "", value: text.clone() }] }, ..s.draft.clone() }
     let reach = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, s.env, [], s.state)?)?
@@ -67,7 +67,7 @@ pub fn say_now(mut s: App, text: str) needs { doe.wire.Sys, std.sys.Fs, std.sys.
 }
 
 /// Asks the server of `r` what it can do, whether or not that is known already.
-pub fn learn_now(mut s: App, r: doe.core.Request, p: Pipes) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+pub fn learn_now(mut s: App, r: doe.core.Request, p: Pipes) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let key = api_key(s, r)
     if s.learns.any({ l => l.key == key }) { return }
     let grpc = doe.core.way_of(r.method) == .Grpc

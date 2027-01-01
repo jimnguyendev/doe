@@ -3,7 +3,7 @@ namespace doe.app
 pub struct Pipes { pub out: i32, pub into: i32, pub saw: i32, pub watch: i32 }
 
 pub fn work(mut s: App, p: Pipes, window: u64)
-    needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let jobs = std.mem.replace(mut s.jobs, [])
     for j in jobs {
         match try do_job(mut s, j, p, window) {
@@ -15,7 +15,7 @@ pub fn work(mut s: App, p: Pipes, window: u64)
 }
 
 priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
-    needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     match j {
         .OpenSpace(root) => open_space(mut s, root, p)?
         .Reload => reload(mut s)?
@@ -318,7 +318,7 @@ priv fn load_body(mut s: App, key: str) needs { std.sys.Fs } fails { doe.core.Pr
 }
 
 priv fn launch(mut s: App, r: doe.core.Request, sure: bool, p: Pipes)
-    needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let .Some(before) = plan_for(mut s, r, sure, .Send)? else { return }
     if doe.core.way_of(before.plan.ready.method) != .Http { converse(mut s, r.id, move before, .None, p)?; return }
     let flight = doe.wire.start(before.plan.ready, .App, doe.core.history_dir(s.state, s.w.root), p.into)?
@@ -327,7 +327,7 @@ priv fn launch(mut s: App, r: doe.core.Request, sure: bool, p: Pipes)
 
 /// `.None` when it must not go out now: the person is asked first, or its script skipped it.
 pub fn plan_for(mut s: App, r: doe.core.Request, sure: bool, what: ReachFor) -> Option<doe.script.Before>
-    needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let reach = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, s.env, [], s.state)?)?
     if !reach.is_empty() { s.reach = .Some(reach[0].clone()); s.reach_sure = sure; s.reach_for = what; return .None }
     let before = match try doe.script.plan(s.w, r, s.env, [], s.state, doe.script.Pass {}) { .Ok(b) => move b, .Err(why) => { find_lacks(mut s, r)?; fail why } }
@@ -353,7 +353,7 @@ priv fn cancel(mut s: App) needs { doe.wire.Sys, std.sys.Clock, std.sys.Random }
     }
 }
 
-pub fn on_pipe_ready(mut s: App, p: Pipes) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+pub fn on_pipe_ready(mut s: App, p: Pipes) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let i: u64 = 0
     grow(mut s)
     while i < s.flying.len() {
@@ -364,7 +364,7 @@ pub fn on_pipe_ready(mut s: App, p: Pipes) needs { doe.wire.Sys, doe.script.Engi
     talks_turn(mut s)
 }
 
-priv fn arrived(mut s: App, move f: Flying) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+priv fn arrived(mut s: App, move f: Flying) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let Flying { flight, tab, before, touring, left, .. } = move f
     let out = (move flight).finish()
     if left { return }
@@ -373,7 +373,7 @@ priv fn arrived(mut s: App, move f: Flying) needs { doe.wire.Sys, doe.script.Eng
 }
 
 /// What came back to the tab `id`, however it travelled.
-pub fn landed(mut s: App, id: str, move before: doe.script.Before, came: doe.core.Run, move body: Vec<u8>) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+pub fn landed(mut s: App, id: str, move before: doe.script.Before, came: doe.core.Run, move body: Vec<u8>) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let run = came.clone()
     run.request = id.clone()
     before.plan.ready.id = id.clone()
@@ -511,7 +511,7 @@ pub fn at_home(mut s: App) needs { std.sys.Fs } fails { doe.core.Problem } {
     if s.keymap.wrong.len() > 0 { s.problem = s.keymap.wrong[0].clone() }
 }
 
-priv fn change_keys(mut s: App) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+priv fn change_keys(mut s: App) needs { ui.desktop.Host, doe.art.Shelf, std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let path = "${s.home}/keys.toml"
     if !there(path) { if try { std.sys.Fs.make_dir_all(s.home)?; std.sys.Fs.write_atomic(path, keys_start())? } is .Err(_) { fail doe.core.problem("$path cannot be written.") } }
     open_outside(mut s, path, true)?

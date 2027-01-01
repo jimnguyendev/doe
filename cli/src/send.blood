@@ -13,7 +13,7 @@ priv fn shot_code(shot: Shot) -> u8 {
     if shot.run.checks.any({ c => !c.ok }) { 1 } else { 0 }
 }
 
-pub fn send(ask: Ask, mut r: Reply) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { doe.core.Problem } {
+pub fn send(ask: Ask, mut r: Reply) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { doe.core.Problem } {
     let s = open_space(ask)?
     let q = request_of(s, ask.args.word(0))?
     set_path(mut q, ask.args.all("path"), [])?
@@ -125,7 +125,7 @@ fn yes_or_fail(ask: Ask, what: str) needs { std.sys.Stdio } fails { doe.core.Pro
 }
 
 fn shoot(s: Space, ask: Ask, q: doe.core.Request, streamed: bool, pass: doe.script.Pass) -> Shot
-    needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { doe.core.Problem } {
+    needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { doe.core.Problem } {
     let values = pass.row.clone()
     for v in overrides(ask.args)? { values.push(v.clone()) }
     if ask.source != .Agent { let _ = doe.core.ask_person(s.state, s.root, doe.core.wanted(s.w, q, ask.args.one("env"), values, s.state)?)? }

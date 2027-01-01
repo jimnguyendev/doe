@@ -124,13 +124,14 @@ pub const SYSTEM_FONT: str = "system"
 pub const LEAST_ZOOM: i64 = -3
 pub const MOST_ZOOM: i64 = 8
 
-/// `DOE_HOME`, else `~/.config/doe`.
+/// `DOE_HOME`, else `~/.config/doe`, or `%APPDATA%\Doe` on Windows.
 pub fn doe_home() -> str needs { std.sys.Env } fails { Problem } {
     if std.sys.Env.var("DOE_HOME") is .Some(own) && !own.is_empty() {
-        if !own.starts_with("/") { fail problem("DOE_HOME is $own, which is not a full path. Start it with a slash.") }
-        return std.path.normalize(own)
+        if !is_full_path(slashed(own)) { fail not_full("DOE_HOME", own) }
+        return std.path.normalize(slashed(own))
     }
-    let .Some(home) = std.sys.home_dir() else { fail problem("HOME is not set, so Doe does not know where your layouts and plugins are. Set HOME or DOE_HOME.") }
+    if std.os.windows() && windows_folder("APPDATA") != "" { return "${windows_folder("APPDATA")}/Doe" }
+    let .Some(home) = user_folder() else { fail problem("HOME is not set, so Doe does not know where your layouts and plugins are. Set HOME or DOE_HOME.") }
     std.path.join(home, ".config/doe")
 }
 

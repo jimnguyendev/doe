@@ -39,11 +39,11 @@ pub fn Search.came(mut s: Search, left_ms: u64, micros: u64, failed: bool) {
     if failed { s.failed += 1 }
 }
 
-/// `waiting` are the times at which requests left that have no answer yet.
+/// `waiting` are the times at which requests left that have no answer yet. One can have left after `now_ms` was read.
 pub fn Search.turn(mut s: Search, now_ms: u64, waiting: Vec<u64>) {
     if s.done || now_ms < s.from_ms + STEP_MS { return }
     let late: u64 = 0
-    for left in waiting { if left >= s.from_ms + SETTLE_MS && (now_ms - left) * 1000 > s.p95_us { s.took.add((now_ms - left) * 1000); late += 1 } }
+    for left in waiting { if left >= s.from_ms + SETTLE_MS && left < now_ms && (now_ms - left) * 1000 > s.p95_us { s.took.add((now_ms - left) * 1000); late += 1 } }
     if s.took.n < ENOUGH && late == 0 && now_ms < s.from_ms + STEP_MS * 3 {
         return
     }

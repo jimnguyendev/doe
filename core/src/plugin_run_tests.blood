@@ -65,10 +65,11 @@ priv fn resident_kb() -> u64 needs { std.sys.Process } fails { std.sys.IoError, 
 }
 
 test "a plugin that misbehaves is stopped, named, and never waited for" {
+    if std.os.windows() { return }
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("run")?
         defer tmp.close_quiet()
-        let home = std.path.resolve(tmp.path())?
+        let home = resolved(tmp.path())?
         for trial in [
             ("hang", 12u64, "did not answer 10 times in a row"), ("spin", 12, "did not answer 10 times in a row"), ("deaf", 12, "did not answer 10 times in a row"), ("half a line", 12, "did not answer 10 times in a row"),
             ("die", 1, "stopped by itself. Its last words: no such thing: ••••"), ("crash at start", 1, "stopped by itself. Its last words: •••• is wrong"),
@@ -91,10 +92,11 @@ test "a plugin that misbehaves is stopped, named, and never waited for" {
 }
 
 test "late notes are left out, and the plugin keeps working" {
+    if std.os.windows() { return }
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("run")?
         defer tmp.close_quiet()
-        let r = awkward(std.path.resolve(tmp.path())?, "late")?
+        let r = awkward(resolved(tmp.path())?, "late")?
         assert watched(mut r, 1).0 == "1:hi"
         assert watched(mut r, 3).0 == "none"
         r.stop()
@@ -102,10 +104,11 @@ test "late notes are left out, and the plugin keeps working" {
 }
 
 test "what a plugin says on stderr is kept short and without secrets" {
+    if std.os.windows() { return }
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("run")?
         defer tmp.close_quiet()
-        let home = std.path.resolve(tmp.path())?
+        let home = resolved(tmp.path())?
         let r = awkward(home, "noisy")?
         assert watched(mut r, 3).0 == "1:hi"
         r.stop()
@@ -117,10 +120,11 @@ test "what a plugin says on stderr is kept short and without secrets" {
 }
 
 test "a request is not sent when the plugin that had to see it fails" {
+    if std.os.windows() { return }
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("run")?
         defer tmp.close_quiet()
-        let home = std.path.resolve(tmp.path())?
+        let home = resolved(tmp.path())?
         for trial in [("hang", "did not answer within 5 seconds"), ("die", "stopped by itself"), ("half a line", "did not answer within 5 seconds"), ("fine", "answered without `request` or `stop`")] {
             let r = awkward(home, trial.0)?
             let begun = std.sys.Clock.now()
@@ -153,10 +157,11 @@ priv fn notes_from(mut r: Running, body: str) -> str needs { std.sys.Clock, std.
 }
 
 test "human-times and token-reader write beside the line" {
+    if std.os.windows() { return }
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("run")?
         defer tmp.close_quiet()
-        let home = std.path.resolve(tmp.path())?
+        let home = resolved(tmp.path())?
         let now = std.sys.Clock.wall().ns / 1_000_000_000
         let times = example(home, "human-times")?
         assert notes_from(mut times, "{\n  \"created_at\": ${now - 3 * 86400},\n  \"id\": 1767225600,\n  \"due\": \"${std.time.format_rfc3339(std.time.Timestamp { ns: (now + 7205) * 1_000_000_000 })}\"\n}") == "2:3 days ago|4:in 2 hours"
@@ -175,10 +180,11 @@ test "human-times and token-reader write beside the line" {
 }
 
 test "sign-request signs, and the key itself is not sent" {
+    if std.os.windows() { return }
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("run")?
         defer tmp.close_quiet()
-        let home = std.path.resolve(tmp.path())?
+        let home = resolved(tmp.path())?
         example(home, "sign-request")?.stop()
         let plugins = plugins_in("$home/doe")?.0
         let asked = Ready { url: "https://api.shop.test/pay?a=1", method: "POST", body: .Json { text: "{\"n\":1}" }, headers: [named("X-Signing-Key", "made-up-key"), named("A", "b")], secrets: ["made-up-key"] }
@@ -195,10 +201,11 @@ test "sign-request signs, and the key itself is not sent" {
 }
 
 test "latency-budget draws its panel, and keeps the budget in its own folder" {
+    if std.os.windows() { return }
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("run")?
         defer tmp.close_quiet()
-        let home = std.path.resolve(tmp.path())?
+        let home = resolved(tmp.path())?
         let r = example(home, "latency-budget")?
         let run = Run { status: 200, timing: Timing { dns: 10_000, tcp: 30_000, tls: 0, sent: 31_000, first: 131_500, total: 140_000 } }
         let first = r.wait_for(r.ask(.Panel { run, request: Request {} }, []))

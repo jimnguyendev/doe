@@ -1,0 +1,25 @@
+namespace doe.core
+
+/// Blood cannot make a link on Windows, so the shell of Git does.
+fn linked(to: str, at: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Problem, std.sys.IoError } {
+    if std.os.windows() { shell("ln -s '$to' '$at'")? } else { std.sys.Fs.symlink(to, at)? }
+}
+
+/// A file outside that everybody may read.
+fn hosts() -> str { if std.os.windows() { "C:/Windows/System32/drivers/etc/hosts" } else { "/etc/hosts" } }
+
+test "a path of Windows is kept with slashes, and other systems keep theirs" {
+    if !std.os.windows() {
+        assert slashed("C:\\a") == "C:\\a" && !is_full_path("C:/a") && is_full_path("/a")
+        return
+    }
+    assert slashed("c:\\Users\\an\\shop") == "C:/Users/an/shop"
+    assert slashed("\\\\?\\C:\\a b") == "C:/a b" && slashed("\\\\?\\UNC\\host\\share\\x") == "//host/share/x"
+    assert is_full_path("C:/a") && is_full_path("//host/share") && !is_full_path("C:a") && !is_full_path("a/b")
+    assert path_from("C:/shop", "a\\b") == "C:/shop/a/b" && path_from("C:/shop", "D:\\x") == "D:/x"
+}
+
+test "the names that Windows keeps for itself are known" {
+    for name in ["con", "nul.toml", "com1", "lpt9.x", "aux", "ends."] { assert windows_reserves(name) }
+    for name in ["console", "com", "com0", "com10", "lptx", "users", "a.b"] { assert !windows_reserves(name) }
+}

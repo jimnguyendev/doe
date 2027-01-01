@@ -58,10 +58,10 @@ test "plugins are listed, and broken ones are named with the reason" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("plugin")?
         defer tmp.close_quiet()
-        let home = tmp.path().clone()
+        let home = slashed(tmp.path())
         assert plugins_in(home)?.0.len() == 0
         let p = plugin_made(home, "token-reader", READER_TOML, [("main.js", "")])?
-        assert p.folder == "${std.path.resolve(home)?}/plugins/token-reader"
+        assert p.folder == "${resolved(home)?}/plugins/token-reader"
         std.sys.Fs.make_dir_all("$home/plugins/other-name")?
         std.sys.Fs.write("$home/plugins/other-name/plugin.toml", std.bytes.of_str(READER_TOML))?
         std.sys.Fs.make_dir_all("$home/plugins/empty")?
@@ -76,14 +76,14 @@ test "any change to a plugin's folder asks for approval again" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("plugin")?
         defer tmp.close_quiet()
-        let home = tmp.path().clone()
+        let home = slashed(tmp.path())
         let state = "$home/state"
         let p = plugin_made(home, "token-reader", READER_TOML, [("main.js", "1"), ("a", "bc")])?
         assert !approved(state, p)?
         approve(state, p)?
         assert approved(state, p)?
-        assert file_mode("$state/plugins/token-reader/approved")? == "600"
-        assert file_mode("$state/plugins/token-reader/data")? == "700"
+        assert has_mode("$state/plugins/token-reader/approved", "600")?
+        assert has_mode("$state/plugins/token-reader/data", "700")?
         let dir = p.folder.clone()
 
         std.sys.Fs.write("$dir/main.js", std.bytes.of_str("2"))?
@@ -96,6 +96,7 @@ test "any change to a plugin's folder asks for approval again" {
         std.sys.Fs.rename("$dir/a", "$dir/b")?
         assert !approved(state, p)?
         std.sys.Fs.rename("$dir/b", "$dir/a")?
+        if std.os.windows() { return }
         let cmd = std.sys.command("/bin/chmod")
         for a in ["+x", "$dir/a"] { std.sys.arg(mut cmd, a) }
         std.sys.Process.run(cmd)?
@@ -107,7 +108,7 @@ test "approval is of what the file says now, not of what was shown before" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("plugin")?
         defer tmp.close_quiet()
-        let home = tmp.path().clone()
+        let home = slashed(tmp.path())
         let shown = plugin_made(home, "token-reader", READER_TOML, [])?
         plugin_made(home, "token-reader", "network = true\n$READER_TOML", [])?
         let said = match try approve("$home/state", shown) { .Ok(_) => "approved", .Err(e) => e.message.clone() }
@@ -119,9 +120,9 @@ test "a link in a plugin's folder is refused" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("plugin")?
         defer tmp.close_quiet()
-        let home = tmp.path().clone()
+        let home = slashed(tmp.path())
         let p = plugin_made(home, "token-reader", READER_TOML, [])?
-        std.sys.Fs.symlink("/etc/hosts", "${p.folder}/main.js")?
+        linked(hosts(), "${p.folder}/main.js")?
         let said = match try folder_hash(p.folder) { .Ok(_) => "hashed", .Err(e) => e.message.clone() }
         assert said.contains("is a link")
     }

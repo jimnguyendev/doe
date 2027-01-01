@@ -20,7 +20,7 @@ Jobs (`docs/jobs.md`), journeys (`docs/journeys.md`), `DESIGN.md`, then code.
 | Folder | What | May use |
 | --- | --- | --- |
 | `core/` | Model, files, variables, checks, import, history | `std`, `toml`, `yaml` |
-| `wire/` | The C shim over the system's libcurl, and news of changed files. What each system does its own way is in `mac.c` and `linux.c` | libcurl, CoreServices, zlib, brotli |
+| `wire/` | The C shim over the system's libcurl, and news of changed files. What each system does its own way is in `mac.c`, `linux.c` and `windows.c`; `windows/` has the POSIX headers that Windows lacks | libcurl, CoreServices, zlib, brotli |
 | `script/` | The JavaScript of a request: `jsc.c` on a Mac, `quickjs.c` elsewhere | JavaScriptCore, QuickJS-ng |
 | `load/` | Many users at once: plan, sending, result, report | `core`, `wire`, `script` |
 | `cli/` | `doe`, with the MCP server | the four above |

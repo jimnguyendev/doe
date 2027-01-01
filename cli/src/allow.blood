@@ -42,7 +42,7 @@ pub fn allow(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.St
 priv struct SecretHost { secret: str, host: str }
 
 priv fn full_path(path: str) -> str needs { std.sys.Env } {
-    if path.starts_with("~/") { return std.path.join(std.sys.home_dir() ?? "", path[2..].clone()) }
+    if path.starts_with("~/") { return std.path.join(doe.core.user_folder() ?? "", path[2..].clone()) }
     path.clone()
 }
 

@@ -10,7 +10,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Ra
     let args = std.os.args()
     if args.is_empty() { std.sys.Stdio.eprintln("gallery <folder>"); return 2 }
     let dir = args[0].clone()
-    if args.contains("--open") { provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } { return window_shots(dir, args) } }
+    if args.contains("--open") { provide { doe.wire.Sys, doe.core.CredStore, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } { return window_shots(dir, args) } }
     provide { ui.WindowHost } {
         let all: Vec<doe.core.Theme> = []
         for text in doe.core.bundled() {

@@ -137,7 +137,7 @@ fn plugin_at(folder: str) -> Plugin needs { std.sys.Fs } fails { Broken } {
 }
 
 fn real_folder(path: str) -> str needs { std.sys.Fs } fails { Problem } {
-    std.path.resolve(path) catch { e => fail disk_problem("find this folder", path, e) }
+    resolved(path) catch { e => fail disk_problem("find this folder", path, e) }
 }
 
 struct KeptFile { path: str, runs: bool, bytes: Vec<u8> }

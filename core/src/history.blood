@@ -6,10 +6,11 @@ const NEWLINE: u8 = '\n'
 
 pub fn state_dir() -> str needs { std.sys.Env } fails { Problem } {
     if std.sys.Env.var("DOE_STATE") is .Some(own) && !own.is_empty() {
-        if !own.starts_with("/") { fail problem("DOE_STATE is $own, which is not a full path. Start it with a slash.") }
-        return std.path.normalize(own)
+        if !is_full_path(slashed(own)) { fail not_full("DOE_STATE", own) }
+        return std.path.normalize(slashed(own))
     }
-    let .Some(home) = std.sys.home_dir() else { fail problem("HOME is not set, so Doe does not know where to keep history. Set HOME or DOE_STATE.") }
+    if std.os.windows() && windows_folder("LOCALAPPDATA") != "" { return "${windows_folder("LOCALAPPDATA")}/Doe" }
+    let .Some(home) = user_folder() else { fail problem("HOME is not set, so Doe does not know where to keep history. Set HOME or DOE_STATE.") }
     if std.os.macos() { return std.path.join(home, "Library/Application Support/Doe") }
     // A relative path there is to be ignored, says the XDG base directory specification.
     let own = std.sys.Env.var("XDG_STATE_HOME") ?? ""

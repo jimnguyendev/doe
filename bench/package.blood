@@ -2,5 +2,5 @@ Package {
     name: "doe.bench"
     src: "."
     entry: "doe.bench.main"
-    deps: [ Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process] } ]
+    deps: [ Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true } ]
 }

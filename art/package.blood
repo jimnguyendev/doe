@@ -6,5 +6,6 @@ Package {
         symbols: ["doe_art_*"]
         common: Link { c_sources: ["art.c"], include_dirs: ["."], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
         macos: Link { c_sources: ["menu.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["CoreFoundation", "Cocoa"] }
+        windows: Link { c_sources: ["windows.c"], c_flags: ["-DWIN32_LEAN_AND_MEAN", "-D_CRT_SECURE_NO_WARNINGS"], libs: ["user32", "gdi32", "shell32"] }
     }
 }

@@ -4,6 +4,10 @@ Package {
     src: "src"
     caps: [.Fs, .Clock, .Random, .Env, .Process]
     test_caps: [.Scheduler]
+    ffi: Ffi {
+        symbols: ["dv_*"]
+        windows: Link { c_sources: ["src/secrets_windows.c"], c_flags: ["-std=c23", "-Wall", "-Wextra", "-DWIN32_LEAN_AND_MEAN"], libs: ["advapi32"] }
+    }
     deps: [
         Dep { name: "toml", source: .Blood }
         Dep { name: "yaml", source: .Blood }

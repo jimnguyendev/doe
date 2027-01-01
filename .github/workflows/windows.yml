@@ -1,0 +1,131 @@
+# Builds, tests and packs Doe for Windows.
+name: windows
+on: { push: { branches: [windows] }, workflow_dispatch: }
+permissions: { contents: read }
+concurrency: { group: windows, cancel-in-progress: true }
+
+env:
+  BLOOD_TOOLCHAIN: "0.0.30"
+  BLOOD_SHA256: cd2afe5aeeb4a63d72cf7800b27bb349a99b069ddbae7592852778dbf9fddbec
+
+jobs:
+  windows:
+    name: windows-x86_64
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 24 }
+      - name: Look for Blood from an earlier run
+        id: blood
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: { path: blood-windows.zip, key: "blood-${{ env.BLOOD_SHA256 }}" }
+      - name: Install Blood
+        run: |
+          test -f blood-windows.zip || curl -fsSLo blood-windows.zip \
+            "https://github.com/anomalyco/blood/releases/download/v$BLOOD_TOOLCHAIN/blood-$BLOOD_TOOLCHAIN-windows-x86_64.zip"
+          echo "$BLOOD_SHA256 *blood-windows.zip" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/blood"
+          tar=/c/Windows/System32/tar.exe
+          "$tar" -xf blood-windows.zip -C "$(cygpath -w "$RUNNER_TEMP/blood")"
+          bin="$(dirname "$(find "$RUNNER_TEMP/blood" -name blood.exe | head -1)")"
+          cygpath -w "$bin" >> "$GITHUB_PATH"
+          echo 'C:\Program Files\LLVM\bin' >> "$GITHUB_PATH"
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.blood.outputs.cache-hit != 'true'
+        with: { path: blood-windows.zip, key: "blood-${{ env.BLOOD_SHA256 }}" }
+      - name: Look for the C libraries from an earlier run
+        id: libs
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: { path: wire/windows/vcpkg, key: "libs-${{ hashFiles('tools/windows/vcpkg.json', 'tools/windows/setup.mjs', 'tools/windows/triplets/*') }}" }
+      - name: Build the C libraries
+        if: steps.libs.outputs.cache-hit != 'true'
+        run: |
+          git -C "$VCPKG_INSTALLATION_ROOT" fetch --depth 1 origin "$(node -p "require('./tools/windows/vcpkg.json')['builtin-baseline']")"
+          node tools/windows/setup.mjs
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.libs.outputs.cache-hit != 'true'
+        with: { path: wire/windows/vcpkg, key: "${{ steps.libs.outputs.cache-primary-key }}" }
+
+      - name: Build the command
+        id: cli
+        run: |
+          blood --version; clang --version | head -1
+          mkdir -p build && blood build doe.cli.main -o build/doe.exe
+          build/doe.exe --version
+      - name: Test the command
+        if: always() && steps.cli.outcome == 'success'
+        run: node cli/e2e.mjs build/doe.exe
+      - name: Unit tests
+        if: always() && steps.libs.outcome != 'failure'
+        run: |
+          failed=""
+          for p in core cli wire script load graph proto talk; do echo "== doe.$p"; blood test "doe.$p" || failed="$failed $p"; done
+          test -z "$failed" || { echo "failed:$failed"; exit 1; }
+
+      - name: Build the window
+        id: app
+        if: always() && steps.cli.outcome == 'success'
+        run: blood build doe.app.main -o build/doe-app.exe
+      - name: Test the window
+        if: always() && steps.app.outcome == 'success'
+        run: blood test doe.app
+      - name: Open the window
+        if: always() && steps.app.outcome == 'success'
+        shell: pwsh
+        run: |
+          $env:DOE_STATE = "$env:RUNNER_TEMP\state"; $env:DOE_HOME = "$env:RUNNER_TEMP\home"
+          Copy-Item -Recurse -Force app\fonts build\fonts
+          Start-Process -FilePath build\doe-app.exe -ArgumentList 'examples/shop' -RedirectStandardError app-err.log -RedirectStandardOutput app.log
+          Start-Sleep 15
+          node tools/windows/shot.mjs window.png
+          Get-Process doe-app | Format-List Id, MainWindowTitle, Responding, WorkingSet64
+          $server = Start-Process -PassThru -NoNewWindow node examples/shop/server.mjs
+          Start-Sleep 2
+          Push-Location examples\shop
+          ..\..\build\doe.exe send 1-sign-in/1-get-token
+          ..\..\build\doe.exe send 2-orders/1-create
+          ..\..\build\doe.exe open 2-orders/1-create
+          Pop-Location
+          Start-Sleep 4
+          node tools/windows/shot.mjs window-2.png
+          Get-Content app.log, app-err.log
+          Stop-Process -Name doe-app; $server | Stop-Process
+      - name: Pack
+        id: pack
+        if: always() && steps.app.outcome == 'success'
+        run: node tools/windows/package.mjs
+      - name: Install the zip, test the command in it and take it away
+        if: always() && steps.pack.outcome == 'success'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive (Get-Item build\doe-*.zip) try
+          powershell -NoProfile -ExecutionPolicy Bypass -File (Get-Item try\doe-*\install.ps1)
+          if ($LASTEXITCODE) { exit 1 }
+          $bin = "$env:LOCALAPPDATA\Programs\Doe\bin"
+          $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (($path -split ';') -notcontains $bin) { throw 'not on the PATH' }
+          & "$bin\doe.exe" --version
+          node cli/e2e.mjs "$bin\doe.exe"
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem -Recurse "$env:LOCALAPPDATA\Programs\Doe" -File | ForEach-Object { '{0,10}  {1}' -f $_.Length, $_.FullName }
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\Doe\install.ps1" -Uninstall
+          if ($LASTEXITCODE) { exit 1 }
+          if (Test-Path "$env:LOCALAPPDATA\Programs\Doe") { throw 'something is left' }
+          if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains $bin) { throw 'still on the PATH' }
+      - name: Install from a release
+        if: always() && steps.pack.outcome == 'success'
+        run: node tools/windows/try-install.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: windows-x86_64
+          path: |
+            window*.png
+            app*.log
+            build/doe-*.zip
+          if-no-files-found: ignore

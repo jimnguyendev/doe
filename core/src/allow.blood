@@ -24,7 +24,7 @@ pub fn allowed_in(state: str, root: str) -> Vec<Reach> needs { std.sys.Fs } fail
     }
     let out: Vec<Reach> = []
     for line in std.text.from_utf8_lossy(bytes).split("\n") {
-        if line.starts_with("file /") { out.push(.File { path: line[5..].clone() }) }
+        if line.starts_with("file ") && is_full_path(line[5..]) { out.push(.File { path: line[5..].clone() }) }
         if line.starts_with("secret ") && read_secret(line[7..].clone()) is .Some(x) { out.push(x) }
         if line.starts_with("env ") && line.len() > 4 { out.push(.Shell { name: line[4..].clone() }) }
     }
@@ -155,10 +155,10 @@ fn ask_once(mut out: Vec<Reach>, x: Reach, allowed: Vec<Reach>) { if !allowed.co
 
 /// The path with every link followed, also for a file that is not there yet.
 pub fn real_path(path: str) -> str needs { std.sys.Fs } {
-    if (try std.path.resolve(path)) is .Ok(at) { return at }
-    let clean = std.path.normalize(path)
+    if (try resolved(path)) is .Ok(at) { return at }
+    let clean = std.path.normalize(slashed(path))
     let above = std.path.parent(clean) ?? ""
-    let dir = match try std.path.resolve(if above.is_empty() { "." } else { above.clone() }) { .Ok(at) => at, .Err(_) => return clean }
+    let dir = match try resolved(if above.is_empty() { "." } else { above.clone() }) { .Ok(at) => at, .Err(_) => return clean }
     std.path.join(dir, std.path.file_name(clean) ?? "")
 }
 

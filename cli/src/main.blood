@@ -67,7 +67,7 @@ Exit codes: 0 ok, 1 a check failed, 2 usage or setup, 3 nothing came back.
 """
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
-    provide { doe.wire.Sys, doe.script.Engine } {
+    provide { doe.wire.Sys, doe.core.CredStore, doe.script.Engine } {
         let argv = std.os.args()
         let name = if argv.len() == 0 { "help" } else { argv[0].clone() }
         if name == "mcp" { return serve() }
@@ -113,7 +113,7 @@ priv fn flags_of(name: str) -> (str, str) fails { doe.core.Problem } {
 }
 
 priv fn command_line(name: str, rest: Vec<str>, mut r: Reply)
-    needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } fails { doe.core.Problem } {
+    needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } fails { doe.core.Problem } {
     if name == "help" || name == "--help" || name == "-h" {
         r.out.push_str(HELP.replace("PLACE", doe.core.secret_place()))
         return
@@ -142,7 +142,7 @@ fn agent() -> str needs { std.sys.Env } {
 }
 
 pub fn command(name: str, ask: Ask, mut r: Reply)
-    needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } fails { doe.core.Problem } {
+    needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } fails { doe.core.Problem } {
     match name {
         "init" => init(ask, mut r)?,
         "ls" => list(ask, mut r)?,

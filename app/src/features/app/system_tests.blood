@@ -9,9 +9,10 @@ priv fn plain_app() -> App fails { doe.core.Problem } {
     App { look: doe.tokens.look_of(theme), theme, half_color: ("", "") }
 }
 
-priv fn ran(mut s: App, script: str, move job: Option<Job>) needs { std.sys.Process, std.sys.Clock, std.sys.Fs } {
+priv fn ran(mut s: App, script: str, move job: Option<Job>) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Env } {
     let all = no_errands()
-    s.errands.push(Errand { run: ["/bin/sh", "-c", script.clone()], job, fault: "It did not open." })
+    let sh = if std.os.windows() { std.sys.which("sh", .BinaryOnly) ?? "sh" } else { "/bin/sh" }
+    s.errands.push(Errand { run: [sh, "-c", script.clone()], job, fault: "It did not open." })
     for _ in 0..500u64 {
         if errands_turn(mut s, mut all) { break }
         std.sys.Clock.sleep(std.time.millis(10))

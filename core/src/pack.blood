@@ -20,8 +20,9 @@ enum PackSource {
 }
 
 fn pack_source(source: str) -> PackSource fails { Problem } {
-    let text = source.trim().clone()
-    for lead in ["/", "./", "../", "~/"] { if text.starts_with(lead) { return .Folder { path: text } } }
+    let text = slashed(source.trim())
+    if is_full_path(text) { return .Folder { path: text } }
+    for lead in ["./", "../", "~/"] { if text.starts_with(lead) { return .Folder { path: text } } }
     if text == "." { return .Folder { path: "." } }
     for lead in ["https://github.com/", "github.com/"] { if text.starts_with(lead) { text = text[lead.len()..].clone() } }
     let git_ref = ""
@@ -53,7 +54,7 @@ pub fn fetch_pack(source: str, into: str) -> Vec<Found> needs { std.sys.Fs, std.
     if !(std.sys.Fs.list(into) catch { e => fail disk_problem("look into this folder", into, e) }).is_empty() { fail problem("$into is not empty, so nothing was fetched into it.") }
     match pack_source(source)? {
         .Folder { path } => {
-            let full = if path.starts_with("~/") { "${std.sys.home_dir() ?? ""}${path[1..]}" } else { path.clone() }
+            let full = if path.starts_with("~/") { "${user_folder() ?? ""}${path[1..]}" } else { path.clone() }
             copy_pack(real_folder(full)?, into)?
         },
         .GitHub { owner, repo, sub, git_ref } => {
@@ -67,22 +68,24 @@ pub fn fetch_pack(source: str, into: str) -> Vec<Found> needs { std.sys.Fs, std.
 }
 
 fn clone_repo(url: str, git_ref: str, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Problem } {
-    let .Some(git) = program_named("git") else { fail problem("Doe needs git to fetch a pack. Install it with: ${if std.os.macos() { "xcode-select --install" } else { "sudo apt install git, or the same with the package tool of your system" }}") }
+    let .Some(git) = program_named("git") else { fail problem("Doe needs git to fetch a pack. Install it with: ${if std.os.macos() { "xcode-select --install" } else if std.os.windows() { "winget install Git.Git" } else { "sudo apt install git, or the same with the package tool of your system" }}") }
+    let windows = std.os.windows()
     let way = if url.starts_with("file://") { "file" } else { "https" }
     let args: Vec<str> = []
-    for c in ["core.hooksPath=/dev/null", "core.fsmonitor=false", "credential.helper=", "protocol.allow=never", "protocol.$way.allow=always", "core.protectHFS=true", "core.protectNTFS=true"] {
+    for c in ["core.hooksPath=${if windows { "NUL" } else { "/dev/null" }}", "core.fsmonitor=false", "credential.helper=", "protocol.allow=never", "protocol.$way.allow=always", "core.protectHFS=true", "core.protectNTFS=true"] {
         args.push("-c")
         args.push(c.clone())
     }
+    if windows { for a in ["-c", "http.sslBackend=schannel", "-c", "core.autocrlf=false"] { args.push(a.clone()) } }
     for a in ["clone", "--quiet", "--depth", "1", "--single-branch", "--no-tags", "--template="] { args.push(a.clone()) }
     if git_ref != "" {
         args.push("--branch")
         args.push(git_ref.clone())
     }
     for a in ["--", url.clone(), to.clone()] { args.push(a.clone()) }
-    let env: Vec<str> = ["PATH=/usr/bin:/bin", "HOME=/var/empty", "LANG=C", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=/usr/bin/false"]
+    let env: Vec<str> = if windows { windows_git_env() } else { ["PATH=/usr/bin:/bin", "HOME=/var/empty", "LANG=C", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=/usr/bin/false"] }
     for name in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"] { if std.sys.Env.var(name) is .Some(v) { env.push("$name=$v") } }
-    let got = std.sys.run_bytes(std.sys.Command { args, cwd: "/", env: .Some(env), timeout_ns: 120_000_000_000, ..std.sys.command(git) }, 65_536) catch {
+    let got = std.sys.run_bytes(std.sys.Command { args, cwd: if windows { "" } else { "/" }, env: .Some(env), timeout_ns: 120_000_000_000, ..std.sys.command(git) }, 65_536) catch {
         std.sys.IoError { kind, .. } if kind is .TimedOut => fail problem("$url did not arrive within two minutes. Try again."),
         e => fail problem("git could not be started (${e.kind})."),
     }

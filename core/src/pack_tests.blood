@@ -33,8 +33,11 @@ priv fn fetch_refusal(from: str, into: str) -> str needs { std.sys.Fs, std.sys.P
     match try fetch_pack(from, into) { .Ok(found) => "fetched ${names_in(found)}", .Err(e) => e.message.clone() }
 }
 
-fn shell(script: str) needs { std.sys.Process } fails { Problem, std.sys.IoError } {
-    let got = std.sys.run_bytes(std.sys.Command { args: ["-c", "set -e\n$script"], ..std.sys.command("/bin/sh") }, 100_000)?
+fn shell(script: str) needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem, std.sys.IoError } {
+    let windows = std.os.windows()
+    let links = if windows { "export MSYS=winsymlinks:nativestrict\n" } else { "" }
+    let sh = if windows { program_named("sh") ?? "sh" } else { "/bin/sh" }
+    let got = std.sys.run_bytes(std.sys.Command { args: ["-c", "${links}set -e\n$script"], ..std.sys.command(sh) }, 100_000)?
     if got.status != std.sys.Exit.Code(0) { fail problem("shell: ${std.text.from_utf8_lossy(got.stderr)}") }
 }
 
@@ -42,7 +45,7 @@ test "a pack is fetched, shown, installed and made again" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("pack")?
         defer tmp.close_quiet()
-        let at = std.path.resolve(tmp.path())?
+        let at = resolved(tmp.path())?
         pack_files("$at/theirs", [
             ("look.toml", "layout = \"wide\"\ntheme = \"ink\"\nplugins = [\"token-reader\"]\n"), ("layouts/wide.toml", "name = \"Wide\"\nsplit = 30\n"), ("themes/ink.toml", "name = \"Ink\"\n"),
             ("plugins/token-reader/plugin.toml", READER_TOML), ("plugins/token-reader/main.js", "1"), ("plugins/token-reader/.env", "A=made-up"), (".git/config", "x"), ("README.md", "x"),
@@ -68,7 +71,7 @@ test "what was changed by hand is not overwritten, and what was not is brought u
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("pack")?
         defer tmp.close_quiet()
-        let at = std.path.resolve(tmp.path())?
+        let at = resolved(tmp.path())?
         let home = "$at/doe"
         pack_files("$at/v1", [("plugins/token-reader/plugin.toml", READER_TOML), ("plugins/token-reader/old.js", "1"), ("themes/ink.toml", "name = \"Ink\"\n")])?
         pack_files("$at/v2", [("plugins/token-reader/plugin.toml", READER_TOML), ("plugins/token-reader/main.js", "2"), ("themes/ink.toml", "name = \"Ink 2\"\n")])?
@@ -95,7 +98,7 @@ test "a pack that reaches outside, or is too much, is refused whole" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("pack")?
         defer tmp.close_quiet()
-        let at = std.path.resolve(tmp.path())?
+        let at = resolved(tmp.path())?
         let plugin = "plugins/token-reader/plugin.toml"
         pack_files(at, [
             ("secret/plugin.toml", READER_TOML),
@@ -104,16 +107,18 @@ test "a pack that reaches outside, or is too much, is refused whole" {
             ("look/look.toml", "layout = \"../../evil\"\n"), ("bad/layouts/wide.toml", "split = 5\n"), ("nothing/README.md", "x"), ("twice/a/plugin.toml", READER_TOML),
             ("file/$plugin", READER_TOML), ("folder/layouts/.keep", ""), ("big/$plugin", READER_TOML), ("many/$plugin", READER_TOML), ("lay/layouts/a b.toml", "name = \"x\"\n"),
         ])?
-        std.sys.Fs.symlink("/etc/hosts", "$at/file/plugins/token-reader/main.js")?
+        linked(hosts(), "$at/file/plugins/token-reader/main.js")?
         std.sys.Fs.make_dir_all("$at/folder/plugins")?
-        std.sys.Fs.symlink("$at/secret", "$at/folder/plugins/token-reader")?
-        shell("mkdir $at/top && ln -s $at/file/plugins $at/top/plugins && mkdir -p $at/theme/themes && ln -s /etc/hosts $at/theme/themes/ink.toml && head -c 9437184 /dev/zero > $at/big/plugins/token-reader/model.bin && cd $at/many/plugins/token-reader && for i in $$(seq 2100); do : > f$$i; done && mkdir -p $at/pipe/plugins/token-reader && cp $at/secret/plugin.toml $at/pipe/plugins/token-reader && mkfifo $at/pipe/plugins/token-reader/p")?
+        linked("$at/secret", "$at/folder/plugins/token-reader")?
+        shell("mkdir $at/top && ln -s $at/file/plugins $at/top/plugins && mkdir -p $at/theme/themes && ln -s ${hosts()} $at/theme/themes/ink.toml && head -c 9437184 /dev/zero > $at/big/plugins/token-reader/model.bin && cd $at/many/plugins/token-reader && for i in $$(seq 2100); do : > f$$i; done && mkdir -p $at/pipe/plugins/token-reader && cp $at/secret/plugin.toml $at/pipe/plugins/token-reader && mkfifo $at/pipe/plugins/token-reader/p")?
         let n: u64 = 0
         for trial in [
             ("id", "`id` must be"), ("run", "cannot be started"), ("arg", "cannot be started"), ("look", "`layout` must be"), ("bad", "line 1: `split`"), ("nothing", "nothing for Doe"),
             ("file", "is a link"), ("folder", "is a link"), ("top", "not a folder"), ("theme", "is a link"), ("big", "larger than 8 MB"), ("many", "more than 2000 files"), ("pipe", "not a file"), ("lay", "cannot name a file"),
         ] {
             n += 1
+            // Windows has no named pipes among its files.
+            if trial.0 == "pipe" && std.os.windows() { continue }
             let said = fetch_refusal("$at/${trial.0}", "$at/in$n")
             if !said.contains(trial.1) { dbg("${trial.0}: $said") }
             assert said.contains(trial.1)
@@ -126,7 +131,7 @@ test "a clone runs nothing and takes nothing from the person's settings" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("pack")?
         defer tmp.close_quiet()
-        let at = std.path.resolve(tmp.path())?
+        let at = resolved(tmp.path())?
         pack_files("$at/repo", [("plugins/token-reader/plugin.toml", READER_TOML), ("plugins/token-reader/main.js", "1"), (".gitattributes", "*.js filter=evil\n")])?
         shell("cd $at/repo && git init -q -b main && git add . && git -c user.name=x -c user.email=x@x.test commit -qm one && git tag v1 && echo 2 > plugins/token-reader/main.js && git add . && git -c user.name=x -c user.email=x@x.test commit -qm two")?
         clone_repo("file://$at/repo", "", "$at/new")?
@@ -148,7 +153,7 @@ test "the pictures a theme names go with it, byte for byte, and are checked like
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("pack")?
         defer tmp.close_quiet()
-        let at = std.path.resolve(tmp.path())?
+        let at = resolved(tmp.path())?
         let home = "$at/mine"
         pack_files(home, [("look.toml", "theme = \"ink\"\n"), ("themes/ink.toml", "name = \"Ink\"\n[picture]\nfile = \"sky.jpg\"\n[header]\nfile = \"dusk.jpg\"\n")])?
         let bytes: Vec<u8> = [0xff, 0xd8, 0, 0x80, 0xfe]
@@ -164,7 +169,7 @@ test "the pictures a theme names go with it, byte for byte, and are checked like
         assert said.contains("sky.jpg is yours or was changed by hand")
 
         std.sys.Fs.remove("$at/out/themes/sky.jpg")?
-        std.sys.Fs.symlink("/etc/hosts", "$at/out/themes/sky.jpg")?
+        linked(hosts(), "$at/out/themes/sky.jpg")?
         assert fetch_refusal("$at/out", "$at/in3").contains("is a link")
 
         pack_files("$at/odd", [("themes/ink.toml", "name = \"Ink\"\n[picture]\nfile = \"run.sh\"\n"), ("themes/run.sh", "x")])?

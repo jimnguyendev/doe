@@ -45,7 +45,11 @@ curl -fsSL https://raw.githubusercontent.com/jimnguyendev/doe/main/install.sh | 
 
 It checks the download, puts `Doe.app` in Applications and the command `doe` in `~/.local/bin`, and does not ask for sudo. The Mac app is not notarized by Apple yet, so a zip downloaded with a browser is stopped by macOS. The script is not.
 
-There is no Windows version yet.
+On [Windows](docs/windows.md) 10 or 11, in PowerShell. It is new there, and plugins do not run yet:
+
+```powershell
+irm https://raw.githubusercontent.com/jimnguyendev/doe/main/install.ps1 | iex
+```
 
 ## Start
 
@@ -148,7 +152,7 @@ Plugins travel the same way. A plugin is any program that reads and writes lines
 
 ## What is missing
 
-No OAuth2 sign-in page, no GraphQL explorer, no WebSocket or gRPC, no Windows. [limits.md](docs/limits.md) has the whole list. If one of them keeps you from moving, [open an issue](https://github.com/jimnguyendev/doe/issues) and say what you need it for.
+No OAuth2 sign-in page, no GraphQL explorer, no WebSocket or gRPC. [limits.md](docs/limits.md) has the whole list. If one of them keeps you from moving, [open an issue](https://github.com/jimnguyendev/doe/issues) and say what you need it for.
 
 ## Build it
 

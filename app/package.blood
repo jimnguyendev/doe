@@ -3,8 +3,10 @@ Package {
     name: "doe.app"
     src: "src"
     entry: "doe.app.main"
+    windows: Windows { icon: "doe.ico", product: "Doe", description: "Doe" }
+    ffi: Ffi { symbols: [], windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] } }
     deps: [
-        Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process] }
+        Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
         Dep { name: "doe.wire", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
         Dep { name: "doe.art", allow_ffi: true }
         Dep { name: "doe.frame", allow_ffi: true }

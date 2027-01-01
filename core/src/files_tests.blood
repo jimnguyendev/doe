@@ -27,7 +27,7 @@ test "init, save, open and find_root" {
     provide { std.sys.SystemEnv, std.sys.SystemFs } {
         let tmp = std.r#test.TempDir.with_prefix("doe-files")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        let root = std.r#test.TempDir.path(tmp)
+        let root = slashed(std.r#test.TempDir.path(tmp))
         init_workspace(root, "Demo")?
         assert (try init_workspace(root, "Again")) is .Err(_)
         save_settings(root, "Demo", "dev", [Pair { name: "base", value: "http://localhost:8787" }])?
@@ -43,7 +43,7 @@ test "init, save, open and find_root" {
         assert w.folders.len() == 2
         assert ids(w.below("")) == "users/create"
         assert w.env("prod") is .Some(_) && w.env("dev") is .Some(_) && w.env("qa") is .None
-        assert find_root(std.path.join(root, "users"))? == std.path.resolve(root)?
+        assert find_root(std.path.join(root, "users"))? == resolved(root)?
         assert std.sys.Fs.list(std.path.join(root, "users"))?.len() == 2
     }
 }
@@ -63,7 +63,7 @@ test "broken files are listed and the rest still opens" {
     provide { std.sys.SystemEnv, std.sys.SystemFs } {
         let tmp = std.r#test.TempDir.with_prefix("doe-broken")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        let root = std.r#test.TempDir.path(tmp)
+        let root = slashed(std.r#test.TempDir.path(tmp))
         init_workspace(root, "Demo")?
         put(root, "ok.toml", "url = \"u\"\n")?
         put(root, "bad.toml", "url = \"u\"\nurll = \"x\"\n")?
@@ -82,7 +82,7 @@ test "display order mixes folders and requests with natural numbers" {
     provide { std.sys.SystemEnv, std.sys.SystemFs } {
         let tmp = std.r#test.TempDir.with_prefix("doe-order")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        let root = std.r#test.TempDir.path(tmp)
+        let root = slashed(std.r#test.TempDir.path(tmp))
         init_workspace(root, "Demo")?
         for path in ["10-last.toml", "2-second.toml", "Beta/x.toml", "alpha.toml", "gamma.toml", ".git/h.toml", "node_modules/n.toml", "sub/env/inner.toml"] {
             put(root, path, "")?
@@ -96,18 +96,18 @@ test "display order mixes folders and requests with natural numbers" {
 }
 
 test "symlinked folders are not entered, written through or removed through" {
-    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+    provide { std.sys.SystemProcess, std.sys.SystemEnv, std.sys.SystemFs } {
         let tmp = std.r#test.TempDir.with_prefix("doe-link")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        let base = std.r#test.TempDir.path(tmp)
+        let base = slashed(std.r#test.TempDir.path(tmp))
         let root = std.path.join(base, "ws")
         let outside = std.path.join(base, "outside")
         init_workspace(root, "Demo")?
         put(outside, "keep.toml", "url = \"kept\"\n")?
         put(root, "dir/own.toml", "")?
-        std.sys.Fs.symlink(outside, std.path.join(root, "link"))?
-        std.sys.Fs.symlink(outside, std.path.join(root, "dir/deep"))?
-        std.sys.Fs.symlink(std.path.join(outside, "keep.toml"), std.path.join(root, "file.toml"))?
+        linked(outside, std.path.join(root, "link"))?
+        linked(outside, std.path.join(root, "dir/deep"))?
+        linked(std.path.join(outside, "keep.toml"), std.path.join(root, "file.toml"))?
         assert ids(open_workspace(root)?.requests) == "dir/own file"
         assert (try save_request(root, Request { id: "link/new" })) is .Err(_)
         assert (try save_request(root, Request { id: "file", url: "changed" })) is .Err(_)
@@ -127,7 +127,7 @@ test "remove and move_to handle requests and folders" {
     provide { std.sys.SystemEnv, std.sys.SystemFs } {
         let tmp = std.r#test.TempDir.with_prefix("doe-move")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        let root = std.r#test.TempDir.path(tmp)
+        let root = slashed(std.r#test.TempDir.path(tmp))
         init_workspace(root, "Demo")?
         put(root, "a.toml", "")?
         put(root, "b.toml", "url = \"b\"\n")?
@@ -166,7 +166,7 @@ test "a folder keeps the order people chose, and moves keep it right" {
     provide { std.sys.SystemEnv, std.sys.SystemFs } {
         let tmp = std.r#test.TempDir.with_prefix("doe-chosen")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        let root = std.r#test.TempDir.path(tmp)
+        let root = slashed(std.r#test.TempDir.path(tmp))
         init_workspace(root, "Demo")?
         for path in ["a.toml", "b.toml", "c.toml", "f/x.toml", "f/y.toml", "f/z.toml"] { put(root, path, "")? }
         put(root, "folder.toml", "order = [\"c\", \"gone\", \"f\"]\n")?
@@ -203,7 +203,7 @@ test "a file that cannot be read is never written over" {
     provide { std.sys.SystemEnv, std.sys.SystemFs } {
         let tmp = std.r#test.TempDir.with_prefix("doe-files")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        let root = std.r#test.TempDir.path(tmp)
+        let root = slashed(std.r#test.TempDir.path(tmp))
         init_workspace(root, "Demo")?
         put(root, "a.toml", "<<<<<<< ours\nurl = \"x\"\n=======\n")?
         let done = try save_request(root, Request { id: "a", url: "https://x.io" })
@@ -216,7 +216,7 @@ test "a deleted folder comes back with every file in it, in its old place" {
     provide { std.sys.SystemEnv, std.sys.SystemFs } {
         let tmp = std.r#test.TempDir.with_prefix("doe-files")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        let root = std.r#test.TempDir.path(tmp)
+        let root = slashed(std.r#test.TempDir.path(tmp))
         init_workspace(root, "Demo")?
         for id in ["a", "box/in", "z"] { save_request(root, Request { id: id.clone(), url: "https://x.io" })? }
         put(root, "box/body.json", "{}")?

@@ -31,7 +31,7 @@ One principle: **say what happened and what to press next, in the words a develo
 | header, body, params, auth, cookie, token, proxy | same | Headers, Body, Params, Auth, Cookie, Token stay as names of tabs and fields; in a sentence 请求头, 响应头, 请求体, 响应体, 参数. proxy is 代理 | |
 | test, script, console | same | 测试，脚本，控制台 | |
 | theme, tab, agent, workspace | same | 主题，标签页，Agent，工作区 | |
-| secret | secret | 密钥 | a value kept in the Keychain of a Mac or the keyring of Linux |
+| secret | secret | 密钥 | a value kept in the Keychain of a Mac, the keyring of Linux or the Credential Manager of Windows |
 | folder | thư mục | 文件夹 | |
 | environment | môi trường | 环境 | |
 | variable | biến | 变量 | |

@@ -1,6 +1,7 @@
 namespace doe.core
 
 pub const NO_DISPLAY: str = "There is no Wayland or X11 display here, so no window can open. Start Doe from your desktop."
+pub const NO_WINDOW_HERE: str = "No window could open. Doe needs Windows 10 or later, and a graphics driver with Direct3D 12."
 pub const NO_WINDOW: str = "No window could open. Doe needs a Wayland or X11 display and a Vulkan driver, such as mesa-vulkan-drivers."
 
 /// Held for as long as a window is open. Several windows may hold it.

@@ -1,7 +1,7 @@
 namespace doe.app
 
 /// The server of the tests, and the workspace in the window with requests to it. It ends with this process.
-priv fn Sat.server(mut d: Sat) -> std.sys.IoChild needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem, std.sys.IoError, std.json.Bad } {
+priv fn Sat.server(mut d: Sat) -> std.sys.IoChild needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem, std.sys.IoError, std.json.Bad } {
     let cmd = std.sys.command("node")
     cmd.args = ["tools/testserver.mjs", "0", "--with-parent"]
     let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
@@ -20,7 +20,7 @@ priv fn Sat.server(mut d: Sat) -> std.sys.IoChild needs { doe.wire.Sys, doe.scri
 }
 
 /// Takes in news until `done`, for two seconds at most.
-priv fn Sat.until(mut d: Sat, done: |App| -> bool) -> bool needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+priv fn Sat.until(mut d: Sat, done: |App| -> bool) -> bool needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     for _ in 0..400u64 {
         if done(d.s) { d.rest(); return true }
         tell_time(mut d.s)
@@ -40,7 +40,7 @@ priv fn answers(s: App) -> u64 { let n: u64 = 0; if log_now(s) is .Some(g) { for
 priv fn shown_text(s: App) -> str { if s.shown is .Some(x) { std.text.from_utf8_lossy(x.lines.source()) } else { "" } }
 
 test "a WebSocket is connected, spoken to, left and read again in the window" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let server = d.server()?
         defer std.sys.IoChild.abort(move server)
@@ -77,7 +77,7 @@ test "a WebSocket is connected, spoken to, left and read again in the window" {
 }
 
 test "what a GraphQL server knows is chosen from, checked and moved to a WebSocket" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let server = d.server()?
         defer std.sys.IoChild.abort(move server)
@@ -105,7 +105,7 @@ test "what a GraphQL server knows is chosen from, checked and moved to a WebSock
 }
 
 test "a gRPC method is found, filled in and called in the window" {
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
         let server = d.server()?
         defer std.sys.IoChild.abort(move server)

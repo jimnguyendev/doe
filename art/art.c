@@ -9,7 +9,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 static const uint8_t SILVER_DOE[] = {
 #embed "silver-doe.jpg"
@@ -107,7 +109,7 @@ uint64_t doe_art_tool(uint8_t *out, size_t room) {
     memcpy(out, real, n);
     return n;
 }
-#else
+#elif !defined(_WIN32)
 // The order POSIX gives these variables.
 uint64_t doe_art_language(uint8_t *out, size_t room) {
     const char *const names[] = {"LC_ALL", "LC_MESSAGES", "LANG"};
@@ -141,4 +143,8 @@ void doe_art_menu_on(const uint8_t *on, size_t n) { (void)on; (void)n; }
 int32_t doe_art_menu_next(void) { return -1; }
 void doe_art_han(const uint8_t *language, size_t n) { (void)language; (void)n; }
 uint64_t doe_art_fonts(uint8_t fixed, uint8_t *out, size_t room) { (void)fixed; (void)out; (void)room; return 0; }
+#endif
+
+#ifndef _WIN32
+int32_t doe_art_open(const uint8_t *path, size_t n, uint8_t as_text) { (void)path; (void)n; (void)as_text; return 0; }
 #endif

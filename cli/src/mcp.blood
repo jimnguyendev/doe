@@ -196,13 +196,13 @@ priv fn flag(mut a: Args, name: str, value: str) { a.flags.push(doe.core.Pair { 
 priv fn word(mut a: Args, text: str) { if !text.is_empty() { a.words.push(text.clone()) } }
 
 priv fn call(tool_name: str, given: ToolInput, who: str, mut r: Reply)
-    needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } fails { doe.core.Problem } {
+    needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } fails { doe.core.Problem } {
     let (name, args, text) = command_for(tool_name, given)?
     command(name, Ask { args: move args, source: .Agent, who: who.clone(), given: .Some(move text) }, mut r)?
 }
 
 priv fn answer(event: mcp.Tool.Call, client: str) -> mcp.Tool.Result
-    needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
+    needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     let given = match try event.decode<ToolInput>() {
         .Ok(given) => given,
         .Err(bad) => return mcp.Tool.Result.error("These arguments could not be read: ${bad.format()}"),
@@ -224,7 +224,7 @@ priv fn answer(event: mcp.Tool.Call, client: str) -> mcp.Tool.Result
     if r.code == CODE_SETUP || r.code == CODE_SILENT { mcp.Tool.Result.error(text) } else { mcp.Tool.Result.text(text) }
 }
 
-pub fn serve() -> u8 needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
+pub fn serve() -> u8 needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     try {
         let session = mcp.Session.new(mcp.Session.Config.new("doe", VERSION.clone()), catalog()?)?
         let runner = mcp.stdio.Runner.new()

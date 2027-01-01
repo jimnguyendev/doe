@@ -4,7 +4,7 @@ test "an import keeps the order of its file and changes nothing that is there" {
     provide { std.sys.SystemEnv, std.sys.SystemFs } {
         let tmp = std.r#test.TempDir.with_prefix("doe-keep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        let root = std.r#test.TempDir.path(tmp)
+        let root = slashed(std.r#test.TempDir.path(tmp))
         init_workspace(root, "Demo")?
         save_request(root, Request { id: "zebra" })?
         let got = from_postman("{\"info\":{\"name\":\"c\"},\"variable\":[{\"key\":\"v\",\"value\":\"1\"}],\"item\":[{\"name\":\"login\",\"request\":\"x.test\"},{\"name\":\"Do\",\"item\":[{\"name\":\"2\",\"request\":\"x.test\"},{\"name\":\"1\",\"request\":\"x.test\"}]},{\"name\":\"a\",\"request\":\"x.test\"}]}")?

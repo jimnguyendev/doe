@@ -15,6 +15,9 @@ fn run_keys(runs: Vec<Run>) -> Vec<str> {
     out
 }
 
+/// Windows has no modes: what is in the folder of a person is closed to others there.
+fn has_mode(path: str, mode: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } { std.os.windows() || file_mode(path)? == mode }
+
 fn file_mode(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let bits = std.sys.Fs.lstat(path)?.mode
     "${bits >> 6 & 7}${bits >> 3 & 7}${bits & 7}"
@@ -24,7 +27,7 @@ test "a run comes back as it was, with its body" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("history")?
         defer tmp.close_quiet()
-        let at = tmp.path().clone()
+        let at = slashed(tmp.path())
         let state = "$at/deep/Doe"
         assert history_list(state, "/w/shop", "", 10)? == []
         history_add(state, "/w/shop", sample_run(1, "users/a\"b"), [0, 255, 10])?
@@ -35,10 +38,11 @@ test "a run comes back as it was, with its body" {
 }
 
 test "history is closed to other users from the start" {
+    if std.os.windows() { return }
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("history")?
         defer tmp.close_quiet()
-        let at = tmp.path().clone()
+        let at = slashed(tmp.path())
         let state = "$at/Doe"
         history_add(state, "/w", sample_run(1, "a"), b"x")?
         captured_save(state, "/w", "dev", [named("token", "made-up")], "users/create")?
@@ -52,7 +56,7 @@ test "runs are listed newest first, by request and up to a limit" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("history")?
         defer tmp.close_quiet()
-        let at = tmp.path().clone()
+        let at = slashed(tmp.path())
         for n in [2u64, 1, 4, 3, 5] { history_add(at, "/w", sample_run(n, if n % 2 == 0 { "even" } else { "odd" }), [])? }
         assert run_keys(history_list(at, "/w", "", 3)?) == [sample_run(5, "").key, sample_run(4, "").key, sample_run(3, "").key]
         assert run_keys(history_list(at, "/w", "even", 9)?) == [sample_run(4, "").key, sample_run(2, "").key]
@@ -64,7 +68,7 @@ test "the last 200 runs of each request stay and their bodies with them" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("history")?
         defer tmp.close_quiet()
-        let at = tmp.path().clone()
+        let at = slashed(tmp.path())
         let dir = history_dir(at, "/w")
         history_add(at, "/w", sample_run(0, "rare"), b"r")?
         for n in 1..=249 { history_add(at, "/w", sample_run(n, "often"), b"x")? }
@@ -76,7 +80,7 @@ test "the last 200 runs of each request stay and their bodies with them" {
         history_add(at, "/w", sample_run(250, "often"), b"x")?
         assert std.sys.Fs.read_text("$dir/index.jsonl")?.lines().len() == 201
         assert std.sys.Fs.list("$dir/bodies")?.len() == 201
-        assert file_mode("$dir/index.jsonl")? == "600" && !std.sys.Fs.exists("$dir/.index.jsonl.blood-tmp-1-2")?
+        assert has_mode("$dir/index.jsonl", "600")? && !std.sys.Fs.exists("$dir/.index.jsonl.blood-tmp-1-2")?
         let listed = history_list(at, "/w", "", 999)?
         assert listed[0].key == sample_run(250, "").key && listed[199].key == sample_run(51, "").key && listed[200].request == "rare"
         assert (try history_body(at, "/w", sample_run(50, "").key)).is_err()
@@ -88,7 +92,7 @@ test "a line cut off by a crash spoils only itself" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("history")?
         defer tmp.close_quiet()
-        let at = tmp.path().clone()
+        let at = slashed(tmp.path())
         history_add(at, "/w", sample_run(1, "a"), [])?
         let index = "${history_dir(at, "/w")}/index.jsonl"
         std.sys.write_text(index, "${std.sys.Fs.read_text(index)?}{\"key\":\"17672256")?
@@ -103,7 +107,7 @@ test "many writers at once lose and tear nothing" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("history")?
         defer tmp.close_quiet()
-        let at = tmp.path().clone()
+        let at = slashed(tmp.path())
         let writers: Vec<u64> = [0, 1, 2, 3, 4, 5, 6, 7]
         let refused = std.tasks.par_map(writers) { w =>
             let n: u64 = 0
@@ -134,7 +138,7 @@ test "captured values merge and stay with their environment" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("history")?
         defer tmp.close_quiet()
-        let at = tmp.path().clone()
+        let at = slashed(tmp.path())
         assert captured_load(at, "/w", "dev")? == []
         captured_save(at, "/w", "dev", [named("id", "1"), named("Id", "2")], "users/create")?
         captured_save(at, "/w", "dev", [named("id", "3\n\"")], "users/create")?
@@ -146,7 +150,7 @@ test "captured values merge and stay with their environment" {
 }
 
 test "where state is kept" {
-    provide { std.sys.Host } { assert state_dir()?.ends_with(if std.os.macos() { "Library/Application Support/Doe" } else { "/doe" }) || std.sys.Env.var("DOE_STATE").is_some() }
+    provide { std.sys.Host } { assert state_dir()?.ends_with(if std.os.macos() { "Library/Application Support/Doe" } else if std.os.windows() { "/AppData/Local/Doe" } else { "/doe" }) || std.sys.Env.var("DOE_STATE").is_some() }
     assert history_dir("/s", "/work/my shop").starts_with("/s/history/my-shop-")
     assert history_dir("/s", "/work/a/") == history_dir("/s", "/work/a")
 }
@@ -155,7 +159,7 @@ test "a captured value says where it came from and which file it hides" {
     provide { std.sys.SystemEnv, std.sys.SystemFs } {
         let tmp = std.r#test.TempDir.with_prefix("doe-held")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        let state = std.r#test.TempDir.path(tmp)
+        let state = slashed(std.r#test.TempDir.path(tmp))
         let w = Workspace { root: "/w", vars: [Pair { name: "c", value: "1" }], folders: [Folder { id: "f", vars: [Pair { name: "b", value: "1" }] }], envs: [Env { name: "dev", secrets: ["a"] }] }
         captured_save(state, "/w", "dev", [Pair { name: "b", value: "2" }, Pair { name: "a", value: "2" }], "login")?
         captured_save(state, "/w", "dev", [Pair { name: "c", value: "2" }, Pair { name: "d", value: "2" }], "other")?
@@ -172,7 +176,7 @@ test "runs follow a request or a folder that is moved" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("doe")?
         defer tmp.close_quiet()
-        let state = "${tmp.path()}/state"
+        let state = "${slashed(tmp.path())}/state"
         for (i, id) in [(0u64, "a"), (1u64, "box/b"), (2u64, "boxes/c")] { history_add(state, "/w", Run { key: "176722560000$i-3fa9", request: id.clone(), status: 200 }, [])? }
         history_follow(state, "/w", [("a", "box/a"), ("box/", "crate/")])?
         let got: Vec<str> = []

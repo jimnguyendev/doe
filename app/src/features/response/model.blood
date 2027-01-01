@@ -100,9 +100,9 @@ pub fn save_body(mut s: App, name: str) needs { ui.desktop.Host, std.sys.Env, st
     s.say(words, false)
 }
 
-pub fn show_page(mut s: App) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+pub fn show_page(mut s: App) needs { ui.desktop.Host, doe.art.Shelf, std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let .Some(x) = s.shown else { return }
-    let dir = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/doe-pages"
+    let dir = "${if std.os.windows() { doe.core.slashed(std.sys.temp_dir()) } else { std.sys.Env.var("TMPDIR") ?? "/tmp" }}/doe-pages"
     let path = "$dir/${if x.run.key.is_empty() { "page" } else { x.run.key.clone() }}.html"
     if try { if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, 448)? }; std.sys.Fs.write_atomic(path, x.lines.source())? } is .Err(_) { fail doe.core.problem("$path cannot be written.") }
     open_outside(mut s, path, false)?

@@ -52,6 +52,9 @@ static int tape_add(tape *t, const void *p, size_t n, size_t most) {
     t->p = q; t->room = room;
   }
   if (n > t->room - t->n) return 0;
+#ifdef _WIN32
+  if (!win_commit(t->p, t->n, t->n + n)) return 0;
+#endif
   memcpy(t->p + t->n, p, n);
   t->n += n;
   return 1;
@@ -298,6 +301,9 @@ uint64_t sd_new(void) {
   curl_easy_setopt(c, CURLOPT_BUFFERSIZE, 262144L);
   curl_easy_setopt(c, CURLOPT_TCP_KEEPALIVE, 1L);
   curl_easy_setopt(c, CURLOPT_MIME_OPTIONS, (long)CURLMIMEOPT_FORMESCAPE);
+#ifdef _WIN32 // otherwise a certificate of an own authority, which lists no place to ask about it, is refused
+  curl_easy_setopt(c, CURLOPT_SSL_OPTIONS, (long)CURLSSLOPT_REVOKE_BEST_EFFORT);
+#endif
   return (uint64_t)(uintptr_t)j;
 }
 

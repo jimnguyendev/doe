@@ -1,8 +1,7 @@
 namespace doe.core
 
 pub fn find_root(from: str) -> str needs { std.sys.Fs } fails { Problem } {
-    let resolved = try std.path.resolve(from)
-    let .Ok(start) = resolved else { fail problem("There is no folder ${from}.") }
+    let .Ok(start) = try resolved(from) else { fail problem("There is no folder ${from}.") }
     loop (dir: str = start) {
         if present(std.path.join(dir, "doe.toml"))? { return dir }
         match try std.path.parent(dir) {
@@ -76,7 +75,7 @@ pub fn save_folder(root: str, f: Folder) needs { std.sys.Fs } fails { Problem } 
 }
 
 pub fn save_env(root: str, e: Env) needs { std.sys.Fs } fails { Problem } {
-    if e.name == "" || e.name.starts_with(".") || e.name.contains("/") {
+    if e.name == "" || e.name.starts_with(".") || e.name.contains("/") || (std.os.windows() && windows_reserves(std.text.lower(e.name))) {
         fail problem("`${e.name}` cannot name an environment. Use a plain name such as dev or prod.")
     }
     write_atomic(inside(root, "env/${e.name}.toml")?, format_env(e))?
@@ -223,6 +222,7 @@ priv fn safe_id(id: str) fails { Problem } {
         if segment.starts_with(".") { fail problem("`${id}` has `..` or a hidden name in it. Use a name such as users/create.") }
         let reserved = (i == 0 && segment == "env") || segment == "node_modules" || (i + 1 == segments.len() && (segment == "folder" || segment == "doe"))
         if reserved { fail problem("`${segments[i]}` is a name Doe keeps for itself. Choose another.") }
+        if std.os.windows() && windows_reserves(segment) { fail problem("`${segments[i]}` is a name that Windows cannot give to a file. Choose another.") }
     }
 }
 

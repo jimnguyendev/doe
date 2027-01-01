@@ -75,11 +75,18 @@ priv fn program(names: Vec<str>) -> Option<str> needs { std.sys.Env, std.sys.Fs 
     .None
 }
 
-pub fn open_outside(mut s: App, what: str, as_text: bool) needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
+/// `what` is an address, or a file that Doe wrote.
+pub fn open_outside(mut s: App, what: str, as_text: bool) needs { doe.art.Shelf, ui.desktop.Host, std.sys.Process, std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
     let fault = "$what could not be opened."
     if doe.tokens.on_mac() {
         let args: Vec<str> = if as_text { ["-t", what.clone()] } else { [what.clone()] }
         let _ = std.sys.Process.run(std.sys.Command { args, ..std.sys.command("/usr/bin/open") }) catch { _ => fail doe.core.problem(fault) }
+        return
+    }
+    if std.os.windows() {
+        let web = what.starts_with("https://") || what.starts_with("http://")
+        let opened = if web { (try ui.desktop.open_url(what)) is .Ok(_) } else { (as_text || what.ends_with(".html")) && doe.art.Shelf.open(what, if as_text { 1 } else { 0 }) == 1 }
+        if !opened { fail doe.core.problem(fault) }
         return
     }
     let .Some(at) = program(["xdg-open"]) else { fail doe.core.problem("$fault Install xdg-utils, which has the program xdg-open.") }
@@ -90,7 +97,7 @@ priv const SHOW: str = "dbus-send --session --print-reply --reply-timeout=3000 -
 
 pub fn show_in_folder(mut s: App, at: str) needs { ui.desktop.Host } fails { doe.core.Problem } {
     let fault = if doe.tokens.on_mac() { "Finder could not show $at." } else { "The file manager could not show $at." }
-    if doe.tokens.on_mac() { if (try ui.desktop.reveal_file(at)) is .Err(_) { fail doe.core.problem(fault) }; return }
+    if doe.tokens.on_mac() || std.os.windows() { if (try ui.desktop.reveal_file(at)) is .Err(_) { fail doe.core.problem(fault) }; return }
     s.errands.push(Errand { run: ["/bin/sh", "-c", SHOW.clone(), "doe", file_uri(at), parent(at)], fault })
 }
 
@@ -109,10 +116,10 @@ priv fn hex(n: u8) -> str { "0123456789ABCDEF"[n.to_u64()..n.to_u64() + 1].clone
 
 pub enum Want { Folder, File, Save { name: str } }
 
-/// The file or folder the person chose. On the Mac the panel answers here. Elsewhere the first call
+/// The file or folder the person chose. On the Mac and Windows the panel answers here. Elsewhere the first call
 /// starts a chooser and gives `.None`; when the person has chosen, `job` runs again and gets it.
 pub fn pick(mut s: App, job: Job, want: Want, prompt: str) -> Option<str> needs { ui.desktop.Host, std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
-    if doe.tokens.on_mac() { return panel(want, prompt)? }
+    if doe.tokens.on_mac() || std.os.windows() { return panel(want, prompt)? }
     if !s.chosen.is_empty() { return .Some(std.mem.replace(mut s.chosen, "")) }
     if s.choosing { s.say("A file chooser is already open.", false); return .None }
     let kde = (std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "").contains("KDE")
@@ -135,11 +142,14 @@ priv fn chooser_args(want: Want, zenity: bool, home: str) -> Vec<str> {
 }
 
 priv fn panel(want: Want, prompt: str) -> Option<str> needs { ui.desktop.Host } fails { doe.core.Problem } {
-    if want is .Save(name) { return ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(name.clone()), prompt: .Some(prompt.clone()) }) catch { _ => fail doe.core.problem("The file chooser did not open.") } }
+    if want is .Save(name) {
+        let to = ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(name.clone()), prompt: .Some(prompt.clone()) }) catch { _ => fail doe.core.problem("The file chooser did not open.") }
+        return if to is .Some(path) { .Some(doe.core.slashed(path)) } else { .None }
+    }
     let folder = want is .Folder
     let o = ui.desktop.OpenFileOptions { prompt: .Some(prompt.clone()), can_choose_files: !folder, can_choose_directories: folder }
     match try ui.desktop.open_files(o) {
-        .Ok(.Some(paths)) => if paths.is_empty() { .None } else { .Some(paths[0].clone()) }
+        .Ok(.Some(paths)) => if paths.is_empty() { .None } else { .Some(doe.core.slashed(paths[0])) }
         .Ok(.None) => .None
         .Err(_) => fail doe.core.problem("The file chooser did not open.")
     }
@@ -150,19 +160,19 @@ pub fn font_named(name: str, strong: bool) -> str needs { std.sys.Process, std.s
     if doe.tokens.on_mac() || name != "OpenMono" { return name.clone() }
     let .Ok(me) = try std.sys.Process.self_path() else { return name.clone() }
     let file = "OpenMono-${if strong { "Bold" } else { "Regular" }}.ttf"
-    let bin = parent(me)
+    let bin = parent(doe.core.slashed(me))
     for dir in ["${parent(bin)}/share/doe/fonts", "$bin/fonts"] { if there("$dir/$file") { return "$dir/$file" } }
     name.clone()
 }
 
-priv const HAN: [str; 7] = ["Noto Sans Mono CJK SC", "Sarasa Mono SC", "Source Han Mono SC", "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei Mono", "WenQuanYi Zen Hei Mono"]
+priv const HAN: [str; 10] = ["Noto Sans Mono CJK SC", "Sarasa Mono SC", "Source Han Mono SC", "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei Mono", "WenQuanYi Zen Hei Mono", "NSimSun", "Microsoft YaHei UI", "Microsoft YaHei"]
 
 /// The families with the characters of Simplified Chinese, those that suit code first.
-pub fn han_fonts() -> Vec<str> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
-    let all = families(":lang=zh-cn")
+pub fn han_fonts() -> Vec<str> needs { doe.art.Shelf, std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let all = if std.os.windows() { fonts_told(false) } else { families(":lang=zh-cn") }
     let out: Vec<str> = []
     for name in HAN { if all.contains(name) { out.push(name.clone()) } }
-    for name in all { if !out.contains(name) { out.push(name.clone()) } }
+    if !std.os.windows() { for name in all { if !out.contains(name) { out.push(name.clone()) } } }
     out
 }
 
@@ -184,7 +194,7 @@ priv fn families(pattern: str) -> Vec<str> needs { std.sys.Process, std.sys.Env,
 /// The families that can be read, in the order of the alphabet. `only` leaves out all others, and
 /// none when it is empty.
 pub fn fonts_here(fixed: bool, only: Vec<str>) -> Vec<str> needs { doe.art.Shelf, std.sys.Process, std.sys.Env, std.sys.Fs } {
-    if !doe.tokens.on_mac() {
+    if !doe.tokens.on_mac() && !std.os.windows() {
         let all = families(if fixed { ":spacing=mono:lang=en" } else { ":lang=en" })
         // Fontconfig does not call a font mono when its Han letters are twice as wide as the Latin ones.
         if fixed { for name in families(":lang=zh-cn") { if name.contains("Mono") && !all.contains(name) { all.push(name.clone()) } }; all.sort() }
@@ -192,6 +202,13 @@ pub fn fonts_here(fixed: bool, only: Vec<str>) -> Vec<str> needs { doe.art.Shelf
         for name in all { if only.is_empty() || only.contains(name) { out.push(name.clone()) } }
         return out
     }
+    let all = fonts_told(fixed)
+    if !only.is_empty() { all.retain() { name => only.contains(name) } }
+    all
+}
+
+/// What the system itself says it has, where that needs no program.
+priv fn fonts_told(fixed: bool) -> Vec<str> needs { doe.art.Shelf } {
     let out: Vec<u8> = std.Vec.zeroed_u8(65536)
     let n = doe.art.Shelf.fonts(if fixed { 1 } else { 0 }, mut out)
     in_order(std.text.from_utf8_lossy(out[0..n]))

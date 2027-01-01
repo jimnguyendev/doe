@@ -1,25 +1,25 @@
 namespace doe.core
 
-fn walled(tmp: str) -> Workspace needs { std.sys.Fs } fails { std.sys.IoError } {
+fn walled(tmp: str) -> Workspace needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { Problem, std.sys.IoError } {
     let root = "$tmp/shop"
     std.sys.Fs.make_dir_all("$root/files")?
     std.sys.Fs.write("$root/files/in.txt", std.bytes.of_str("in"))?
     std.sys.Fs.write("$tmp/key", std.bytes.of_str("private"))?
-    std.sys.Fs.symlink("$tmp/key", "$root/files/innocent.txt")?
+    linked("$tmp/key", "$root/files/innocent.txt")?
     Workspace { root: move root, envs: [Env { name: "dev" }] }
 }
 
 fn posts(path: str) -> Request { Request { method: "POST", url: "x.io", auth: .None, body: .File { path: path.clone(), mime: "" } } }
 
-fn said(w: Workspace, r: Request, state: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+fn said(w: Workspace, r: Request, state: str) -> str needs { CredStore, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     match try plan(w, r, "", [], state) { .Ok(_) => "", .Err(p) => p.message.clone() }
 }
 
 test "a file outside the workspace is sent only after a yes" {
-    provide { std.sys.Host } {
+    provide { CredStore, std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("doe-allow")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        let at = std.path.resolve(tmp.path())?
+        let at = resolved(tmp.path())?
         let w = walled(at)?
         let state = "$at/state"
         assert said(w, posts("files/in.txt"), state) == ""
@@ -40,10 +40,10 @@ test "a file outside the workspace is sent only after a yes" {
 }
 
 test "a value of the shell is sent only after a yes, and is hidden" {
-    provide { std.sys.Host } {
+    provide { CredStore, std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("doe-allow")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        let at = std.path.resolve(tmp.path())?
+        let at = resolved(tmp.path())?
         let w = walled(at)?
         let r = Request { url: "x.io/{{$$env.PATH}}", auth: .None }
         assert said(w, r, "$at/state") == "This request would send PATH from your shell, which is outside the workspace. If that is right, allow it: doe allow env 'PATH'"
@@ -63,8 +63,8 @@ test "a secret goes only where the person sent it or said it may go" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("doe-allow")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        let state = "${tmp.path()}/state"
-        let w = Workspace { root: "${tmp.path()}/shop", default_env: "dev", envs: [Env { name: "dev", vars: [named("base", "https://api.shop.vn")], secrets: ["key", "pw"] }] }
+        let state = "${slashed(tmp.path())}/state"
+        let w = Workspace { root: "${slashed(tmp.path())}/shop", default_env: "dev", envs: [Env { name: "dev", vars: [named("base", "https://api.shop.vn")], secrets: ["key", "pw"] }] }
         let shop = Reach.Secret { env: "dev", name: "key", host: "api.shop.vn" }
         assert wanted(w, keyed("{{base}}/me"), "", [], state)? == [shop]
         assert tried(w, state, keyed("{{base}}/me")) == "This request would send the secret key of dev to api.shop.vn, where the user has not sent it before. If that is right, the user sends it once in Doe, or runs: doe allow secret 'dev/key' 'api.shop.vn'"

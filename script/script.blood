@@ -48,7 +48,7 @@ struct Output {
 }
 
 pub fn plan(w: doe.core.Workspace, r: doe.core.Request, env: str, overrides: Vec<doe.core.Pair>, state: str, pass: Pass) -> Before
-    needs { Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    needs { doe.core.CredStore, Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let known = doe.core.known_in(w, env, state)?
     let b = plan_known(w, r, env, overrides, mut known, pass)?
     doe.core.captured_forget(state, w.root, b.plan.env, b.said.dropped)?
@@ -58,7 +58,7 @@ pub fn plan(w: doe.core.Workspace, r: doe.core.Request, env: str, overrides: Vec
 
 /// The same from what is known already. What the script sets goes into `known` and nowhere else.
 pub fn plan_known(w: doe.core.Workspace, r: doe.core.Request, env: str, overrides: Vec<doe.core.Pair>, mut known: doe.core.Known, pass: Pass) -> Before
-    needs { Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    needs { doe.core.CredStore, Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let code = joined(w, r, false)
     if code.is_empty() {
         return Before { plan: doe.core.plan_known(w, r, env, overrides, mut known)?, request: r.clone(), said: doe.core.Said {}, pass: pass.clone(), over: overrides.clone() }
@@ -81,7 +81,7 @@ pub fn plan_known(w: doe.core.Workspace, r: doe.core.Request, env: str, override
 /// Runs the tests, then judges and keeps the run. Answers with the request to go to next, if a
 /// script named one: "" is to stop.
 pub fn settle(b: Before, w: doe.core.Workspace, mut ran: doe.core.Run, body: [u8], state: str) -> Option<str>
-    needs { Engine, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    needs { doe.core.CredStore, Engine, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let known = doe.core.known_in(w, b.plan.env, state)?
     let (said, next) = tests(b, w, ran, body, mut known)?
     doe.core.settle_with(b.plan, mut ran, body, w.root, state, said)?
@@ -90,7 +90,7 @@ pub fn settle(b: Before, w: doe.core.Workspace, mut ran: doe.core.Run, body: [u8
 
 /// Runs the tests and judges, and keeps nothing but in `known`.
 pub fn settle_known(b: Before, w: doe.core.Workspace, mut ran: doe.core.Run, body: [u8], mut known: doe.core.Known) -> (Option<str>, doe.core.Judged)
-    needs { Engine, std.sys.Clock, std.sys.Process } fails { doe.core.Problem } {
+    needs { doe.core.CredStore, Engine, std.sys.Clock, std.sys.Process } fails { doe.core.Problem } {
     let (said, next) = tests(b, w, ran, body, mut known)?
     let judged = doe.core.judge(b.plan, mut ran, body, said)
     known.learn(judged.taken, said.dropped)
@@ -98,7 +98,7 @@ pub fn settle_known(b: Before, w: doe.core.Workspace, mut ran: doe.core.Run, bod
 }
 
 priv fn tests(b: Before, w: doe.core.Workspace, ran: doe.core.Run, body: [u8], mut known: doe.core.Known) -> (doe.core.Said, Option<str>)
-    needs { Engine, std.sys.Clock, std.sys.Process } fails { doe.core.Problem } {
+    needs { doe.core.CredStore, Engine, std.sys.Clock, std.sys.Process } fails { doe.core.Problem } {
     let code = if ran.status == 0 { [] } else { joined(w, b.request, true) }
     let said = b.said.clone()
     said.kept = []
