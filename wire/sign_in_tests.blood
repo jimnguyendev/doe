@@ -220,3 +220,51 @@ test "a refused renewal waits for another Doe that is writing down the new token
         assert s.ask(r)?.run.error.starts_with("Sign in again: doe login me -e dev") && !signed_in(r, s.state)?
     }
 }
+
+fn Server.stale(s: Server, port: u16) -> (doe.core.Ready, str) needs { Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
+    let r = s.app(port, "")?
+    let path = token_path(r, s.state)?
+    assert keep_token(path, Grant { token: "", life_ms: 1, refresh: "made-up-old" }, "", 0, true)
+    (r, path)
+}
+
+test "a new token beside the same refresh token is used, and gone from the body of a 401" {
+    provide { Sys, std.sys.Host } {
+        let s = serve()?
+        defer stop(move s)
+        let (r, path) = s.stale(free_port()?)?
+        r.url = s.at("/leak?status=401")
+        let f = prepare(r, .Cli, s.state, -1)?
+        assert keep_token(path, Grant { token: "made-up-fresh", life_ms: 900_000, refresh: "made-up-old" }, "", wall_ms(), true)
+        while !f.step(true) {}
+        let out = (move f).finish()
+        assert out.run.status == 401 && out.run.hidden && said(out) == "{\"given\":\"••••\"}"
+        assert kept_token(path, wall_ms()).token == "" && kept_token(path, wall_ms()).refresh == "made-up-old"
+    }
+}
+
+test "a cancel while a renewal waits for another Doe is quick and forgets nothing" {
+    provide { Sys, std.sys.Host } {
+        let s = serve()?
+        defer stop(move s)
+        let (r, path) = s.stale(free_port()?)?
+        let f = start(r, .App, s.state, -1)?
+        for _ in 0..30 { assert !f.done(); pause(10) }
+        f.cancel()
+        assert f.done() && (move f).finish().run.error == "Cancelled."
+        assert kept_token(path, wall_ms()).refresh == "made-up-old"
+    }
+}
+
+test "a secret in the words of a token server is hidden before the words are cut" {
+    provide { Sys, std.sys.Host } {
+        let s = serve()?
+        defer stop(move s)
+        for n in [330u64, 345, 360] {
+            let r = get(s.at("/bearer"))
+            r.auth = .OAuth2 { token_url: s.at("/token?pad=$n"), client_id: "doe", client_secret: "made-up:secret", scope: "", user: "", password: "" }
+            let why = s.ask(r)?.run.error
+            assert why.contains("xxx") && !why.contains("made-")
+        }
+    }
+}

@@ -100,6 +100,8 @@ order_id = "json.id"
 
 It lives in your repository, next to the code it calls. A change to an endpoint and the change to its request are in the same pull request. There is no account and no cloud.
 
+For an API where you sign in on a web page (OAuth2), press Send. The browser opens, and the request goes out once you have signed in. In the terminal it is `doe login ID`.
+
 ## Your agent works in the same place
 
 ```sh

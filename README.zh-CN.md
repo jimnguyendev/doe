@@ -100,6 +100,8 @@ order_id = "json.id"
 
 它就放在你的仓库里，挨着它所调用的代码。改接口和改请求可以在同一个 pull request 里完成。没有账号，也没有云端。
 
+对于需要在网页上登录的 API（OAuth2），按“发送”就会打开浏览器，登录完成后请求自动发出。在终端里使用 `doe login ID`。
+
 ## agent 和你在同一个地方工作
 
 ```sh
@@ -129,7 +131,7 @@ pm.test('the voucher is taken off', () => {
 
 一次会话和其他请求一样是一个文件，有开场消息、断言和历史记录。3 秒内收到 20 万条消息，窗口也不会卡住。
 
-对于 GraphQL 和 gRPC，窗口会询问服务器支持什么。勾选一个字段，它就进入查询；选择一个方法，就会生成一条示例消息。没有 reflection 时，从你的 `.proto` 文件读取 gRPC 定义。在终端里使用 `doe schema ID`。
+对于 GraphQL 和 gRPC，窗口会询问服务器支持什么。勾选一个字段，它就进入查询；选择一个方法，就会生成一条示例消息。没有 reflection 时，从你的 `.proto` 文件读取 gRPC 定义。在终端里使用 `doe schema ID`；`doe schema openapi.yaml` 可以直接说明 REST API 的某一个操作，不必导入整个文件。
 
 ![GraphQL 服务器的 schema 树，查询中用到的字段已勾选](docs/pictures/schema.jpg)
 

@@ -114,6 +114,11 @@ priv const OTHER_DOE_MS: u64 = 1500
 /// When nothing of the kind comes, the sign-in is over.
 fn Flight.turned_down(f: Flight, here: bool) -> Login needs { Sys, std.sys.Fs, std.sys.Clock } {
     let kept = kept_token(f.token_file, f.at_ms)
+    if kept.token != "" {
+        Sys.header(f.main, "Authorization: Bearer ${kept.token}", 1)
+        return .Ready
+    }
+    if Sys.stat(f.main, CALLED_OFF) == 1 || (here && stop_asked()) { return .Refused }
     if kept.refresh == f.refresh {
         let asked_us: u64 = 0
         for t in f.tokens { asked_us += stat(t, T_TOTAL) }
@@ -122,11 +127,8 @@ fn Flight.turned_down(f: Flight, here: bool) -> Login needs { Sys, std.sys.Fs, s
             return .Asking
         }
         forget_token(f.token_file)
-        return .Refused
     }
-    if kept.token == "" { return .Refused }
-    Sys.header(f.main, "Authorization: Bearer ${kept.token}", 1)
-    .Ready
+    .Refused
 }
 
 fn Flight.step(f: Flight, here: bool) -> bool needs { Sys, std.sys.Fs, std.sys.Clock } {
@@ -214,6 +216,7 @@ fn Flight.outcome(f: Flight) -> Outcome needs { Sys, std.sys.Fs, std.sys.Random 
         at_ms: f.at_ms
         method: f.ready.method.clone()
     }
+    let tokens = f.tokens_known()
     let hide = f.hides()
     run.url = doe.core.mask(f.ready.url, hide)
     if Sys.stat(f.main, STARTED) == 0 {
@@ -236,7 +239,7 @@ fn Flight.outcome(f: Flight) -> Outcome needs { Sys, std.sys.Fs, std.sys.Random 
     if status == 401 { f.drop_token() }
     let body = take_body(h)
     run.size = body.len()
-    if doe.core.masked(body, f.tokens_known()) is .Some(clean) {
+    if doe.core.masked(body, tokens) is .Some(clean) {
         run.hidden = true
         body = clean
     }

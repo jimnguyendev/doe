@@ -112,10 +112,10 @@ pub fn kept_sign_in(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, st
 }
 
 /// Where the person signs in, and what gets what came of it.
-pub fn sign_in_hosts(r: Ready) -> (str, Vec<str>) {
+pub fn sign_in_hosts(r: Ready) -> (str, Vec<str>) needs { std.sys.Fs, std.sys.Env } {
     let to: Vec<str> = []
     let from = ""
-    for x in sign_ins(Request { url: r.url.clone(), auth: r.auth.clone(), options: r.options.clone() }, "") { if x is .SignIn { from: f, host, .. } { from = f.clone(); to.push(host.clone()) } }
+    for x in sign_ins(Request { url: r.url.clone(), auth: r.auth.clone(), options: r.options.clone() }, "", trust_of("", r.options)) { if x is .SignIn { from: f, host, .. } { from = f.clone(); to.push(host.clone()) } }
     (from, to)
 }
 

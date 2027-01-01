@@ -114,7 +114,8 @@ priv fn is_turned_down(ask: Handle) -> bool needs { Sys } {
     error != "invalid_client" && error != "unauthorized_client"
 }
 
-priv fn token_error(f: Flight) -> str needs { Sys } {
+priv fn token_error(f: Flight) -> str needs { Sys, std.sys.Fs } {
+    if Sys.stat(f.main, CALLED_OFF) == 1 { return "Cancelled." }
     let said = "nothing was asked."
     for t in f.tokens {
         if Sys.stat(t, DONE) == 0 { continue }
@@ -124,10 +125,11 @@ priv fn token_error(f: Flight) -> str needs { Sys } {
             .Got(_) => {},
         }
     }
+    said = in_short(doe.core.mask(said, f.hides()))
     if f.signed && f.tokens.any({ t => Sys.stat(t, DONE) == 1 && is_turned_down(t) }) {
-        return "Sign in again: ${doe.core.login_command(f.ready.id, f.ready.env)}. The token server did not renew the last sign-in: ${in_short(said)}"
+        return "Sign in again: ${doe.core.login_command(f.ready.id, f.ready.env)}. The token server did not renew the last sign-in: ${said}"
     }
-    "No token from the token server: ${in_short(said)}"
+    "No token from the token server: ${said}"
 }
 
 priv fn token_path(r: doe.core.Ready, state: str) -> str needs { std.sys.Fs } fails { doe.core.Problem } {
@@ -167,8 +169,7 @@ priv fn forget_token(path: str) needs { Sys } { let _ = Sys.keep(path, "") }
 
 fn Flight.drop_token(f: Flight) needs { Sys, std.sys.Fs } {
     if f.token_file == "" { return }
-    if !f.signed { forget_token(f.token_file); return }
     let kept = kept_token(f.token_file, f.at_ms)
     if kept.token == "" || !text(f.main, R_SENT, LEN_SENT).contains("Bearer ${kept.token}") { return }
-    if kept.refresh == "" { forget_token(f.token_file) } else { let _ = keep_token(f.token_file, Grant { token: "", life_ms: 1, refresh: kept.refresh.clone() }, "", 0, true) }
+    if kept.refresh == "" || !f.signed { forget_token(f.token_file) } else { let _ = keep_token(f.token_file, Grant { token: "", life_ms: 1, refresh: kept.refresh.clone() }, "", 0, true) }
 }
