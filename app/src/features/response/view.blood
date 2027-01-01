@@ -188,8 +188,10 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
     // Sideways it moves by whole characters, so only what fits is ever laid out.
     let skip = if s.wrap { 0 } else { (s.left / adv).to_u64() }
     let seen = pieces(s, x, cols)
+    let first = (s.top / h.to_f64()).to_u64()
     let sel = ordered(s.sel)
     let mime = if x.live { "text/plain" } else { x.run.mime.clone() }
+    // Everything here stands on the same place: the lines, what is marked, and the point under a press.
     v.spacer("air", .Fill, .Fixed { pt: AIR })
     doe.parts.clipped(mut v, "text") { mut v =>
         for p in seen {
@@ -199,11 +201,11 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
                 let a = std.num.max<u64>(p.from, if p.line == z.a_line { z.a_col } else { 0 })
                 let b = std.num.min<u64>(p.to, if p.line == z.b_line { z.b_col } else { p.text.len() })
                 let more = if p.line < z.b_line && p.to == p.text.len() { 1u64 } else { 0 }
-                if b + more > a { let from = chars_to(p.text, a); let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: x0 + from.to_f32() * adv, y: p.y, w: (chars_to(p.text, b) + more - from).to_f32() * adv, h }, fill: l.thin(l.live, 0.28) }) }
+                if b + more > a { let from = chars_to(p.text, a); let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: x0 + from.to_f32() * adv, y: p.y, w: (chars_to(p.text, b) + more - from).to_f32() * adv, h }, fill: l.taken() }) }
             }
         }
-        v.col("lines", ui.Box { pad: ui.Insets { top: 0.0 } }) { mut v =>
-            v.spacer("up", .Fill, .Fixed { pt: if seen.is_empty() { 0.0 } else { seen[0].y } })
+        let end = first + seen.len()
+        v.list("lines", ui.Box { h: .Fill }, ui.ListAt { first, end, anchor: first, top: if seen.is_empty() { 0.0 } else { seen[0].y }, count: std.num.max<u64>(end, row_count(s)), sticky: .None }) { mut v =>
             for k in 0..seen.len() {
                 let p = seen[k]
                 let head = s.mode == .Headers || (s.mode == .Sent && p.line < x.sent_head)
@@ -212,12 +214,12 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
                     mime: if head { "text/plain" } else if s.mode == .Sent { "application/json" } else { mime.clone() }
                     skip: p.skip + skip, room: if s.wrap { cols } else { room }, gutter, note: if s.mode == .Body { s.notes.lookup(p.line) ?? "" } else { "" }
                 }
-                if !p.opens && p.end is .None { doe.blocks.line(mut v, l, k, shown); continue }
+                if !p.opens && p.end is .None { doe.blocks.line(mut v, l, first + k, shown); continue }
                 let fold = Msg.Read { act: .Fold { line: p.line } }
                 if p.end is .Some(end) {
                     shown.note = l.say("${end - p.line} lines")
-                    doe.blocks.fold_line(mut v, l, k, shown, .Folded { tail: std.text.from_utf8_lossy(all.at(end)).trim().clone() }, l.say("Unfold line ${p.line + 1}"), fold)
-                } else { doe.blocks.fold_line(mut v, l, k, shown, .Below, l.say("Fold line ${p.line + 1}"), fold) }
+                    doe.blocks.fold_line(mut v, l, first + k, shown, .Folded { tail: std.text.from_utf8_lossy(all.at(end)).trim().clone() }, l.say("Unfold line ${p.line + 1}"), fold)
+                } else { doe.blocks.fold_line(mut v, l, first + k, shown, .Below, l.say("Fold line ${p.line + 1}"), fold) }
             }
         }
     }

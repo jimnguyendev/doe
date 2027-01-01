@@ -44,11 +44,11 @@ pub fn edge_at(s: App, edge: Edge) -> f32 {
 }
 
 /// The picture along the top, and what everything else starts below.
-pub fn band(s: App) -> f32 { if s.theme.header.is_empty() { 0.0 } else { s.theme.header_h.to_f32() } }
+pub fn band(s: App) -> f32 { if s.theme.header.is_empty() || s.no_top { 0.0 } else { s.theme.header_h.to_f32() } }
 pub fn title_y(s: App) -> f32 { band(s) + doe.tokens.TITLE }
 
 pub fn panes_y(s: App) -> f32 {
-    let notices: f32 = (if s.confirm { NOTICE_H } else { 0.0 }) + (if s.reach.is_some() { NOTICE_H } else { 0.0 }) + (if s.theirs { NOTICE_H } else { 0.0 }) + (if s.link.is_empty() { 0.0 } else { NOTICE_H }) + (if s.problem.is_empty() { 0.0 } else { NOTICE_H })
+    let notices: f32 = (if s.confirm { NOTICE_H } else { 0.0 }) + (if s.reach.is_some() { NOTICE_H } else { 0.0 }) + (if s.theirs { NOTICE_H } else { 0.0 }) + (if s.left_out.is_empty() { 0.0 } else { NOTICE_H }) + (if s.link.is_empty() { 0.0 } else { NOTICE_H }) + (if s.problem.is_empty() { 0.0 } else { NOTICE_H })
     title_y(s) + doe.tokens.CONTROL_L + GAP + notices
 }
 pub fn panes_h(s: App) -> f32 { s.h_pt - panes_y(s) - GAP }

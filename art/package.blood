@@ -6,6 +6,6 @@ Package {
     ffi: Ffi {
         symbols: ["doe_art_*"]
         common: Link { c_sources: ["art.c"], include_dirs: ["."], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
-        macos: Link { frameworks: ["CoreFoundation"] }
+        macos: Link { c_sources: ["menu.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["CoreFoundation", "Cocoa"] }
     }
 }

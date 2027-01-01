@@ -9,12 +9,13 @@ pub fn act_msg(s: App, id: str) -> Option<Msg> {
     let kept = here_now && !is_new(s.open)
     let answer = here_now && s.shown is .Some(_)
     let on = match id {
-        "open" | "yours" | "keys" | "change-keys" | "actions" | "list" => true
+        "open" | "spaces" | "guide" | "yours" | "keys" | "change-keys" | "actions" | "list" => true
         "cancel" => touring(s) || is_flying(s, s.open)
         "save" => !s.w.root.is_empty()
         "send" => here_now || s.page is .Runner || s.page is .Folder
         "duplicate" | "rename" | "delete" => kept
-        "undo" => s.undo.len() > 0 || s.dropped is .Some(_)
+        "move" => kept || !s.marked.is_empty()
+        "undo" => s.undo.len() > 0 || s.undo_moves.len() > 0 || s.dropped.len() > 0
         "edit-environment" => !s.env.is_empty()
         "reopen-tab" => s.shut.len() > 0
         "find-next" | "find-previous" => s.hits.len() > 0
@@ -94,6 +95,9 @@ pub fn act_msg(s: App, id: str) -> Option<Msg> {
         "run-folder" => .Some(.RunFolder { id: if s.page is .Folder { s.folder.id.clone() } else { parent(s.open) } })
         "import" => .Some(.Import)
         "open" => .Some(.PickSpace)
+        "spaces" => .Some(.Show { menu: .Spaces })
+        "move" => .Some(.MoveAsk { id: if s.marked.is_empty() { s.open.clone() } else { "" } })
+        "guide" => .Some(.Guide)
         "yours" => .Some(.Yours)
         "keys" => .Some(.KeySheet)
         "change-keys" => .Some(.ChangeKeys)
@@ -121,6 +125,7 @@ pub fn found(s: App) -> Vec<Found> {
     if s.go_text.trim().is_empty() && !s.go_acts { return out }
     let words: Vec<str> = []
     for x in std.text.ascii_lower_str(s.go_text).split(" ") { if !x.is_empty() { words.push(x.clone()) } }
+    if !s.go_acts { for r in s.recent { if r != s.w.root && !words.any({ x => !std.text.ascii_lower_str("workspace $r").contains(x) }) { out.push(.Space { root: r.clone() }) } } }
     for a in doe.core.acts() {
         let name = std.text.ascii_lower_str("${a.title} ${a.group}")
         if words.any({ x => !name.contains(x) }) || a.id == "go" || a.id == "actions" { continue }
