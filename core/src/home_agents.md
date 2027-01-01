@@ -26,6 +26,8 @@ last good version and shows the line that is wrong.
     font = "Inter"            # over the font of the theme; "system" is the system's. Leave out to follow the theme
     code_font = "JetBrains Mono"
     zoom = 1                  # points added to every size, -3 to 8
+    line_height = 180         # of code and answers, in percent of the text, 120 to 240
+    radius = 4                # of the corners, 0 to 20
 
 ## A layout
 
@@ -54,6 +56,7 @@ it, and put `layout = "mine"` in `look.toml`.
     mono = "JetBrains Mono"
     size = 13
     mono_size = 12
+    line_height = 160  # of code and answers, in percent of the text, 120 to 240
 
 Text needs a contrast of 4.5:1 on its background. Doe lists the pairs that have less.
 

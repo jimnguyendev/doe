@@ -74,6 +74,7 @@ pub fn acts() -> Vec<Act> {
         ("Workspace", "edit-environment", "Edit the environment", "cmd+shift+e"),
         ("Workspace", "new-folder", "New folder", "cmd+shift+n"),
         ("Workspace", "run-folder", "Run the folder", "cmd+shift+r"),
+        ("Workspace", "load-test", "Load test", ""),
         ("Workspace", "import", "Import a file", "cmd+shift+i"),
         ("Workspace", "open", "Open a folder", "cmd+o"),
         ("Workspace", "spaces", "Switch workspace", "cmd+shift+o"),

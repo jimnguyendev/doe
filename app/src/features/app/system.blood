@@ -4,41 +4,48 @@ pub struct Errand {
     pub run: Vec<str>
     /// `.None` for a program that answers nothing.
     pub job: Option<Job> = .None
+    pub env: Option<Vec<str>> = .None
+    /// The workspace and the key of the load test it runs.
+    pub load: Option<(str, str)> = .None
     pub fault: str
 }
 
 pub linear struct Errands { priv live: Vec<Running> }
 
-linear struct Running { child: std.sys.IoChild, errand: Errand }
+linear struct Running { child: std.sys.IoChild, errand: Errand, said: std.bytes.Bytes }
 
 pub fn no_errands() -> Errands { Errands { live: [] } }
 
 pub fn errands_turn(mut s: App, mut all: Errands) -> bool needs { std.sys.Process, std.sys.Clock } {
     let news = false
     for e in std.mem.replace(mut s.errands, []) {
-        let how = std.sys.SpawnOptions { stdin: .Null, stderr: .Null, detached: true, ..std.sys.SpawnOptions.piped() }
+        let how = std.sys.SpawnOptions { stdin: .Null, stderr: if e.load is .Some(_) { .MergeStdout } else { .Null }, detached: true, ..std.sys.SpawnOptions.piped() }
         let args: Vec<str> = []
         for i in 1..e.run.len() { args.push(e.run[i].clone()) }
-        match try std.sys.spawn_io(std.sys.Command { args, ..std.sys.command(e.run[0]) }, how) {
-            .Ok(child) => all.live.push(Running { child: move child, errand: e.clone() })
-            .Err(_) => { s.problem = e.fault.clone(); news = true }
+        match try std.sys.spawn_io(std.sys.Command { args, env: e.env.clone(), ..std.sys.command(e.run[0]) }, how) {
+            .Ok(child) => all.live.push(Running { child: move child, errand: e.clone(), said: std.bytes.Bytes.new() })
+            .Err(_) => { if e.load is .Some(x) { load_fell(mut s, x.1, e.fault) } else { s.problem = e.fault.clone() }; news = true }
         }
     }
     let left = std.mem.take(mut all.live)
     s.choosing = false
     for r in move left {
-        let Running { child, errand } = move r
+        let Running { child, errand, said } = move r
         let ended = try child.try_wait()
+        loop { let n = (try child.read_stdout_within(mut said, 0)).ok() ?? 0; if n == 0 { break } }
         if ended is .Ok(.None) {
             if errand.job is .Some(_) { s.choosing = true }
-            all.live.push(Running { child: move child, errand })
+            all.live.push(Running { child: move child, errand, said: move said })
             continue
         }
         news = true
-        let said = std.bytes.Bytes.new()
-        loop { let n = (try child.read_stdout_within(mut said, 0)).ok() ?? 0; if n == 0 { break } }
         std.sys.IoChild.abort(move child)
         let code: i64 = if ended is .Ok(.Some(.Code(c))) { c.to_i64() } else { -1 }
+        if errand.load is .Some(x) {
+            // 1 is a test that did not pass and 3 one that nobody answered. Both were written down.
+            if code != 0 && code != 1 && code != 3 { let why = std.text.from_utf8_lossy(said).trim().clone(); load_fell(mut s, x.1, if why.is_empty() { "The load test ended by itself." } else { why }) }
+            continue
+        }
         match errand.job {
             .None => if code != 0 { s.problem = errand.fault.clone() }
             .Some(job) => {
@@ -52,10 +59,11 @@ pub fn errands_turn(mut s: App, mut all: Errands) -> bool needs { std.sys.Proces
     news
 }
 
-pub fn leave_errands(move all: Errands) needs { std.sys.Process } {
+pub fn leave_errands(s: App, move all: Errands) needs { std.sys.Process, std.sys.Fs } {
     let Errands { live } = move all
     for r in move live {
-        let Running { child, errand } = move r
+        let Running { child, errand, .. } = move r
+        if errand.load is .Some(x) { let _ = try doe.load.ask_to_stop(s.state, x.0, x.1) }
         if errand.job is .Some(_) { std.sys.IoChild.abort(move child); continue }
         match std.sys.IoChild.detach(move child) { .Ok(_) => {}, .Err(e) => { let std.sys.IoDetachError { child, .. } = move e; std.sys.IoChild.abort(move child) } }
     }

@@ -11,7 +11,7 @@ fn parts(mut v: ui.View<Ev>, s: Shot) {
     let l = s.look
     v.col("page", ui.Box { h: .Fill, pad: ui.Insets.all(14.0), style: v.style(ui.Style { bg: .Some(l.chrome) }) }) { mut v =>
         doe.parts.pane(mut v, l, "sheet", .Fill, false) { mut v =>
-            v.col("in", ui.Box { pad: ui.Insets.all(20.0) }) { mut v => if s.page == "parts" { shelves(mut v, l) } else { more(mut v, s) } }
+            v.col("in", ui.Box { pad: ui.Insets.all(20.0) }) { mut v => if s.page == "parts" { shelves(mut v, l) } else if s.page == "load" { loads(mut v, l) } else { more(mut v, s) } }
         }
     }
 }
@@ -111,7 +111,7 @@ fn more(mut v: ui.View<Ev>, s: Shot) {
             v.stack("carried", ui.Box { h: .Hug }) { mut v =>
                 v.col("rows", ui.Box { h: .Hug }) { mut v =>
                     doe.blocks.entry(mut v, l, 0, doe.blocks.Entry { name: "refunds", folder: true, takes_carried: true }, .Nothing, { _x, _y => Ev.Nothing }, { _t => Ev.Nothing })
-                    doe.blocks.carries(mut v, false, { _down => Ev.Nothing }, .Nothing, .Nothing)
+                    doe.blocks.carries(mut v, false, .Nothing, { _down => Ev.Nothing }, .Nothing, .Nothing)
                 }
                 doe.blocks.drop_line(mut v, l, 1, 0)
             }
@@ -187,3 +187,40 @@ fn more(mut v: ui.View<Ev>, s: Shot) {
 }
 
 fn pair(name: str, value: str, on: bool) -> doe.core.Pair { doe.core.Pair { name: name.clone(), value: value.clone(), on } }
+
+fn loads(mut v: ui.View<Ev>, l: doe.tokens.Look) {
+    let at: Vec<f32> = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+    let base = doe.parts.Chart { title: "Users at once", now: "40", says: "Users at once, 40 at most", most: "50", at, values: [0.1, 0.3, 0.5, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8], mark: .Some(6) }
+    shelf(mut v, l, "Ways") { mut v =>
+        let ways: Vec<doe.blocks.Way> = [
+            doe.blocks.Way { name: "Steady", about: "always the same number", course: [0.0, 0.0, 0.12, 0.7, 1.0, 0.7], on: true }
+            doe.blocks.Way { name: "Climb", about: "from one to all", course: [0.0, 0.05, 1.0, 0.9] },
+        ]
+        v.col("w", ui.Box { gap: 8.0 }) { mut v =>
+            doe.blocks.ways(mut v, l, "roomy", ways, true) { _i => Ev.Nothing }
+            doe.blocks.ways(mut v, l, "tight", ways, false) { _i => Ev.Nothing }
+        }
+    }
+    shelf(mut v, l, "Verdict") { mut v =>
+        v.col("v", ui.Box {}) { mut v =>
+            doe.blocks.verdict(mut v, l, .Passed, "Passed: p95 212 ms, 0% failed.", "40 users for 30 s, a pause of 1 s. 1180 sent, 39 a second", "")
+            doe.blocks.verdict(mut v, l, .Failed, "Too many failed: 12%, over the 1% allowed.", "40 users for 30 s, a pause of 1 s", "Most often: status == 200, but got 503")
+        }
+    }
+    shelf(mut v, l, "Chart") { mut v =>
+        v.col("c", ui.Box { gap: 6.0 }) { mut v =>
+            doe.parts.chart(mut v, l, "a", 860.0, doe.parts.Chart { title: "p95", now: "320 ms", says: "p95, at worst 610 ms", h: 112.0, most: "800 ms", values: [0.2, 0.22, 0.3, 0.28, 0.4, 0.76, 0.4, -1.0, 0.3, 0.32], under: [0.1, 0.11, 0.14, 0.12, 0.2, 0.3, 0.2, -1.0, 0.14, 0.15], limit: .Some(0.625), limit_name: "allowed: 500 ms", ..base.clone() }) { _i => Ev.Nothing }
+            doe.parts.chart(mut v, l, "b", 860.0, base.clone()) { _i => Ev.Nothing }
+            doe.parts.chart(mut v, l, "c", 860.0, doe.parts.Chart { title: "Failed", now: "3", says: "9 failed", drawn: .Bars, h: 40.0, most: "5", values: [0.0, 0.0, 0.0, 0.2, 0.0, 1.0, 0.6, 0.0, 0.0, 0.0], ..base.clone() }) { _i => Ev.Nothing }
+        }
+    }
+    shelf(mut v, l, "Took") { mut v =>
+        v.col("t", ui.Box {}) { mut v =>
+            doe.blocks.took_head(mut v, l, "Requests", ["Sent", "p50", "p95", "p99", "Failed"], true)
+            doe.blocks.took_row(mut v, l, 0, doe.blocks.Took { method: "POST", name: "Sign in", numbers: ["40", "80 ms", "120 ms", "140 ms"], failed: "0", once: true, chooses: true }, ("Every round", "Once per user"), .Nothing, .Nothing)
+            doe.blocks.took_row(mut v, l, 1, doe.blocks.Took { method: "GET", name: "List orders", numbers: ["1140", "96 ms", "320 ms", "610 ms"], failed: "9", chooses: true }, ("Every round", "Once per user"), .Nothing, .Nothing)
+            doe.blocks.told_row(mut v, l, "fault", 0, false, "status == 200, but got 503", "List orders", "9 times", false, .Nothing)
+            doe.blocks.told_row(mut v, l, "past", 0, true, "Passed: p95 212 ms, 0% failed.", "40 users for 30 s", "2 min ago", true, .Nothing)
+        }
+    }
+}

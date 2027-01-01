@@ -18,6 +18,19 @@ icon_button(mut v, l: doe.tokens.Look, key: str, symbol: str, label: str, on: bo
 icon_small(mut v, l: doe.tokens.Look, key: str, symbol: str, label: str, move msg: Msg)
 ```
 
+### components/chart.blood
+
+Chart. One measure over time. Put several under each other, all as wide, to compare moments.
+- `title` says what is measured, `now` its value at the moment pointed at, or the last one.
+- One measure and one scale each. `.Bars` for things that are counted, `.Line` for the rest.
+- Give `limit` a name: a dashed line alone says nothing.
+- Whoever cannot see it gets `says`. Keep a table of the same numbers near.
+
+```blood
+chart(mut v, l: doe.tokens.Look, key: str, w: f32, c: Chart, over: |Option<u64>| -> Msg)
+course(mut v, l: doe.tokens.Look, key: str, size: ui.Size, points: Vec<f32>, strong: bool)
+```
+
 ### components/field.blood
 
 Field. One line of text.
@@ -29,7 +42,7 @@ Field. One line of text.
 ```blood
 field(mut v, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg)
 seek_field(mut v, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg, by: |i64| -> Msg)
-held_field(mut v, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg, on: Msg, off: Msg)
+held_field(mut v, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg, on: Msg, off: Msg, keys: Vec<(ui.KeyIn, Msg)>)
 ```
 
 ### components/frame.blood
@@ -77,7 +90,7 @@ Menu. Choices or actions that belong to the thing it opened from.
 - What destroys goes last, after a rule.
 
 ```blood
-menu(mut v, l: doe.tokens.Look, key: str, w: f32, items: Vec<Item<Msg>>, at: u64)
+menu(mut v, l: doe.tokens.Look, key: str, w: f32, most_h: f32, items: Vec<Item<Msg>>, at: u64)
 ```
 
 ### components/notice.blood
@@ -115,7 +128,6 @@ text(mut v, l: doe.tokens.Look, key: str, words: str, as_: Words)
 para(mut v, l: doe.tokens.Look, key: str, words: str, as_: Words)
 text_line(mut v, l: doe.tokens.Look, key: str, words: str, as_: Words)
 method_tag(mut v, l: doe.tokens.Look, key: str, method: str)
-dot(mut v, key: str, ink: ui.Color)
 rule(mut v, l: doe.tokens.Look, key: str)
 rule_v(mut v, l: doe.tokens.Look, key: str)
 symbol(mut v, key: str, name: str, ink: ui.Color)
@@ -167,10 +179,25 @@ The list on the left: section heads, folders, requests, and agents at work.
 ```blood
 section(mut v, l: doe.tokens.Look, key: str, name: str, body: |mut ui.View<Msg>| -> ())
 entry(mut v, l: doe.tokens.Look, ix: u64, e: Entry, move on_click: Msg, on_menu: |f32, f32| -> Msg, on_mark: |bool| -> Msg)
+carries(mut v, carried: bool, clicked: Msg, moved: |f32| -> Msg, put: Msg, none: Msg)
+drop_line(mut v, l: doe.tokens.Look, line: u64, depth: u64)
 square(mut v, l: doe.tokens.Look, key: str, name: str, tone: u64)
 chip(mut v, l: doe.tokens.Look, key: str, words: str)
 agent_row(mut v, l: doe.tokens.Look, ix: u64, who: str, when: str, doing: str, move msg: Msg)
 broken_row(mut v, l: doe.tokens.Look, ix: u64, id: str, why: str, move msg: Msg)
+```
+
+### blocks/load.blood
+
+A load test: the way users come, what each request took, what failed, and earlier tests.
+For requests sent one after another use `ran_row`.
+
+```blood
+ways(mut v, l: doe.tokens.Look, key: str, all: Vec<Way>, roomy: bool, pick: |u64| -> Msg)
+took_head(mut v, l: doe.tokens.Look, name: str, numbers: Vec<str>, chooses: bool)
+took_row(mut v, l: doe.tokens.Look, ix: u64, t: Took, words: (str, str), move open: Msg, move switch_once: Msg)
+told_row(mut v, l: doe.tokens.Look, key: str, ix: u64, good: bool, words: str, about: str, end: str, on: bool, move msg: Msg)
+verdict(mut v, l: doe.tokens.Look, state: Verdict, words: str, about: str, note: str)
 ```
 
 ### blocks/overlay.blood

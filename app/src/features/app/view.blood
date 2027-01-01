@@ -296,6 +296,7 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
             out.push(doe.parts.Item { label: l.say("New folder"), note: s.sign("new-folder"), msg: .NewFolder { folder: "" } })
             out.push(doe.parts.Item { label: l.say("Import a file"), note: s.sign("import"), msg: .Import })
             out.push(doe.parts.Item { label: l.say("Run all"), rule_above: true, msg: .RunFolder { id: "" } })
+            out.push(item(l.say("Load test"), .LoadTest { id: "" }))
             out.push(item(l.say("Settings for all requests"), .FolderPage { id: "" }))
             out.push(item(show_words(l), .Reveal { id: "" }))
         }
@@ -327,10 +328,12 @@ priv fn row_items(l: doe.tokens.Look, mut out: Vec<doe.parts.Item<Msg>>, id: str
         out.push(item(l.say("New request here"), .New { folder: id.clone() }))
         out.push(item(l.say("New folder here"), .NewFolder { folder: id.clone() }))
         out.push(item(l.say("Run all"), .RunFolder { id: id.clone() }))
+        out.push(item(l.say("Load test"), .LoadTest { id: id.clone() }))
         out.push(doe.parts.Item { label: l.say("Folder settings"), rule_above: true, msg: .FolderPage { id: id.clone() } })
     } else {
         out.push(item(l.say("Duplicate"), .Duplicate { id: id.clone() }))
         out.push(item(l.say("Copy as curl"), .CopyCurl { id: id.clone() }))
+        out.push(item(l.say("Load test"), .LoadTest { id: id.clone() }))
     }
     out.push(item(l.say("Rename"), .StartRename { id: id.clone() }))
     out.push(item(l.say("Move to"), .MoveAsk { id: id.clone() }))

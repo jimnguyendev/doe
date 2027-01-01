@@ -1,18 +1,21 @@
 namespace doe.app
 
-priv const MOST_ROWS: u64 = 400
+pub const MOST_ROWS: u64 = 400
 
 pub fn runner_view(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     let .Some(t) = s.tour else { return }
     doe.parts.pane_head(mut v, l, "head") { mut v =>
         v.row("name", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets { left: 8.0 } }) { mut v =>
-            doe.parts.text(mut v, l, "n", if !t.picked.is_empty() { l.say("${t.picked.len()} requests") } else if t.folder.is_empty() { s.w.name } else { folder_name(s.w, t.folder) }, .Label)
-            if !t.entries.is_empty() { doe.parts.text(mut v, l, "w", l.say(tour_words(t)), if t.walk.failed > 0 { .Bad } else { .Quiet }) }
+            doe.parts.text(mut v, l, "n", doe.parts.middle_cut(load_name(s), 40), .Label)
+            doe.parts.tabs_tight(mut v, l, "way", [doe.parts.Tab { name: l.say("One by one") }, doe.parts.Tab { name: l.say("Load test") }], if s.load.on { 1 } else { 0 }, { i => Msg.LoadMode { on: i == 1 } })
+            if !s.load.on && !t.entries.is_empty() { doe.parts.text(mut v, l, "w", l.say(tour_words(t)), if t.walk.failed > 0 { .Bad } else { .Quiet }) }
         }
-        if !t.entries.is_empty() && !t.going { doe.parts.button(mut v, l, "report", l.say("Save a report"), doe.parts.Button { icon: "square.and.arrow.down" }, .TourReport) }
+        if s.load.on { if load_shown(s) is .Some(r) && r.state != .Going { doe.parts.button(mut v, l, "report", l.say("Save a report"), doe.parts.Button { icon: "square.and.arrow.down" }, .LoadReport) } }
+        else if !t.entries.is_empty() && !t.going { doe.parts.button(mut v, l, "report", l.say("Save a report"), doe.parts.Button { icon: "square.and.arrow.down" }, .TourReport) }
         doe.parts.button(mut v, l, "back", l.say("Close"), doe.parts.Button {}, .Back)
     }
+    if s.load.on { load_view(s, mut v, t); return }
     v.row("how", ui.Box { h: .Fixed { pt: 46.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
         if t.going { doe.parts.button(mut v, l, "go", l.say("Stop"), doe.parts.Button { kind: .Framed, min_w: 92.0 }, .TourStop) }
         else { doe.parts.button(mut v, l, "go", if t.entries.is_empty() { l.say("Run ${tour_requests(s, t).len()} requests") } else { l.say("Run again") }, doe.parts.Button { kind: .Primary, min_w: 92.0 }, .TourGo { sure: false }) }
@@ -21,8 +24,7 @@ pub fn runner_view(s: App, mut v: ui.View<Msg>) {
         doe.parts.text(mut v, l, "times", if t.times == 1 { l.say("1 round") } else { l.say("${t.times} rounds") }, .Body)
         doe.parts.icon_button(mut v, l, "more", "plus", l.say("More rounds"), false, .TourTimes { by: 1 })
         v.spacer("g2", .Fixed { pt: 8.0 }, .Fill)
-        if t.data.is_empty() { doe.parts.button(mut v, l, "data", l.say("Use a CSV or JSON file"), doe.parts.Button { icon: "tablecells" }, .TourData) }
-        else { doe.parts.button(mut v, l, "data", l.say("${t.data}, ${t.rows.len()} rows"), doe.parts.Button { icon: "tablecells" }, .TourData); doe.parts.icon_button(mut v, l, "nodata", "xmark", l.say("Without the file"), false, .TourNoData) }
+        data_button(mut v, l, t)
         v.space()
         doe.parts.switch(mut v, l, "bail", l.say("Stop at the first failure"), t.bail, .TourBail)
         doe.parts.text(mut v, l, "bt", l.say("Stop at the first failure"), .Quiet)
@@ -60,4 +62,11 @@ pub fn runner_view(s: App, mut v: ui.View<Msg>) {
             }, .Open { id: e.id.clone() })
         }
     }
+}
+
+/// One row of the file for each round, or for each user.
+pub fn data_button(mut v: ui.View<Msg>, l: doe.tokens.Look, t: Tour) {
+    if t.data.is_empty() { doe.parts.button(mut v, l, "data", l.say("CSV or JSON data"), doe.parts.Button { icon: "tablecells" }, .TourData); return }
+    doe.parts.button(mut v, l, "data", l.say("${doe.parts.middle_cut(t.data, 24)}, ${t.rows.len()} rows"), doe.parts.Button { icon: "tablecells" }, .TourData)
+    doe.parts.icon_button(mut v, l, "nodata", "xmark", l.say("Without the file"), false, .TourNoData)
 }

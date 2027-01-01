@@ -178,7 +178,7 @@ priv fn Crew.came(mut c: Crew, who: u64, move out: doe.wire.Outcome, over: bool)
 
 priv fn reason(run: doe.core.Run) -> str {
     if run.status == 0 || !run.error.is_empty() { return without_time(run.error) }
-    for c in run.checks { if !c.ok { return if c.got.is_empty() { c.text.clone() } else { "${c.text}, but got ${c.got}" } } }
+    for c in run.checks { if !c.ok { return if c.got.is_empty() { c.text.clone() } else if c.scripted { "${c.text}: ${c.got}" } else { "${c.text}, but got ${c.got}" } } }
     "answered ${run.status}"
 }
 

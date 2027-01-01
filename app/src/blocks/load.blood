@@ -1,0 +1,97 @@
+/// A load test: the way users come, what each request took, what failed, and earlier tests.
+/// For requests sent one after another use `ran_row`.
+namespace doe.blocks
+
+pub struct Way { pub name: str, pub about: str, pub course: Vec<f32>, pub on: bool = false }
+
+/// Without `roomy` only the names are written.
+pub fn ways<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, all: Vec<Way>, roomy: bool, pick: |u64| -> Msg) {
+    v.row(key, ui.Box { h: .Fixed { pt: if roomy { 50.0 } else { 36.0 } }, gap: doe.tokens.S8 }) { mut v =>
+        for i in 0..all.len() {
+            let way = all[i]
+            let st = v.style(l.pressable(ui.Style {
+                radius: l.corner_l(), bg: .Some(if way.on { l.pick } else { ui.Color.clear() }), hover_bg: .Some(if way.on { l.pick } else { l.hover })
+                border: .Some(if way.on { l.live } else { l.edge }), clip_children: true
+            }))
+            v.row_at("way", i, ui.Box { w: .Fill, h: .Fill, align: .Center, gap: if roomy { doe.tokens.S10 } else { doe.tokens.S6 }, pad: ui.Insets { left: if roomy { doe.tokens.S10 } else { doe.tokens.S6 }, right: doe.tokens.S4 }, style: st }) { mut v =>
+                v.on_click(pick(i))
+                v.cursor(.Pointer)
+                v.describe_radio(way.on)
+                v.describe_label("${way.name}. ${way.about}")
+                doe.parts.course(mut v, l, "c", ui.Size { w: if roomy { 34.0 } else { 24.0 }, h: if roomy { 22.0 } else { 16.0 } }, way.course, way.on)
+                v.col("w", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
+                    v.row("n", ui.Box { h: .Fixed { pt: 19.0 } }) { mut v => doe.parts.text_line(mut v, l, "t", way.name, if way.on { .Label } else { .Quiet }) }
+                    if roomy { v.row("a", ui.Box { h: .Fixed { pt: 17.0 } }) { mut v => doe.parts.text_line(mut v, l, "t", way.about, .Faint) } }
+                }
+            }
+        }
+    }
+}
+
+priv const NUMBER_W: f32 = 62.0
+pub const ONCE_W: f32 = 124.0
+
+pub struct Took { pub method: str, pub name: str, pub numbers: Vec<str> = [], pub failed: str = "", pub once: bool = false, pub chooses: bool = false, pub locked: bool = false }
+
+/// `numbers` are the names of the columns; the last one counts what failed.
+pub fn took_head<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, name: str, numbers: Vec<str>, chooses: bool) {
+    v.row("took head", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: doe.tokens.S4, pad: ui.Insets.xy(doe.tokens.S8, 0.0) }) { mut v =>
+        v.row("n", ui.Box { w: .Fill, h: .Fill }) { mut v => doe.parts.text_line(mut v, l, "t", name, .Faint) }
+        if chooses { v.spacer("o", .Fixed { pt: ONCE_W }, .Fill) }
+        for i in 0..numbers.len() { figure(mut v, l, i, numbers[i], .Faint) }
+    }
+}
+
+pub fn took_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, t: Took, words: (str, str), move open: Msg, move switch_once: Msg) {
+    let st = v.style(l.pressable(ui.Style { radius: l.corner(), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover) }))
+    v.row_at("took", ix, ui.Box { h: .Fixed { pt: 30.0 }, align: .Center, gap: doe.tokens.S4, pad: ui.Insets.xy(doe.tokens.S8, 0.0), style: st }) { mut v =>
+        v.on_click(move open)
+        v.cursor(.Pointer)
+        v.describe_label(l.say("Open ${t.name}"))
+        doe.parts.method_tag(mut v, l, "m", t.method)
+        doe.parts.text_line(mut v, l, "n", t.name, .Body)
+        if t.chooses {
+            v.row("o", ui.Box { w: .Fixed { pt: ONCE_W }, h: .Fill, align: .Center, justify: .End }) { mut v =>
+                doe.parts.button(mut v, l, "b", if t.once { words.1 } else { words.0 }, doe.parts.Button { disabled: t.locked, on: t.once }, move switch_once)
+            }
+        } else { let _ = move switch_once }
+        for i in 0..t.numbers.len() { figure(mut v, l, i, t.numbers[i], .Body) }
+        figure(mut v, l, t.numbers.len(), if t.failed == "0" { "0" } else { t.failed }, if t.failed == "0" || t.failed.is_empty() { .Faint } else { .Bad })
+    }
+}
+
+priv fn figure<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, words: str, as_: doe.parts.Words) {
+    v.row_at("x", ix, ui.Box { w: .Fixed { pt: NUMBER_W }, h: .Fill, align: .Center, justify: .End }) { mut v => doe.parts.text(mut v, l, "t", words, as_) }
+}
+
+/// Something that happened, in full, with how often or when it did at its end.
+pub fn told_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, ix: u64, good: bool, words: str, about: str, end: str, on: bool, move msg: Msg) {
+    let st = v.style(l.pressable(ui.Style { radius: l.corner(), bg: .Some(if on { l.pick } else { ui.Color.clear() }), hover_bg: .Some(if on { l.pick } else { l.hover }) }))
+    v.row_at(key, ix, ui.Box { h: .Hug, align: .Center, gap: doe.tokens.S10, pad: ui.Insets.xy(doe.tokens.S8, 5.0), style: st }) { mut v =>
+        v.on_click(move msg)
+        v.cursor(.Pointer)
+        v.describe_label("$words, $about, $end")
+        doe.parts.symbol(mut v, "s", if good { "checkmark" } else { "xmark" }, if good { l.good } else { l.bad })
+        doe.parts.para(mut v, l, "w", words, .Body)
+        if !about.is_empty() { doe.parts.text(mut v, l, "a", doe.parts.middle_cut(about, 34), .Quiet) }
+        doe.parts.text(mut v, l, "e", end, .Faint)
+    }
+}
+
+pub enum Verdict { Going, Passed, Failed }
+
+pub fn verdict<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, state: Verdict, words: str, about: str, note: str) {
+    v.col("verdict", ui.Box { h: .Fixed { pt: 74.0 }, pad: ui.Insets.xy(doe.tokens.S8, 0.0) }) { mut v =>
+        v.describe_live_polite()
+        v.row("v", ui.Box { h: .Fixed { pt: 30.0 }, align: .Center, gap: doe.tokens.S8 }) { mut v =>
+            match state {
+                .Going => doe.parts.symbol(mut v, "s", "arrow.triangle.2.circlepath", l.live)
+                .Passed => doe.parts.symbol(mut v, "s", "checkmark", l.good)
+                .Failed => doe.parts.symbol(mut v, "s", "xmark", l.bad)
+            }
+            doe.parts.text_line(mut v, l, "t", words, .Heading)
+        }
+        v.row("a", ui.Box { h: .Fixed { pt: 21.0 } }) { mut v => doe.parts.text_line(mut v, l, "t", about, .Quiet) }
+        v.row("d", ui.Box { h: .Fixed { pt: 21.0 } }) { mut v => doe.parts.text_line(mut v, l, "t", note, .Quiet) }
+    }
+}

@@ -73,3 +73,14 @@ pub fn time_words(micros: u64) -> str {
     if ms < 1000 { return "$ms ms" }
     "${ms / 1000}.${if ms % 1000 < 100 { "0" } else { "" }}${ms % 1000 / 10} s"
 }
+
+/// `500ms`, `30s`, `2m`, or a number of milliseconds.
+pub fn span_ms(text: str) -> Option<u64> {
+    let t = text.trim()
+    for (unit, ms) in [("ms", 1u64), ("s", 1000), ("m", 60_000)] {
+        if !t.ends_with(unit) { continue }
+        let n: Option<u64> = try std.num.parse_u64(t[..t.len() - unit.len()].trim())
+        return if n is .Some(x) && x <= u64.MAX / ms { .Some(x * ms) } else { .None }
+    }
+    try std.num.parse_u64(t)
+}

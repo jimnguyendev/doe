@@ -362,21 +362,7 @@ priv fn count(s: Source_, n: Node, key: str, missing: u64) -> u64 fails { Broken
 priv fn timeout(s: Source_, t: Node, missing: u64) -> u64 fails { Broken } {
     let .Some(v) = find(t, "timeout") else { return missing }
     if v is .Str { v: text } {
-        let (digits, unit): (str, u64) = if text.ends_with("ms") {
-            (text[0..text.len() - 2].clone(), 1)
-        } else if text.ends_with("s") {
-            (text[0..text.len() - 1].clone(), 1000)
-        } else if text.ends_with("m") {
-            (text[0..text.len() - 1].clone(), 60_000)
-        } else {
-            (text.clone(), 0)
-        }
-        if unit != 0 {
-            let number: Option<u64> = try std.num.parse_u64(digits)
-            if number is .Some(n) {
-                if n <= std.u64.MAX / unit { return n * unit }
-            }
-        }
+        if span_ms(text) is .Some(ms) { return ms }
         fail broken(s, ["options", "timeout"], "`options.timeout` must be like \"30s\", \"500ms\", \"2m\" or a number of milliseconds.")
     }
     count(s, t, "timeout", missing)?

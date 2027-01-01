@@ -65,12 +65,13 @@ pub fn entry<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, e: Entry, mo
 priv const FAR: f32 = 5.0
 
 /// Lets the row just drawn be carried. `moved` hears how many rows below its top the pointer is.
-pub fn carries<Msg: std.Clone>(mut v: ui.View<Msg>, carried: bool, moved: |f32| -> Msg, put: Msg, none: Msg) {
+/// pkg/ui gives no click to what can be dragged, so a press that carried nothing is `clicked`.
+pub fn carries<Msg: std.Clone>(mut v: ui.View<Msg>, carried: bool, clicked: Msg, moved: |f32| -> Msg, put: Msg, none: Msg) {
     v.on_drag { d =>
         let far = carried || std.f32.abs(d.dy) >= FAR
         match d.kind {
             .Move if far => .Some(moved((d.y - d.rect.y) / doe.tokens.ROW))
-            .End if carried => .Some(put.clone())
+            .End => .Some(if carried { put.clone() } else { clicked.clone() })
             .Cancel if carried => .Some(none.clone())
             _ => .None
         }

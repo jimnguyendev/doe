@@ -1,0 +1,107 @@
+namespace doe.app
+
+test "a load test of a request is set up from its menu, and says which field is wrong" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        update(mut d.s, .LoadTest { id: "2-orders/2-list" })
+        work(mut d.s, d.p, 0)
+        d.rest()
+        assert d.s.page is .Runner && d.s.load.on && load_wrong(d.s) is .None && d.s.load.hosts.is_empty()
+        update(mut d.s, .Type { slot: .Load { what: .Users }, text: "0" })
+        assert load_wrong(d.s) is .Some(w) && w.0 == .Users
+        update(mut d.s, .LoadGo { sure: false })
+        assert d.s.jobs.is_empty()
+        update(mut d.s, .Type { slot: .Load { what: .Users }, text: "12" })
+        update(mut d.s, .Type { slot: .Load { what: .Length }, text: "90" })
+        update(mut d.s, .Type { slot: .Load { what: .Pause }, text: "0" })
+        update(mut d.s, .Type { slot: .Load { what: .Errors }, text: "0.5%" })
+        let p = load_plan(d.s)
+        assert p.users == 12 && p.seconds == 90 && p.pause_ms == 0 && p.errors == 0.5 && p.target == "2-orders/2-list"
+        assert std.text.join(load_args(d.s, "k"), " ").starts_with("load 2-orders/2-list -w ")
+    }
+}
+
+test "what was typed stays with another kind of load, and only untouched numbers change" {
+    provide { std.sys.Host } {
+        let s = plain_app()?
+        load_shape(mut s, .Limit)
+        assert s.load.users == "200" && s.load.length == "5m"
+        s.load.users = "80"
+        load_shape(mut s, .Steady)
+        assert s.load.users == "80" && s.load.length == "30s"
+    }
+}
+
+test "the whole workspace logs in once for each user, and a person can change that" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        update(mut d.s, .LoadTest { id: "" })
+        work(mut d.s, d.p, 0)
+        let once = d.s.load.once.clone()
+        assert once.len() == 1 && once == doe.load.logins(d.s.w.requests)
+        update(mut d.s, .LoadOnce { id: once[0].clone() })
+        let args = load_args(d.s, "k")
+        assert d.s.load.once.is_empty() && args.contains("--every") && !args.contains("--once")
+        update(mut d.s, .LoadMode { on: false })
+        update(mut d.s, .LoadMode { on: true })
+        assert d.s.load.once.is_empty()
+    }
+}
+
+test "a folder that needs a token takes the login in front, once for each user" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        update(mut d.s, .LoadTest { id: "2-orders" })
+        work(mut d.s, d.p, 0)
+        let login = doe.load.logins(d.s.w.requests)
+        assert d.s.load.first == login
+        d.rest()
+        let n = load_requests(d.s).len()
+        update(mut d.s, .LoadFirst)
+        work(mut d.s, d.p, 0)
+        let all = load_requests(d.s)
+        assert all.len() == n + 1 && all[0].id == login[0] && d.s.load.once == login && d.s.load.first.is_empty()
+    }
+}
+
+test "a load test starts once, fails aloud when the program is missing, and can be read while it runs" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        update(mut d.s, .LoadTest { id: "2-orders/2-list" })
+        work(mut d.s, d.p, 0)
+        d.s.env = "local"
+        d.s.now_ms = wall_ms()
+        update(mut d.s, .LoadGo { sure: true })
+        work(mut d.s, d.p, 0)
+        assert d.s.problem == ""
+        let .Some(key) = load_going(d.s) else { assert false; return }
+        assert d.s.errands.len() == 1
+        update(mut d.s, .LoadGo { sure: true })
+        assert d.s.jobs.is_empty()
+        let now = d.s.load.reports[0].clone()
+        now.ran = 3
+        now.all.sent = 40
+        now.all.p95_us = 20_000
+        doe.load.keep(d.s.state, d.s.w.root, now)?
+        assert load_look(mut d.s) && d.s.load.reports[0].all.sent == 40
+        now.state = .Done
+        now.passed = true
+        doe.load.keep(d.s.state, d.s.w.root, now)?
+        assert !load_look(mut d.s) && load_going(d.s) is .None
+        d.rest()
+        d.s.load.reports[0].state = .Going
+        load_fell(mut d.s, key, "No such program.")
+        assert d.s.load.reports.is_empty() && d.s.problem == "No such program."
+    }
+}
+
+test "many points are put together and the worst of each stretch stays" {
+    let r = doe.load.Report {}
+    for i in 1..601u64 { r.points.push(doe.load.Point { at: i, users: 5, sent: 2, failed: if i == 300 { 1 } else { 0 }, p50_us: 10, p95_us: if i == 432 { 9000 } else { 100 } }) }
+    let few = load_points(r)
+    assert few.len() == 120 && few[few.len() - 1].at == 600
+    let (sent, failed, worst): (u64, u64, u64) = (0, 0, 0)
+    for p in few { sent += p.sent; failed += p.failed; worst = std.num.max(worst, p.p95_us) }
+    assert sent == 1200 && failed == 1 && worst == 9000
+    assert round_up(1) == 1 && round_up(4) == 5 && round_up(51) == 80 && round_up(8001) == 10_000
+}

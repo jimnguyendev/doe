@@ -1,0 +1,193 @@
+namespace doe.app
+
+priv const LOAD_SIDES: f32 = 4.0
+priv const FIELD_W: f32 = 64.0
+/// A scroll bar that takes room takes this much.
+priv const BAR_W: f32 = 14.0
+
+pub fn load_view(s: App, mut v: ui.View<Msg>, t: Tour) {
+    let l = s.look
+    let wrong = load_wrong(s)
+    let going = load_going(s)
+    v.row("how", ui.Box { h: .Fixed { pt: 46.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        if going is .Some(key) { doe.parts.button(mut v, l, "go", l.say("Stop"), doe.parts.Button { kind: .Framed, min_w: 92.0 }, .LoadStop { key: key.clone() }) }
+        else { doe.parts.button(mut v, l, "go", l.say("Start"), doe.parts.Button { kind: .Primary, min_w: 92.0, disabled: wrong is .Some(_) || load_requests(s).is_empty() }, .LoadGo { sure: false }) }
+        v.spacer("g", .Fixed { pt: 6.0 }, .Fill)
+        load_field(mut v, l, .Users, if s.load.shape == .Limit { l.say("Users at most") } else { l.say("Users") }, s.load.users, wrong, "")
+        load_field(mut v, l, .Length, l.say("For"), s.load.length, wrong, "30s, 2m")
+        load_field(mut v, l, .Pause, l.say("Pause"), s.load.pause, wrong, "1s, 500ms")
+        v.space()
+        data_button(mut v, l, t)
+    }
+    v.col("ways", ui.Box { pad: ui.Insets.xy(12.0, 0.0) }) { mut v => doe.blocks.ways(mut v, l, "w", ways_of(s), work_w(s) > 880.0, { i => Msg.LoadShape { shape: SHAPES[i] } }) }
+    v.row("pass", ui.Box { h: .Fixed { pt: 42.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        load_field(mut v, l, .P95, l.say("Passes when 95% of the answers take at most"), s.load.p95, wrong, "500")
+        load_field(mut v, l, .Errors, l.say("ms and at most"), s.load.errors, wrong, "1")
+        doe.parts.text(mut v, l, "e", l.say("% fail"), .Quiet)
+    }
+    if s.load.asking {
+        v.col("ask", ui.Box { pad: ui.Insets { left: 12.0, right: 12.0, bottom: 10.0 } }) { mut v => doe.parts.bar(mut v, l, "b", asking_words(s), true) { mut v =>
+            doe.parts.button(mut v, l, "n", l.say("Not now"), doe.parts.Button {}, .LoadNo)
+            doe.parts.button(mut v, l, "y", l.say("Start it"), doe.parts.Button { kind: .Danger }, .LoadGo { sure: true })
+        } }
+    } else if !s.load.first.is_empty() && wrong is .None && going is .None {
+        v.col("first", ui.Box { pad: ui.Insets { left: 12.0, right: 12.0, bottom: 10.0 } }) { mut v => doe.parts.bar(mut v, l, "b", first_words(s), false) { mut v =>
+            doe.parts.button(mut v, l, "y", l.say("Send it first"), doe.parts.Button { kind: .Framed }, .LoadFirst)
+        } }
+    } else { v.row("says", ui.Box { h: .Fixed { pt: 31.0 }, pad: ui.Insets { left: 12.0, right: 12.0, bottom: 9.0 } }) { mut v => doe.parts.text_line(mut v, l, "t", if wrong is .Some(w) { l.say(w.1) } else { sends_words(s) }, if wrong is .Some(_) { .Bad } else { .Quiet }) } }
+    doe.parts.rule(mut v, l, "r")
+    v.scroll("load", ui.Box { h: .Fill, pad: ui.Insets { left: LOAD_SIDES, right: LOAD_SIDES, top: 8.0, bottom: 24.0 } }) { mut v =>
+        let shown = load_shown(s)
+        if shown is .Some(r) { outcome(s, mut v, r) }
+        each_request(s, mut v, shown, going is .Some(_))
+        if shown is .Some(r) { faults(s, mut v, r) }
+        earlier(s, mut v)
+    }
+}
+
+const SHAPES: [doe.load.Shape; 4] = [.Steady, .Climb, .Spike, .Limit]
+
+priv fn ways_of(s: App) -> Vec<doe.blocks.Way> {
+    let l = s.look
+    [
+        doe.blocks.Way { name: l.say("Steady"), about: l.say("always the same number"), course: [0.0, 0.0, 0.12, 0.7, 1.0, 0.7], on: s.load.shape == .Steady }
+        doe.blocks.Way { name: l.say("Climb"), about: l.say("from one to all"), course: [0.0, 0.05, 1.0, 0.9], on: s.load.shape == .Climb }
+        doe.blocks.Way { name: l.say("Spike"), about: l.say("all at once, for a moment"), course: [0.0, 0.15, 0.38, 0.15, 0.38, 0.9, 0.62, 0.9, 0.62, 0.15, 1.0, 0.15], on: s.load.shape == .Spike }
+        doe.blocks.Way { name: l.say("Find the limit"), about: l.say("more until it fails"), course: [0.0, 0.1, 0.25, 0.1, 0.25, 0.36, 0.5, 0.36, 0.5, 0.63, 0.75, 0.63, 0.75, 0.9, 1.0, 0.9], on: s.load.shape == .Limit }
+    ]
+}
+
+priv fn load_field(mut v: ui.View<Msg>, l: doe.tokens.Look, what: LoadField, label: str, value: str, wrong: Option<(LoadField, str)>, hint: str) {
+    let bad = wrong is .Some(w) && w.0 == what
+    let key = match what { .Users => "users", .Length => "for", .Pause => "pause", .P95 => "p95", .Errors => "errors" }
+    doe.parts.text(mut v, l, "$key label", label, .Quiet)
+    v.row(key, ui.Box { w: .Fixed { pt: FIELD_W } }) { mut v => doe.parts.field(mut v, l, "f", label, value, doe.parts.Field { hint: hint.clone(), mono: true, wrong: bad }) { move text => Msg.Type { slot: .Load { what }, text } } }
+}
+
+priv fn hosts_words(s: App) -> str { if s.load.hosts.len() > 2 { s.look.say("${s.load.hosts[0]} and ${s.load.hosts.len() - 1} other servers") } else { std.text.join(s.load.hosts, ", ") } }
+
+priv fn sends_words(s: App) -> str {
+    let n = load_requests(s).len()
+    let where_ = if s.load.hosts.is_empty() { s.look.say("this computer") } else { hosts_words(s) }
+    if n == 1 { s.look.say("Each user sends this request to $where_ again and again.") } else { s.look.say("Each user sends the $n requests in order to $where_, again and again.") }
+}
+
+priv fn first_words(s: App) -> str {
+    let names: Vec<str> = []
+    for id in s.load.first { if s.w.request(id) is .Some(r) { names.push(shown_name(r, r.id)) } }
+    s.look.say("A value is missing here. It comes from the answer of ${std.text.join(names, ", ")}.")
+}
+
+priv fn asking_words(s: App) -> str {
+    let l = s.look
+    if s.load.hosts.is_empty() { return l.say("This changes data on ${s.env} many times over. Start the load test?") }
+    l.say("This sends a lot to ${hosts_words(s)} at once. Only test a server you are allowed to load.")
+}
+
+priv fn outcome(s: App, mut v: ui.View<Msg>, r: doe.load.Report) {
+    let l = s.look
+    let state: doe.blocks.Verdict = if r.state == .Going { .Going } else if r.passed { .Passed } else { .Failed }
+    doe.blocks.verdict(mut v, l, state, doe.load.verdict(l.talk, r), about_words(s, r), note_words(s, r))
+    if r.state != .Going && r.all.p95_us == 0 { return }
+    let points = load_points(r)
+    let w = work_w(s) - 2.0 - 2.0 * LOAD_SIDES - doe.tokens.S8 - (if doe.tokens.on_mac() { 0.0 } else { BAR_W })
+    let long = std.num.max(if r.state == .Going || r.found is .Some(_) { std.num.max(r.plan.seconds, r.ran) } else { r.ran }, 1)
+    if r.found is .Some(_) { long = std.num.max(r.ran, 30) }
+    let at: Vec<f32> = []
+    for p in points { at.push(std.num.min<f32>(p.at.to_f32() / long.to_f32(), 1.0)) }
+    let mark = if s.load.at is .Some(i) && i < points.len() { Option<u64>.Some(i) } else { Option<u64>.None }
+    let here: Option<doe.load.Point> = if mark is .Some(i) { .Some(points[i].clone()) } else if r.state == .Going && !points.is_empty() { .Some(points[points.len() - 1].clone()) } else { .None }
+    let base = doe.parts.Chart { title: "", now: "", says: "", at, values: [], mark }
+    v.col("charts", ui.Box { gap: 4.0, pad: ui.Insets { top: 6.0 } }) { mut v =>
+        let limit_us = r.plan.p95_ms * 1000
+        let slowest: u64 = 0
+        let (most_users, most_failed): (u64, u64) = (0, 0)
+        for p in points { slowest = std.num.max(slowest, p.p95_us); most_users = std.num.max(most_users, p.users); most_failed = std.num.max(most_failed, p.failed) }
+        let top = round_up(std.num.max(slowest, limit_us * 5 / 4))
+        let (slow, middle): (Vec<f32>, Vec<f32>) = ([], [])
+        for p in points { slow.push(part_or_none(p.p95_us, top)); middle.push(part_or_none(p.p50_us, top)) }
+        let p95 = if here is .Some(p) { p.p95_us } else { r.all.p95_us }
+        doe.parts.chart(mut v, l, "slow", w, doe.parts.Chart {
+            title: l.say("p95: 95% of the answers took at most this. The thin line is p50, the middle one"), now: if p95 == 0 { "–" } else { doe.core.time_words(p95) }, h: 112.0
+            says: l.say("Time of 95% of the answers, at worst ${doe.core.time_words(slowest)}. ${doe.core.time_words(limit_us)} are allowed.")
+            most: doe.core.time_words(top), values: slow, under: middle, limit: .Some(limit_us.to_f32() / top.to_f32()), limit_name: l.say("allowed: ${doe.core.time_words(limit_us)}"), ..base.clone()
+        }, { i => Msg.LoadAt { ix: i } })
+        let users_top = round_up(std.num.max(most_users, 1))
+        let crowd: Vec<f32> = []
+        for p in points { crowd.push(p.users.to_f32() / users_top.to_f32()) }
+        doe.parts.chart(mut v, l, "users", w, doe.parts.Chart { title: l.say("Users at once"), now: "${if here is .Some(p) { p.users } else { most_users }}", says: l.say("Users at once, $most_users at most"), most: "$users_top", values: crowd, ..base.clone() }, { i => Msg.LoadAt { ix: i } })
+        let failed_top = round_up(std.num.max(most_failed, 1))
+        let lost: Vec<f32> = []
+        for p in points { lost.push(p.failed.to_f32() / failed_top.to_f32()) }
+        doe.parts.chart(mut v, l, "failed", w, doe.parts.Chart { title: l.say("Failed"), now: "${if here is .Some(p) { p.failed } else { r.all.failed }}", says: l.say("${r.all.failed} failed"), drawn: .Bars, h: 40.0, most: if most_failed == 0 { "" } else { "$failed_top" }, values: lost, ..base.clone() }, { i => Msg.LoadAt { ix: i } })
+        v.row("time", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 20.0 }, align: .Center, pad: ui.Insets { left: doe.parts.SCALE_W } }) { mut v =>
+            doe.parts.text(mut v, l, "a", "0 s", .Faint)
+            v.space()
+            doe.parts.text(mut v, l, "b", if mark is .Some(i) { l.say("at ${doe.load.length_words(l.talk, points[i].at)}") } else { "" }, .Body)
+            v.space()
+            doe.parts.text(mut v, l, "c", doe.load.length_words(l.talk, long), .Faint)
+        }
+    }
+}
+
+/// Why most of it failed, when that is what the verdict is about, or else what makes the numbers less sure.
+priv fn note_words(s: App, r: doe.load.Report) -> str {
+    if r.errors() > r.plan.errors && !r.faults.is_empty() { s.look.say("Most often: ${s.look.say(r.faults[0].why)}") } else { doe.load.doubt(s.look.talk, r) }
+}
+
+priv fn part_or_none(n: u64, of: u64) -> f32 { if n == 0 { -1.0 } else { n.to_f32() / of.to_f32() } }
+
+priv fn about_words(s: App, r: doe.load.Report) -> str {
+    let l = s.look
+    let out = doe.load.plan_words(l.talk, r.plan)
+    if r.all.sent > 0 { out.push(". "); out.push(l.say("${r.all.sent} sent, ${r.each_second()} a second")) }
+    if !r.who.is_empty() { out.push(". "); out.push(l.say("Started by ${r.who}")) }
+    if r.found is .None && load_before(s) is .Some(was) { out.push(". "); out.push(l.say("The time before: p95 ${doe.core.time_words(was.all.p95_us)}")) }
+    out
+}
+
+priv fn each_request(s: App, mut v: ui.View<Msg>, shown: Option<doe.load.Report>, going: bool) {
+    let l = s.look
+    let all = load_requests(s)
+    let chooses = all.len() > 1
+    v.spacer("g1", .Fill, .Fixed { pt: if shown is .Some(_) { 14.0 } else { 0.0 } })
+    doe.blocks.took_head(mut v, l, l.say("Requests"), [l.say("Sent"), "p50", "p95", "p99", l.say("Failed")], chooses)
+    let ids: Vec<(str, str)> = []
+    for r in all { ids.push((r.id.clone(), r.method.clone())) }
+    if shown is .Some(r) { for x in r.rows { if !ids.any({ i => i.0 == x.id }) { ids.push((x.id.clone(), x.method.clone())) } } }
+    for i in 0..std.num.min(ids.len(), MOST_ROWS) {
+        let (id, method) = ids[i]
+        let row: Option<doe.load.Row> = .None
+        if shown is .Some(r) { for x in r.rows { if x.id == id { row = .Some(x.clone()) } } }
+        let numbers: Vec<str> = ["", "", "", ""]
+        let failed = ""
+        if row is .Some(x) && x.sent > 0 { numbers = ["${x.sent}", took_words(x, x.p50_us), took_words(x, x.p95_us), took_words(x, x.p99_us)]; failed = "${x.failed}" }
+        let name = match s.w.request(id) { .Some(r) => shown_name(r, r.id), .None => id.clone() }
+        doe.blocks.took_row(mut v, l, i, doe.blocks.Took { method: method.clone(), name, numbers, failed, once: s.load.once.contains(id), chooses, locked: going }, (l.say("Every round"), l.say("Once per user")), .Open { id: id.clone() }, .LoadOnce { id: id.clone() })
+    }
+}
+
+priv fn took_words(x: doe.load.Row, us: u64) -> str { if x.max_us == 0 { "–" } else { doe.core.time_words(us) } }
+
+priv fn faults(s: App, mut v: ui.View<Msg>, r: doe.load.Report) {
+    let l = s.look
+    if r.faults.is_empty() { return }
+    v.spacer("g2", .Fill, .Fixed { pt: 14.0 })
+    doe.blocks.section(mut v, l, "faults", l.say("What failed. Open one to see its answer")) { mut v => v.space() }
+    for i in 0..r.faults.len() {
+        let f = r.faults[i]
+        let name = match s.w.request(f.id) { .Some(x) => shown_name(x, x.id), .None => f.id.clone() }
+        doe.blocks.told_row(mut v, l, "fault", i, false, l.say(f.why), name, l.say("${f.count} times"), false, .LoadFault { ix: i })
+    }
+}
+
+priv fn earlier(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    if s.load.reports.len() < 2 { return }
+    v.spacer("g3", .Fill, .Fixed { pt: 14.0 })
+    doe.blocks.section(mut v, l, "earlier", l.say("All load tests of this")) { mut v => v.space() }
+    for i in 0..s.load.reports.len() {
+        let r = s.load.reports[i]
+        doe.blocks.told_row(mut v, l, "earlier", i, r.passed, doe.load.verdict(l.talk, r), doe.load.plan_words(l.talk, r.plan), l.say(ago_words(r.at_ms, s.now_ms)), i == s.load.shown, .LoadShow { ix: i })
+    }
+}

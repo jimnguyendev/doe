@@ -118,6 +118,20 @@ pub fn go_pick(mut s: App) {
     }
 }
 
+/// A step back to what the theme has follows the theme again.
+pub fn shape_by(mut s: App, lines: bool, by: i64) {
+    let now = worn(s)
+    if lines {
+        let n = std.num.min<i64>(std.num.max<i64>(now.line_height.to_i64() + 10 * by, doe.core.LEAST_LINE), doe.core.MOST_LINE).to_u64()
+        s.line_height = if n == s.theme.line_height { .None } else { .Some(n) }
+    } else {
+        let n = std.num.min<i64>(std.num.max<i64>(now.radius.to_i64() + by, 0), doe.core.MOST_RADIUS).to_u64()
+        s.radius = if n == s.theme.radius { .None } else { .Some(n) }
+    }
+    relook(mut s)
+    s.ask(.KeepFonts)
+}
+
 pub fn zoom_to(mut s: App, to: i64) {
     s.zoom = std.num.min<i64>(std.num.max<i64>(to, doe.core.LEAST_ZOOM), doe.core.MOST_ZOOM)
     relook(mut s)

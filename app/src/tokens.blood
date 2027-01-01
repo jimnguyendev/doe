@@ -51,6 +51,7 @@ pub struct Look {
     pub radius: f32
     pub size: f32
     pub data_size: f32
+    pub loose: f32
     pub sans: u8
     pub medium: u8
     pub strong: u8
@@ -80,7 +81,7 @@ pub fn look_of(t: doe.core.Theme) -> Look {
         go: rgb(t.go), on_go: rgb(t.on_go), live: rgb(t.live), good: rgb(t.good), bad: rgb(t.bad), warn: rgb(t.warn), key: rgb(t.key)
         string: rgb(t.string), number: rgb(t.number), word: rgb(t.word)
         radius: t.radius.to_f32()
-        size: t.size.to_f32(), data_size: t.mono_size.to_f32()
+        size: t.size.to_f32(), data_size: t.mono_size.to_f32(), loose: t.line_height.to_f32() / 100.0
         sans: if own { SANS } else { ui.FACE_REGULAR }
         medium: if own { SANS_MEDIUM } else { ui.FACE_MEDIUM }
         strong: if own { SANS_STRONG } else { ui.FACE_SEMIBOLD }
@@ -146,7 +147,7 @@ pub fn Look.tag(l: Look) -> ui.Font { ui.Font.sized(l.data_size - 1.5, l.mono_st
 pub fn Look.data_strong(l: Look) -> ui.Font { ui.Font.sized(l.data_size + 0.5, l.mono_strong) }
 pub fn Look.sign(l: Look) -> ui.Font { if on_mac() { ui.Font.sized(l.size - 1.0, ui.FACE_REGULAR) } else { l.small() } }
 pub fn Look.letter(l: Look) -> ui.Font { ui.Font.aligned(10.0, l.strong, .Center) }
-pub fn Look.line_h(l: Look) -> f32 { std.f32.round(l.data_size * 1.6) }
+pub fn Look.line_h(l: Look) -> f32 { std.f32.round(l.data_size * l.loose) }
 
 pub fn Look.float_style(l: Look) -> ui.Style {
     ui.Style {

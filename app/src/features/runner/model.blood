@@ -61,7 +61,7 @@ pub fn tour_data(mut s: App) needs { ui.desktop.Host, std.sys.Env, std.sys.Fs } 
     let .Some(path) = pick(mut s, .TourData, .File, s.look.say("Use"))? else { return }
     let bytes = std.sys.Fs.read(path) catch { _ => fail doe.core.problem("$path could not be read.") }
     let rows = doe.script.rows_from(leaf(path), bytes)?
-    with_tour(mut s) { mut t => { t.times = rows.len(); t.rows = rows.clone(); t.data = leaf(path) } }
+    with_tour(mut s) { mut t => { t.times = rows.len(); t.rows = rows.clone(); t.data = leaf(path); t.file = path.clone() } }
 }
 
 pub fn tour_report(mut s: App) needs { ui.desktop.Host, std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {

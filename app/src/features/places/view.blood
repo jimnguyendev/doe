@@ -112,6 +112,17 @@ pub fn yours_view(s: App, mut v: ui.View<Msg>) {
             doe.parts.text(mut v, l, "n", "${worn(s).size}", .Data)
             doe.parts.icon_button(mut v, l, "b", "plus", l.say("Bigger text"), false, .Zoom { by: 1 })
         }
+        setting(mut v, l, "lines", l.say("Line height")) { mut v =>
+            doe.parts.icon_button(mut v, l, "a", "minus", l.say("Lines closer together"), false, .Shape { lines: true, by: -1 })
+            let n = worn(s).line_height
+            doe.parts.text(mut v, l, "n", "${n / 100}.${n / 10 % 10}", .Data)
+            doe.parts.icon_button(mut v, l, "b", "plus", l.say("Lines further apart"), false, .Shape { lines: true, by: 1 })
+        }
+        setting(mut v, l, "corners", l.say("Round corners")) { mut v =>
+            doe.parts.icon_button(mut v, l, "a", "minus", l.say("Sharper corners"), false, .Shape { lines: false, by: -1 })
+            doe.parts.text(mut v, l, "n", "${worn(s).radius}", .Data)
+            doe.parts.icon_button(mut v, l, "b", "plus", l.say("Rounder corners"), false, .Shape { lines: false, by: 1 })
+        }
         setting(mut v, l, "keys", l.say("Keyboard shortcuts")) { mut v =>
             doe.parts.button(mut v, l, "b", l.say("Show"), doe.parts.Button { hint: s.sign("keys") }, .KeySheet)
             doe.parts.button(mut v, l, "c", l.say("Change"), doe.parts.Button {}, .ChangeKeys)

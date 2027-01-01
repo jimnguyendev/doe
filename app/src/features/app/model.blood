@@ -94,6 +94,11 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         .KeepEdges => write_state(s, "edges", "${s.side} ${s.across} ${s.down}")?
         .TourData => tour_data(mut s)?
         .TourReport => tour_report(mut s)?
+        .LoadPast(key) => load_past(mut s, key)?
+        .LoadStart(sure) => load_start(mut s, sure)?
+        .LoadStop(key) => doe.load.ask_to_stop(s.state, s.w.root, key)?
+        .LoadReport => load_report(mut s)?
+        .Past(key) => for i in 0..s.runs.len() { if s.runs[i].key == key { s.run = i; load_body(mut s, key)?; break } }
         .Runs(id) => load_runs(mut s, id)?
         .Body(key) => load_body(mut s, key)?
         .Before(key) => {
@@ -178,6 +183,7 @@ pub fn open_space(mut s: App, root: str, p: Pipes) needs { doe.wire.Sys, std.sys
     s.tabs = []
     s.fresh = []
     s.agents = []
+    s.load = LoadDesk {}
     s.last = Map.new()
     s.draft = doe.core.Request {}
     show_draft(mut s)
@@ -212,7 +218,7 @@ pub fn reload(mut s: App) needs { std.sys.Fs, std.sys.Clock } fails { doe.core.P
     }
 }
 
-pub fn look_back(mut s: App) needs { std.sys.Fs } fails { doe.core.Problem } {
+pub fn look_back(mut s: App) needs { std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
     let seen: Set<str> = Set.new()
     for run in doe.core.history_list(s.state, s.w.root, "", 400)? {
         if !seen.contains(run.request) {
@@ -221,19 +227,32 @@ pub fn look_back(mut s: App) needs { std.sys.Fs } fails { doe.core.Problem } {
         }
         if run.source is .Agent {
             let who = if run.who.is_empty() { "Agent" } else { run.who.clone() }
-            let at: Option<u64> = .None
-            for i in 0..s.agents.len() { if s.agents[i].who == who { at = .Some(i) } }
-            let newer = if at is .Some(i) { run.at_ms > s.agents[i].at_ms } else { true }
-            if newer {
-                if at is .Some(i) { let _ = try s.agents.remove(i) }
-                let name = match s.w.request(run.request) { .Some(r) if !r.name.is_empty() => r.name.clone(), _ => leaf(run.request) }
-                let news = AgentNews { who, what: "${if run_bad(run) { "ran into ${status_words(run)} on" } else { "ran" }} $name", request: run.request.clone(), at_ms: run.at_ms, bad: run_bad(run) }
-                let place: u64 = 0
-                while place < s.agents.len() && s.agents[place].at_ms > news.at_ms { place += 1 }
-                let _ = try s.agents.insert(place, news)
-            }
+            let name = match s.w.request(run.request) { .Some(r) if !r.name.is_empty() => r.name.clone(), _ => leaf(run.request) }
+            agent_did(mut s, AgentNews { who, what: "${if run_bad(run) { "ran into ${status_words(run)} on" } else { "ran" }} $name", request: run.request.clone(), at_ms: run.at_ms, bad: run_bad(run) })
         }
     }
+    if doe.load.newest(s.state, s.w.root) is .Some(r) {
+        load_heard(mut s, r)
+        if r.who.is_empty() { return }
+        let name = if r.plan.target.is_empty() { s.w.name.clone() } else { leaf(r.plan.target) }
+        let what = if r.state == .Going { "is load testing $name" } else if r.passed { "load tested $name" } else { "load tested $name, which did not pass" }
+        let ids: Vec<str> = []
+        for x in r.rows { ids.push(x.id.clone()) }
+        agent_did(mut s, AgentNews { who: r.who.clone(), what, request: r.plan.target.clone(), at_ms: r.at_ms + r.ran * 1000, bad: r.state != .Going && !r.passed, load: r.key.clone(), ids })
+    }
+}
+
+/// Only the last thing each one did is kept.
+priv fn agent_did(mut s: App, move news: AgentNews) {
+    let at: Option<u64> = .None
+    for i in 0..s.agents.len() { if s.agents[i].who == news.who { at = .Some(i) } }
+    if at is .Some(i) {
+        if news.at_ms < s.agents[i].at_ms || (news.at_ms == s.agents[i].at_ms && news.what == s.agents[i].what) { return }
+        let _ = try s.agents.remove(i)
+    }
+    let place: u64 = 0
+    while place < s.agents.len() && s.agents[place].at_ms > news.at_ms { place += 1 }
+    let _ = try s.agents.insert(place, move news)
 }
 
 priv fn load_runs(mut s: App, id: str) needs { std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
@@ -301,7 +320,12 @@ priv fn arrived(mut s: App, move f: Flying) needs { doe.wire.Sys, doe.script.Eng
     }
 }
 
+/// A load test writes every second, and reading the whole workspace each time would slow it down.
+priv const REST_MS: u64 = 5_000
+
 pub fn changed(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
+    if load_look(mut s) && s.now_ms < s.reloaded_ms + REST_MS { return }
+    s.reloaded_ms = s.now_ms
     match try { at_home(mut s)?; reload(mut s)?; look_back(mut s)? } {
         .Ok(_) => {}
         .Err(why) => s.problem = why.message.clone()
@@ -355,6 +379,8 @@ pub fn worn(s: App) -> doe.core.Theme {
     if !s.code_font.is_empty() { t.mono = if s.code_font == doe.core.SYSTEM_FONT { "" } else { s.code_font.clone() } }
     t.size = zoomed(t.size, s.zoom)
     t.mono_size = zoomed(t.mono_size, s.zoom)
+    t.line_height = s.line_height ?? t.line_height
+    t.radius = s.radius ?? t.radius
     t
 }
 
@@ -436,16 +462,20 @@ priv fn keep_fonts(s: App) needs { std.sys.Fs } fails { doe.core.Problem } {
     look.font = s.font.clone()
     look.code_font = s.code_font.clone()
     look.zoom = s.zoom
+    look.line_height = s.line_height
+    look.radius = s.radius
     doe.core.save_look(s.home, look)?
 }
 
 priv fn follow_look(mut s: App) needs { std.sys.Fs } {
     if !there("${s.home}/look.toml") { return }
     let .Ok(look) = try doe.core.load_look(s.home) else { return }
-    if s.go_was is .None && (look.font != s.font || look.code_font != s.code_font || look.zoom != s.zoom) {
+    if s.go_was is .None && (look.font != s.font || look.code_font != s.code_font || look.zoom != s.zoom || look.line_height != s.line_height || look.radius != s.radius) {
         s.font = look.font.clone()
         s.code_font = look.code_font.clone()
         s.zoom = look.zoom
+        s.line_height = look.line_height
+        s.radius = look.radius
         relook(mut s)
     }
     if look.theme == s.look_theme { return }

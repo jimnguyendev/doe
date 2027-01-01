@@ -77,7 +77,7 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.
     }
     keep_session(mut s, true)
     dismiss(move crew)
-    leave_errands(move errands)
+    leave_errands(s, move errands)
     if nowhere { fail doe.core.problem(doe.core.NO_WINDOW) }
     0
 }
@@ -168,7 +168,7 @@ priv fn shell(s: App, mut sh: ui.app.Shell<Win, Msg>) {
     for fd in s.plug_fds { sh.fd(fd, .Plugged) }
     // Asked for outside `turn`, by the menu bar or a job, which cannot move the keys themselves.
     if !(s.focus is .None) { sh.every("focus", std.time.millis(1), .Tick) }
-    if s.choosing || !s.errands.is_empty() { sh.every("chooser", std.time.millis(150), .Tick) }
+    if s.choosing || !s.errands.is_empty() || s.load.reports.any({ r => r.state == .Going && r.ran == 0 }) { sh.every("chooser", std.time.millis(150), .Tick) }
     if s.plug_wait { sh.every("plugins", std.time.millis(50), .Plugged) }
     if s.now_ms < s.json_error_quiet_until_ms { sh.every("patience", std.time.millis(300), .Tick) }
     if s.toast.is_empty() && s.flying.is_empty() { sh.every("rest", std.time.seconds(20), .Tick) } else { sh.every("tick", std.time.seconds(1), .Tick) }
@@ -184,7 +184,7 @@ fn turn(mut s: App, move m: Msg, mut c: ui.Cmds<Msg>) {
         .Url => c.focus(win.child("cols").child("work").child("address").child("url").child("f").child("f"))
         .Answer => c.focus(win.child("cols").child("work").child("panes").child("answer").child("pane").child("text"))
         .Find => c.focus(win.child("cols").child("work").child("panes").child("answer").child("pane").child("head").child("fb").child("f").child("f"))
-        .Rename => for i in 0..s.rows.len() { if s.rows[i].id == s.renaming { c.focus(win.child("cols").child("side").child("rows").child("all").child("list").index(i).child("f").child("f")) } }
+        .Rename => for i in 0..s.rows.len() { if s.rows[i].id == s.renaming { c.focus(list_rows(win).index(i).child("f").child("f")) } }
     }
     s.focus = .None
 }

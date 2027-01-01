@@ -8,9 +8,9 @@ priv const HIGH: u64 = 100
 /// One page with everything in it, to attach to a ticket.
 pub fn html(name: str, r: Report) -> str {
     let class = if r.passed { "good" } else { "bad" }
-    let out = "<h1>${esc(name)}</h1>\n<p class=\"dim\">${esc(plan_words(r.plan))}${if r.plan.env.is_empty() { "" } else { ", on ${esc(r.plan.env)}" }}. Passes when p95 is at most ${r.plan.p95_ms} ms and at most ${percent(r.plan.errors)} fail.</p>\n"
-    out.push("<p><strong class=\"$class\">${esc(verdict(r))}</strong></p>\n<p>${r.all.sent} sent in ${length_words(r.ran)}, ${r.each_second()} a second.</p>\n")
-    if !doubt(r).is_empty() { out.push("<p class=\"dim\">${esc(doubt(r))}</p>\n") }
+    let out = "<h1>${esc(name)}</h1>\n<p class=\"dim\">${esc(plan_words(doe.core.english(), r.plan))}${if r.plan.env.is_empty() { "" } else { ", on ${esc(r.plan.env)}" }}. Passes when p95 is at most ${r.plan.p95_ms} ms and at most ${percent(doe.core.english(), r.plan.errors)} fail.</p>\n"
+    out.push("<p><strong class=\"$class\">${esc(verdict(doe.core.english(), r))}</strong></p>\n<p>${r.all.sent} sent in ${length_words(doe.core.english(), r.ran)}, ${r.each_second()} a second.</p>\n")
+    if !doubt(doe.core.english(), r).is_empty() { out.push("<p class=\"dim\">${esc(doubt(doe.core.english(), r))}</p>\n") }
     let slow: Vec<u64> = []
     let users: Vec<u64> = []
     let failed: Vec<u64> = []

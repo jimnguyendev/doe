@@ -157,10 +157,9 @@ pub fn number(text: str, what: str) -> u64 fails { doe.core.Problem } {
     std.num.parse_u64(text) catch { _ => fail doe.core.problem("$what takes a whole number, not `$text`.") }
 }
 
-/// `1500`, `500ms`, `30s` or `2m`.
 pub fn millis(text: str, what: str) -> u64 fails { doe.core.Problem } {
-    for (unit, ms) in [("ms", 1u64), ("s", 1000), ("m", 60_000)] { if text.ends_with(unit) { return number(text[..text.len() - unit.len()].clone(), what)? * ms } }
-    number(text, what)?
+    let .Some(ms) = doe.core.span_ms(text) else { fail doe.core.problem("$what takes a time such as 500ms, 30s or 2m, not `$text`.") }
+    ms
 }
 
 priv fn bare(text: str) -> bool { !text.is_empty() && !text.contains("{{") }

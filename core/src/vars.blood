@@ -328,7 +328,7 @@ fn resolve_at(w: Workspace, r: Request, env: str, scope: Scope, now: std.time.Ti
             .None => absent.push(name.clone()),
         }
     }
-    if !absent.is_empty() { fail problem(missing_sentence(absent, env, scope.declared)) }
+    if !absent.is_empty() { fail problem(missing_sentence(w, absent, env, scope.declared)) }
 
     sent.url = fill_path(sent, scope, now, mut secrets) catch { Problem { message } => fail problem(mask(message, secrets)) }
     let full = rewrite_texts(sent) { t => fill_names(t, scope, now)? }?
@@ -416,23 +416,51 @@ fn follows_operator(before: str) -> bool {
 
 fn is_bare(value: str) -> bool { !value.is_empty() && !value.starts_with("\"") && value.trim().len() == value.len() }
 
-fn missing_sentence(names: Vec<str>, env: str, declared: Vec<str>) -> str {
+/// The first request that keeps `name` from its answer.
+fn keeper_of(w: Workspace, name: str) -> Option<str> {
+    for r in w.requests { if r.capture.any({ c => c.on && c.name == name }) { return .Some(r.id.clone()) } }
+    .None
+}
+
+/// The requests that give these a value they still lack, in the order of the workspace.
+pub fn needed_first(w: Workspace, requests: Vec<Request>, env: str, captured: Vec<Pair>) -> Vec<str> {
+    let all = requests.clone()
+    let added: Vec<str> = []
+    let at: u64 = 0
+    while at < all.len() {
+        let r = all[at].clone()
+        at += 1
+        let scope = scope_for(w, r, env_or_default(w, env), [], captured, [])
+        for name in missing(w, r, scope) {
+            if scope.declared.contains(name) || all.any({ x => x.capture.any({ c => c.on && c.name == name }) }) { continue }
+            let .Some(id) = keeper_of(w, name) else { continue }
+            added.push(id.clone())
+            if w.request(id) is .Some(x) { all.push(x.clone()) }
+        }
+    }
+    let out: Vec<str> = []
+    for r in w.requests { if added.contains(r.id) { out.push(r.id.clone()) } }
+    out
+}
+
+fn missing_sentence(w: Workspace, names: Vec<str>, env: str, declared: Vec<str>) -> str {
     let plain: Vec<str> = []
     let secret: Vec<str> = []
     let shell: Vec<str> = []
     let unknown: Vec<str> = []
+    let parts: Vec<str> = []
+    let flag = if env.is_empty() { "" } else { " -e $env" }
     for n in names {
         if n.starts_with(ENV_PREFIX) { shell.push(n[ENV_PREFIX.len()..].clone()) }
         else if n.starts_with("$$") { unknown.push(n.clone()) }
+        else if !declared.contains(n) && keeper_of(w, n) is .Some(id) { parts.push("$n gets its value from another request. Send that first: doe send $id$flag") }
         else if declared.contains(n) || looks_secret(n) { secret.push(n.clone()) }
         else { plain.push(n.clone()) }
     }
-    let parts: Vec<str> = []
     for (absent, command) in [(plain, "env set"), (secret, "secret set")] {
         if absent.is_empty() { continue }
         let (verb, them, what) = if absent.len() == 1 { ("has", "it", absent[0].clone()) } else { ("have", "them", "NAME") }
         let place = if env.is_empty() { "" } else { " in $env" }
-        let flag = if env.is_empty() { "" } else { " -e $env" }
         parts.push("${name_list(absent)} $verb no value$place. Add $them with: doe $command $what${if command == "env set" { " VALUE" } else { "" }}$flag")
     }
     if !shell.is_empty() { parts.push("${name_list(shell)} ${if shell.len() == 1 { "is" } else { "are" }} not set in the shell that started Doe") }

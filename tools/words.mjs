@@ -39,7 +39,7 @@ function literals(src) {
 }
 
 const all = new Map();
-for (const file of ['app/src', 'core/src', 'script', 'wire', 'art'].flatMap(blood)) {
+for (const file of ['app/src', 'core/src', 'load', 'script', 'wire', 'art'].flatMap(blood)) {
   for (const l of literals(readFileSync(file, 'utf8'))) {
     if (file.endsWith('.c')) l.text = l.text.replace(/%[.\d]*(z|l)*[sdu]/g, '{}');
     l.text = l.text.trimEnd();

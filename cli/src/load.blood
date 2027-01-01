@@ -89,7 +89,7 @@ priv fn may_load(s: Space, ask: Ask, p: doe.load.Plan, requests: Vec<doe.core.Re
     }
     let careful = s.w.env(p.env) is .Some(e) && e.careful && requests.any({ q => doe.core.is_write(q.method) })
     if ask.args.has("yes") || (hosts.is_empty() && !careful) { return }
-    let what = "${doe.load.plan_words(p)}, to ${if hosts.is_empty() { p.env.clone() } else { std.text.join(hosts, ", ") }}"
+    let what = "${doe.load.plan_words(doe.core.english(), p)}, to ${if hosts.is_empty() { p.env.clone() } else { std.text.join(hosts, ", ") }}"
     if careful { what.push(", which is careful, and this writes") }
     yes_or_fail(ask, "This is a load test: $what.")?
 }
@@ -102,13 +102,13 @@ priv fn progress(r: doe.load.Report) -> str {
 priv fn say_load(mut r: Reply, ask: Ask, done: doe.load.Report) {
     if !done.passed { r.failing(if done.state == .Nobody { CODE_SILENT } else { CODE_FAILED }) }
     if ask.args.has("json") { r.say(std.json.encode(done.clone())); return }
-    r.say(doe.load.verdict(done))
-    r.say("${doe.load.plan_words(done.plan)}: ${done.all.sent} sent in ${doe.load.length_words(done.ran)}, ${done.each_second()} a second")
-    if !doe.load.doubt(done).is_empty() { r.say(doe.load.doubt(done)) }
+    r.say(doe.load.verdict(doe.core.english(), done))
+    r.say("${doe.load.plan_words(doe.core.english(), done.plan)}: ${done.all.sent} sent in ${doe.load.length_words(doe.core.english(), done.ran)}, ${done.each_second()} a second")
+    if !doe.load.doubt(doe.core.english(), done).is_empty() { r.say(doe.load.doubt(doe.core.english(), done)) }
     r.say("\n${padded("p50", 9)}${padded("p95", 9)}${padded("p99", 9)}${padded("longest", 9)}${padded("sent", 8)}${padded("failed", 8)}")
     for x in done.rows {
         let line = ""
-        for t in [x.p50_us, x.p95_us, x.p99_us, x.max_us] { line.push(padded(if x.sent == 0 { "-" } else { doe.core.time_words(t) }, 9)) }
+        for t in [x.p50_us, x.p95_us, x.p99_us, x.max_us] { line.push(padded(if x.max_us == 0 { "-" } else { doe.core.time_words(t) }, 9)) }
         r.say("$line${padded("${x.sent}", 8)}${padded("${x.failed}", 8)}${x.method} ${x.id}${if done.plan.once.contains(x.id) { " (once per user)" } else { "" }}")
     }
     if !done.faults.is_empty() { r.say("") }

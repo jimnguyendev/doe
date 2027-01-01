@@ -1,0 +1,89 @@
+namespace doe.app
+
+pub fn load_tested(mut s: App, id: str) {
+    s.menu = .None
+    if touring(s) { s.say("A run is still going. Stop it first.", false); return }
+    let one = s.w.request(id) is .Some(_)
+    if !one && s.w.below(id).is_empty() { s.say("Nothing to run in this folder.", false); return }
+    keep(mut s)
+    s.tour = .Some(if one { tour_picked(s, [id.clone()]) } else { tour_of(s, id) })
+    s.page = .Runner
+    load_open(mut s, "")
+}
+
+/// Shows the load tests of what the page is about. `key` is the one to begin with, "" for the newest.
+pub fn load_open(mut s: App, key: str) {
+    let target = Option<str>.Some(load_target(s))
+    if s.load.target != target || !s.load.on {
+        s.load.reports = []
+        s.load.shown = 0
+        s.load.asking = false
+        s.load.at = .None
+        if s.load.target != target { s.load.once = doe.load.logins(load_requests(s)) }
+        s.load.target = target
+    }
+    s.load.on = true
+    s.ask(.LoadPast { key: key.clone() })
+}
+
+pub fn load_target(s: App) -> str { match s.tour { .Some(t) => if t.picked.is_empty() { t.folder.clone() } else { std.text.join(t.picked, " ") }, .None => "" } }
+
+pub fn load_requests(s: App) -> Vec<doe.core.Request> { match s.tour { .Some(t) => tour_requests(s, t), .None => [] } }
+
+pub fn load_shape(mut s: App, shape: doe.load.Shape) {
+    let (users, length) = usual(s.load.shape)
+    let (users_now, length_now) = usual(shape)
+    if s.load.users == users { s.load.users = users_now }
+    if s.load.length == length { s.load.length = length_now }
+    s.load.shape = shape
+}
+
+priv fn usual(shape: doe.load.Shape) -> (str, str) { if shape == .Limit { ("200", "5m") } else { ("5", "30s") } }
+
+pub fn load_typed(mut s: App, what: LoadField, text: str) {
+    match what { .Users => s.load.users = text.clone(), .Length => s.load.length = text.clone(), .Pause => s.load.pause = text.clone(), .P95 => s.load.p95 = text.clone(), .Errors => s.load.errors = text.clone() }
+}
+
+pub fn load_go(mut s: App, sure: bool) {
+    if load_going(s) is .Some(_) || load_wrong(s) is .Some(_) { return }
+    s.load.asking = false
+    s.ask(.LoadStart { sure })
+}
+
+pub fn load_once(mut s: App, id: str) {
+    if s.load.once.contains(id) { s.load.once.retain({ x => x != id }); return }
+    if s.load.once.len() + 1 >= load_requests(s).len() { s.say("At least one request has to go out again and again.", false); return }
+    s.load.once.push(id.clone())
+}
+
+/// Takes the requests that were missing into the test, each sent once by every user.
+pub fn load_first(mut s: App) {
+    let first = s.load.first.clone()
+    if first.is_empty() || load_going(s) is .Some(_) { return }
+    let once = s.load.once.clone()
+    for id in first { once.push(id.clone()) }
+    let ids = first
+    for r in load_requests(s) { ids.push(r.id.clone()) }
+    s.tour = .Some(tour_picked(s, ids))
+    load_open(mut s, "")
+    s.load.once = once
+    s.load.first = []
+}
+
+/// An answer that failed, in the response pane of its request.
+pub fn load_fault(mut s: App, ix: u64) {
+    let .Some(r) = load_shown(s) else { return }
+    if ix >= r.faults.len() || s.w.request(r.faults[ix].id) is .None { return }
+    open_request(mut s, r.faults[ix].id)
+    if !r.faults[ix].run.is_empty() { s.ask(.Past { key: r.faults[ix].run.clone() }) }
+}
+
+/// What an agent tested is opened from its name in the list.
+pub fn load_news(mut s: App, key: str, target: str, ids: Vec<str>) {
+    if touring(s) { s.say("A run is still going. Stop it first.", false); return }
+    keep(mut s)
+    s.tour = .Some(if s.w.request(target) is .None && !s.w.below(target).is_empty() { tour_of(s, target) } else { tour_picked(s, ids) })
+    s.page = .Runner
+    load_open(mut s, key)
+    s.load.target = .Some(target.clone())
+}

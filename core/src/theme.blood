@@ -24,6 +24,8 @@ pub struct Theme {
     pub mono: str = ""
     pub size: u64 = 13
     pub mono_size: u64 = 12
+    /// Of code and answers, in percent of the size of their text.
+    pub line_height: u64 = 160
     /// A PNG or JPEG beside the theme's file, or one that comes with Doe. "" for none.
     pub picture: str = ""
     /// How much of the picture is left over the colour of the window, in percent.
@@ -36,6 +38,10 @@ pub struct Theme {
     pub header_h: u64 = 72
     pub header_at: u64 = 100
 }
+
+pub const LEAST_LINE: i64 = 120
+pub const MOST_LINE: i64 = 240
+pub const MOST_RADIUS: i64 = 20
 
 /// The colours in the order the editor shows them: name in the file, what it paints.
 pub const COLORS: [(str, str); 14] = [
@@ -485,13 +491,14 @@ pub fn parse_theme(text: str) -> Theme fails { Problem } {
         }
     }
     if doc.get_table("shape") is .Some(shape) {
-        t.radius = number_in(shape.get_int("radius") ?? 8, "radius", 0, 20)?
+        t.radius = number_in(shape.get_int("radius") ?? 8, "radius", 0, MOST_RADIUS)?
     }
     if doc.get_table("fonts") is .Some(fonts) {
         t.font = fonts.get_str("interface") ?? t.font
         t.mono = fonts.get_str("mono") ?? t.mono
         t.size = number_in(fonts.get_int("size") ?? 13, "size", 10, 20)?
         t.mono_size = number_in(fonts.get_int("mono_size") ?? 12, "mono_size", 9, 22)?
+        t.line_height = number_in(fonts.get_int("line_height") ?? 160, "line_height", LEAST_LINE, MOST_LINE)?
     }
     if doc.get_table("picture") is .Some(p) {
         t.picture = picture_in(p)?
@@ -528,7 +535,7 @@ pub fn format_theme(t: Theme) -> str {
     for c in COLORS { s.push("${c.0} = \"${hex(t.color(c.0))}\"\n") }
     s.push("\n[shape]\nradius = ${t.radius}\n")
     s.push("\n[fonts]\ninterface = ${toml.format_toml_string(t.font)}\nmono = ${toml.format_toml_string(t.mono)}\n")
-    s.push("size = ${t.size}\nmono_size = ${t.mono_size}\n")
+    s.push("size = ${t.size}\nmono_size = ${t.mono_size}\nline_height = ${t.line_height}\n")
     if !t.picture.is_empty() { s.push("\n[picture]\nfile = ${toml.format_toml_string(t.picture)}\nstrength = ${t.strength}\npanes = ${t.panes}\n") }
     if !t.header.is_empty() { s.push("\n[header]\nfile = ${toml.format_toml_string(t.header)}\nheight = ${t.header_h}\nshow = ${t.header_at}\n") }
     s

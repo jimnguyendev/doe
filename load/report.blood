@@ -79,15 +79,25 @@ pub fn keep(state: str, root: str, r: Report) needs { std.sys.Fs } fails { doe.c
 }
 
 /// The newest first.
-pub fn kept(state: str, root: str) -> Vec<Report> needs { std.sys.Fs } {
+pub fn kept(state: str, root: str) -> Vec<Report> needs { std.sys.Fs, std.sys.Clock } {
     let out: Vec<Report> = []
     for key in keys(state, root) { if kept_one(state, root, key) is .Some(r) { out.push(r) } }
     out
 }
 
-pub fn kept_one(state: str, root: str, key: str) -> Option<Report> needs { std.sys.Fs } {
+pub fn newest(state: str, root: str) -> Option<Report> needs { std.sys.Fs, std.sys.Clock } {
+    let all = keys(state, root)
+    if all.is_empty() { .None } else { kept_one(state, root, all[0]) }
+}
+
+/// One that says it is going but was not written for a while was killed.
+priv const SILENT_MS: u64 = 15_000
+
+pub fn kept_one(state: str, root: str, key: str) -> Option<Report> needs { std.sys.Fs, std.sys.Clock } {
     let bytes = std.sys.Fs.read_regular_bounded_nofollow("${folder(state, root)}/$key.json", 64_000_000) catch { _ => return .None }
     let r = std.json.decode_bytes<Report>(bytes) catch { _ => return .None }
+    let now_ms = (std.sys.Clock.wall().ns / 1_000_000).to_u64()
+    if r.state == .Going && now_ms > r.at_ms + r.ran * 1000 + SILENT_MS { r.state = .Stopped }
     .Some(r)
 }
 

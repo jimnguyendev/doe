@@ -1,0 +1,191 @@
+namespace doe.app
+
+pub fn load_shown(s: App) -> Option<doe.load.Report> { if s.load.shown < s.load.reports.len() { .Some(s.load.reports[s.load.shown].clone()) } else { .None } }
+
+/// The key of the test that is under way.
+pub fn load_going(s: App) -> Option<str> {
+    for r in s.load.reports { if r.state == .Going { return .Some(r.key.clone()) } }
+    .None
+}
+
+/// A plain number is in seconds.
+priv fn span(text: str) -> Option<u64> {
+    if count_of(text) is .Some(n) { return if n <= doe.load.MOST_SECONDS { .Some(n * 1000) } else { .None } }
+    doe.core.span_ms(text)
+}
+
+priv fn share(text: str) -> Option<f64> {
+    let t = text.trim()
+    let n: Option<f64> = try std.num.parse_f64(if t.ends_with("%") { t[..t.len() - 1].trim() } else { t })
+    if n is .Some(x) && x >= 0.0 && x <= 100.0 { n } else { .None }
+}
+
+priv fn count_of(text: str) -> Option<u64> { try std.num.parse_u64(text.trim()) }
+
+/// The first field that cannot be used, and what it takes.
+pub fn load_wrong(s: App) -> Option<(LoadField, str)> {
+    let d = s.load
+    if !(count_of(d.users) is .Some(n) && n > 0 && n <= doe.load.MOST_USERS) { return .Some((.Users, "Users takes a number from 1 to ${doe.load.MOST_USERS}.")) }
+    if !(span(d.length) is .Some(ms) && ms >= 1000 && ms <= doe.load.MOST_SECONDS * 1000) { return .Some((.Length, "For takes a time such as 30s or 2m, up to 1 hour.")) }
+    if span(d.pause) is .None { return .Some((.Pause, "Pause takes a time such as 1s or 500ms, or 0.")) }
+    if !(count_of(d.p95) is .Some(n) && n > 0) { return .Some((.P95, "The time allowed is a number of milliseconds.")) }
+    if share(d.errors) is .None { return .Some((.Errors, "How many may fail is a number from 0 to 100.")) }
+    .None
+}
+
+pub fn load_plan(s: App) -> doe.load.Plan {
+    let d = s.load
+    doe.load.Plan {
+        target: load_target(s), env: s.env.clone(), shape: d.shape, once: d.once.clone()
+        users: count_of(d.users) ?? 1, seconds: (span(d.length) ?? 1000) / 1000, pause_ms: span(d.pause) ?? 0, p95_ms: count_of(d.p95) ?? 1, errors: share(d.errors) ?? 0.0
+    }
+}
+
+/// What the command line needs to hear to do the same.
+pub fn load_args(s: App, key: str) -> Vec<str> {
+    let p = load_plan(s)
+    let out: Vec<str> = ["load"]
+    let all = load_requests(s)
+    if s.tour is .Some(t) { if t.picked.is_empty() { if !t.folder.is_empty() { out.push(t.folder.clone()) } } else { for id in t.picked { out.push(id.clone()) } } }
+    for (name, value) in [("-w", s.w.root.clone()), ("--key", key.clone()), ("--shape", doe.load.shape_word(p.shape)), ("--users", "${p.users}"), ("--for", "${p.seconds}s"), ("--pause", "${p.pause_ms}ms"), ("--p95", "${p.p95_ms}ms"), ("--errors", "${p.errors}")] { out.push(name.clone()); out.push(value.clone()) }
+    if !p.env.is_empty() { out.push("-e"); out.push(p.env.clone()) }
+    let guessed = doe.load.logins(all)
+    for r in all { if p.once.contains(r.id) != guessed.contains(r.id) { out.push(if p.once.contains(r.id) { "--once" } else { "--every" }); out.push(r.id.clone()) } }
+    if s.tour is .Some(t) && !t.file.is_empty() { out.push("--data"); out.push(t.file.clone()) }
+    out.push("--yes")
+    out
+}
+
+pub fn load_start(mut s: App, sure: bool) needs { doe.art.Shelf, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } fails { doe.core.Problem } {
+    let all = load_requests(s)
+    if all.is_empty() { return }
+    look_around(mut s)?
+    let careful = all.any({ r => asks_first(s, r.method) })
+    if !sure && (!s.load.hosts.is_empty() || careful) { s.load.asking = true; return }
+    for r in all { let _ = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, s.env, [], s.state)?)? }
+    let key = doe.core.new_key(s.now_ms)
+    let tool = doe.art.tool_path()
+    let run: Vec<str> = [if tool.is_empty() { "doe" } else { tool }]
+    for a in load_args(s, key) { run.push(a.clone()) }
+    let _ = try s.load.reports.insert(0, doe.load.Report { key: key.clone(), plan: load_plan(s), at_ms: s.now_ms })
+    s.load.shown = 0
+    s.load.at = .None
+    s.errands.push(Errand { run, env: .Some(own_words(s)), load: .Some((s.w.root.clone(), key)), fault: "The load test could not start: the program doe was not found." })
+}
+
+/// The person presses the button, even when an agent opened the window.
+priv fn own_words(s: App) -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = []
+    let signs = doe.core.agent_signs()
+    for (name, value) in std.sys.Env.vars() {
+        if name == "DOE_AGENT" || name == "DOE_STATE" || name == "DOE_HOME" || signs.any({ x => x.0 == name }) { continue }
+        out.push("$name=$value")
+    }
+    out.push("DOE_STATE=${s.state}")
+    out.push("DOE_HOME=${s.home}")
+    out
+}
+
+/// Where the requests go, other than to this computer.
+priv fn look_around(mut s: App) needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } fails { doe.core.Problem } {
+    let captured = doe.core.captured_load(s.state, s.w.root, s.env)?
+    let hosts: Vec<str> = []
+    for r in load_requests(s) { for h in doe.core.strangers(s.w, r, s.env, captured) { if !hosts.contains(h) { hosts.push(h.clone()) } } }
+    s.load.hosts = hosts
+    s.load.first = doe.core.needed_first(s.w, load_requests(s), s.env, captured)
+}
+
+pub fn load_past(mut s: App, key: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } fails { doe.core.Problem } {
+    look_around(mut s)?
+    s.load.reports = []
+    for r in doe.load.kept(s.state, s.w.root) { if s.load.target == .Some(r.plan.target.clone()) { s.load.reports.push(r.clone()) } }
+    s.load.shown = 0
+    for i in 0..s.load.reports.len() { if s.load.reports[i].key == key { s.load.shown = i } }
+}
+
+/// Reads the test that is under way again. True while one still is.
+pub fn load_look(mut s: App) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    for i in 0..s.load.reports.len() {
+        if s.load.reports[i].state != .Going { continue }
+        let .Some(now) = doe.load.kept_one(s.state, s.w.root, s.load.reports[i].key) else { return true }
+        let over = now.state != .Going
+        let words = doe.load.verdict(s.look.talk, now)
+        s.load.reports[i] = now
+        if over && !(s.page is .Runner && s.load.on) { s.say(words, false) }
+        return !over
+    }
+    false
+}
+
+/// An agent that tests the same while the page is open is seen at once.
+pub fn load_heard(mut s: App, r: doe.load.Report) {
+    if !s.load.on || s.load.target != .Some(r.plan.target.clone()) || s.load.reports.any({ x => x.key == r.key }) { return }
+    let _ = try s.load.reports.insert(0, r.clone())
+    s.load.shown = if s.load.reports.len() == 1 || r.state == .Going { 0 } else { s.load.shown + 1 }
+}
+
+/// The program ended by itself before it wrote anything.
+pub fn load_fell(mut s: App, key: str, why: str) {
+    s.problem = why.clone()
+    s.load.reports.retain({ r => r.key != key || r.state != .Going })
+    s.load.shown = 0
+}
+
+pub fn load_report(mut s: App) needs { ui.desktop.Host, std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
+    let .Some(r) = load_shown(s) else { return }
+    let title = load_name(s)
+    let .Some(path) = pick(mut s, .LoadReport, .Save { name: "${title.replace("/", "-")} load test.html" }, s.look.say("Save"))? else { return }
+    if try { std.sys.Fs.write_atomic(path, doe.load.html(title, r))? } is .Err(_) { fail doe.core.problem("$path cannot be written.") }
+    s.say("Saved ${leaf(path)}", false)
+}
+
+pub fn load_name(s: App) -> str {
+    let .Some(t) = s.tour else { return "" }
+    if t.picked.len() == 1 { return match s.w.request(t.picked[0]) { .Some(r) => shown_name(r, r.id), .None => leaf(t.picked[0]) } }
+    if !t.picked.is_empty() { return s.look.say("${t.picked.len()} requests") }
+    if t.folder.is_empty() { s.w.name.clone() } else { folder_name(s.w, t.folder) }
+}
+
+/// The last test before this one that put the same load on.
+pub fn load_before(s: App) -> Option<doe.load.Report> {
+    let .Some(now) = load_shown(s) else { return .None }
+    for i in s.load.shown + 1..s.load.reports.len() {
+        let r = s.load.reports[i].clone()
+        let (a, b) = (r.plan.clone(), now.plan.clone())
+        if r.all.p95_us > 0 && a.shape == b.shape && a.users == b.users && a.pause_ms == b.pause_ms && a.env == b.env { return .Some(r) }
+    }
+    .None
+}
+
+/// More strokes than this do not fit in one picture.
+priv const MOST_SHOWN: u64 = 120
+
+/// Neighbours are put together when there are many, and the worst of them stays.
+pub fn load_points(r: doe.load.Report) -> Vec<doe.load.Point> {
+    let n = r.points.len()
+    if n <= MOST_SHOWN { return r.points.clone() }
+    let each = (n + MOST_SHOWN - 1) / MOST_SHOWN
+    let out: Vec<doe.load.Point> = []
+    for i in 0..n {
+        let p = r.points[i].clone()
+        if i % each == 0 { out.push(p); continue }
+        let last = out.len() - 1
+        out[last].at = p.at
+        out[last].users = std.num.max(out[last].users, p.users)
+        out[last].sent += p.sent
+        out[last].failed += p.failed
+        out[last].p50_us = std.num.max(out[last].p50_us, p.p50_us)
+        out[last].p95_us = std.num.max(out[last].p95_us, p.p95_us)
+    }
+    out
+}
+
+/// The next of 1, 2, 3, 5, 8 times a power of ten: a scale that does not jump at every new value.
+pub fn round_up(n: u64) -> u64 {
+    let unit: u64 = 1
+    while true {
+        for k in [1u64, 2, 3, 5, 8] { if n <= k * unit { return k * unit } }
+        unit *= 10
+    }
+    n
+}

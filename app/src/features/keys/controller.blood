@@ -9,7 +9,8 @@ pub fn act_msg(s: App, id: str) -> Option<Msg> {
     let answer = here_now && s.shown is .Some(_)
     let on = match id {
         "theme" | "font" | "code-font" | "bigger" | "smaller" | "usual-size" | "open" | "spaces" | "guide" | "yours" | "keys" | "change-keys" | "actions" | "list" => true
-        "cancel" => touring(s) || is_flying(s, s.open)
+        "load-test" => kept || s.page is .Folder || s.page is .Runner
+        "cancel" => touring(s) || (s.page is .Runner && load_going(s) is .Some(_)) || is_flying(s, s.open)
         "save" => !s.w.root.is_empty()
         "send" => here_now || s.page is .Runner || s.page is .Folder
         "beautify" => here_now && tidied(s) is .Some(_)
@@ -34,8 +35,9 @@ pub fn act_msg(s: App, id: str) -> Option<Msg> {
     }
     if !on { return .None }
     match id {
-        "send" => if s.page is .Runner { .Some(.TourGo { sure: false }) } else if s.page is .Folder { .Some(.RunFolder { id: s.folder.id.clone() }) } else { .Some(.Send) }
-        "cancel" => .Some(if s.page is .Runner { .TourStop } else { .Cancel })
+        "load-test" => .Some(if s.page is .Runner { .LoadMode { on: true } } else { .LoadTest { id: if s.page is .Folder { s.folder.id.clone() } else { s.open.clone() } } })
+        "send" => if s.page is .Runner && s.load.on { .Some(.LoadGo { sure: false }) } else if s.page is .Runner { .Some(.TourGo { sure: false }) } else if s.page is .Folder { .Some(.RunFolder { id: s.folder.id.clone() }) } else { .Some(.Send) }
+        "cancel" => .Some(if s.page is .Runner && s.load.on { if load_going(s) is .Some(key) { .LoadStop { key } } else { .LoadNo } } else if s.page is .Runner { .TourStop } else { .Cancel })
         "save" => .Some(if s.page is .Env { .SaveEnv } else { .Save })
         "address" => .Some(.UrlFocus)
         "method" => .Some(.Show { menu: .Methods })

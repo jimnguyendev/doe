@@ -1,5 +1,8 @@
 namespace doe.app
 
+/// What holds the rows, in the window `win`.
+pub fn list_rows(win: ui.Id) -> ui.Id { win.child("cols").child("side").child("tree").child("rows").child("all").child("list") }
+
 pub fn list_view(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     v.col("side", ui.Box { w: .Fixed { pt: s.side - 1.0 }, h: .Fill, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 8.0 } }) { mut v =>
@@ -11,18 +14,27 @@ pub fn list_view(s: App, mut v: ui.View<Msg>) {
         doe.blocks.section(mut v, l, "requests", l.say("Requests")) { mut v =>
             if !s.w.root.is_empty() { doe.parts.icon_button(mut v, l, "new", "plus", named(s, "New request", "new"), false, .New { folder: here(s) }) }
         }
-        v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
-            v.stack("all", ui.Box { h: .Hug }) { mut v =>
-                v.col("list", ui.Box { h: .Hug }) { mut v => for i in 0..s.rows.len() { list_row(s, mut v, i) } }
-                if s.carry is .Some(c) && c.drop is .Between { line, depth, .. } { doe.blocks.drop_line(mut v, l, line, depth) }
+        list_menu_on(s, mut v)
+        v.stack("tree", ui.Box { h: .Fill }) { mut v =>
+            v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
+                v.stack("all", ui.Box { h: .Hug }) { mut v =>
+                    v.col("list", ui.Box { h: .Hug }) { mut v => for i in 0..s.rows.len() { list_row(s, mut v, i) } }
+                    if s.carry is .Some(c) && c.drop is .Between { line, depth, .. } { doe.blocks.drop_line(mut v, l, line, depth) }
+                }
+                if s.rows.is_empty() { nothing(s, mut v) }
+                for i in 0..s.w.broken.len() {
+                    let b = s.w.broken[i]
+                    doe.blocks.broken_row(mut v, l, i, b.id, if b.line > 0 { l.say("Line ${b.line}: ${l.say(b.why)}") } else { l.say(b.why) }, .Reveal { id: b.id.clone() })
+                }
             }
-            if s.rows.is_empty() { nothing(s, mut v) }
-            for i in 0..s.w.broken.len() {
-                let b = s.w.broken[i]
-                doe.blocks.broken_row(mut v, l, i, b.id, if b.line > 0 { l.say("Line ${b.line}: ${l.say(b.why)}") } else { l.say(b.why) }, .Reveal { id: b.id.clone() })
+            if !s.rows.is_empty() && s.w.broken.is_empty() {
+                v.col("under", ui.Box { h: .Fill }) { mut v =>
+                    v.spacer("rows", .Fill, .Fixed { pt: s.rows.len().to_f32() * doe.tokens.ROW })
+                    v.col("rest", ui.Box { h: .Fill }) { mut v => v.space() }
+                    list_menu_on(s, mut v)
+                }
             }
         }
-        if !s.w.root.is_empty() { v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind { .Down { button: .Right, .. } => .Send(Msg.ShowAt { menu: .ListMenu, x: e.rect.x + e.x, y: e.rect.y + e.y }), _ => .Pass } } }
         if !s.marked.is_empty() { marked_bar(s, mut v) }
         if !s.agents.is_empty() {
             doe.parts.rule(mut v, l, "r")
@@ -39,6 +51,11 @@ pub fn list_view(s: App, mut v: ui.View<Msg>) {
         }
     }
     doe.parts.rule_v(mut v, l, "edge")
+}
+
+priv fn list_menu_on(s: App, mut v: ui.View<Msg>) {
+    if s.w.root.is_empty() { return }
+    v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind { .Down { button: .Right, .. } => .Send(Msg.ShowAt { menu: .ListMenu, x: e.rect.x + e.x, y: e.rect.y + e.y }), _ => .Pass } }
 }
 
 priv fn marked_bar(s: App, mut v: ui.View<Msg>) {
@@ -72,10 +89,11 @@ priv fn list_row(s: App, mut v: ui.View<Msg>, i: u64) {
         edited: !r.folder && is_dirty(s, r.id), fresh: s.fresh.contains(r.id), running: is_flying(s, r.id)
         last: status, bad, tone: folder_tone(s, i), failed: if r.folder { failed_below(s, r.id) } else { 0 }
     }
-    doe.blocks.entry(mut v, s.look, i, e, if r.folder { Msg.Fold { id: r.id.clone() } } else { .Open { id: r.id.clone() } }, { x, y =>
+    let clicked = if r.folder { Msg.Fold { id: r.id.clone() } } else { Msg.Open { id: r.id.clone() } }
+    doe.blocks.entry(mut v, s.look, i, e, clicked.clone(), { x, y =>
         Msg.ShowAt { menu: if s.marked.contains(r.id) && s.marked.len() > 1 { .Marked } else { .Row { id: r.id.clone(), folder: r.folder } }, x, y }
     }, { through => Msg.Mark { id: r.id.clone(), through } })
-    doe.blocks.carries(mut v, e.carried, { down => Msg.Carry { ix: i, down } }, .PutDown, .CarryNone)
+    doe.blocks.carries(mut v, e.carried, clicked, { down => Msg.Carry { ix: i, down } }, .PutDown, .CarryNone)
 }
 
 priv fn folder_tone(s: App, i: u64) -> u64 {

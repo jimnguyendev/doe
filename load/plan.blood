@@ -3,7 +3,7 @@ namespace doe.load
 pub const MOST_USERS: u64 = 5000
 pub const MOST_SECONDS: u64 = 3600
 
-@derive(std.Json, std.Eq)
+@derive(std.Json, std.Copy, std.Eq)
 pub enum Shape {
     /// The same number of users from start to end.
     Steady

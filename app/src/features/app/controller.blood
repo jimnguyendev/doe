@@ -75,7 +75,7 @@ pub fn update(mut s: App, move m: Msg) {
             if mode == .Compare && s.run + 1 < s.runs.len() { s.ask(.Before { key: s.runs[s.run + 1].key.clone() }) }
         }
         .Method(name) => { s.draft.method = name.clone(); s.menu = .None }
-        .UseEnv(name) => { s.env = name.clone(); s.menu = .None; s.confirm = false; s.reach = .None }
+        .UseEnv(name) => { s.env = name.clone(); if s.load.on { load_open(mut s, "") }; s.menu = .None; s.confirm = false; s.reach = .None }
         .BodyKind(ix) => { s.draft.body = body_as(s.draft.body, ix); s.menu = .None; lay_texts(mut s) }
         .AuthKind { ix, folder } => { if folder { s.folder.auth = auth_as(ix) } else { s.draft.auth = auth_as(ix) }; s.menu = .None }
         .Show(menu) => { s.menu_at = .None; let (x, y) = spot(s, menu); s.menu_x = x; s.menu_y = y; s.menu = if s.menu == menu { .None } else { menu.clone() } }
@@ -158,6 +158,7 @@ pub fn update(mut s: App, move m: Msg) {
             if ids.is_empty() || touring(s) { return }
             keep(mut s)
             s.tour = .Some(tour_picked(s, ids))
+            s.load.on = false
             s.page = .Runner
         }
         .MoveAsk(id) => {
@@ -186,6 +187,7 @@ pub fn update(mut s: App, move m: Msg) {
             if s.w.below(id).is_empty() { s.say("Nothing to run in this folder.", false); return }
             keep(mut s)
             if !touring(s) { s.tour = .Some(tour_of(s, id)) }
+            s.load.on = false
             s.page = .Runner
         }
         .TourGo(sure) => tour_go(mut s, sure)
@@ -193,8 +195,20 @@ pub fn update(mut s: App, move m: Msg) {
         .TourTimes(by) => with_tour(mut s) { mut t => t.times = std.num.max<i64>(1, std.num.min<i64>(999, t.times.to_i64() + by)).to_u64() }
         .TourBail => with_tour(mut s) { mut t => t.bail = !t.bail }
         .TourData => s.ask(.TourData)
-        .TourNoData => with_tour(mut s) { mut t => { t.data = ""; t.rows = []; t.times = 1 } }
+        .TourNoData => with_tour(mut s) { mut t => { t.data = ""; t.file = ""; t.rows = []; t.times = 1 } }
         .TourReport => s.ask(.TourReport)
+        .LoadTest(id) => load_tested(mut s, id)
+        .LoadMode(on) => if on { load_open(mut s, "") } else { s.load.on = false }
+        .LoadShape(shape) => load_shape(mut s, shape)
+        .LoadOnce(id) => load_once(mut s, id)
+        .LoadFirst => load_first(mut s)
+        .LoadGo(sure) => load_go(mut s, sure)
+        .LoadNo => s.load.asking = false
+        .LoadStop(key) => s.ask(.LoadStop { key: key.clone() })
+        .LoadShow(ix) => { s.load.shown = ix; s.load.at = .None }
+        .LoadFault(ix) => load_fault(mut s, ix)
+        .LoadAt(ix) => s.load.at = ix
+        .LoadReport => s.ask(.LoadReport)
         .CopyStory => {
             s.menu = .None
             if s.shown is .Some(x) { let run = x.run.clone(); s.ask(.Story { run: move run, request: s.draft.clone() }) }
@@ -246,6 +260,7 @@ pub fn update(mut s: App, move m: Msg) {
         .GoTo(ix) => { s.go_at = ix; go_pick(mut s) }
         .Zoom(by) => zoom_to(mut s, s.zoom + by)
         .ZoomUsual => zoom_to(mut s, 0)
+        .Shape { lines, by } => shape_by(mut s, lines, by)
         .GoPick => go_pick(mut s)
         .Verify => s.draft.options.verify = !s.draft.options.verify
         .Cookies => s.draft.options.cookies = !s.draft.options.cookies
@@ -350,7 +365,7 @@ pub fn update(mut s: App, move m: Msg) {
         .CopyAgentLine => s.ask(.AgentLine)
         .KeepMine => s.theirs = false
         .LoadTheirs => { s.theirs = false; s.draft = saved(s, s.open); show_draft(mut s) }
-        .Agent(ix) => if ix < s.agents.len() { let id = s.agents[ix].request.clone(); if s.w.request(id) is .Some(_) { open_request(mut s, id) } }
+        .Agent(ix) => if ix < s.agents.len() { if !s.agents[ix].load.is_empty() { let a = s.agents[ix].clone(); load_news(mut s, a.load, a.request, a.ids); return }; let id = s.agents[ix].request.clone(); if s.w.request(id) is .Some(_) { open_request(mut s, id) } }
         .UseLanguage(code) => { s.language = code.clone(); s.menu = .None; s.ask(.Language { code: code.clone() }) }
         .Act(id) => { go_close(mut s); if act_msg(s, id) is .Some(to) { update(mut s, to) } }
         .KeySheet => { s.sheet = !s.sheet; go_close(mut s); s.menu = .None }
@@ -388,6 +403,7 @@ priv fn typed(mut s: App, slot: Slot, text: str) {
         .Auth(ix) => s.draft.auth = auth_set(s.draft.auth, ix, t)
         .FolderAuth(ix) => s.folder.auth = auth_set(s.folder.auth, ix, t)
         .Check(ix) => if ix < s.draft.expect.len() { if t.is_empty() { let _ = try s.draft.expect.remove(ix) } else { s.draft.expect[ix] = t } } else if !t.is_empty() { s.draft.expect.push(t) }
+        .Load(what) => load_typed(mut s, what, t)
         .Timeout => if digits(t) is .Some(n) { s.draft.options.timeout_ms = n }
         .Follow => if digits(t) is .Some(n) { s.draft.options.follow = n }
         .Proxy => s.draft.options.proxy = t

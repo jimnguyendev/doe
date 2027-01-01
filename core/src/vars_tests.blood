@@ -77,6 +77,20 @@ test "names without a value stop the request in one sentence" {
     assert missing(w, r, scope_for(w, r, "prod", [], [], [])) == ["page", "id", "team", "token"]
 }
 
+test "a value that another request keeps is asked from that request" {
+    provide { std.sys.Host } {
+        let login = Request { id: "login", url: "{{base}}/login", auth: .None, capture: [named("token", "json.token")] }
+        let list = Request { id: "list", url: "{{base}}/list" }
+        let w = Workspace { requests: [list.clone(), login.clone()], ..shop_workspace() }
+        let said = match try resolve(w, list, "prod", scope_for(w, list, "prod", [], [], [])) { .Ok(_) => "", .Err(p) => p.message.clone() }
+        assert said == "token gets its value from another request. Send that first: doe send login -e prod"
+        assert needed_first(w, [list.clone()], "prod", []) == ["login"]
+        assert needed_first(w, [list.clone()], "dev", []).is_empty()
+        assert needed_first(w, [list.clone()], "prod", [named("token", "t")]).is_empty()
+        assert needed_first(w, [list.clone(), login.clone()], "prod", []).is_empty()
+    }
+}
+
 test "values that use each other in a circle are named" {
     provide { std.sys.Host } {
         let w = Workspace { vars: [named("a", "{{b}}"), named("b", "x{{c}}"), named("c", "{{a}}")] }

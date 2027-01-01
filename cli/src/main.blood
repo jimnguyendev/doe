@@ -127,7 +127,7 @@ priv fn command_line(name: str, rest: Vec<str>, mut r: Reply)
 
 fn agent() -> str needs { std.sys.Env } {
     if std.sys.Env.var("DOE_AGENT") is .Some(v) && !v.is_empty() { return v.clone() }
-    for (variable, name) in [("CLAUDECODE", "Claude Code"), ("CODEX_SANDBOX", "Codex"), ("CURSOR_AGENT", "Cursor"), ("GEMINI_CLI", "Gemini"), ("OPENCODE", "opencode"), ("AI_AGENT", "Agent")] {
+    for (variable, name) in doe.core.agent_signs() {
         if std.sys.Env.var(variable) is .Some(v) && !v.is_empty() { return name.clone() }
     }
     ""

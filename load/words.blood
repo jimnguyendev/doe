@@ -1,55 +1,55 @@
 namespace doe.load
 
 /// What the test found, in one sentence for a person.
-pub fn verdict(r: Report) -> str {
+pub fn verdict(l: doe.core.Talk, r: Report) -> str {
     let p = r.plan.clone()
-    if r.state == .Nobody { return "Ended early: nothing answered." }
-    if r.all.sent == 0 { return if r.state == .Going { "Starting" } else { "Ended before anything was sent." } }
+    if r.state == .Nobody { return if r.faults.all({ f => f.run.is_empty() }) { l.say("Ended early: nothing could be sent.") } else { l.say("Ended early: nothing answered.") } }
+    if r.all.sent == 0 { return if r.state == .Going { l.say("Starting") } else { l.say("Ended before anything was sent.") } }
     if r.found is .Some(f) {
-        if r.state == .Going { return if f.holds == 0 { "Trying ${r.users} users" } else { "Holds ${f.holds} users so far, now trying ${r.users}" } }
-        let broke = "${doe.core.time_words(f.p95_us)}, ${percent(f.errors)} failed"
-        if f.breaks == 0 { return if f.holds == 0 { "Ended before the first step was over." } else { "Holds ${f.holds} users, the most it was asked to try." } }
-        if f.holds == 0 { return "Does not hold even ${f.breaks} users: p95 $broke." }
-        return "Holds ${f.holds} users. At ${f.breaks}: p95 $broke."
+        if r.state == .Going { return if f.holds == 0 { l.say("Trying ${r.users} users") } else { l.say("Holds ${f.holds} users so far, now trying ${r.users}") } }
+        if f.breaks == 0 { return if f.holds == 0 { l.say("Ended before the first step was over.") } else { l.say("Holds ${f.holds} users, the most it was asked to try.") } }
+        let (slow, wrong) = (doe.core.time_words(f.p95_us), percent(l, f.errors))
+        if f.holds == 0 { return l.say("Does not hold even ${f.breaks} users: p95 $slow, $wrong failed.") }
+        return l.say("Holds ${f.holds} users. At ${f.breaks}: p95 $slow, $wrong failed.")
     }
     let slow = r.all.p95_us > p.p95_ms * 1000
     let wrong = r.errors() > p.errors
-    let p95 = "p95 ${doe.core.time_words(r.all.p95_us)}"
-    let failed = "${percent(r.errors())} failed"
-    if slow && wrong { return "Too slow and too many failed: $p95, $failed." }
-    if slow { return "Too slow: $p95, over the ${p.p95_ms} ms allowed." }
-    if wrong { return "Too many failed: ${percent(r.errors())}, over the ${percent(p.errors)} allowed." }
-    if r.state == .Going { "Within the limits: $p95, $failed" } else { "Passed: $p95, $failed." }
+    let p95 = doe.core.time_words(r.all.p95_us)
+    let failed = percent(l, r.errors())
+    if slow && wrong { return l.say("Too slow and too many failed: p95 $p95, $failed failed.") }
+    if slow { return l.say("Too slow: p95 $p95, over the ${p.p95_ms} ms allowed.") }
+    if wrong { return l.say("Too many failed: $failed, over the ${percent(l, p.errors)} allowed.") }
+    if r.state == .Going { l.say("Within the limits: p95 $p95, $failed failed") } else { l.say("Passed: p95 $p95, $failed failed.") }
 }
 
 /// What makes the numbers less sure, or "".
-pub fn doubt(r: Report) -> str {
-    if r.busy >= BUSY { return "Doe used ${r.busy}% of a processor. The real times may be shorter: this machine was the limit." }
-    if r.state != .Going && r.left > 0 { return "${r.left} requests had no answer yet when the test ended. They are not counted." }
-    if r.state == .Done && r.all.sent < 20 { return "Only ${r.all.sent} requests were sent, too few to say much." }
+pub fn doubt(l: doe.core.Talk, r: Report) -> str {
+    if r.busy >= BUSY { return l.say("Doe used ${r.busy}% of a processor. The real times may be shorter: this machine was the limit.") }
+    if r.state != .Going && r.left > 0 { return l.say("${r.left} requests had no answer yet when the test ended. They are not counted.") }
+    if r.state == .Done && r.all.sent < 20 { return l.say("Only ${r.all.sent} requests were sent, too few to say much.") }
     ""
 }
 
 /// One place after the point, and none for a whole number.
-pub fn percent(x: f64) -> str {
+pub fn percent(l: doe.core.Talk, x: f64) -> str {
     let tenths = (x * 10.0).round().to_u64()
-    if tenths == 0 && x > 0.0 { return "under 0.1%" }
+    if tenths == 0 && x > 0.0 { return l.say("under 0.1%") }
     if tenths % 10 == 0 { "${tenths / 10}%" } else { "${tenths / 10}.${tenths % 10}%" }
 }
 
 pub fn shape_word(s: Shape) -> str { match s { .Steady => "steady", .Climb => "climb", .Spike => "spike", .Limit => "limit" } }
 
-pub fn plan_words(p: Plan) -> str {
-    let length = length_words(p.seconds)
-    let pause = if p.pause_ms == 0 { "no pause" } else if p.pause_ms % 1000 == 0 { "a pause of ${length_words(p.pause_ms / 1000)}" } else { "a pause of ${p.pause_ms} ms" }
+pub fn plan_words(l: doe.core.Talk, p: Plan) -> str {
+    let length = length_words(l, p.seconds)
+    let pause = if p.pause_ms == 0 { l.say("no pause") } else if p.pause_ms % 1000 == 0 { l.say("a pause of ${length_words(l, p.pause_ms / 1000)}") } else { l.say("a pause of ${p.pause_ms} ms") }
     match p.shape {
-        .Steady => "${p.users} users for $length, $pause",
-        .Climb => "up to ${p.users} users over $length, $pause",
-        .Spike => "a spike of ${p.users} users within $length, $pause",
-        .Limit => "more and more users, up to ${p.users}, $pause",
+        .Steady => l.say("${p.users} users for $length, $pause"),
+        .Climb => l.say("up to ${p.users} users over $length, $pause"),
+        .Spike => l.say("a spike of ${p.users} users within $length, $pause"),
+        .Limit => l.say("more and more users, up to ${p.users}, $pause"),
     }
 }
 
-pub fn length_words(seconds: u64) -> str {
-    if seconds < 60 { "$seconds s" } else if seconds % 60 == 0 { "${seconds / 60} min" } else { "${seconds / 60} min ${seconds % 60} s" }
+pub fn length_words(l: doe.core.Talk, seconds: u64) -> str {
+    if seconds < 60 { l.say("$seconds s") } else if seconds % 60 == 0 { l.say("${seconds / 60} min") } else { l.say("${seconds / 60} min ${seconds % 60} s") }
 }

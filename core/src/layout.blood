@@ -115,6 +115,9 @@ pub struct LookFile {
     pub code_font: str = ""
     /// Points added to the sizes of the theme.
     pub zoom: i64 = 0
+    /// Instead of those of the theme.
+    pub line_height: Option<u64> = .None
+    pub radius: Option<u64> = .None
 }
 
 pub const SYSTEM_FONT: str = "system"
@@ -134,8 +137,8 @@ pub fn doe_home() -> str needs { std.sys.Env } fails { Problem } {
 pub fn parse_look(text: str) -> LookFile fails { Broken } {
     let s = Source_ { id: "look", path: "look.toml", text: text.clone() }
     let top = document(s)?
-    only(s, top, ["layout", "theme", "plugins", "font", "code_font", "zoom"])?
-    let l = LookFile { layout: string(s, top, "layout", "side-by-side")?, theme: string(s, top, "theme", "night")?, plugins: strings(s, top, "plugins")?, font: string(s, top, "font", "")?, code_font: string(s, top, "code_font", "")?, zoom: (try std.num.parse_i64(string(s, top, "zoom", "0")?)).ok() ?? MOST_ZOOM + 1 }
+    only(s, top, ["layout", "theme", "plugins", "font", "code_font", "zoom", "line_height", "radius"])?
+    let l = LookFile { layout: string(s, top, "layout", "side-by-side")?, theme: string(s, top, "theme", "night")?, plugins: strings(s, top, "plugins")?, font: string(s, top, "font", "")?, code_font: string(s, top, "code_font", "")?, zoom: (try std.num.parse_i64(string(s, top, "zoom", "0")?)).ok() ?? MOST_ZOOM + 1, line_height: over(s, top, "line_height", LEAST_LINE, MOST_LINE)?, radius: over(s, top, "radius", 0, MOST_RADIUS)? }
     if !is_plain_name(l.layout) { fail broken(s, ["layout"], "`layout` must be the name of a file without .toml, in lower-case letters, digits and dashes.") }
     if !(try clean_id(l.theme)).is_ok() || l.theme.contains("/") || l.theme.len() > 128 { fail broken(s, ["theme"], "`theme` must be the name of a file in themes, without .toml.") }
     if l.zoom < LEAST_ZOOM || l.zoom > MOST_ZOOM { fail broken(s, ["zoom"], "`zoom` is the points added to the text, from $LEAST_ZOOM to $MOST_ZOOM.") }
@@ -143,11 +146,21 @@ pub fn parse_look(text: str) -> LookFile fails { Broken } {
     l
 }
 
+fn over(s: Source_, top: Node, key: str, least: i64, most: i64) -> Option<u64> fails { Broken } {
+    let text = string(s, top, key, "")?
+    if text.is_empty() { return .None }
+    let n = (try std.num.parse_i64(text)).ok() ?? most + 1
+    if n < least || n > most { fail broken(s, [key.clone()], "`$key` is a number from $least to $most.") }
+    .Some(n.to_u64())
+}
+
 pub fn format_look(l: LookFile) -> str {
     let out = "layout = ${quoted(l.layout)}\ntheme = ${quoted(l.theme)}\nplugins = ${one_line_list(l.plugins)}\n"
     if !l.font.is_empty() { out.push("font = ${quoted(l.font)}\n") }
     if !l.code_font.is_empty() { out.push("code_font = ${quoted(l.code_font)}\n") }
     if l.zoom != 0 { out.push("zoom = ${l.zoom}\n") }
+    if l.line_height is .Some(n) { out.push("line_height = $n\n") }
+    if l.radius is .Some(n) { out.push("radius = $n\n") }
     out
 }
 

@@ -1,0 +1,118 @@
+/// Chart. One measure over time. Put several under each other, all as wide, to compare moments.
+/// - `title` says what is measured, `now` its value at the moment pointed at, or the last one.
+/// - One measure and one scale each. `.Bars` for things that are counted, `.Line` for the rest.
+/// - Give `limit` a name: a dashed line alone says nothing.
+/// - Whoever cannot see it gets `says`. Keep a table of the same numbers near.
+namespace doe.parts
+
+@derive(std.Eq)
+pub enum Drawn { Line, Bars }
+
+pub struct Chart {
+    pub title: str
+    pub now: str
+    pub says: str
+    pub drawn: Drawn = .Line
+    pub h: f32 = 52.0
+    /// What the upper end of the scale stands for.
+    pub most: str = ""
+    /// Shares of the width, 0 to 1, one for each value.
+    pub at: Vec<f32>
+    /// Shares of the height, 0 to 1. Below 0 is a moment without a value.
+    pub values: Vec<f32>
+    pub under: Vec<f32> = []
+    pub limit: Option<f32> = .None
+    pub limit_name: str = ""
+    pub mark: Option<u64> = .None
+}
+
+/// Room for the numbers of the scale.
+pub const SCALE_W: f32 = 56.0
+
+priv const HEAD_H: f32 = 22.0
+priv const EDGE: f32 = 2.0
+
+pub fn chart<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, w: f32, c: Chart, over: |Option<u64>| -> Msg) {
+    let room = ui.Size { w: w - SCALE_W, h: c.h }
+    v.col(key, ui.Box { w: .Fixed { pt: w }, h: .Hug }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed { pt: HEAD_H }, align: .Center, gap: doe.tokens.S8, pad: ui.Insets { left: SCALE_W } }) { mut v =>
+            text_line(mut v, l, "t", c.title, .Quiet)
+            text(mut v, l, "n", c.now, .Strong)
+        }
+        v.row("plot", ui.Box { h: .Fixed { pt: c.h } }) { mut v =>
+            v.col("scale", ui.Box { w: .Fixed { pt: SCALE_W }, h: .Fill, align: .End, pad: ui.Insets { right: doe.tokens.S8 } }) { mut v =>
+                text(mut v, l, "m", c.most, .Faint)
+                v.space()
+                text(mut v, l, "z", if c.most.is_empty() { "" } else { "0" }, .Faint)
+            }
+            v.stack("in", ui.Box { w: .Fixed { pt: room.w }, h: .Fill }) { mut v =>
+                v.describe_image(c.says)
+                v.canvas_static("c", room) { mut g => paint(mut g, l, room, c) }
+                if c.limit is .Some(at) && !c.limit_name.is_empty() {
+                    let below = at > 0.7
+                    v.col("limit", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { top: if below { up(room, at) + 1.0 } else { up(room, at) - 17.0 } } }) { mut v => text(mut v, l, "l", c.limit_name, .Faint) }
+                }
+            }
+            let (at, mark) = (c.at.clone(), c.mark)
+            v.on_input_masked(ui.InputMask.of(.Move).with(.Leave)) { move e => match e.kind {
+                .Move => { let to = nearest(at, e.x / room.w); if to == mark { .Pass } else { .Send(over(to)) } }
+                .Leave => if mark.is_none() { .Pass } else { .Send(over(.None)) }
+                _ => .Pass
+            } }
+        }
+    }
+}
+
+priv fn nearest(at: Vec<f32>, x: f32) -> Option<u64> {
+    let best: Option<u64> = .None
+    let least: f32 = 2.0
+    for i in 0..at.len() { let far = std.f32.abs(at[i] - x); if far < least { least = far; best = .Some(i) } }
+    best
+}
+
+/// A line on the very edge would be cut in half.
+priv fn up(room: ui.Size, share: f32) -> f32 { EDGE + (room.h - 2.0 * EDGE) * (1.0 - std.num.min<f32>(share, 1.0)) }
+
+priv fn paint(mut g: ui.canvas.Ctx, l: doe.tokens.Look, room: ui.Size, c: Chart) {
+    let floor = room.h - 0.5
+    g.line(ui.canvas.Pt.new(0.0, floor), ui.canvas.Pt.new(room.w, floor), ui.canvas.StrokeStyle { width: 1.0, ink: l.edge })
+    if c.mark is .Some(i) && i < c.at.len() { let x = c.at[i] * room.w; g.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, floor), ui.canvas.StrokeStyle { width: 1.0, ink: l.faint }) }
+    if c.limit is .Some(at) {
+        let y = up(room, at)
+        g.line(ui.canvas.Pt.new(0.0, y), ui.canvas.Pt.new(room.w, y), ui.canvas.StrokeStyle { width: 1.5, ink: l.quiet, dash_period: 8.0, dash_duty: 0.55, caps: ui.CAP_DASH })
+    }
+    if c.drawn is .Bars {
+        let wide = within_bar(room.w / std.num.max<f32>(c.at.len().to_f32(), 1.0) - 2.0)
+        for i in 0..c.values.len() { if c.values[i] > 0.0 {
+            let x = std.num.min<f32>(c.at[i] * room.w, room.w - wide / 2.0)
+            g.line(ui.canvas.Pt.new(x, floor), ui.canvas.Pt.new(x, up(room, c.values[i])), ui.canvas.StrokeStyle { width: wide, ink: l.bad })
+        } }
+        return
+    }
+    follow(mut g, room, c.at, c.under, ui.canvas.StrokeStyle { width: 1.25, ink: l.faint, caps: ui.CAP_ROUND })
+    follow(mut g, room, c.at, c.values, ui.canvas.StrokeStyle { width: 2.0, ink: l.live, caps: ui.CAP_ROUND })
+}
+
+priv fn within_bar(w: f32) -> f32 { std.num.max<f32>(1.5, std.num.min<f32>(w, 8.0)) }
+
+priv fn follow(mut g: ui.canvas.Ctx, room: ui.Size, at: Vec<f32>, values: Vec<f32>, st: ui.canvas.StrokeStyle) {
+    for i in 0..values.len() {
+        if values[i] < 0.0 { continue }
+        let here = ui.canvas.Pt.new(at[i] * room.w, up(room, values[i]))
+        let joined = i > 0 && values[i - 1] >= 0.0
+        if joined { g.line(ui.canvas.Pt.new(at[i - 1] * room.w, up(room, values[i - 1])), here, st) }
+        else if i + 1 == values.len() || values[i + 1] < 0.0 { g.line(ui.canvas.Pt.new(here.x - 1.0, here.y), here, st) }
+    }
+}
+
+/// A course drawn beside a word: `points` are shares of the width and of the height, in turn.
+pub fn course<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, size: ui.Size, points: Vec<f32>, strong: bool) {
+    v.canvas_static(key, size) { mut g =>
+        let st = ui.canvas.StrokeStyle { width: 1.75, ink: if strong { l.live } else { l.quiet }, caps: ui.CAP_ROUND }
+        let room = ui.Size { w: size.w - 2.0 * EDGE, h: size.h }
+        for i in 1..points.len() / 2 {
+            g.line(ui.canvas.Pt.new(EDGE + points[2 * i - 2] * room.w, up(room, points[2 * i - 1])), ui.canvas.Pt.new(EDGE + points[2 * i] * room.w, up(room, points[2 * i + 1])), st)
+        }
+    }
+    v.decorative()
+}
