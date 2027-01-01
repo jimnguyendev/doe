@@ -108,6 +108,8 @@ pub enum Msg {
     Plugged, PlugSwitch { ix: u64 }, PlugAllow { id: str }, PlugCommand { plugin: str, command: str }, PanelEvent { plugin: str, name: str, value: str }, LinkOpen, LinkNo
     UrlFocus, CopyAll, NextRequest { by: i64 }, TabAt { ix: u64 }, Reopen
     UseLanguage { code: str }
+    /// The title bar Doe draws where the system has none.
+    Frame { act: doe.frame.Act }, Quit
     DeskBar, Wide { wide: Wide }
 }
 
@@ -333,6 +335,12 @@ pub struct App {
     pub reach_sure: bool = false
     pub menu: Menu = .None
     pub menu_x: f32 = 0.0
+    /// Doe draws the title bar, and what it was asked to do.
+    pub framed: bool = false
+    pub maximized: bool = false
+    pub frame_asks: Vec<doe.frame.Act> = []
+    /// The window has been open once. Its first title names the program to Wayland.
+    pub seen: bool = false
     pub menu_y: f32 = 0.0
     /// The row the arrow keys are on.
     pub menu_at: Option<u64> = .None

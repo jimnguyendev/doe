@@ -7,19 +7,34 @@ pub fn view(_win: Win, s: App, mut v: ui.View<Msg>) {
     doe.parts.ground(mut v, l, "window", s.back, s.top_back, ui.Size { w: s.w_pt, h: s.h_pt }, band(s) + UNDER) { mut v =>
         keys(s, mut v)
         v.row("cols", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: band(s) } }) { mut v =>
+            // pkg/ui does not notice a grip that appears later, and who draws the frame is known only after the first picture.
+            if s.framed || !doe.tokens.on_mac() { doe.blocks.window_grip(mut v, l, if s.framed { title_y(s) } else { 0.0 }, .Frame { act: .Move }) }
             if !s.side_hidden { list_view(s, mut v); doe.parts.splitter(mut v, "side edge", l.say("Resize the list"), true, GAP) { to, done => Msg.Split { edge: .Side, to, done } } }
             v.col("work", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: if s.side_hidden { GAP } else { 0.0 }, right: GAP, bottom: GAP } }) { mut v =>
                 strip_row(s, mut v)
                 work_view(s, mut v)
             }
         }
+        if s.framed || !doe.tokens.on_mac() { doe.blocks.window_twice(mut v, if s.framed { title_y(s) } else { 0.0 }, .Frame { act: .Maximize }) }
+        if s.framed { frame_view(s, mut v) }
         floats(s, mut v)
     }
 }
 
+priv const SIDES: [doe.frame.Side; 8] = [.Top, .Bottom, .Left, .TopLeft, .BottomLeft, .Right, .TopRight, .BottomRight]
+
+priv fn frame_view(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    let y = if band(s) > 0.0 { GAP } else { (doe.tokens.TITLE - doe.tokens.CONTROL) / 2.0 - 2.0 }
+    v.col("title bar", ui.Box { w: .Fill, h: .Hug, align: .End, pad: ui.Insets { top: y, right: GAP } }) { mut v =>
+        doe.blocks.window_buttons(mut v, l, "b", s.maximized, band(s) > 0.0, .Frame { act: .Minimize }, .Frame { act: .Maximize }, .Quit)
+    }
+    if !s.maximized { doe.blocks.window_edges(mut v, l, "edges") { i => Msg.Frame { act: .Resize { side: SIDES[i] } } } }
+}
+
 priv fn strip_row(s: App, mut v: ui.View<Msg>) {
     let l = s.look
-    v.row("strip", ui.Box { h: .Fixed { pt: doe.tokens.TITLE }, align: .Center, gap: 4.0, pad: ui.Insets { left: if s.side_hidden && band(s) == 0.0 && doe.tokens.on_mac() { 76.0 } else { 0.0 } } }) { mut v =>
+    v.row("strip", ui.Box { h: .Fixed { pt: doe.tokens.TITLE }, align: .Center, gap: 4.0, pad: ui.Insets { left: if s.side_hidden && band(s) == 0.0 && doe.tokens.on_mac() { 76.0 } else { 0.0 }, right: frame_w(s) } }) { mut v =>
         if s.side_hidden { doe.parts.icon_button(mut v, l, "side", "sidebar.left", named(s, "Show the list", "list"), false, .SideBar) }
         if s.w.root.is_empty() { v.space(); return }
         v.row("tabs", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 4.0 }) { mut v =>
@@ -37,7 +52,7 @@ priv fn strip_row(s: App, mut v: ui.View<Msg>) {
 
 /// The strip starts far enough along for the open request to be on it.
 priv fn first_tab(s: App) -> u64 {
-    let fit = std.num.max<f32>(1.0, (work_w(s) - 200.0) / 170.0).to_u64()
+    let fit = std.num.max<f32>(1.0, (work_w(s) - 200.0 - frame_w(s)) / 170.0).to_u64()
     for i in 0..s.tabs.len() { if s.tabs[i] == s.open && i >= fit { return i + 1 - fit } }
     0
 }

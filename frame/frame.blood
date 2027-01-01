@@ -1,0 +1,33 @@
+/// Moving, sizing and closing the window where the system draws no title bar: GNOME on Wayland.
+namespace doe.frame
+
+pub shareable extern service Frame {
+    fn own() -> i32 = "doe_frame_own"
+    fn maximized() -> i32 = "doe_frame_maximized"
+    fn move_window() -> () = "doe_frame_move"
+    fn resize(edge: u32) -> () = "doe_frame_resize"
+    fn minimize() -> () = "doe_frame_minimize"
+    fn maximize() -> () = "doe_frame_maximize"
+}
+
+@derive(std.Copy, std.Eq)
+pub enum Side { Top, Bottom, Left, TopLeft, BottomLeft, Right, TopRight, BottomRight }
+
+@derive(std.Copy, std.Eq)
+pub enum Act { Move, Resize { side: Side }, Minimize, Maximize }
+
+/// Whether the program has to draw the title bar itself. Known once the window is open.
+pub fn own() -> bool needs { Frame } { Frame.own() == 1 }
+
+pub fn maximized() -> bool needs { Frame } { Frame.maximized() == 1 }
+
+/// `.Move` and `.Resize` follow the pointer until its button is let go, so they only work while it
+/// is down.
+pub fn act(a: Act) needs { Frame } {
+    match a {
+        .Move => Frame.move_window()
+        .Resize(side) => Frame.resize(match side { .Top => 1, .Bottom => 2, .Left => 4, .TopLeft => 5, .BottomLeft => 6, .Right => 8, .TopRight => 9, .BottomRight => 10 })
+        .Minimize => Frame.minimize()
+        .Maximize => Frame.maximize()
+    }
+}

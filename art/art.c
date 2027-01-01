@@ -2,6 +2,8 @@
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
 #include <mach-o/dyld.h>
+#else
+#define _GNU_SOURCE
 #endif
 #include <limits.h>
 #include <stddef.h>

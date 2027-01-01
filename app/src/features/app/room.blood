@@ -45,6 +45,8 @@ pub fn edge_at(s: App, edge: Edge) -> f32 {
 
 /// The picture along the top, and what everything else starts below.
 pub fn band(s: App) -> f32 { if s.theme.header.is_empty() || s.no_top { 0.0 } else { s.theme.header_h.to_f32() } }
+/// What the strip leaves free at its right for the buttons of a title bar Doe draws.
+pub fn frame_w(s: App) -> f32 { if s.framed && band(s) == 0.0 { doe.blocks.BUTTONS_W } else { 0.0 } }
 pub fn title_y(s: App) -> f32 { band(s) + doe.tokens.TITLE }
 
 pub fn panes_y(s: App) -> f32 {

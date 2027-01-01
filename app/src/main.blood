@@ -4,13 +4,13 @@ namespace doe.app
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let code: u8 = 0
-    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.frame.Frame, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
         code = try { run()? } catch { doe.core.Problem { message } => { std.sys.Stdio.eprintln(message); 1 } }
     }
     code
 }
 
-priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.frame.Frame, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let (out, into) = doe.wire.wake_pipe()?
     let (saw, watch) = doe.wire.wake_pipe()?
     let p = Pipes { out, into, saw, watch }
@@ -36,6 +36,10 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.W
     let errands = no_errands()
     while r.next(mut s, shell, view, turn) {
         s.now_ms = wall_ms()
+        s.seen = true
+        for a in std.mem.replace(mut s.frame_asks, []) { doe.frame.act(a) }
+        let (framed, maximized) = (doe.frame.own(), doe.frame.maximized())
+        if framed != s.framed || maximized != s.maximized { s.framed = framed; s.maximized = maximized; r.invalidate_all() }
         let busy = s.landed || s.changed || s.jobs.len() > 0 || touring(s)
         if s.landed { s.landed = false; let _ = doe.wire.Sys.drain(out); landed(mut s) }
         if s.changed {
@@ -142,7 +146,7 @@ priv fn dress(mut s: App, mut r: ui.app.Runner<Win, Msg>) -> bool needs { doe.ar
 }
 
 priv fn shell(s: App, mut sh: ui.app.Shell<Win, Msg>) {
-    sh.window_with(.Main, if s.w.name.is_empty() { "Doe" } else { s.w.name }, ui.app.WindowSpec {
+    sh.window_with(.Main, if s.w.name.is_empty() || (!s.seen && !doe.tokens.on_mac()) { "Doe" } else { s.w.name }, ui.app.WindowSpec {
         kind: .Standard { initial_size: ui.Size { w: 1280.0, h: 800.0 }, min: .Some(ui.Size { w: 940.0, h: 560.0 }), toolbar: .Unified {} }
         theme: if s.look.dark { .Dark } else { .Light }, capacity: 4096
     })
@@ -157,6 +161,7 @@ priv fn shell(s: App, mut sh: ui.app.Shell<Win, Msg>) {
 }
 
 fn turn(mut s: App, move m: Msg, mut c: ui.Cmds<Msg>) {
+    if m is .Quit { c.quit() }
     update(mut s, move m)
     let win = ui.key("window")
     match s.focus {

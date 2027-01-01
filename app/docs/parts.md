@@ -220,3 +220,16 @@ theme_row(mut v, l: doe.tokens.Look, ix: u64, t: doe.core.Theme, on: bool, move 
 color_row(mut v, l: doe.tokens.Look, ix: u64, name: str, now: u32, text: str, wrong: bool, send: |move str| -> Msg)
 theme_card(mut v, l: doe.tokens.Look, ix: u64, t: doe.core.Theme, on: bool, move msg: Msg)
 ```
+
+### blocks/titlebar.blood
+
+The title bar of a window the system gives none, which is GNOME on Wayland. Three buttons at the
+top right, edges to size the window by, and a line around it.
+- It lies over the strip of open requests, which keeps `BUTTONS_W` free for it.
+
+```blood
+window_buttons(mut v, l: doe.tokens.Look, key: str, maximized: bool, over_picture: bool, move minimize: Msg, move maximize: Msg, move close: Msg)
+window_grip(mut v, l: doe.tokens.Look, h: f32, drag: Msg)
+window_twice(mut v, h: f32, twice: Msg)
+window_edges(mut v, l: doe.tokens.Look, key: str, take: |u64| -> Msg)
+```

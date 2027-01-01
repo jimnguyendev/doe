@@ -147,6 +147,15 @@ fn more(mut v: ui.View<Ev>, s: Shot) {
             doe.parts.para(mut v, l, "say", "A name on the left takes a value from the response, such as token from json.access_token.", .Faint)
         }
     }
+    shelf(mut v, l, "Title bar") { mut v =>
+        doe.blocks.window_buttons(mut v, l, "w", false, false, .Nothing, .Nothing, .Nothing)
+        doe.blocks.window_buttons(mut v, l, "p", true, true, .Nothing, .Nothing, .Nothing)
+        v.stack("e", ui.Box { w: .Fixed { pt: 120.0 }, h: .Fixed { pt: 34.0 } }) { mut v =>
+            v.row("g", ui.Box { w: .Fill, h: .Fill }) { mut v => doe.blocks.window_grip(mut v, l, 34.0, Ev.Nothing) }
+            doe.blocks.window_twice(mut v, 34.0, Ev.Nothing)
+            doe.blocks.window_edges(mut v, l, "s") { _i => Ev.Nothing }
+        }
+    }
     shelf(mut v, l, "Code") { mut v =>
         v.col("c", ui.Box { h: .Fixed { pt: 96.0 } }) { mut v => doe.blocks.code_edit(mut v, l, "code", "JSON body", "{ }", s.doc, s.pane, "application/json", 700.0, 96.0) { move _c => Ev.Nothing } }
     }
