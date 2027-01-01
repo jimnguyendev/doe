@@ -35,11 +35,11 @@ priv fn begin_part(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     step(mut v, l, "begin", l.say("Bring your requests")) { mut v =>
         v.row("b", ui.Box { gap: 8.0 }) { mut v =>
-            doe.parts.button(mut v, l, "i", l.say("Import from Postman"), doe.parts.Button { kind: .Primary, large: true }, .Import)
+            doe.parts.button(mut v, l, "i", l.say("Import a file"), doe.parts.Button { kind: .Primary, large: true }, .Import)
             doe.parts.button(mut v, l, "o", l.say("Open a folder"), doe.parts.Button { kind: .Framed, large: true, hint: s.keymap.sign("open") }, .PickSpace)
             doe.parts.button(mut v, l, "s", l.say("Try the sample"), doe.parts.Button { kind: .Framed, large: true }, .Sample)
         }
-        doe.parts.para(mut v, l, "w", l.say("Import also reads OpenAPI. A curl command goes straight into the address."), .Faint)
+        doe.parts.para(mut v, l, "w", l.say("Import reads Postman, Insomnia, Bruno, OpenAPI, HAR and .http files. A curl command goes straight into the address."), .Faint)
         if s.w.root.is_empty() {
             for i in 0..s.recent.len() {
                 v.row_ix(i, ui.Box {}) { mut v => doe.parts.button(mut v, l, "r", s.recent[i], doe.parts.Button { icon: "folder" }, .OpenSpace { root: s.recent[i].clone() }) }

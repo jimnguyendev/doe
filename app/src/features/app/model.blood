@@ -280,7 +280,7 @@ pub fn changed(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
     }
 }
 
-/// A file from Postman, OpenAPI or a curl command in the address.
+/// A curl command in the address, or a file picked now.
 priv fn import(mut s: App, p: Pipes) needs { doe.wire.Sys, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { doe.core.Problem } {
     let curl = s.draft.url.trim().clone()
     if doe.core.looks_like_curl(curl) {
@@ -294,38 +294,13 @@ priv fn import(mut s: App, p: Pipes) needs { doe.wire.Sys, ui.desktop.Host, std.
         return
     }
     let .Some(path) = pick(false, s.look.say("Import"))? else { return }
-    let bytes = match try std.sys.Fs.read(path) { .Ok(b) => b, .Err(_) => fail doe.core.problem("$path could not be read.") }
-    let got = doe.core.from_any(bytes)?
+    let got = doe.core.from_path(path)?
     if s.w.root.is_empty() { let name = if got.name.is_empty() { leaf(path) } else { got.name.clone() }; open_space(mut s, new_space(name)?, p)? }
-    if !got.vars.is_empty() { let vars = s.w.vars.clone(); add_missing(mut vars, got.vars); doe.core.save_settings(s.w.root, s.w.name, s.w.default_env, vars)? }
-    for f in got.folders {
-        let to = f.clone()
-        for had in s.w.folders { if had.id == f.id { to = had.clone(); add_missing(mut to.vars, f.vars); add_missing(mut to.headers, f.headers); if to.auth is .Inherit { to.auth = f.auth.clone() } } }
-        doe.core.save_folder(s.w.root, to)?
-    }
-    for e in got.envs {
-        let to = s.w.env(e.name) ?? doe.core.Env { name: e.name.clone() }
-        add_missing(mut to.vars, e.vars)
-        for n in e.secrets { if !to.secrets.contains(n) { to.secrets.push(n.clone()) } }
-        doe.core.save_env(s.w.root, to)?
-    }
-    for r in got.requests {
-        let to = r.clone()
-        to.id = free_id(s.w, r.id)
-        doe.core.save_request(s.w.root, to)?
-    }
+    let kept = doe.core.keep_import(s.w.root, got, "", true)?
     reload(mut s)?
-    s.say("Imported ${got.requests.len()} requests", false)
-    if !got.skipped.is_empty() { s.left_out = got.skipped.clone() }
-}
-
-/// What is already here wins; an import only adds.
-priv fn add_missing(mut to: Vec<doe.core.Pair>, from_: Vec<doe.core.Pair>) {
-    for p in from_ {
-        let had = false
-        for t in to { if t.name == p.name { had = true } }
-        if !had { to.push(p.clone()) }
-    }
+    s.say("Imported ${kept.made.len()} requests", false)
+    s.left_out = got.skipped.clone()
+    for had in kept.left { s.left_out.push(s.look.say("Not overwritten: $had")) }
 }
 
 pub fn there(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.exists(path)? } catch { _ => false } }
