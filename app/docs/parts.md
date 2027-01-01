@@ -35,7 +35,8 @@ course(mut v, l: doe.tokens.Look, key: str, size: ui.Size, points: Vec<f32>, str
 
 Field. One line of text.
 - Framed when it stands alone. `bare` inside something that already has a frame, such as a table
-  cell or the address box.
+  cell: its own line then stays clear of that frame. `in_box` when the frame around it shows that
+  it has the keys, as the address box does.
 - `hint` says what goes in, with an example when the format matters: "status == 200".
 - `wrong` marks a value that cannot work. Say why next to it.
 
@@ -285,9 +286,11 @@ theme_card(mut v, l: doe.tokens.Look, ix: u64, t: doe.core.Theme, on: bool, move
 The title bar of a window the system gives none, which is GNOME on Wayland. Three buttons at the
 top right, edges to size the window by, and a line around it.
 - It lies over the strip of open requests, which keeps `BUTTONS_W` free for it.
+- On Windows pkg/ui draws the buttons and the edges. They take `SYSTEM_BUTTONS`.
 
 ```blood
 window_buttons(mut v, l: doe.tokens.Look, key: str, maximized: bool, over_picture: bool, move minimize: Msg, move maximize: Msg, move close: Msg)
+system_buttons_ground(mut v, l: doe.tokens.Look, key: str)
 window_grip(mut v, l: doe.tokens.Look, h: f32, drag: Msg)
 window_twice(mut v, h: f32, twice: Msg)
 window_edges(mut v, l: doe.tokens.Look, key: str, take: |u64| -> Msg)

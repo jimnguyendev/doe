@@ -800,3 +800,23 @@ test "a terminal opens the run, the environment and the workspace it names" {
         assert d.s.shown is .Some(x) && x.run.status == 200
     }
 }
+
+fn draw_table(s: App, mut v: ui.View<Msg>) {
+    doe.parts.boxed(mut v, s.look, "table") { mut v =>
+        for i in 0..2u64 { v.row_ix(i, ui.Box { h: .Fixed { pt: 32.0 } }) { mut v => doe.parts.field(mut v, s.look, "f", "Check", "", doe.parts.Field { bare: true, h: 32.0 }) { move text => Msg.Type { slot: .Go, text } } } }
+    }
+}
+
+test "the line around a field in a table is not cut by the frame of the table" {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let scene = ui.Scene.open<Msg>(256, 400.0, 200.0)
+        let _ = scene.step_with(d.s, mut d.shell, ui.OutlineText {}, draw_table)
+        let table = ui.key("table")
+        let .Some(frame) = scene.rect_of(table) else { assert false; return }
+        for i in 0..2u64 {
+            let .Some(at) = scene.rect_of(table.index(i).child("f").child("f")) else { assert false; return }
+            assert at.x > frame.x && at.y > frame.y && at.x + at.w < frame.x + frame.w && at.y + at.h < frame.y + frame.h
+        }
+    }
+}
