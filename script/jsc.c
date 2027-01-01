@@ -1,5 +1,3 @@
-// One JavaScript context for one run of a request's scripts. The engine is given no file, network
-// or process function, so a script can only change what it hands back.
 #include <JavaScriptCore/JavaScriptCore.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <stdint.h>
@@ -49,7 +47,6 @@ static void keep(run *r, JSValueRef value) {
     JSStringRelease(s);
 }
 
-// The line of an error, "" when it has none.
 static void keep_error(run *r, JSValueRef error) {
     JSStringRef f = JSStringCreateWithUTF8CString("(function (e) { var l = e && e.line; return (e && e.name ? e.name + ': ' + e.message : String(e)) + (l ? ' (line ' + l + ')' : '') })");
     JSValueRef fn = JSEvaluateScript(r->js, f, NULL, NULL, 0, NULL);
@@ -76,7 +73,6 @@ void sj_close(uint64_t h) {
     free(r);
 }
 
-// Puts text under a global name, so that no value is ever pasted into code.
 void sj_give(uint64_t h, const uint8_t *name, uint64_t name_len, const uint8_t *value, uint64_t value_len) {
     run *r = (run *)(uintptr_t)h;
     JSStringRef k = text_of(name, name_len), v = text_of(value, value_len);
@@ -85,7 +81,6 @@ void sj_give(uint64_t h, const uint8_t *name, uint64_t name_len, const uint8_t *
     JSStringRelease(v);
 }
 
-// 0 ok, 1 it threw, 2 it cannot be read, 3 it ran out of time. The result or the error is then in `sj_read`.
 static int32_t eval_named(run *r, const uint8_t *code, uint64_t code_len, int32_t only_check, JSStringRef url) {
     JSStringRef s = text_of(code, code_len);
     JSValueRef error = NULL;
@@ -110,8 +105,6 @@ int32_t sj_eval(uint64_t h, const uint8_t *code, uint64_t code_len, int32_t only
     return eval_named((run *)(uintptr_t)h, code, code_len, only_check, NULL);
 }
 
-// Puts `pm` and its helpers in place, from what was given before. It has a name, so that a line
-// number of its own is not told as a line of the user's script.
 int32_t sj_begin(uint64_t h) {
     JSStringRef url = JSStringCreateWithUTF8CString("pm.js");
     int32_t state = eval_named((run *)(uintptr_t)h, PM, sizeof PM, 0, url);

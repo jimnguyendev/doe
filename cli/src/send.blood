@@ -1,18 +1,13 @@
-/// `send`, and the one way a request is run.
 namespace doe.cli
 
-/// One request after it came back. The body is the stored one, with secrets hidden.
 struct Shot {
     run: doe.core.Run
     body: Vec<u8>
     captured: Vec<str>
-    /// A script said not to send it.
     skipped: bool = false
-    /// The request a script named to go to next, "" to stop.
     next: Option<str> = .None
 }
 
-/// A skipped request fails only if a test before it did.
 priv fn shot_code(shot: Shot) -> u8 {
     if !shot.skipped { return run_code(shot.run) }
     if shot.run.checks.any({ c => !c.ok }) { 1 } else { 0 }
@@ -25,7 +20,6 @@ pub fn send(ask: Ask, mut r: Reply) needs { doe.wire.Sys, doe.script.Engine, std
     confirm(s, ask, [q.clone()])?
     let plain = !(ask.args.has("json") || ask.args.has("pick") || ask.args.has("output"))
     let asked = ask.given is .None && plain && (ask.args.has("stream") || wants_events(q))
-    // What a response hands over is a secret only once all of it was read, so it cannot be printed on the way.
     let takes = q.capture.any({ c => c.on }) || doe.core.scripts_of(s.w, q).any({ x => !x.1.after.trim().is_empty() })
     let streamed = asked && !takes
     if asked && takes { r.note("Shown when it is complete, because this request keeps values from the response.") }
@@ -50,7 +44,6 @@ pub fn send(ask: Ask, mut r: Reply) needs { doe.wire.Sys, doe.script.Engine, std
     report(s, ask, mut r, shot)?
 }
 
-/// The same lines for a run just made and for one from the history.
 pub fn report(s: Space, ask: Ask, mut r: Reply, shot: Shot) needs { std.sys.Fs } fails { doe.core.Problem } {
     let path = ask.args.one("pick")
     if ask.args.has("pick") {
@@ -77,7 +70,6 @@ pub fn report(s: Space, ask: Ask, mut r: Reply, shot: Shot) needs { std.sys.Fs }
     put_body(mut r, shot.body, ask.args.has("full"), "doe last ${shot.run.request} --run ${shot.run.key}")
 }
 
-/// The status line, what failed and what was taken. `aside` keeps them out of stdout.
 priv fn report_head(mut r: Reply, shot: Shot, aside: bool) {
     let lines: Vec<str> = [summary(shot.run)]
     if shot.run.status != 0 && !shot.run.error.is_empty() { lines.push("error: ${shot.run.error}") }
@@ -87,7 +79,6 @@ priv fn report_head(mut r: Reply, shot: Shot, aside: bool) {
     for line in lines { if aside { r.note(line) } else { r.say(line) } }
 }
 
-/// What went out, marked as curl -v marks it.
 priv fn sent_lines(run: doe.core.Run) -> str {
     let out: Vec<str> = []
     for line in doe.core.sent_text(run).split("\n") { out.push(if line.is_empty() { ">" } else { "> $line" }) }
@@ -101,7 +92,6 @@ priv fn wants_events(q: doe.core.Request) -> bool {
     false
 }
 
-/// A careful environment takes a write only when somebody says so.
 priv fn confirm(s: Space, ask: Ask, requests: Vec<doe.core.Request>) needs { std.sys.Stdio } fails { doe.core.Problem } {
     let name = chosen_env(s, ask)
     let .Some(env) = s.w.env(name) else { return }
@@ -120,7 +110,6 @@ priv fn confirm(s: Space, ask: Ask, requests: Vec<doe.core.Request>) needs { std
     if got is .Err(_) || !typed.view_of().starts_with(std.bytes.of_str("y")) { fail doe.core.problem("Not sent.") }
 }
 
-/// Runs the scripts, sends and judges. `pass` carries the row of data, which overrides variables.
 fn shoot(s: Space, ask: Ask, q: doe.core.Request, streamed: bool, pass: doe.script.Pass) -> Shot
     needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { doe.core.Problem } {
     let values = pass.row.clone()
@@ -137,7 +126,6 @@ fn shoot(s: Space, ask: Ask, q: doe.core.Request, streamed: bool, pass: doe.scri
         return Shot { run: move run, body: [], captured: [], skipped: true, next: move next }
     }
     before.plan.ready = pass_plugins(s.state, before.plan.ready)?
-    // A script may turn a read into a write, which a careful environment has not been asked about.
     let method = before.plan.ready.method.clone()
     if !doe.core.is_write(q.method) && doe.core.is_write(method) { confirm(s, ask, [doe.core.Request { method: move method, ..q.clone() }])? }
     let jar = doe.core.history_dir(s.state, s.root)
@@ -152,12 +140,10 @@ fn shoot(s: Space, ask: Ask, q: doe.core.Request, streamed: bool, pass: doe.scri
             if c.on && !run.checks.any({ k => !k.ok && k.text == label }) { captured.push(c.name.clone()) }
         }
     }
-    // What is shown has its secrets hidden, as in the history.
     let body = if run.hidden { doe.core.history_body(s.state, s.root, run.key)? } else { move came }
     Shot { run: move run, body: move body, captured: move captured, next: move next }
 }
 
-/// Prints the body as it arrives, a whole line at a time so that a secret cannot be split.
 priv fn stream(ready: doe.core.Ready, source: doe.core.Source, jar: str) -> doe.wire.Outcome
     needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { doe.core.Problem } {
     let (_, wake) = doe.wire.wake_pipe()?

@@ -1,4 +1,3 @@
-/// `add` and `share`: a look or a plugin, taken from a stranger or made ready for one.
 namespace doe.cli
 
 @derive(std.Json)
@@ -10,7 +9,6 @@ struct Added { source: str, brings: Vec<Brought>, installed: bool, approved: Vec
 @derive(std.Json)
 struct Shared { folder: str, files: Vec<str>, left_out: Vec<str> }
 
-/// Whether somebody at a terminal can be asked.
 pub fn can_ask(ask: Ask) -> bool needs { std.sys.Stdio } { ask.source != .Agent && std.sys.Stdio.is_tty(0) }
 
 /// Passes with `--yes`, else asks. Nobody to ask means no.
@@ -80,11 +78,9 @@ priv fn add_from(ask: Ask, source: str, home: str, into: str, mut r: Reply)
         fail why
     }
 
-    // Read first, so that a broken look.toml stops this before anything is written.
     let old = own_look(home)?
     doe.core.install_pack(home, found.clone())?
     let now = if look { own_look(home)? } else { old.clone() }
-    // A stranger's look chooses the order, and does not switch off what the person has on.
     let on: Vec<str> = []
     if look { for id in now.plugins { if plugins.contains(id) || old.plugins.contains(id) { on.push(id.clone()) } } }
     for id in old.plugins { if !on.contains(id) { on.push(id.clone()) } }

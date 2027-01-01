@@ -1,6 +1,5 @@
 namespace doe.core
 
-/// A random JSON value, both as it might be sent and as it must be shown.
 struct Made { sent: str, shown: str }
 
 fn spaces(mut r: std.rand.Rng, mut out: str) { for _ in 0..r.below(3) { out.push([" ", "\n", "\t", "\r\n"][r.below(4)]) } }
@@ -35,7 +34,6 @@ fn make(mut r: std.rand.Rng, mut m: Made, depth: u64) {
     m.shown.push(if list { "]" } else { "}" })
 }
 
-/// The lines put back together, with the cuts of long ones taken out.
 fn joined_up(l: Lines) -> str {
     let out = ""
     let walk = l.from(0)
@@ -59,7 +57,6 @@ test "any json is shown with one value on a line, however it was sent" {
         let got = joined_up(l)
         if got != m.shown { dbg(m.sent.clone()); dbg(got.clone()) }
         assert got == m.shown
-        // A line asked for on its own is the one the walk gives.
         let walk = l.from(0)
         for i in 0..l.len() { let _ = walk.next(l); if i % 7 == 0 { assert l.at(i) == walk.line.view_of().to_vec() } }
         assert !walk.next(l)

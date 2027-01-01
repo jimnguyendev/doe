@@ -1,20 +1,14 @@
-/// A plugin that runs: started behind its walls, asked without waiting, and stopped.
-///
-/// The window calls `poll` when `fd` can be read, and every 50 ms or so while `waiting` is true.
-/// A plugin that hangs, floods or dies costs at most one bounded read for each poll.
 namespace doe.core
 
 const SANDBOX_EXEC: str = "/usr/bin/sandbox-exec"
 const ANNOTATE_NS: u64 = 300_000_000
 const ANSWER_NS: u64 = 5_000_000_000
-/// A program that is still starting gets this long for its first notes, which nobody waits for.
 const START_NS: u64 = 3_000_000_000
 const LINE_MOST: u64 = 8_388_608
 const SMALL_LINE_MOST: u64 = 524_288
 const READS_PER_POLL: u64 = 16
 const READ_BYTES: u64 = 65_536
 const PLUGIN_LOG_MOST: u64 = 262_144
-/// So many late answers in a row mean that nobody is at home.
 const SILENCES_MOST: u64 = 10
 
 /// Closes whatever Doe has open, since an open file or socket is usable from inside the sandbox,
@@ -27,12 +21,10 @@ priv struct Pending { id: u64, due: u64, asked: Call, shown: Call }
 
 pub linear struct Running {
     priv plugin: Plugin
-    /// The process, or nothing once it was stopped.
     priv child: Vec<std.sys.IoChild>
     priv out: std.os.Fd
     priv dir: str
     priv inbox: std.bytes.Bytes
-    /// How much of `inbox` is known to have no line break.
     priv searched: u64
     priv outbox: std.bytes.Bytes
     priv written: u64
@@ -102,7 +94,6 @@ fn plugin_command(p: Plugin, data: str, i: Interpreter) -> std.sys.Command {
 
 fn real_state(state: str) -> str needs { std.sys.Fs } fails { Problem } { real_folder(state)? }
 
-/// A named pipe that Doe holds open for reading, so that it can hand the window a descriptor.
 fn open_pipe(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Process } fails { Problem } {
     try {
         remove_if_there(path)?
@@ -115,7 +106,6 @@ fn open_pipe(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Process } fails
     }
 }
 
-/// Keeps the log of the last runs while it is short, and begins a new one otherwise.
 fn start_log(dir: str) -> u64 needs { std.sys.Fs } fails { Problem } {
     let path = "$dir/log"
     let size = match try std.sys.Fs.lstat(path) { .Ok(found) => found.len, .Err(_) => 0 }
@@ -130,7 +120,6 @@ pub fn plugin_log(state: str, id: str) -> str { "${plugin_state(state, id)}/log"
 /// Readable when `poll` has something to read. Stop watching it once `fault` is not empty.
 pub fn Running.fd(r: Running) -> i32 { r.out.borrow().raw_fd() }
 
-/// Whether an answer is still due.
 pub fn Running.waiting(r: Running) -> bool { !r.pending.is_empty() || !r.ready.is_empty() }
 
 /// Why the plugin was stopped, or "" while it runs. To try again, `stop` it and start it anew.
@@ -152,7 +141,7 @@ pub fn Running.ask(mut r: Running, c: Call, secrets: Vec<str>) -> u64 needs { st
         return id
     }
     let shown = if r.plugin.secrets { c.clone() } else { masked_call(c, secrets) }
-    let line = call_line(id, shown)
+    let line = masked_call_line(id, shown)
     if line.len() + r.outbox.len() - r.written > LINE_MOST {
         r.ready.push(Answer { id, reply: no_answer(c, "This is more than the plugin ${r.plugin.name} can be given (8 MB).") })
         return id
@@ -170,7 +159,8 @@ pub fn Running.ask(mut r: Running, c: Call, secrets: Vec<str>) -> u64 needs { st
     id
 }
 
-/// The answers that have come, or that will not come any more. Never waits.
+/// The answers that have come, or that will not come any more. Never waits: call it when `fd` can be
+/// read, and about every 50 ms while `waiting` is true.
 pub fn Running.poll(mut r: Running) -> Vec<Answer> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     if (try r.child.pop_linear()) is .Ok(c) {
         match try r.exchange(mut c) {
@@ -184,14 +174,12 @@ pub fn Running.poll(mut r: Running) -> Vec<Answer> needs { std.sys.Clock, std.sy
     std.mem.take(mut r.ready)
 }
 
-/// Ends the plugin and everything it started.
 pub fn Running.stop(move r: Running) needs { std.sys.Process, std.sys.Fs } {
     let Running { child, out, .. } = move r
     for c in move child { std.sys.IoChild.abort(move c) }
     std.sys.Fs.close_quiet(move out)
 }
 
-/// Waits for one answer, for programs without a window.
 pub fn Running.wait_for(mut r: Running, id: u64) -> Reply needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     loop {
         for a in r.poll() { if a.id == id { return a.reply.clone() } }
@@ -219,7 +207,6 @@ pub fn ask_before_send(plugins: Vec<Plugin>, state: str, ready: Ready) -> Ready
     out
 }
 
-/// What the caller gets when a plugin cannot answer. Notes are left out; anything else says why.
 priv fn no_answer(c: Call, why: str) -> Reply {
     if c is .Annotate { .. } { .Notes { notes: [] } } else { .Failed { why: why.clone() } }
 }
@@ -241,14 +228,12 @@ priv fn still_runs(mut c: std.sys.IoChild) -> bool {
     match try c.try_wait() { .Ok(ended) => ended.is_none(), .Err(_) => false }
 }
 
-/// Writes what the plugin is ready to take. The rest waits for the next poll.
 priv fn Running.flush(mut r: Running, mut c: std.sys.IoChild) {
     while r.written < r.outbox.len() {
         match try c.write_some(r.outbox.view_of()[r.written..]) {
             .Ok(n) => r.written += n,
             .Err(e) => {
                 if e.kind is .WouldBlock { return }
-                // It closed its end. What it still wrote, and how it ended, is read by the poll.
                 break
             },
         }
@@ -257,7 +242,6 @@ priv fn Running.flush(mut r: Running, mut c: std.sys.IoChild) {
     r.written = 0
 }
 
-/// Takes in what was written, and each whole line of it. False when the plugin closed its output.
 priv fn Running.read_answers(mut r: Running) -> bool needs { std.sys.Fs } fails { Problem } {
     for _ in 0..READS_PER_POLL {
         let n = std.sys.Fs.read_some_max(r.out, mut r.inbox, READ_BYTES) catch {
@@ -271,7 +255,6 @@ priv fn Running.read_answers(mut r: Running) -> bool needs { std.sys.Fs } fails 
     true
 }
 
-/// The longest line that can still be an answer.
 priv fn Running.line_limit(r: Running) -> u64 {
     if r.pending.any({ p => p.asked is .BeforeSend { .. } || p.asked is .Command { .. } }) { LINE_MOST } else { SMALL_LINE_MOST }
 }
@@ -318,7 +301,6 @@ priv fn Running.take_answer(mut r: Running, line: [u8]) fails { Problem } {
     fail problem("was stopped, because it answered call $id, which nobody made.")
 }
 
-/// The `id` of a line that is one whole JSON object.
 priv fn answer_id(line: [u8]) -> Option<u64> {
     let all = std.json.Cursor.new(line)
     let whole: Option<u64> = try {
@@ -330,8 +312,6 @@ priv fn answer_id(line: [u8]) -> Option<u64> {
     whole
 }
 
-/// Answers for the plugin where it is too late. Notes that are late are left out, and the rest
-/// stops the plugin, since a request or a person is waiting.
 priv fn Running.let_go_of_late(mut r: Running) needs { std.sys.Clock } fails { Problem } {
     let now = std.sys.Clock.now()
     let i: u64 = 0
@@ -349,7 +329,6 @@ priv fn Running.let_go_of_late(mut r: Running) needs { std.sys.Clock } fails { P
     }
 }
 
-/// Notes why the plugin was stopped and answers every open call.
 priv fn Running.give_up(mut r: Running, why: str) {
     r.fault = mask("The plugin ${r.plugin.name} $why", r.hide)
     for p in r.pending { r.ready.push(Answer { id: p.id, reply: no_answer(p.asked, r.fault) }) }
@@ -358,8 +337,6 @@ priv fn Running.give_up(mut r: Running, why: str) {
     r.outbox = std.bytes.Bytes.new()
 }
 
-/// Moves stderr to the log by whole lines, so that a secret is never split and missed. `ended` takes
-/// the last line too, though it has no line break.
 priv fn Running.read_errors(mut r: Running, mut c: std.sys.IoChild, ended: bool) needs { std.sys.Fs } {
     for _ in 0..READS_PER_POLL {
         let got = try c.read_stderr_within(mut r.errors, 0)
@@ -378,7 +355,6 @@ priv fn Running.keep_errors(mut r: Running, end: u64) needs { std.sys.Fs } {
     for line in text.lines() { if line.trim() != "" { r.last_error = clean_line(line.trim(), 300) } }
     if r.log_size >= PLUGIN_LOG_MOST { return }
     let room = text[..text.floor_char_boundary(std.num.min(text.len(), PLUGIN_LOG_MOST - r.log_size))].clone()
-    // A log that cannot be written must not stop a plugin that works; `last_error` still has the end.
     let wrote = try append_private("${r.dir}/log", room)
     r.log_size = if wrote is .Ok(_) { r.log_size + room.len() } else { PLUGIN_LOG_MOST }
 }

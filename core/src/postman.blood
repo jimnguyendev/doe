@@ -1,11 +1,9 @@
-/// Postman collections (v2.0 and v2.1) and exported environments.
 namespace doe.core
 
 fn is_postman(doc: std.json.Value) -> bool {
     doc.get_view("collection").is_some() || doc.get_view("item").is_some() || doc.get_view("values").is_some()
 }
 
-/// The descriptions of rows, one line each, for the notes: a row in a file has no place for them.
 fn described(kind: str, rows: Vec<std.json.Value>) -> str {
     let out = ""
     for row in rows {
@@ -15,7 +13,6 @@ fn described(kind: str, rows: Vec<std.json.Value>) -> str {
     out
 }
 
-/// The description, then those of the rows.
 fn notes_with(text: str, rows: str) -> str {
     if text.is_empty() || rows.is_empty() { "$text$rows".trim_end().clone() } else { "${text.trim_end()}\n\n${rows.trim_end()}" }
 }
@@ -78,7 +75,6 @@ fn read_items(mut p: Intake, node: std.json.Value, parent: str, prefix: str) {
     }
 }
 
-// The scripts of a request, a folder or the collection, as they are.
 fn scripts_in(mut p: Intake, label: str, node: std.json.Value) -> Script {
     let out = Script {}
     for event in list_of(node, "event") {
@@ -185,7 +181,6 @@ fn read_request(mut p: Intake, item: std.json.Value, parent: str, name: str, lab
     p.add(label, move r)
 }
 
-/// The `$names` in a request that Doe cannot make.
 fn unknown_made_up(r: Request) -> Vec<str> {
     let out: Vec<str> = []
     for text in texts_of(r) {
@@ -238,7 +233,6 @@ fn postman_url(mut r: Request, url: std.json.Value) {
     for name in path_names(r.url) {
         let value = ""
         for v in values { if text_of(v, "key") == name || text_of(v, "id") == name { value = text_of(v, "value") } }
-        // Nobody gave one, so that sending asks for it.
         if value.is_empty() { value = "{{$name}}" }
         r.path.push(Pair { name: name.clone(), value })
     }
@@ -366,7 +360,6 @@ fn script_text(event: std.json.Value) -> str {
     std.text.join(lines, "\n")
 }
 
-// Splits at newlines and at semicolons outside quotes.
 fn statements(text: str) -> Vec<str> {
     let out: Vec<str> = []
     let from: u64 = 0
@@ -404,7 +397,6 @@ fn is_block_end(s: str) -> bool {
     true
 }
 
-// The status a statement requires, when requiring it is all the statement does.
 fn required_status(s: str) -> Option<u64> {
     let mark = "pm.response.to.have.status("
     if s.starts_with(mark) || s.starts_with("pm.test(") {
@@ -423,7 +415,6 @@ fn whole(text: str) -> Option<u64> {
     try { .Some(std.num.parse_u64(text)?) } catch { _ => .None }
 }
 
-// `pm.response.json().a[0]` or `alias.a` as `json.a[0]`.
 fn json_path(expr: str, aliases: Map<str, str>) -> Option<str> {
     let e = expr.trim()
     let path = ""
@@ -492,7 +483,6 @@ fn declare_alias(s: str, mut aliases: Map<str, str>) -> bool {
     false
 }
 
-// `environment.set("name", <a value from the response>)` as a capture.
 fn captured_pair(s: str, aliases: Map<str, str>) -> Option<Pair> {
     for setter in [
         "pm.environment.set(",
@@ -522,12 +512,10 @@ fn branches(s: str) -> bool {
     s.contains(".forEach(")
 }
 
-/// The checks and captures a test script stands for, when it is nothing but those.
 fn plain_checks(text: str) -> Option<Request> {
     let r = Request {}
     let aliases: Map<str, str> = Map.new<str, str>()
     for s in statements(text) {
-        // A check under a condition would become one that always applies.
         if branches(s) { return .None }
         if s.is_empty() || is_block_end(s) { continue }
         if s.starts_with("pm.test(") && s.ends_with("{") { continue }

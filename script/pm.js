@@ -1,5 +1,3 @@
-// What a request's scripts see: `pm` with the calls people know from Postman, and a few helpers.
-// Runs once in a fresh context. `__in` is the input as JSON, `__body` the response as text.
 (function (root) {
   'use strict'
   const given = JSON.parse(root.__in)
@@ -19,20 +17,17 @@
   const clone = v => v === undefined ? v : JSON.parse(JSON.stringify(v))
   const refuse = (name, instead) => () => { throw new Error(`${name} is not available in Doe. ${instead}`) }
 
-  // ---- console
   const log = level => (...a) => {
     if (out.logs.length === 500) { out.logs.push('… more lines were left out'); return }
     if (out.logs.length < 500) out.logs.push(((level ? `${level}: ` : '') + a.map(show).join(' ')).slice(0, 20000))
   }
   root.console = { log: log(''), info: log(''), debug: log(''), warn: log('warning'), error: log('error'), table: log(''), clear() {} }
 
-  // ---- timers: nothing here waits, so they run in order of time once the script is done
   let timers = [], clock = 0, lastTimer = 0
   root.setTimeout = (f, ms = 0, ...a) => { timers.push({ id: ++lastTimer, at: clock + Math.max(0, +ms || 0), f, a }); return lastTimer }
   root.setInterval = refuse('setInterval', 'Use setTimeout.')
   root.clearTimeout = root.clearInterval = id => { timers = timers.filter(t => t.id !== id) }
 
-  // ---- equality and words for values
   const dict = rows => Object.assign(Object.create(null), Object.fromEntries(rows.map(x => [x.key, x.value])))
   const kind = v => v === null ? 'null' : Array.isArray(v) ? 'array' : v instanceof Date ? 'date' : v instanceof RegExp ? 'regexp' : typeof v
   const same = (a, b) => {
@@ -46,7 +41,6 @@
   const at = (v, path) => String(path).replace(/\[(\w+)\]/g, '.$1').split('.').filter(k => k !== '').reduce((o, k) => o === null || o === undefined ? undefined : o[k], v)
   const within = (v, want) => Object.keys(want).every(k => v !== null && v !== undefined && k in Object(v) && same(v[k], want[k]))
 
-  // ---- pm.expect, the part of Chai that tests of an API use
   class AssertionError extends Error { constructor(m) { super(m); this.name = 'AssertionError' } }
   const WORDS = ['to', 'be', 'been', 'is', 'that', 'which', 'and', 'has', 'have', 'with', 'at', 'of', 'same', 'but', 'does', 'still', 'also']
   const FLAGS = { not: 'not', deep: 'deep', nested: 'nested', own: 'own', any: 'any', all: 'all', ordered: 'ordered' }
@@ -113,7 +107,6 @@
     }
     jsonSchema(schema) { const bad = schemaTrouble(this.v === response ? response.json() : this.v, schema, schema, ''); return this.must(!bad, `NOT match the schema${bad ? `: ${bad}` : ''}`.replace('NOT ', '')) }
 
-    // pm.response.to.have…
     status(x) { return typeof x === 'number' ? this.must(this.v.code === x, `the status NOT to be ${x} but it is ${this.v.code}`, true) : this.must(this.v.status === x, `the status text NOT to be '${x}' but it is '${this.v.status}'`, true) }
     header(name, ...want) {
       const got = this.v.headers.get(name)
@@ -157,9 +150,6 @@
   getter('withBody', function () { return this.body() })
   getter('length', function () { const f = n => this.lengthOf(n); for (const c of ['above', 'below', 'least', 'most', 'within', 'gt', 'gte', 'lt', 'lte']) f[c] = (...a) => chain(this, { length: true })[c](...a); f.of = f; f.at = f; f.be = f; f.to = f; return f })
 
-  // Words such as `include` and `a` are also links in a chain: `to.be.an('array').that.includes(1)`,
-  // `to.include.keys('id')`. So they answer as functions that carry everything else. A misspelt word
-  // throws, since a check that does nothing would pass.
   const LINKS = new Set(['a', 'an', 'include', 'includes', 'contain', 'contains', 'lengthOf'])
   const make = (value, note, flags) => new Proxy(new Expect(value, note, flags), {
     get(t, k, self) {
@@ -174,7 +164,6 @@
   const expect = (value, note) => make(value, note)
   expect.fail = m => { throw new AssertionError(m ?? 'expect.fail()') }
 
-  // ---- JSON Schema: the words an API contract uses. One that is not known is said, not skipped.
   const SAID = new Set(['$schema', '$id', 'id', 'title', 'description', 'default', 'examples', 'example', '$defs', 'definitions', 'format', '$comment', 'readOnly', 'writeOnly', 'deprecated'])
   const KNOWN = new Set(['$ref', 'type', 'nullable', 'enum', 'const', 'properties', 'required', 'additionalProperties', 'patternProperties', 'minProperties', 'maxProperties', 'items', 'minItems', 'maxItems', 'uniqueItems', 'minLength', 'maxLength', 'pattern', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'allOf', 'anyOf', 'oneOf', 'not'])
   const schemaTrouble = (v, s, top, where) => {
@@ -230,7 +219,6 @@
   }
   root.tv4 = { error: null, validate(v, s) { const bad = schemaTrouble(v, s, s, ''); this.error = bad ? { message: bad } : null; return !bad } }
 
-  // ---- variables. What a script sets wins, and a name set nowhere is undefined.
   const names = dict(given.names)
   const row = dict(given.row)
   const random = (a, b) => a + Math.floor(Math.random() * (b - a + 1))
@@ -251,7 +239,6 @@
   }
   const local = { get: look, has: k => look(k) !== undefined, set(k, v) { out.local[name(k)] = plain(v) }, unset(k) { delete out.local[k] }, toObject: () => ({ ...names, ...row, ...out.local }), replaceIn: fill }
 
-  // ---- the request
   class Headers {
     constructor(rows) { this.rows = rows }
     find(k) { const low = String(k).toLowerCase(); return this.rows.filter(h => h.key.toLowerCase() === low && !h.disabled) }
@@ -295,7 +282,6 @@
     toJSON() { return { method: this.method, url: url.toString(), headers: this.headers, body: body.raw } },
   }
 
-  // ---- the response
   let parsed
   class Response {
     get code() { return given.response.status }
@@ -317,7 +303,6 @@
     for (const w of ['to', 'should']) Object.defineProperty(response, w, { get: () => expect(response) })
   }
 
-  // ---- tests
   const jar = dict(given.cookies)
   const open = new Set()
   const test = (title, f) => {
@@ -351,7 +336,6 @@
   root.pm = pm
   root.require = m => { if (m === 'crypto-js') return root.CryptoJS; if (m === 'tv4') return root.tv4; throw new Error(`require('${m}') is not available in Doe. CryptoJS, tv4, atob and btoa are built in.`) }
 
-  // ---- what older scripts use
   root.tests = {}
   root.postman = { setEnvironmentVariable: store.set, getEnvironmentVariable: store.get, clearEnvironmentVariable: store.unset, setGlobalVariable: store.set, getGlobalVariable: store.get, clearGlobalVariable: store.unset, setNextRequest: later, getResponseHeader: k => response?.headers.get(k) }
   root.environment = root.globals = names
@@ -359,7 +343,6 @@
   root.iteration = given.info.iteration
   if (response) Object.assign(root, { responseBody: bodyText, responseCode: { code: response.code, name: response.status }, responseTime: response.responseTime, responseHeaders: response.headers.toObject() })
 
-  // ---- text and bytes
   const utf8 = s => { const o = []; for (const ch of String(s)) { const c = ch.codePointAt(0); if (c < 0x80) o.push(c); else if (c < 0x800) o.push(0xc0 | c >> 6, 0x80 | c & 63); else if (c < 0x10000) o.push(0xe0 | c >> 12, 0x80 | c >> 6 & 63, 0x80 | c & 63); else o.push(0xf0 | c >> 18, 0x80 | c >> 12 & 63, 0x80 | c >> 6 & 63, 0x80 | c & 63) } return o }
   const fromUtf8 = b => decodeURIComponent(b.map(x => `%${x.toString(16).padStart(2, '0')}`).join(''))
   const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
@@ -368,7 +351,6 @@
   root.btoa = s => to64([...String(s)].map(c => { const n = c.charCodeAt(0); if (n > 255) throw new Error('btoa takes characters up to 255. For other text use CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse(text)).'); return n }))
   root.atob = s => from64(s).map(b => String.fromCharCode(b)).join('')
 
-  // ---- the hashes that signatures use, under the names of CryptoJS
   const rotl = (x, n) => x << n | x >>> 32 - n, rotr = (x, n) => x >>> n | x << 32 - n
   const pad = (b, little) => { const m = [...b, 0x80]; while (m.length % 64 !== 56) m.push(0); const hi = Math.floor(b.length / 0x20000000), lo = b.length << 3 >>> 0; const w = n => [n >>> 24, n >>> 16 & 255, n >>> 8 & 255, n & 255]; const l = little ? [...w(lo).reverse(), ...w(hi).reverse()] : [...w(hi), ...w(lo)]; for (const x of l) m.push(x); return m }
   const words = (m, i, little) => Array.from({ length: 16 }, (_, j) => { const k = i + j * 4; return little ? m[k] | m[k + 1] << 8 | m[k + 2] << 16 | m[k + 3] << 24 : m[k] << 24 | m[k + 1] << 16 | m[k + 2] << 8 | m[k + 3] })
@@ -426,7 +408,6 @@
   }
   root.CryptoJS = new Proxy(crypto, { get: (t, k) => { if (typeof k === 'symbol' || k in t) return t[k]; throw new Error(`CryptoJS.${k} is not available in Doe. It has SHA256, SHA1, MD5, their Hmac forms and enc.`) } })
 
-  // ---- for the host, hidden from the scripts
   const was = JSON.stringify(request.toJSON()) + url.text + show(url.query) + show(body.urlencoded)
   const stop = (label, e) => { out.errors.push(`${label}: ${e instanceof Error ? `${e.name}: ${e.message}${e.line && !e.sourceURL ? ` (line ${e.line})` : ''}` : show(e)}`) }
   Object.defineProperty(root, '__unit', { value: (label, f) => { f().then(undefined, e => stop(label, e)) } })

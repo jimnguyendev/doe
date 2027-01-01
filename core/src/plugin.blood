@@ -1,4 +1,3 @@
-/// Plugins on disk: what `plugin.toml` says, what the folder holds, and whether the person agreed to it.
 namespace doe.core
 
 @derive(std.Eq)
@@ -73,15 +72,12 @@ priv fn plugin_commands(s: Source_, top: Node) -> Vec<PluginCommand> fails { Bro
     out
 }
 
-/// What files and folders of a pack may be called, so that no name leads out of its folder.
 fn is_plain_name(name: str) -> bool {
     if name.is_empty() || name.len() > 64 || name.starts_with("-") || name.ends_with("-") { return false }
     for b in std.bytes.of_str(name) { if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-') { return false } }
     true
 }
 
-/// Text from a stranger that is shown to a person: no line breaks, no terminal escapes, and
-/// nothing that turns the reading direction around.
 fn is_one_plain_line(text: str, most: u64) -> bool {
     let n: u64 = 0
     for c in text.chars() {
@@ -92,8 +88,6 @@ fn is_one_plain_line(text: str, most: u64) -> bool {
     n <= most
 }
 
-/// Why `run` cannot be started. The program is a name to look up, a file of the plugin, or one that
-/// came with the system; any other path would not be there on the next machine.
 fn plugin_program_wrong(run: Vec<str>) -> Option<str> {
     if run.is_empty() { return .Some("`run` must be the program and its arguments, such as [\"node\", \"main.js\"].") }
     for word in run { if !is_one_plain_line(word, 1000) { return .Some("`run` has a control character in it.") } }
@@ -129,7 +123,6 @@ pub fn plugins_in(home: str) -> (Vec<Plugin>, Vec<Broken>) needs { std.sys.Fs } 
     (good, bad)
 }
 
-/// Reads the plugin in `folder`, whose name must be its id.
 fn plugin_at(folder: str) -> Plugin needs { std.sys.Fs } fails { Broken } {
     let id = std.path.file_name(folder) ?? ""
     let path = "plugins/$id/plugin.toml"
@@ -147,9 +140,6 @@ fn real_folder(path: str) -> str needs { std.sys.Fs } fails { Problem } {
     std.path.resolve(path) catch { e => fail disk_problem("find this folder", path, e) }
 }
 
-// ---- what a folder holds
-
-/// One file of a folder, read whole.
 struct KeptFile { path: str, runs: bool, bytes: Vec<u8> }
 
 const FILES_MOST: u64 = 2000
@@ -157,9 +147,6 @@ const FOLDERS_DEEP: u64 = 16
 const FILE_MOST: u64 = 8_388_608
 const FOLDER_MOST: u64 = 33_554_432
 
-/// Every file below `folder`, in order. Links, devices, and anything too big are refused, since a
-/// plugin could change through them without its own files changing. With `skip_hidden`, names that
-/// start with a dot are left out and listed in `left_out`.
 fn files_below(folder: str, skip_hidden: bool, mut left_out: Vec<str>) -> Vec<KeptFile> needs { std.sys.Fs } fails { Problem } {
     let out: Vec<KeptFile> = []
     let total: u64 = 0
@@ -209,8 +196,6 @@ fn hash_of_files(files: Vec<KeptFile>) -> str {
 /// Changes when any file below `folder` is added, removed, renamed, edited or made executable.
 pub fn folder_hash(folder: str) -> str needs { std.sys.Fs } fails { Problem } { hash_of_files(files_below(folder, false, mut [])?) }
 
-// ---- approval
-
 /// What Doe keeps about a plugin. The plugin itself can write only to `data` in it.
 pub fn plugin_state(state: str, id: str) -> str { "$state/plugins/$id" }
 
@@ -234,7 +219,6 @@ pub fn approve(state: str, p: Plugin) needs { std.sys.Fs } fails { Problem } {
     std.sys.Fs.write("$dir/approved", std.bytes.of_str(hash)) catch { e => fail disk_problem("keep your approval", dir, e) }
 }
 
-/// The hash of the folder, read once, when its `plugin.toml` still says what `p` says.
 fn hash_if_unchanged(p: Plugin) -> Option<str> needs { std.sys.Fs } fails { Problem } {
     if p.folder == "" { fail problem("The plugin ${p.id} has no folder, so there is nothing to approve. Read it with plugins_in.") }
     let files = files_below(p.folder, false, mut [])?
@@ -248,7 +232,6 @@ fn hash_if_unchanged(p: Plugin) -> Option<str> needs { std.sys.Fs } fails { Prob
     .None
 }
 
-/// Makes the plugin's folders, closed to other users, and answers the one Doe writes to.
 fn plugin_folders(state: str, id: str) -> str needs { std.sys.Fs } fails { Problem } {
     let dir = plugin_state(state, id)
     try {
@@ -260,7 +243,6 @@ fn plugin_folders(state: str, id: str) -> str needs { std.sys.Fs } fails { Probl
     dir
 }
 
-/// What the person is asked to agree to, in plain sentences.
 pub fn what_it_runs(p: Plugin) -> str {
     let words: Vec<str> = []
     for w in p.run { words.push(if is_program_name(w) { w.clone() } else { in_quotes(w) }) }

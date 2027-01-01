@@ -1,5 +1,3 @@
-/// What Doe and a plugin say to each other: one JSON object on each line. Nothing here starts a
-/// program, and nothing a plugin answers is used before it was checked here.
 namespace doe.core
 
 pub enum Call {
@@ -7,7 +5,6 @@ pub enum Call {
     Annotate { run: Run, body: str }
     BeforeSend { ready: Ready }
     Panel { run: Run, request: Request }
-    /// A button was pressed or a field was changed in the plugin's panel.
     Event { name: str, value: str }
     Command { command: str, run: Run, request: Request }
 }
@@ -20,7 +17,6 @@ pub enum Reply {
     Notes { notes: Vec<Note> }
     /// The request to send, with hidden values put back.
     Send { ready: Ready }
-    /// The plugin does not want this request sent.
     Stop { why: str }
     Panel { panel: PanelNode }
     Copy { text: str }
@@ -38,7 +34,6 @@ pub enum Reply {
 @derive(Copy, std.Eq)
 pub enum Tone { Ink, Quiet, Good, Bad }
 
-/// What a plugin may draw.
 @derive(std.Eq)
 pub enum PanelNode {
     Text { text: str, tone: Tone }
@@ -60,8 +55,6 @@ pub fn Call.hook(c: Call) -> str {
     match c { .Annotate { .. } => "annotate", .BeforeSend { .. } => "before_send", .Panel { .. } | .Event { .. } => "panel", .Command { .. } => "command" }
 }
 
-// ---- what the plugin gets
-
 priv fn json_add(mut out: str, key: str, raw: str) {
     out.push(if out.len() > 1 { "," } else { "" })
     out.push("\"$key\":$raw")
@@ -69,8 +62,7 @@ priv fn json_add(mut out: str, key: str, raw: str) {
 
 priv fn json_text_field(mut out: str, key: str, text: str) { json_add(mut out, key, std.json.encode(text)) }
 
-/// The call as its line, without the line break. `c` must be masked already.
-fn call_line(id: u64, c: Call) -> str {
+fn masked_call_line(id: u64, c: Call) -> str {
     let out = "{"
     json_add(mut out, "id", "$id")
     match c {
@@ -104,7 +96,6 @@ fn call_line(id: u64, c: Call) -> str {
     out
 }
 
-/// Times are in milliseconds from the start of the run.
 fn run_json(r: Run) -> str {
     let out = "{"
     for field in [("key", r.key.clone()), ("request", r.request.clone()), ("env", r.env.clone()), ("method", r.method.clone()), ("url", r.url.clone()), ("error", r.error.clone()), ("mime", r.mime.clone()), ("request_head", r.request_head.clone()), ("response_head", r.response_head.clone())] {
@@ -196,9 +187,6 @@ fn body_json(b: Body) -> str {
     out
 }
 
-// ---- hiding
-
-/// The call with every known secret hidden, for a plugin that may not see them.
 fn masked_call(c: Call, secrets: Vec<str>) -> Call {
     match c {
         .Annotate { run, body } => .Annotate { run: masked_run(run, secrets), body: mask(body, secrets) },
@@ -217,7 +205,6 @@ fn masked_run(r: Run, secrets: Vec<str>) -> Run {
     out
 }
 
-/// A head with the values of headers that carry a login hidden, also when nobody called them secret.
 fn without_logins(head: str) -> str {
     let out: Vec<str> = []
     for line in head.split("\n") {
@@ -254,10 +241,6 @@ fn masked_request(r: Request, secrets: Vec<str>) -> Request {
     }
 }
 
-// ---- what the plugin answers
-
-/// The answer on `line`, whose `id` the caller has read. `asked` is the call as it was made and
-/// `shown` as the plugin got it.
 fn read_reply(line: [u8], asked: Call, shown: Call) -> Reply fails { Problem } {
     let c = std.json.Cursor.new(line)
     try { read_reply_at(c, line.len, asked, shown)? } catch {
@@ -372,7 +355,6 @@ priv fn read_tone(name: str) -> Tone fails { Problem } {
     match name { "ink" => .Ink, "quiet" => .Quiet, "good" => .Good, "bad" => .Bad, _ => fail problem("answered with the tone ${in_quotes(clean_line(name, 40))}; the tones are ink, quiet, good and bad") }
 }
 
-/// One line of at most `most` characters, with control characters as spaces.
 fn clean_line(text: str, most: u64) -> str {
     let out = ""
     let n: u64 = 0
@@ -386,15 +368,8 @@ fn clean_line(text: str, most: u64) -> str {
     out
 }
 
-// ---- a request changed by a plugin
-
-/// What a plugin may change, the same for a request on its way and one in the editor.
 priv struct Draft { method: str, url: str, query: Vec<Pair>, headers: Vec<Pair>, body: Body }
 
-/// `asked` with the changes in `given`. `seen` is what the plugin was shown, where secrets are dots.
-///
-/// A plugin never chooses where a request goes: whoever gets it gets the credentials in it. The
-/// method stays too, since the person may have been asked about it.
 fn changed_ready(asked: Ready, seen: Ready, given: std.json.Cursor) -> Ready fails { Problem, std.json.Bad } {
     let d = changed_draft(
         Draft { method: asked.method.clone(), url: asked.url.clone(), query: [], headers: asked.headers.clone(), body: asked.body.clone() },
@@ -438,7 +413,6 @@ priv fn same_json(a: Option<std.json.Cursor>, b: std.json.Cursor) -> bool fails 
     std.json.encode(x.decode<std.json.Value>()?) == std.json.encode(b.decode<std.json.Value>()?)
 }
 
-/// Everything in front of the path: `https://user@host:1`, or `{{base_url}}`.
 fn origin_text(url: str) -> str {
     let at = std.bytes.find_byte3(url, 0, url.len(), '/', '?', '#')
     if at > 0 && url.byte(at - 1) == ':' && url[at..].starts_with("//") { at = std.bytes.find_byte3(url, at + 2, url.len(), '/', '?', '#') }
@@ -482,13 +456,11 @@ priv fn changed_rows(asked: Vec<Pair>, seen: Vec<Pair>, given: std.json.Cursor, 
     out
 }
 
-/// Headers that pick the server behind an address, the method, or where one request ends and the next begins.
 fn steers_the_request(name: str) -> bool {
     let n = std.text.ascii_lower_str(name)
     ["host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "x-forwarded-host", "forwarded", "x-http-method", "x-http-method-override", "x-method-override"].to_vec().contains(n) || n.starts_with("proxy-")
 }
 
-/// A plugin may rewrite text and form fields. It may not name a file, which Doe would then read and send.
 priv fn changed_body(asked: Body, seen: Body, given: std.json.Cursor) -> Body fails { Problem, std.json.Bad } {
     if same_json(.Some(std.json.Cursor.new(body_json(seen))), given)? { return asked.clone() }
     let kind = given.field("type")?.as_str()?

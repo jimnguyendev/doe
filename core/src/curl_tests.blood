@@ -10,7 +10,6 @@ fn curl_one(text: str) -> Request fails { Problem } {
     i.requests[0].clone()
 }
 
-// What `vars.resolve` would hand over for a request with no variables to fill.
 fn ready_of(r: Request) -> Ready {
     let url = r.url.clone()
     for q in r.query {

@@ -12,7 +12,6 @@ id = "copy-claims"
 title = "Copy the claims"
 "#
 
-/// Writes a plugin to `home/plugins/id` and reads it back as Doe does.
 fn plugin_made(home: str, id: str, toml_text: str, files: Vec<(str, str)>) -> Plugin needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let dir = "$home/plugins/$id"
     std.sys.Fs.make_dir_all(dir)?

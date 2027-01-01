@@ -1,4 +1,3 @@
-/// Fills `{{names}}`, builds what is sent, and hides secrets from any text.
 namespace doe.core
 
 /// What a request may use. `names` holds each name once, with the value that wins.
@@ -57,7 +56,6 @@ fn value_of(s: Scope, name: str) -> Option<str> {
     .None
 }
 
-/// The folders holding `id`, nearest first, the workspace's own `folder.toml` last.
 fn folders_above(w: Workspace, id: str) -> Vec<Folder> {
     let found: Vec<Folder> = []
     let end = id.len()
@@ -91,11 +89,8 @@ pub fn is_write(method: str) -> bool {
     }
 }
 
-// ---- names inside text
-
 struct NameRef { start: u64, end: u64, name: str }
 
-/// The next `{{name}}` at or after `from`. Anything else between braces is ordinary text.
 fn next_ref(text: str, from: u64) -> Option<NameRef> {
     let at = from
     while at < text.len() {
@@ -119,7 +114,6 @@ fn is_name_byte(b: u8) -> bool {
 }
 
 const ENV_PREFIX: str = "$$env."
-/// Shell values that are no secret. Hiding them would only black out half of a response.
 fn is_everyday(name: str) -> bool { match name { "HOME" | "USER" | "LOGNAME" | "LANG" | "PWD" | "SHELL" => true, _ => false } }
 
 fn is_built_in(name: str) -> bool {
@@ -127,7 +121,6 @@ fn is_built_in(name: str) -> bool {
     name == "$$random" || made_up_names().contains(name)
 }
 
-/// Every name a request reaches, also through other values.
 struct NameTrace { used: Vec<str> = [], missing: Vec<str> = [], cycle: str = "" }
 
 fn trace_names(text: str, scope: Scope, mut trail: Vec<str>, mut seen: NameTrace) {
@@ -207,8 +200,6 @@ fn uuid_of(move b: Vec<u8>) -> str {
     "${hex[0..8]}-${hex[8..12]}-${hex[12..16]}-${hex[16..20]}-${hex[20..]}"
 }
 
-// ---- what is sent
-
 /// The request with its folders' headers and auth, and without rows that are off.
 pub fn effective(w: Workspace, r: Request) -> Request {
     let headers = rows_on(r.headers)
@@ -236,7 +227,6 @@ pub fn effective(w: Workspace, r: Request) -> Request {
     Request { path: rows_on(r.path).filter({ p => names.contains(p.name) }), query: rows_on(r.query), headers: move headers, auth: move auth, body: move body, ..r.clone() }
 }
 
-/// Rows that are on and not blank.
 fn rows_on(rows: Vec<Pair>) -> Vec<Pair> {
     let kept: Vec<Pair> = []
     for p in rows { if p.on && !(p.name.is_empty() && p.value.is_empty()) { kept.push(p.clone()) } }
@@ -250,8 +240,6 @@ fn has_header(rows: Vec<Pair>, name: str) -> bool {
     false
 }
 
-/// The request with `f` applied to every text that may hold names, except the path and query rows,
-/// which are encoded on the way.
 fn rewrite_texts(r: Request, f: str -> str fails E) -> Request fails E {
     Request {
         url: f(r.url)?,
@@ -382,7 +370,6 @@ fn resolve_at(w: Workspace, r: Request, env: str, scope: Scope, now: std.time.Ti
     }
 }
 
-/// The request with its checks and captures filled in, once `resolve_at` has found every name.
 fn fill_rules(r: Request, scope: Scope, now: std.time.Timestamp) -> Request needs { std.sys.Random, std.sys.Env } fails { Problem } {
     let expect: Vec<str> = []
     for line in r.expect { expect.push(fill_rule(line.trim().clone(), scope, now)?) }
@@ -391,8 +378,6 @@ fn fill_rules(r: Request, scope: Scope, now: std.time.Timestamp) -> Request need
     Request { expect: move expect, capture: move capture, ..r.clone() }
 }
 
-/// One check, filled so that it still reads as one: a value inside quotes is escaped, and one that
-/// a bare word cannot hold gets quotes. A regular expression takes the value as it is.
 fn fill_rule(line: str, scope: Scope, now: std.time.Timestamp) -> str needs { std.sys.Random, std.sys.Env } fails { Problem } {
     let pattern = line.find(" matches ") ?? line.len()
     let is_pattern = pattern < line.len() && !ends_inside_quotes(line[..pattern])
@@ -448,7 +433,6 @@ fn missing_sentence(names: Vec<str>, env: str, declared: Vec<str>) -> str {
         let (verb, them, what) = if absent.len() == 1 { ("has", "it", absent[0].clone()) } else { ("have", "them", "NAME") }
         let place = if env.is_empty() { "" } else { " in $env" }
         let flag = if env.is_empty() { "" } else { " -e $env" }
-        // A secret's value is typed at a prompt and never stands in a command.
         parts.push("${name_list(absent)} $verb no value$place. Add $them with: doe $command $what${if command == "env set" { " VALUE" } else { "" }}$flag")
     }
     if !shell.is_empty() { parts.push("${name_list(shell)} ${if shell.len() == 1 { "is" } else { "are" }} not set in the shell that started Doe") }
@@ -470,7 +454,6 @@ fn clean_method(method: str) -> str fails { Problem } {
     std.text.ascii_upper_str(m)
 }
 
-/// A token as HTTP defines it: what a method or a header name is made of.
 fn is_http_token(text: str) -> bool {
     for b in std.bytes.of_str(text) {
         if !is_alnum(b) && !"!#$$%&'*+-.^_`|~".contains(std.text.from_utf8([b]) ?? " ") { return false }
@@ -537,7 +520,6 @@ fn ready_body(root: str, b: Body) -> Body needs { std.sys.Env } fails { Problem 
     }
 }
 
-/// A path as the wire needs it: below the workspace unless it is absolute or starts with `~/`.
 fn workspace_path(root: str, path: str) -> str needs { std.sys.Env } {
     if path.is_empty() { return "" }
     if path.starts_with("~/") { return std.path.join(std.sys.home_dir() ?? "", path[2..].clone()) }
@@ -552,9 +534,6 @@ fn graphql_json(query: str, variables: str) -> str fails { Problem } {
     "{\"query\":${std.json.encode(query)},\"variables\":$vars}"
 }
 
-// ---- the address
-
-/// The `:name` parts of a path, `:` included. A port has digits and never follows a slash.
 fn path_refs(url: str) -> Vec<NameRef> {
     let out: Vec<NameRef> = []
     let end = std.bytes.find_byte3(url, 0, url.len(), '?', '#', '#')
@@ -579,7 +558,6 @@ pub fn path_names(url: str) -> Vec<str> {
     out
 }
 
-/// The address with a value in each `:name`, encoded so that it stays one part of the path.
 fn fill_path(r: Request, scope: Scope, now: std.time.Timestamp, mut secrets: Vec<str>) -> str needs { std.sys.Random, std.sys.Env } fails { Problem } {
     let out = ""
     let at: u64 = 0
@@ -604,7 +582,6 @@ fn percent(text: str) -> str {
     out
 }
 
-/// A query cell, encoded. `%20` typed by hand stays as it is; a variable's value is encoded whole.
 fn fill_encoded(text: str, scope: Scope, now: std.time.Timestamp) -> str needs { std.sys.Random, std.sys.Env } fails { Problem } {
     let out = ""
     let at: u64 = 0
@@ -667,7 +644,6 @@ fn with_scheme(url: str) -> str fails { Problem } {
 
 fn is_scheme_byte(b: u8) -> bool { is_alnum(b) || b == '+' || b == '-' || b == '.' }
 
-/// The host in `user@host:port/path`, without brackets or port.
 fn host_of(rest: str) -> str {
     let (from, to) = host_span(rest)
     if rest[from..to].starts_with("[") { return rest[from + 1..to - 1].clone() }
@@ -705,15 +681,12 @@ fn ascii_host(url: str) -> str fails { Problem } {
     "${url[..start]}${rest[..from]}$plain${rest[to..]}"
 }
 
-/// Encodes only what may never stand in an address, so `%20` and `?a=b` keep their form.
 fn push_legal(mut out: str, url: str) {
     for b in std.bytes.of_str(url) {
         let legal = b > ' ' && b < 0x7f && b != '"' && b != '<' && b != '>' && b != '\\' && b != '^' && b != '`' && b != '{' && b != '|' && b != '}'
         if legal { out.push(std.text.from_utf8([b]) ?? "") } else { std.url.encode_component_bytes(mut out, [b]) }
     }
 }
-
-// ---- hiding secrets
 
 const HIDDEN: str = "••••"
 
@@ -768,7 +741,6 @@ fn find_spans(body: [u8], needle: str, widen: bool, mut spans: Vec<(u64, u64)>) 
 
 fn is_base64(b: u8) -> bool { is_alnum(b) || b == '+' || b == '/' || b == '-' || b == '_' || b == '=' }
 
-/// The ways one secret is written in an address, a form or JSON.
 fn forms_of(s: str) -> Vec<str> {
     let out: Vec<str> = []
     add_once(mut out, s)
@@ -818,8 +790,6 @@ fn ascii_json(inner: str) -> str {
 
 fn push_u16(mut out: str, u: u32) { out.push("\\u${std.enc.hex_str([(u >> 8).to_u8(), u.to_u8()])}") }
 
-/// What a secret looks like inside longer base64, at each of the three places it can start.
-/// Short secrets are left out: their trace would match by chance.
 fn base64_cores(s: str) -> Vec<str> {
     let out: Vec<str> = []
     if s.len() < 8 { return out }

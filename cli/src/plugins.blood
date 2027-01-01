@@ -1,4 +1,3 @@
-/// `plugin`, and the plugins a request passes through before it is sent.
 namespace doe.cli
 
 @derive(std.Json)
@@ -23,7 +22,6 @@ pub fn plugin(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.S
     }
 }
 
-/// "approved", "changed since approval" or "not approved".
 priv fn approval(state: str, p: doe.core.Plugin) -> str needs { std.sys.Fs } fails { doe.core.Problem } {
     if doe.core.approved(state, p)? { return "approved" }
     let before = std.sys.Fs.exists("${doe.core.plugin_state(state, p.id)}/approved") ?? false
@@ -104,8 +102,6 @@ priv fn show_log(ask: Ask, state: str, id: str, mut r: Reply) needs { std.sys.Fs
     else { r.out.push_str(text) }
 }
 
-/// The request as the plugins in use leave it. Anything that keeps one of them from answering
-/// means that nothing is sent.
 pub fn pass_plugins(state: str, ready: doe.core.Ready) -> doe.core.Ready
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { doe.core.Problem } {
     let home = doe.core.doe_home()?

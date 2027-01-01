@@ -1,4 +1,3 @@
-/// `ls` and `show`.
 namespace doe.cli
 
 pub fn list(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
@@ -30,7 +29,6 @@ pub fn padded(text: str, width: u64) -> str {
     out
 }
 
-/// The file as it is on disk, so comments stay and a broken one can be read.
 pub fn show(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
     let s = open_space(ask)?
     let (id, path) = file_of(s, ask.args.word(0))?
@@ -43,7 +41,6 @@ pub fn show(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails { do
     r.out.push_str(text)
 }
 
-/// The id and the file of a request, `env/NAME`, a folder's `folder.toml`, `doe` or a broken file.
 priv fn file_of(s: Space, typed: str) -> (str, str) fails { doe.core.Problem } {
     if typed == "." || typed == "doe" { return ("doe", "doe.toml") }
     for b in s.w.broken { if b.id == typed || b.path == typed { return (b.id.clone(), b.path.clone()) } }

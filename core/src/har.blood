@@ -1,4 +1,3 @@
-/// What a browser or a proxy recorded (HAR 1.2), without the page around the calls.
 namespace doe.core
 
 fn from_har(doc: std.json.Value) -> Imported fails { Problem } {

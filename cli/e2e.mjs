@@ -1,5 +1,3 @@
-// Drives a built `doe` from nothing against tools/testserver.mjs, on the command line and over MCP.
-// node cli/e2e.mjs path/to/doe
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -30,7 +28,6 @@ const ports = await new Promise(done => createInterface({ input: server.stdout }
 const base = `http://127.0.0.1:${ports.http}`
 const stats = async () => (await fetch(`${base}/stats`, { headers: { connection: 'close' } })).json()
 
-// Runs one command and checks its exit code.
 const doe = (args, code = 0, options = {}) => {
   const ran = spawnSync(binary, args, { cwd: options.cwd ?? ws, env: { ...env, ...options.env }, input: options.input ?? '', encoding: 'utf8', timeout: 60000, maxBuffer: 1 << 25 })
   const shown = `  $ doe ${args.join(' ')}\n  exit ${ran.status}\n  stdout: ${ran.stdout?.slice(0, 600)}\n  stderr: ${ran.stderr?.slice(0, 600)}`
@@ -196,12 +193,10 @@ const commandLine = async () => {
   doe(['theme', 'check', 'mine'])
 }
 
-// What a request may reach beyond the workspace, and what an agent may not decide. Runs after `commandLine`.
 const walls = async () => {
   const agent = { env: { CLAUDECODE: '1' } }
   const beside = join(top, 'beside.txt')
   writeFileSync(beside, 'not yours')
-  // `me` was sent to 127.0.0.1 by the person, so the secret is for that host and no other.
   const elsewhere = base.replace('127.0.0.1', 'localhost')
   has(doe(['send', 'me'], 0, agent), '200')
   doe(['new', 'sly/one', `${elsewhere}/echo`, '--bearer', '{{api_token}}'], 0, agent)
@@ -257,7 +252,6 @@ const walls = async () => {
   ok('prod is still careful', doe(['env']).out.includes('prod careful'))
 }
 
-// Scripts, the folder runner and its reports. Runs after `commandLine`, which made the secret and `prod`.
 const scripts = async () => {
   const json = args => JSON.parse(doe([...args, '--json']).out)
   const sent = async () => (await stats()).requests
@@ -289,7 +283,6 @@ const scripts = async () => {
   doe(['set', 'js/one', '--after', '', '--before', ''])
   ok('empty text removes a script', !readFileSync(join(ws, 'js/one.toml'), 'utf8').includes('script'))
 
-  // Scripts of the workspace and of a folder.
   doe(['set', '.', '--after', "console.log('from the workspace')"])
   doe(['set', 'js', '--before', "console.log('from the folder')"])
   const levels = doe(['send', 'js/one'])
@@ -314,14 +307,12 @@ const scripts = async () => {
   has(doe(['run', 'js']), '0 sent: 0 passed, 0 failed, 1 skipped, 1 iteration')
   ok('a skipped request is not sent', (await sent()) === count)
 
-  // A script may not write to a careful environment on the quiet.
   doe(['set', 'js/one', '--before', "pm.request.method = 'DELETE'"])
   count = await sent()
   has(doe(['send', 'js/one', '-e', 'prod'], 2), '--yes', 'err')
   has(doe(['run', 'js', '-e', 'prod'], 2), '--yes')
   ok('a script cannot turn a read into a write in prod', (await sent()) === count)
 
-  // A secret stays hidden however a script shows it, also where a long text is cut short.
   doe(['new', 'leak/one', '{{base}}/echo', '-H', 'Authorization: Bearer {{api_token}}',
     '--before', "console.log('before', pm.environment.get('api_token'))",
     '--after', `console.log('after', pm.request.headers.get('Authorization'), pm.response.text())
@@ -341,7 +332,6 @@ pm.test('token ' + pm.environment.get('api_token'), () => pm.expect('y'.repeat(5
   }
   ok('no part of a secret in the history', everyFile(state).every(path => !readFileSync(path).includes(start)))
 
-  // Rows of data.
   doe(['new', 'data/send', '{{base}}/echo?row={{id}}', '-X', 'POST', '-d', '{{note}}', '--mime', 'text/plain', '--after',
     `pm.test('the row arrived', () => pm.expect(pm.response.json().body).to.equal(pm.iterationData.get('note')))\nconsole.log(pm.info.iteration, pm.info.iterationCount, pm.variables.get('id'), pm.environment.get('id'))`])
   const notes = ['Đơn hàng, "gấp"', 'two\nlines', '<&>']
@@ -368,7 +358,6 @@ pm.test('token ' + pm.environment.get('api_token'), () => pm.expect('y'.repeat(5
   doe(['new', 'bail/b', '{{base}}/echo'])
   has(doe(['run', 'bail', '--bail', '-n', '3'], 1), '1 sent: 0 passed, 1 failed, 0 skipped, 1 iteration')
 
-  // Reports.
   doe(['new', 'rep/a', '{{base}}/echo', '--after', after])
   doe(['new', 'rep/b', 'http://127.0.0.1:1/'])
   doe(['new', 'rep/c', '{{base}}/status/500', '--expect', 'status == 200'])
@@ -382,7 +371,6 @@ pm.test('token ' + pm.environment.get('api_token'), () => pm.expect('y'.repeat(5
   ok('titles are escaped in HTML', page.includes('a &lt;b&gt; &amp; &quot;c&quot; &#39;d&#39;') && !page.includes('<b>'), page.slice(0, 900))
   ok('the page needs nothing else', !page.includes('<script') && !page.includes('<link') && !page.includes('src=') && page.includes('prefers-color-scheme'))
 
-  // setNextRequest.
   doe(['new', 'jump/a', '{{base}}/echo', '--after', "pm.execution.setNextRequest('Last one')"])
   doe(['new', 'jump/b', '{{base}}/status/500', '--expect', 'status == 200'])
   doe(['new', 'jump/c', '{{base}}/echo', '--name', 'Last one'])
@@ -403,7 +391,6 @@ pm.test('token ' + pm.environment.get('api_token'), () => pm.expect('y'.repeat(5
   ok('a person has no agent name', json(['history', 'rep/a', '-n', '1'])[0].who === '')
 }
 
-// `add`, `share`, `plugin` and themes from a picture, each in homes of their own.
 const sharing = async () => {
   const pack = join(top, 'pack')
   const put = (name, text) => {
@@ -461,7 +448,6 @@ const sharing = async () => {
   run(['plugin', 'off', 'guard'])
   run(['send', 'guarded/ok'])
 
-  // A pack that is not what it should be leaves nothing behind.
   const bad = join(top, 'bad-name'), linked = join(top, 'linked')
   mkdirSync(join(bad, 'themes'), { recursive: true })
   writeFileSync(join(bad, 'themes/Bad Name.toml'), 'name = "x"\n')
@@ -471,7 +457,6 @@ const sharing = async () => {
   has(run(['add', linked, '--yes'], 2), 'is a link', 'err')
   ok('a refused pack installs nothing', !existsSync(join(home, 'themes')))
 
-  // A theme from a picture, shared and added somewhere else.
   const picture = join(here, '../art/dusk.jpg')
   const made = JSON.parse(run(['theme', 'new', 'Blue Sky', '--picture', picture, '--json']).out)
   ok('the theme names its picture', readFileSync(made.path, 'utf8').includes('[picture]\nfile = "dusk.jpg"'), JSON.stringify(made))
@@ -583,7 +568,6 @@ const linux = async () => {
   const own = { env: { DOE_STATE: undefined, XDG_STATE_HOME: xdg, DOE_OPEN: undefined, PATH: `${bin}:${process.env.PATH}` } }
   doe(['send', 'users/get'], 0, own)
   ok('state is kept under XDG_STATE_HOME', everyFile(join(xdg, 'doe')).length > 0)
-  // A window beside the binary would be found first.
   if (!existsSync(join(dirname(binary), 'doe-app'))) {
     doe(['open', 'me'], 0, own)
     for (let i = 0; i < 50 && !existsSync(opened); i++) await new Promise(done => setTimeout(done, 100))

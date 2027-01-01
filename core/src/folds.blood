@@ -1,4 +1,3 @@
-/// Which objects and arrays of a body are closed on screen.
 namespace doe.core
 
 pub struct Folds {

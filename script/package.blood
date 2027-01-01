@@ -1,4 +1,3 @@
-/// The JavaScript people write in a request, run by JavaScriptCore on a Mac and by QuickJS-ng elsewhere.
 Package {
     name: "doe.script"
     src: "."

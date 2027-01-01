@@ -2,7 +2,6 @@ namespace doe.script
 
 priv fn order() -> Vec<doe.core.Request> { [doe.core.Request { id: "f/a" }, doe.core.Request { id: "f/b", name: "Second" }, doe.core.Request { id: "f/c" }] }
 
-/// The ids gone through, each answered with the jump that `jumps` gives its turn.
 priv fn gone(mut w: Walk, jumps: Vec<(u64, str)>) -> (str, str) {
     let seen = ""
     let wrong = ""

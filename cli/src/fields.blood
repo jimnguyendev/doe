@@ -1,10 +1,8 @@
-/// The flags of `new` and `set`, applied to a request or a folder.
 namespace doe.cli
 
 pub const FIELD_VALUES: str = "method url name notes header no-header path no-path query no-query data form part mime body-file graphql variables expect no-expect capture no-capture bearer basic api-key timeout follow file default-env clear before after"
 pub const FIELD_SWITCHES: str = "folder no-auth inherit insecure verify"
 
-/// Rows with a name given again are replaced, so `set` twice leaves one.
 pub fn put_rows(mut rows: Vec<doe.core.Pair>, given: Vec<str>, removed: Vec<str>, sep: str, what: str, any_case: bool) fails { doe.core.Problem } {
     let fresh: Vec<doe.core.Pair> = []
     for text in given {
@@ -125,7 +123,6 @@ pub fn edit_request(mut q: doe.core.Request, a: Args, data: Option<str>) fails {
     if a.has("verify") { q.options.verify = true }
 }
 
-/// Values for the `:name` parts of the address.
 pub fn set_path(mut q: doe.core.Request, given: Vec<str>, removed: Vec<str>) fails { doe.core.Problem } {
     put_rows(mut q.path, given, removed, "=", "path value", false)?
     let names = doe.core.path_names(q.url)
@@ -170,7 +167,6 @@ pub fn millis(text: str) -> u64 fails { doe.core.Problem } {
 
 priv fn bare(text: str) -> bool { !text.is_empty() && !text.contains("{{") }
 
-/// A credential typed into a file can be committed. `{{name}}` with a secret cannot.
 pub fn written_secret(auth: doe.core.Auth, headers: Vec<doe.core.Pair>) -> bool {
     for h in headers { if std.text.lower(h.name) == "authorization" && bare(h.value) { return true } }
     match auth {

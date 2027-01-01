@@ -1,4 +1,3 @@
-/// OAuth2 tokens: asking for one, and keeping it until it ends.
 namespace doe.wire
 
 priv struct Grant {
@@ -8,12 +7,10 @@ priv struct Grant {
 
 priv enum Answer {
     Got(Grant)
-    /// Refused in a way that the other place for the client's name can solve.
     TryNext(str)
     Refused(str)
 }
 
-/// How long a token is used when the server does not say when it ends.
 priv const UNKNOWN_LIFE_MS: u64 = 300_000
 
 /// The client goes in the Authorization header first, as RFC 6749 asks every server to accept, then in the
@@ -100,7 +97,6 @@ priv fn token_error(f: Flight) -> str needs { Sys } {
     "No token from the token server: ${said}"
 }
 
-/// A file per token, named by what was asked and with which secret, so a changed secret asks again.
 priv fn token_path(auth: doe.core.Auth, state: str) -> str needs { std.sys.Fs } fails { doe.core.Problem } {
     let all = ""
     if auth is .OAuth2 { token_url, client_id, client_secret, scope, user, password } {
@@ -111,15 +107,12 @@ priv fn token_path(auth: doe.core.Auth, state: str) -> str needs { std.sys.Fs } 
     std.path.join(dir, std.enc.hex_32(std.crypto.sha256(all)))
 }
 
-/// "" when there is none, or it has ended.
 priv fn kept_token(path: str, now_ms: u64) -> str needs { std.sys.Fs } {
     let kept = std.sys.Fs.read(path) ?? []
     let c = std.json.Cursor.new(kept)
     if (c.u64_or("until_ms", 0) ?? 0) <= now_ms { "" } else { word(c, "token") }
 }
 
-/// A tenth of its life early, so that it does not end on the way. When it cannot be written the next run
-/// asks for a new one.
 priv fn keep_token(path: str, grant: Grant, now_ms: u64) needs { Sys } {
     let out = std.bytes.Bytes.new()
     out.push_str("{\"until_ms\":${now_ms + grant.life_ms / 10 * 9},\"token\":")

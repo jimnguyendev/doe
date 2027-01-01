@@ -1,14 +1,7 @@
-/// The walls around a plugin on Linux: bubblewrap for what it can see, and a seccomp filter for what
-/// it can ask of the kernel.
-///
-/// The plugin gets an empty root of its own, and only what is written here is put into it: no home
-/// folder, no /run, no /tmp, no other program in /proc. The filter does what folders cannot: no
-/// child process, no socket, no way around the filter itself.
 namespace doe.core
 
 const BWRAP: str = "/usr/bin/bwrap"
 
-/// Read by any program on Linux, where it exists. None of these holds a person's files or settings.
 const LINUX_READS: [str; 21] = [
     "/usr/bin", "/usr/sbin", "/usr/lib", "/usr/lib32", "/usr/lib64", "/usr/libexec", "/usr/share", "/usr/local/bin", "/usr/local/lib", "/usr/local/lib64",
     "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc/ld.so.cache", "/etc/localtime", "/etc/alternatives",
@@ -38,11 +31,8 @@ fn bwrap_args(p: Plugin, data: str, i: Interpreter) -> Vec<str> {
 priv fn bind(mut out: Vec<str>, how: str, paths: Vec<str>) { for path in paths { for a in [how.clone(), path.clone(), path.clone()] { out.push(a.clone()) } } }
 
 
-/// The numbers of the system calls below, which differ between processors.
 struct Calls { arch: u32, clone: u32, socket: u32, refused: Vec<u32> }
 
-/// Refused on both: new processes, sockets that wait for others, new namespaces, other programs'
-/// memory, the kernel's own keyring, files by their number, and the parts of the kernel that attacks go for.
 fn calls_of(arch: std.os.CpuArch) -> Calls {
     match arch {
         // bind, listen, unshare, setns, ptrace, process_vm_readv, process_vm_writev, add_key, request_key, keyctl, open_by_handle_at, bpf, perf_event_open, userfaultfd
@@ -66,7 +56,6 @@ const CLONE_NEWUSER: u32 = 0x10000000
 const INET: u32 = 2
 const INET6: u32 = 10
 
-/// The filter as `printf` writes it. `children` lets it start processes, which only the tests ask for.
 fn plugin_filter(arch: std.os.CpuArch, network: bool, children: bool) -> str {
     let c = calls_of(arch)
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
@@ -97,7 +86,6 @@ fn plugin_filter(arch: std.os.CpuArch, network: bool, children: bool) -> str {
     text
 }
 
-/// One instruction of a classic BPF program: what to do, how far to jump when it holds and when not, and a number.
 priv fn step(mut out: std.bytes.Bytes, code: u8, yes: u8, no: u8, k: u32) {
     for b in [code, 0, yes, no, (k & 255).to_u8(), (k >> 8 & 255).to_u8(), (k >> 16 & 255).to_u8(), (k >> 24).to_u8()] { out.push_byte(b) }
 }

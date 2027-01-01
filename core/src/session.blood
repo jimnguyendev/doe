@@ -1,11 +1,9 @@
-/// One way to run a request, the same for the window, the command line and agents:
-/// `plan`, then send `ready`, then `settle`.
 namespace doe.core
 
 /// `request` has its checks and captures filled in, so it may hold secrets: show `Run.checks` instead.
 pub struct Plan { pub ready: Ready, pub request: Request, pub env: str }
 
-/// Fills the request in, or says what is missing. `env` "" is the workspace's default.
+/// The first of three steps: `plan`, send its `ready`, then `settle`. Fills the request in, or says what is missing. `env` "" is the workspace's default.
 pub fn plan(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str) -> Plan
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
     plan_with(w, r, env, overrides, state, false) { e => secrets_for(w.root, e)? }?
@@ -17,8 +15,6 @@ pub fn plan_to_show(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, st
     plan_with(w, r, env, overrides, state, true) { e => secrets_for(w.root, e)? }?
 }
 
-/// `ask` gets the environment with only the secrets this request reaches, so others are neither
-/// read nor asked about.
 fn plan_with(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str, showing: bool, ask: Env -> Vec<Pair> fails E) -> Plan
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } fails { Problem, E } {
     let chosen = if env.is_empty() { w.default_env.clone() } else { env.clone() }
@@ -49,7 +45,6 @@ fn no_such_env(w: Workspace, env: str) -> str {
     "There is no environment named $env. $have, or add env/$env.toml."
 }
 
-/// What the scripts around a request had to say.
 pub struct Said {
     pub tests: Vec<Check> = []
     pub logs: Vec<str> = []
@@ -106,7 +101,7 @@ pub fn settle_with(p: Plan, mut run: Run, body: [u8], root: str, state: str, sai
     let secrets = p.ready.secrets.clone()
     for x in said.secrets { add_once(mut secrets, x) }
     for t in taken { if looks_secret(t.name) { add_once(mut secrets, t.value) } }
-    run.checks = judge_all(p.request.expect, run, body, secrets)
+    run.checks = judge_masked(p.request.expect, run, body, secrets)
     run.checks.append_move(move missed)
     for t in said.tests { run.checks.push(t.clone()) }
     run.logs = said.logs.clone()

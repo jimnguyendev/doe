@@ -44,7 +44,6 @@ test "a login is planned, judged, captured and stored without its secrets" {
         assert run.checks[1].got == "\"••••\""
         assert run.checks[2] == Check { text: "capture gone = json.gone", ok: false, got: "gone was not captured: the response has no json.gone." }
         assert captured_load(state, root, "dev")? == [named("access_token", "tok/en-9"), named("user_id", "42")]
-        // The one who sent it is told that the history keeps another body than the one that came.
         assert run.hidden
         assert history_list(state, root, "login", 5)? == [Run { hidden: false, ..run.clone() }]
         let index = std.sys.Fs.read_text("${history_dir(state, root)}/index.jsonl")?

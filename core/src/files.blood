@@ -1,8 +1,5 @@
-/// A workspace folder on disk: finding it, reading it whole, and changing it without ever writing
-/// outside it or through a symlink.
 namespace doe.core
 
-/// Walks up from `from` to the folder with `doe.toml`.
 pub fn find_root(from: str) -> str needs { std.sys.Fs } fails { Problem } {
     let resolved = try std.path.resolve(from)
     let .Ok(start) = resolved else { fail problem("There is no folder ${from}.") }
@@ -25,8 +22,8 @@ pub fn init_workspace(root: str, name: str) needs { std.sys.Fs } fails { Problem
     for path in [settings.clone(), env.clone()] {
         if kind_at(path)? is .Some(_) { fail problem("${path} already exists, so nothing was changed.") }
     }
-    write(env, format_env(Env { name: "dev" }))?
-    write(settings, format_settings(name, "dev", []))?
+    write_atomic(env, format_env(Env { name: "dev" }))?
+    write_atomic(settings, format_settings(name, "dev", []))?
 }
 
 /// Files that cannot be read are listed in `broken`; the rest is still returned.
@@ -57,23 +54,23 @@ pub fn open_workspace(root: str) -> Workspace needs { std.sys.Fs } fails { Probl
 
 pub fn save_request(root: str, r: Request) needs { std.sys.Fs } fails { Problem } {
     safe_id(r.id)?
-    write(inside(root, "${r.id}.toml")?, format_request(r))?
+    write_atomic(inside(root, "${r.id}.toml")?, format_request(r))?
 }
 
 pub fn save_folder(root: str, f: Folder) needs { std.sys.Fs } fails { Problem } {
     if f.id == "" {
-        write(inside(root, "folder.toml")?, format_folder(f))?
+        write_atomic(inside(root, "folder.toml")?, format_folder(f))?
         return
     }
     safe_id(f.id)?
-    write(inside(root, "${f.id}/folder.toml")?, format_folder(f))?
+    write_atomic(inside(root, "${f.id}/folder.toml")?, format_folder(f))?
 }
 
 pub fn save_env(root: str, e: Env) needs { std.sys.Fs } fails { Problem } {
     if e.name == "" || e.name.starts_with(".") || e.name.contains("/") {
         fail problem("`${e.name}` cannot name an environment. Use a plain name such as dev or prod.")
     }
-    write(inside(root, "env/${e.name}.toml")?, format_env(e))?
+    write_atomic(inside(root, "env/${e.name}.toml")?, format_env(e))?
 }
 
 /// Only the file. The secrets stay until `secret_remove` is called for each.
@@ -85,7 +82,7 @@ pub fn remove_env(root: str, name: str) needs { std.sys.Fs } fails { Problem } {
 }
 
 pub fn save_settings(root: str, name: str, default_env: str, vars: Vec<Pair>) needs { std.sys.Fs } fails { Problem } {
-    write(inside(root, "doe.toml")?, format_settings(name, default_env, vars))?
+    write_atomic(inside(root, "doe.toml")?, format_settings(name, default_env, vars))?
 }
 
 /// Removes a request, or a folder with all below it.
@@ -149,8 +146,6 @@ priv fn slug(segment: str) -> str {
     out
 }
 
-/// Refuses an id that would leave the workspace or land on a reserved name. It may have spaces
-/// and capitals, as a file made by hand does.
 priv fn safe_id(id: str) fails { Problem } {
     let segments = id.split("/")
     for i in 0..segments.len() {
@@ -187,7 +182,6 @@ pub fn Workspace.below(w: Workspace, folder: str) -> Vec<Request> {
     out
 }
 
-/// What is at `path` itself, a symlink not followed.
 priv fn kind_at(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } fails { Problem } {
     match try std.sys.Fs.lstat(path) {
         .Ok(found) => .Some(found.kind),
@@ -206,7 +200,6 @@ priv fn same_file(a: str, b: str) -> bool needs { std.sys.Fs } {
     x.inode == y.inode && x.dev == y.dev
 }
 
-/// `root/relative`, refused when any part of `relative` is a symlink.
 priv fn inside(root: str, relative: str) -> str needs { std.sys.Fs } fails { Problem } {
     let path = root.clone()
     for segment in relative.split("/") {
@@ -218,7 +211,6 @@ priv fn inside(root: str, relative: str) -> str needs { std.sys.Fs } fails { Pro
     path
 }
 
-/// The path of the request or folder `id`, and whether it is a folder.
 priv fn existing(root: str, id: str) -> (str, bool) needs { std.sys.Fs } fails { Problem } {
     safe_id(id)?
     let file = inside(root, "${id}.toml")?
@@ -239,8 +231,7 @@ priv fn make_parent(path: str) needs { std.sys.Fs } fails { Problem } {
     if done is .Err(e) { fail problem("Could not make the folder ${parent}: ${e}") }
 }
 
-/// Atomic: a reader sees the old file or the new one.
-priv fn write(path: str, text: str) needs { std.sys.Fs } fails { Problem } {
+priv fn write_atomic(path: str, text: str) needs { std.sys.Fs } fails { Problem } {
     make_parent(path)?
     let done = try std.sys.Fs.write_atomic(path, text)
     if done is .Err(e) { fail problem("Could not write ${path}: ${e}") }
@@ -259,12 +250,10 @@ priv fn read_file(path: str, id: str, shown: str) -> str needs { std.sys.Fs } fa
 
 priv struct Listed {
     name: str
-    /// The name without `.toml`, which orders the entry.
     stem: str
     folder: bool
 }
 
-/// The folders and request files of one folder, in display order.
 priv fn list_folder(root: str, dir: str, order: Vec<str>, mut w: Workspace) -> Vec<Listed> needs { std.sys.Fs } {
     let path = if dir == "" { root.clone() } else { std.path.join(root, dir) }
     let out: Vec<Listed> = []
@@ -286,7 +275,6 @@ priv fn list_folder(root: str, dir: str, order: Vec<str>, mut w: Workspace) -> V
     out
 }
 
-/// Those in `chosen` first, then by name. A folder comes before a request of the same name.
 priv fn in_order(a: Listed, b: Listed, chosen: Vec<str>) -> std.Ordering {
     let (i, j) = (place_in_list(chosen, a.stem), place_in_list(chosen, b.stem))
     if i != j { return order_of(i, j) }
@@ -295,7 +283,6 @@ priv fn in_order(a: Listed, b: Listed, chosen: Vec<str>) -> std.Ordering {
     if a.folder == b.folder { .Equal } else if a.folder { .Less } else { .Greater }
 }
 
-/// The index of `name`, or the length of the list when it is not there.
 priv fn place_in_list(list: Vec<str>, name: str) -> u64 {
     for i in 0..list.len() { if list[i] == name { return i } }
     list.len()
@@ -323,7 +310,6 @@ priv fn walk(root: str, dir: str, order: Vec<str>, mut w: Workspace) needs { std
     }
 }
 
-/// Answers with the order of its children. A folder without a readable `folder.toml` is listed with the defaults.
 priv fn read_folder(root: str, id: str, mut w: Workspace) -> Vec<str> needs { std.sys.Fs } {
     let shown = if id == "" { "folder.toml" } else { "${id}/folder.toml" }
     let path = std.path.join(root, shown)
@@ -376,7 +362,6 @@ priv fn read_envs(root: str, mut w: Workspace) needs { std.sys.Fs } {
     }
 }
 
-/// Case-insensitive, with runs of digits compared as numbers, so 2 comes before 10.
 priv fn natural(a: str, b: str) -> std.Ordering {
     let low_a = std.text.lower(a)
     let low_b = std.text.lower(b)
@@ -401,7 +386,6 @@ priv fn natural(a: str, b: str) -> std.Ordering {
 
 priv fn digit(b: u8) -> bool { b >= '0' && b <= '9' }
 
-/// The digits starting at `at`, leading zeros left out.
 priv fn number(s: [u8], at: u64) -> (u64, u64) {
     let from = at
     while from < s.len() && s[from] == '0' { from += 1 }

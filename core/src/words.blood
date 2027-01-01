@@ -1,6 +1,3 @@
-/// Another language for the window. English stays in the code; a file gives the same sentence in
-/// another language, with {} where a value goes. Finished sentences are recognised too, so a message
-/// made deep in the engine needs to know nothing about languages.
 namespace doe.core
 
 priv struct Shape { from: Vec<str>, to: Vec<str> }
@@ -21,14 +18,12 @@ pub fn read_talk(text: str) -> Talk fails { Problem } {
             if into.len() == from.len() { t.shapes.push(Shape { from, to: into }) }
         }
     }
-    // The most exact one first: "Deleted {} and {} requests" before "Deleted {}".
     t.shapes.sort_by() { a, b => weight(b).cmp(weight(a)) }
     t
 }
 
 priv fn weight(s: Shape) -> u64 { let n: u64 = 0; for p in s.from { n += p.len() }; n }
 
-/// Cuts at every {} but not at {{name}}, which is written for people to read.
 priv fn pieces(text: str) -> Vec<str> {
     let out: Vec<str> = []
     let from: u64 = 0

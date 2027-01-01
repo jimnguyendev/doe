@@ -1,4 +1,3 @@
-/// Insomnia exports: version 4 is a flat list with parents, version 5 a tree in YAML.
 namespace doe.core
 
 fn is_insomnia(doc: std.json.Value) -> bool {
@@ -230,7 +229,6 @@ fn insomnia_environment(mut p: Intake, base: std.json.Value, subs: Vec<std.json.
     }
 }
 
-/// `{"user": {"name": "a"}}` as `user.name`. A list stays JSON.
 fn flatten(v: std.json.Value, prefix: str, mut out: Vec<Pair>) {
     for key in keys_of(v) {
         let x = child_of(v, key)

@@ -1,4 +1,3 @@
-/// `.http` and `.rest` files of VS Code's REST Client, the JetBrains editors and Visual Studio.
 namespace doe.core
 
 const HTTP_FILE_CALLS: [(str, str); 9] = [

@@ -17,7 +17,7 @@
 #error "Doe needs libcurl 7.87 or newer."
 #endif
 #if LIBCURL_VERSION_NUM < 0x080d00
-#define CURLFOLLOW_OBEYCODE 1L // on_head changes the verb
+#define CURLFOLLOW_OBEYCODE 1L
 #endif
 
 typedef struct { uint8_t *p; size_t n, cap; } buf;
@@ -37,8 +37,6 @@ static int buf_add(buf *b, const void *p, size_t n) {
   return 1;
 }
 
-// A body in a stretch of addresses as long as it may get. Only what is written takes memory, and it
-// never moves, so a growing body is not copied.
 typedef struct { uint8_t *p; size_t n, room, gone; } tape;
 
 static int tape_add(tape *t, const void *p, size_t n, size_t most) {
@@ -75,9 +73,9 @@ enum { POKE_EVERY_MS = 66 };
 typedef struct {
   CURL *c;
   CURLM *m;
-  struct curl_slist *head, *elsewhere; // elsewhere: what may follow a redirect to another origin
+  struct curl_slist *head, *elsewhere;
   curl_mime *mime;
-  pthread_mutex_t mu;                  // body while the thread runs, and the wait for done
+  pthread_mutex_t mu;
   pthread_cond_t ended;
   tape body;
   buf hdr, sent, addr, url;
@@ -115,7 +113,6 @@ int64_t sd_drain(int32_t fd) {
 }
 int32_t sd_isatty(int32_t fd) { return isatty(fd); }
 
-// Pokes when something is new, at most once per POKE_EVERY_MS. Returns how long to sleep at most.
 static int tell(job *j) {
   if (!j->dirty || j->fd < 0) return 1000;
   int64_t now = sys_now_us() / 1000, left = j->last_poke + POKE_EVERY_MS - now;
@@ -198,7 +195,6 @@ static size_t on_body(char *p, size_t s, size_t n, void *u) {
   return ok ? len : 0;
 }
 
-// The value of header `name` in one line, without the space around it; NULL for another header.
 static char *value_of(const char *p, size_t n, const char *name) {
   size_t k = strlen(name);
   if (n <= k || p[k] != ':' || strncasecmp(p, name, k)) return NULL;
@@ -457,8 +453,7 @@ static char *expired(const char *line) {
   return s;
 }
 
-// Only what this run changed goes into the jar, so runs side by side keep each other's cookies.
-static void save_cookies(job *j, struct curl_slist *before) {
+static void merge_cookies_into_jar(job *j, struct curl_slist *before) {
   char lock[1100];
   snprintf(lock, sizeof lock, "%s.lock", j->jar);
   int l = open(lock, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
@@ -540,7 +535,7 @@ static int work(job *j) {
   j->oserr = lng(c, CURLINFO_OS_ERRNO);
   if (!curl_easy_getinfo(c, CURLINFO_PRIMARY_IP, &s) && s) buf_add(&j->addr, s, strlen(s));
   if (!curl_easy_getinfo(c, CURLINFO_EFFECTIVE_URL, &s) && s) buf_add(&j->url, s, strlen(s));
-  if (j->jar && j->set_cookie) save_cookies(j, before);
+  if (j->jar && j->set_cookie) merge_cookies_into_jar(j, before);
   curl_slist_free_all(before);
 
   if (!code && j->unpacking && !j->whole) {
@@ -660,7 +655,7 @@ int32_t sd_keep(const uint8_t *path, size_t pn, const uint8_t *p, size_t n) {
   if (!to) return ENOMEM;
   int e = 0;
   if (snprintf(tmp, sizeof tmp, "%s.XXXXXX", to) >= (int)sizeof tmp) { free(to); return ENAMETOOLONG; }
-  int fd = mkstemp(tmp); // 0600
+  int fd = mkstemp(tmp);
   if (fd < 0) { e = errno; free(to); return e; }
   for (size_t at = 0; at < n && !e;) {
     ssize_t w = write(fd, p + at, n - at);

@@ -1,9 +1,8 @@
-/// From a `Ready` to the settings of one handle.
 namespace doe.wire
 
 priv fn fill(h: Handle, r: doe.core.Ready, state: str) needs { Sys, std.sys.Fs } fails { doe.core.Problem } {
     check_method(r.method)?
-    plain("URL", r.url)?
+    refuse_line_breaks("URL", r.url)?
     Sys.text(h, METHOD, r.method)
     Sys.text(h, URL, url_of(r))
     fill_options(h, r.options)
@@ -26,7 +25,6 @@ priv fn fill_options(h: Handle, o: doe.core.Options) needs { Sys } {
     if o.key != "" { Sys.text(h, KEY, o.key) }
 }
 
-/// 24 days, the most libcurl can count on every system.
 priv const MAX_MS: u64 = 2_000_000_000
 
 priv fn url_of(r: doe.core.Ready) -> str {
@@ -38,7 +36,6 @@ priv fn url_of(r: doe.core.Ready) -> str {
     typed(out)
 }
 
-/// A URL as people type it: spaces and letters outside ASCII become what goes over the wire.
 priv fn typed(url: str) -> str {
     if std.bytes.find_non_ascii(url, 0, url.len()) == url.len() && !url.contains(" ") { return url.clone() }
     let from = if (try url.find("://")) is .Ok(at) { at + 3 } else { 0 }
@@ -51,7 +48,6 @@ priv fn typed(url: str) -> str {
     "${url[0..from]}${host}${url[from + place.len()..end]}${escaped(rest)}"
 }
 
-/// Percent-encodes only what can never stand in a URL, and so leaves one that was right as it was.
 priv fn escaped(text: str) -> str {
     let bytes: [u8] = text
     let out = std.bytes.Bytes.new()
@@ -64,7 +60,6 @@ priv fn escaped(text: str) -> str {
     out.to_str() ?? text.clone()
 }
 
-/// A jar per environment, so signing in on staging never sends a cookie with a request to prod.
 priv fn jar_path(env: str, state: str) -> str needs { std.sys.Fs } fails { doe.core.Problem } {
     let name = "cookies-"
     std.url.encode_component(mut name, env)
@@ -76,7 +71,6 @@ priv fn private_dir(path: str) needs { std.sys.Fs } fails { doe.core.Problem } {
     if path == "" || (std.sys.Fs.exists(path) ?? false) { return }
     private_dir(std.path.parent(path) ?? "/")?
     std.sys.Fs.create_dir_mode(path, 448) catch {
-        // Another run can have made it in between.
         std.sys.IoError { .. } => {
             if !(std.sys.Fs.exists(path) ?? false) { fail doe.core.problem("The folder ${path} cannot be made. Check its permissions, or set DOE_STATE to another folder.") }
         },
@@ -87,7 +81,7 @@ priv fn fill_auth(h: Handle, r: doe.core.Ready) needs { Sys } fails { doe.core.P
     match r.auth {
         .Inherit | .None | .OAuth2 { .. } => {},
         .Bearer { token } => {
-            plain("bearer token", token)?
+            refuse_line_breaks("bearer token", token)?
             if !has(r.headers, "Authorization") { Sys.header(h, "Authorization: Bearer ${token}", 1) }
         },
         .Basic { user, password } => { login(h, 1, user, password) },
@@ -100,7 +94,7 @@ priv fn fill_auth(h: Handle, r: doe.core.Ready) needs { Sys } fails { doe.core.P
             if r.body is .Multipart { .. } && service != "s3" {
                 fail doe.core.problem("AWS can sign a multipart body only for s3. Send a file, text or JSON body to ${service}.")
             }
-            plain("AWS session token", session_token)?
+            refuse_line_breaks("AWS session token", session_token)?
             login(h, 1, access_key, secret_key)
             Sys.text(h, SIGV4, "aws:amz:${aws_region}:${service}")
             if session_token != "" { Sys.header(h, "X-Amz-Security-Token: ${session_token}", 1) }
@@ -117,7 +111,6 @@ priv fn login(h: Handle, kind: i64, user: str, password: str) needs { Sys } {
 priv fn fill_body(h: Handle, r: doe.core.Ready) needs { Sys } fails { doe.core.Problem } {
     match r.body {
         .Empty => {
-            // A verb that carries a body says "Content-Length: 0", and nothing about a type.
             if r.method == "POST" || r.method == "PUT" || r.method == "PATCH" {
                 Sys.text(h, BODY, "")
                 if !has(r.headers, "Content-Type") { Sys.header(h, "Content-Type:", 0) }
@@ -150,7 +143,7 @@ priv fn text_body(h: Handle, r: doe.core.Ready, text: str, mime: str) needs { Sy
 }
 
 priv fn part(h: Handle, row: doe.core.Part) needs { Sys } fails { doe.core.Problem } {
-    plain("name of a form part", row.name)?
+    refuse_line_breaks("name of a form part", row.name)?
     if row.file && row.value == "" { fail doe.core.problem("The form part ${row.name} is a file, but no file is chosen.") }
     Sys.part(h, row.name, row.value, if row.file { mime_of(row.value) } else { "" }, if row.file { 1 } else { 0 })
 }
@@ -186,11 +179,9 @@ priv fn default_header(h: Handle, rows: Vec<doe.core.Pair>, name: str, value: st
     if !has(rows, name) { Sys.header(h, "${name}: ${value}", 0) }
 }
 
-/// A header that proves who is asking stays with the first host when a redirect leads elsewhere.
-/// libcurl does that for Authorization and Cookie only.
 priv fn header(h: Handle, row: doe.core.Pair, secrets: Vec<str>) needs { Sys } fails { doe.core.Problem } {
     if !is_token(row.name) { fail doe.core.problem("\"${row.name}\" cannot be the name of a header. Use letters, digits and dashes.") }
-    plain("header ${row.name}", row.value)?
+    refuse_line_breaks("header ${row.name}", row.value)?
     let bound = is_login(row.name)
     for s in secrets { if s != "" && row.value.contains(s) { bound = true } }
     // libcurl reads "Name:" as "leave this header out", and "Name;" as a header without a value.
@@ -218,8 +209,7 @@ priv fn is_token(text: str) -> bool {
     !text.is_empty()
 }
 
-/// A line break in a value would start a header of its own.
-priv fn plain(what: str, value: str) fails { doe.core.Problem } {
+priv fn refuse_line_breaks(what: str, value: str) fails { doe.core.Problem } {
     let bytes: [u8] = value
     for i in 0..bytes.len() {
         if bytes[i] == '\r' || bytes[i] == '\n' || bytes[i] == 0 {

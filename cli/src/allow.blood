@@ -1,5 +1,3 @@
-/// `allow`: what this workspace may send from beyond its own folder. Only the person says yes, since
-/// the request that asks for it may have been written by a stranger.
 namespace doe.cli
 
 const ALLOW_USE: str = "Write it as: doe allow file PATH, doe allow env NAME, or doe allow secret ENV/NAME HOST. Put rm after allow to take it back."

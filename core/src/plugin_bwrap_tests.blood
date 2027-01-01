@@ -1,6 +1,5 @@
 namespace doe.core
 
-/// Runs the filter as the kernel does, for one call, and gives its answer: 0 for an instruction it should not have.
 priv fn filtered(filter: str, arch: u32, call: u32, first: u32) -> u32 {
     let b = std.enc.hex_decode_vec(filter.replace("\\x", "")) ?? []
     let at: u64 = 0

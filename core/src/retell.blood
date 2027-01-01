@@ -1,4 +1,3 @@
-/// A request and what came back, as Markdown for a chat, a ticket or an AI.
 namespace doe.core
 
 const RETELL_MOST: u64 = 8192
@@ -13,7 +12,6 @@ pub fn retell(run: Run, curl: str, body: [u8], secrets: Vec<str>) -> str {
     let end = if body.len() > RETELL_MOST { RETELL_MOST } else { body.len() }
     while end > 0 && end < body.len() && body[end] & 0xC0 == 0x80 { end -= 1 }
     let text = match try std.text.from_utf8_slice(body[..end]) { .Ok(t) => mask(t, secrets), .Err(_) => { out.push("\nThe body is binary.\n"); return out } }
-    // A body may hold a fence of its own.
     let fence = "```"
     while text.contains(fence) { fence.push("`") }
     out.push("\n$fence${if run.mime.contains("json") { "json" } else { "" }}\n${text.trim_end()}\n$fence\n")

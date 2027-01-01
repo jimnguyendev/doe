@@ -1,4 +1,3 @@
-/// Plugins that behave, and plugins that hang, flood, lie and die. All are real programs.
 namespace doe.core
 
 const AWKWARD: str = r##"
@@ -37,7 +36,6 @@ priv fn awkward(home: str, mode: str) -> Running needs { std.sys.Fs, std.sys.Pro
 
 priv fn notes_call() -> Call { .Annotate { run: Run {}, body: "{}" } }
 
-/// Asks for notes until they come, and polls as the window would. Answers how it ended, and the longest poll in ms.
 priv fn watched(mut r: Running, calls: u64) -> (str, u64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let longest: u64 = 0
     let said = ""
@@ -135,8 +133,6 @@ test "a request is not sent when the plugin that had to see it fails" {
         }
     }
 }
-
-// ---- the examples, doing their real job
 
 priv fn example(home: str, id: str) -> Running needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { Problem } {
     let found = fetch_pack("./examples/plugins/$id", "$home/fetched-$id")?

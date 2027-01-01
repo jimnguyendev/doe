@@ -1,4 +1,3 @@
-/// OpenAPI 3 and Swagger 2 documents, in JSON or YAML.
 namespace doe.core
 
 const DEEPEST_YAML: u64 = 100
@@ -23,7 +22,6 @@ fn read_document(text: str) -> std.json.Value fails { Problem } {
     std.json.Value.parse_bytes(json) catch { _ => fail problem("This YAML is nested too deeply to import.") }
 }
 
-// The document rewritten as JSON, so one reader serves both.
 fn yaml_json(doc: yaml.Doc, id: yaml.NodeId, depth: u64, mut budget: u64, mut out: std.bytes.Bytes) fails { Problem } {
     if depth > DEEPEST_YAML || budget == 0 { fail problem("This YAML is too deeply nested or too large to import.") }
     budget -= 1
@@ -74,7 +72,6 @@ fn yaml_scalar(doc: yaml.Doc, id: yaml.NodeId) -> str {
     if !(doc.scalar_style(id) is .Plain) { return json_string(text) }
     if doc.is_null(id) { return "null" }
     if doc.as_bool(id) is .Some(b) { return "$b" }
-    // Only what JSON itself reads as a number stays one.
     let number = try { std.json.Value.parse(text.clone())? } catch { _ => return json_string(text) }
     if number.is_number() { text } else { json_string(text) }
 }
@@ -142,7 +139,6 @@ fn split_owned_by(text: str, sep: str) -> Vec<str> {
     out
 }
 
-// `node`, or what its chain of local `$ref`s leads to; `Null` for a loop or another file.
 fn deref(root: std.json.Value, node: std.json.Value) -> std.json.Value {
     let at = node.clone()
     for _ in 0..16 {
@@ -235,7 +231,6 @@ fn base_url(mut a: Api) -> str {
     url
 }
 
-// A variable name made from a parameter's name.
 fn var_name(name: str) -> str {
     let out = std.bytes.Bytes.with_capacity(name.len())
     for i in 0..name.len() {
@@ -245,7 +240,6 @@ fn var_name(name: str) -> str {
     std.text.from_utf8_lossy(out.view_of())
 }
 
-// `/users/{id}` to `{{base}}/users/:id`, or `{{id}}` where it is only a piece of a part.
 fn templated(path: str) -> str {
     let out = "{{base}}"
     let rest = path.clone()
@@ -299,7 +293,6 @@ fn tag_folder(mut a: Api, op: std.json.Value) -> str {
     id
 }
 
-// The path's parameters, replaced by the operation's where both name one.
 fn parameters(root: std.json.Value, item: std.json.Value, op: std.json.Value) -> Vec<std.json.Value> {
     let out: Vec<std.json.Value> = []
     let seen: Set<str> = Set.new<str>()
@@ -354,13 +347,11 @@ fn add_parameter(mut a: Api, mut r: Request, p: std.json.Value) {
     }
     let on = is_true(p, "required")
     let value = example_text(a.root, p)
-    // A required value nobody gave is a variable, so that sending asks for it.
     if value.is_empty() && on { value = "{{${var_name(name)}}}" }
     let row = Pair { name: name, value: value, on: on }
     if place == "query" { r.query.push(row) } else { r.headers.push(row) }
 }
 
-// JSON text shaped like the schema, cut off where it recurses.
 fn sample(root: std.json.Value, schema: std.json.Value, depth: u64, mut budget: u64) -> str {
     let s = deref(root, schema)
     if budget == 0 { return "null" }
@@ -423,7 +414,6 @@ fn read_sample(root: std.json.Value, schema: std.json.Value) -> std.json.Value {
 }
 
 fn json_body(value: std.json.Value) -> Body {
-    // An example written as a string is the body itself.
     let raw = match value {
         .Str { value: text } => text.clone(),
         _ => value.encode(),
@@ -533,7 +523,6 @@ fn security(mut a: Api, name: str, op: std.json.Value) -> Auth {
         let names = keys_of(requirement)
         if names.is_empty() { continue }
         if names.len() > 1 { a.skip("$name: needs several security schemes; only ${names[0]} was set") }
-        // Looked up in place: copying `components` for each operation would be slow on a large document.
         let place = if a.swagger { "securityDefinitions" } else { "components/securitySchemes" }
         let path = split_owned(place)
         path.push(names[0].replace("~", "~0").replace("/", "~1").clone())
@@ -581,7 +570,6 @@ fn scheme_auth(mut a: Api, label: str, scheme: std.json.Value) -> Auth {
     .None
 }
 
-// `(asks for a user, token URL, scopes)` of a flow that needs no browser.
 fn oauth_flow(scheme: std.json.Value) -> Option<(bool, str, str)> {
     let swagger = text_of(scheme, "flow")
     if swagger == "application" || swagger == "password" {

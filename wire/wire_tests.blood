@@ -1,4 +1,3 @@
-// Every test runs its own tools/testserver.mjs: a real server on a free port.
 namespace doe.wire
 
 priv struct Server {
@@ -38,7 +37,6 @@ priv fn stop(move s: Server) needs { std.sys.Process, std.sys.Fs } {
 
 priv fn Server.at(s: Server, path: str) -> str { "http://127.0.0.1:${s.http}${path}" }
 
-/// The same server under another name, which makes it another host.
 priv fn Server.elsewhere(s: Server, path: str) -> str { "http://localhost:${s.http}${path}" }
 
 priv fn Server.tls(s: Server, path: str) -> str { "https://localhost:${s.https}${path}" }
@@ -398,12 +396,10 @@ test "a token is fetched once and kept in a private file until it ends" {
         let files = std.sys.Fs.list(dir)?
         assert files.len() == 1
         assert std.sys.Fs.stat(std.path.join(dir, files[0].name))?.mode % 512 == 384
-        // The server forgets it: the run shows the 401, the next one asks again.
         let _ = s.get("/forget-tokens")?
         assert s.ask(r)?.run.status == 401
         assert s.ask(r)?.run.status == 200
         assert s.get("/stats")?.contains("\"tokens\":2,")
-        // A life of one second is over in 900 ms.
         r.auth = .OAuth2 { token_url: s.at("/token?life=1"), client_id: "doe", client_secret: "made-up:secret", scope: "", user: "ada", password: "made-up-pass" }
         assert s.ask(r)?.run.status == 200
         pause(950)
@@ -437,7 +433,6 @@ test "a flight fetches its token without holding up the caller" {
         r.auth = .OAuth2 { token_url: s.at("/token?ms=300"), client_id: "doe", client_secret: "made-up:secret", scope: "", user: "", password: "" }
         let from = std.sys.Clock.now()
         let f = start(r, .App, s.state, wr)?
-        // The token alone takes 300 ms.
         assert std.sys.Clock.now() - from < 250_000_000
         while !f.done() { pause(2) }
         let o = f.finish()
@@ -504,11 +499,9 @@ test "a cancel midway keeps what came and returns at once" {
         f.cancel()
         let o = f.finish()
         let took = std.sys.Clock.now() - from
-        // Left alone it would go on for four seconds.
         assert took < 500_000_000
         assert o.run.status == 200 && o.run.error == "Cancelled." && said(o).starts_with("{\"line\":1}\n")
         assert o.run.timing.total > 20_000
-        // `finish` alone cancels too.
         let g = start(get(s.at("/delay/5000")), .App, s.state, wr)?
         let gone = g.finish()
         assert gone.run.status == 0 && gone.run.error == "Cancelled."
@@ -625,7 +618,6 @@ test "a URL as a person types it" {
     }
 }
 
-/// Writes a file and says whether a byte came for it.
 priv fn told(rd: i32, path: str) -> bool needs { Sys, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     pause(200)
     let _ = Sys.drain(rd)
@@ -682,7 +674,6 @@ test "folders made, moved and made again later are watched too" {
         pause(200)
         std.sys.Fs.make_dir_all(std.path.join(shop, "again"))?
         assert told(rd, std.path.join(shop, "again/x.toml"))?
-        // Beside the folders nobody asked about.
         pause(200)
         let _ = Sys.drain(rd)
         std.sys.write_text(tmp.join("beside.toml")?, "a = 1")?

@@ -75,7 +75,6 @@ priv fn some_text(mut rng: std.rand.Rng) -> str {
     out
 }
 
-/// Names come from a small set, so that they repeat.
 priv fn some_name(mut rng: std.rand.Rng) -> str {
     if rng.below(3) == 0 { return some_text(mut rng) }
     let names = ["a", "b", "x.y", "with space", "", "Content-Type", "é"]

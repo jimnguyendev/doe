@@ -1,11 +1,9 @@
-/// Sending a request over the system's libcurl, and hearing when files change.
 namespace doe.wire
 
 /// A request on its own thread. Ask `done` after every byte on the descriptor: it also moves on from
 /// fetching a token to the request itself. `finish` must be called once, also after a `cancel`.
 pub struct Flight {
     priv main: Handle
-    /// Asks for an OAuth2 token, in the order they are tried. Empty when none is needed.
     priv tokens: Vec<Handle>
     priv token_file: str
     priv fd: i32
@@ -64,7 +62,6 @@ priv fn launch(h: Handle, fd: i32, here: bool) needs { Sys } {
     let _ = if here { Sys.perform(h) } else { Sys.start(h, fd) }
 }
 
-/// Starts whatever can start now. True when nothing is left to wait for.
 priv fn Flight.step(f: Flight, here: bool) -> bool needs { Sys } {
     if Sys.stat(f.main, STARTED) == 1 { return Sys.stat(f.main, DONE) == 1 }
     for i in 0..f.tokens.len() {
@@ -141,7 +138,6 @@ priv fn Flight.outcome(f: Flight) -> Outcome needs { Sys, std.sys.Random } {
     let h = f.main
     let code = stat(h, ERR)
     let status = stat(h, STATUS)
-    // After an error a 3xx is the hop before the one that failed.
     run.status = if code != 0 && status / 100 == 3 { 0 } else { status }
     run.http = stat(h, VERSION)
     run.error = if code == 0 { "" } else { doe.core.mask(sentence(h, f.ready.options), hide) }
@@ -181,5 +177,4 @@ pub fn wake_pipe() -> (i32, i32) needs { Sys } fails { doe.core.Problem } {
     (rd, wr)
 }
 
-/// True when `fd` is a terminal.
 pub fn is_terminal(fd: i32) -> bool needs { Sys } { Sys.isatty(fd) == 1 }

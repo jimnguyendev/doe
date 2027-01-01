@@ -1,6 +1,5 @@
 namespace doe.core
 
-/// A picture with every kind of pixel in it, from black to white through all hues.
 fn rainbow() -> Picture {
     let p = Picture { w: 360, h: 21 }
     for y in 0..21u64 { for x in 0..360u64 {
@@ -61,7 +60,6 @@ test "the strip along the top is as wide as the window, fades out at its foot, a
         assert s.pixels[0] == first && s.pixels[3] == 255
         assert s.pixels[19 * 16 + 3] < 40
     }
-    // A picture lower than the strip is stretched to cover it.
     assert p.strip(8.0, 4000.0, 10.0, 50).h == 100
     assert Picture {}.strip(8.0, 40.0, 10.0, 50).w == 0
 }
