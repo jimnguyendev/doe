@@ -4,7 +4,6 @@ test "a body is text unless its bytes or its type say otherwise" {
     assert binary_name(b"{\"a\":1}", "application/json") is .None
     assert binary_name(b"", "application/pdf") is .None
     assert binary_name(b"plain words", "application/octet-stream") is .None
-    // Latin-1, as old servers send it.
     assert binary_name(b"caf\xe9 au lait", "text/plain; charset=iso-8859-1") is .None
     assert binary_name(b"%PDF-1.7\n", "application/pdf") == .Some("PDF")
     assert binary_name(b"PK\x03\x04\x00\x00", "") == .Some("ZIP")

@@ -82,9 +82,7 @@ pub enum Msg {
     /// Opens the folders above a request, so that the list shows it.
     InList { id: str }, CopyAddress { id: str }
     Pick { ix: u64 }
-    /// `cols` is how many characters fit on a row, when long lines are wrapped.
     Scroll { dx: f32, dy: f32, cols: u64 }
-    /// A line of the response and a byte in it.
     SelectFrom { line: u64, col: u64, clicks: u64 }
     SelectTo { line: u64, col: u64 }
     Read { act: ReadAct }
@@ -320,11 +318,8 @@ pub struct App {
     pub mode: Mode = .Body
     pub top: f64 = 0.0
     pub left: f32 = 0.0
-    /// Long lines go on below themselves instead of past the edge.
     pub wrap: bool = false
-    /// What the requests sent from this window had as their body, by the key of the run, secrets hidden.
     pub bodies: Vec<(str, str)> = []
-    /// The picture of the response as it is on the graphics card, and the run it came with.
     pub picture: Option<doe.parts.Backdrop> = .None
     pub picture_key: str = ""
     pub finding: bool = false

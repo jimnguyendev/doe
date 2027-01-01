@@ -5,7 +5,6 @@ namespace doe.blocks
 pub const GUTTER: f32 = 44.0
 
 pub struct Line {
-    /// 0 leaves the number out, for a row that goes on with the line above.
     pub no: u64
     pub text: str
     pub mime: str = "application/json"
@@ -18,7 +17,6 @@ pub struct Line {
     pub gutter: f32 = GUTTER
 }
 
-/// Wide enough for the number of the last line, `adv` being the width of a figure.
 pub fn gutter_w(lines: u64, adv: f32) -> f32 {
     let (n, digits) = (lines, 1u64)
     while n > 9 { n /= 10; digits += 1 }
@@ -33,10 +31,8 @@ pub fn ink_of(l: doe.tokens.Look, i: doe.core.Ink) -> ui.Color {
 
 pub fn line<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, line: Line) { line_row(mut v, l, ix, line, .Flat, "", Option<Msg>.None) }
 
-/// What a line of JSON opens: nothing, lines below it, or those folded away with what closes them in `tail`.
 pub enum Opens { Flat, Below, Folded { tail: str } }
 
-/// A line that opens an object or an array: a press on its number folds that away or brings it back.
 pub fn fold_line<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, line: Line, opens: Opens, label: str, move msg: Msg) { line_row(mut v, l, ix, line, opens, label, .Some(move msg)) }
 
 priv fn line_row<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, line: Line, opens: Opens, label: str, move msg: Option<Msg>) {

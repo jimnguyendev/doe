@@ -1,7 +1,6 @@
 /// A response on its way in and out: shown while it arrives, decoded, saved, opened elsewhere.
 namespace doe.app
 
-/// Lays a run out for reading. Its text stays where it was when it is the one that was just seen arriving.
 pub fn show(mut s: App, run: doe.core.Run, move body: Vec<u8>) {
     let arrived = s.shown is .Some(was) && was.live
     let x = Shown { run: run.clone(), lines: doe.core.raw_lines([]), kind: kind_of(body, run.mime) }
@@ -28,7 +27,6 @@ priv fn kind_of(body: [u8], mime: str) -> Kind {
     if doe.core.binary_name(body, mime) is .Some(what) { .Binary { what } } else { .Text }
 }
 
-/// Keeps what a request had as its body, for as long as the window is open.
 pub fn keep_body(mut s: App, key: str, ready: doe.core.Ready) {
     let hide = s.hide.clone()
     for x in ready.secrets { hide.push(x.clone()) }
@@ -39,13 +37,9 @@ pub fn keep_body(mut s: App, key: str, ready: doe.core.Ready) {
 }
 
 priv const MOST_KEPT: u64 = 400_000
-/// Past this only the size goes on counting until everything is here.
 priv const MOST_LIVE: u64 = 4_000_000
-/// A response quicker than this is shown once, when it is whole.
 priv const QUICK_MS: u64 = 500
 
-/// Puts on screen what has come so far of the response being waited for. The sending thread asks for
-/// that at most 15 times a second.
 pub fn grow(mut s: App) needs { doe.wire.Sys } {
     for i in 0..s.flying.len() {
         let f = s.flying[i]
@@ -80,7 +74,6 @@ pub fn grow(mut s: App) needs { doe.wire.Sys } {
     }
 }
 
-/// How much of what came can be shown. With secrets to hide only whole lines, or one could be cut in two.
 priv fn ready_part(b: [u8], hiding: bool) -> u64 {
     if hiding { return if std.bytes.rfind_byte(b, '\n') is .Some(at) { at + 1 } else { 0 } }
     let n = b.len()
@@ -93,7 +86,6 @@ priv fn is_events(b: [u8]) -> bool {
     false
 }
 
-/// Asks where to, and writes the body there as it came.
 pub fn save_body(mut s: App, name: str) needs { ui.desktop.Host, std.sys.Fs } fails { doe.core.Problem } {
     let .Some(x) = s.shown else { return }
     let to = ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(name.clone()), prompt: .Some(s.look.say("Save")) }) catch { _ => fail doe.core.problem("The file chooser did not open.") }
@@ -103,7 +95,6 @@ pub fn save_body(mut s: App, name: str) needs { ui.desktop.Host, std.sys.Fs } fa
     s.say(words, false)
 }
 
-/// Opens a page in the browser, from a file only this person can read.
 pub fn show_page(s: App) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let .Some(x) = s.shown else { return }
     let dir = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/doe-pages"

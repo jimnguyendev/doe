@@ -12,7 +12,6 @@ pub struct Item<Msg> {
     /// Draws a rule above.
     pub apart: bool = false
     pub msg: Msg
-    /// Sent by a right click.
     pub side: Option<Msg> = .None
 }
 

@@ -7,7 +7,6 @@ fn says_text(kind: str) -> bool {
     kind.starts_with("text/") || ["json", "xml", "javascript", "yaml", "graphql", "urlencoded", "event-stream"].any({ w => kind.contains(w) })
 }
 
-/// What to call a body that is not for reading, or nothing when it is text.
 pub fn binary_name(body: [u8], mime: str) -> Option<str> {
     let n = std.num.min<u64>(body.len(), 4096)
     let kind = plain_mime(mime)
@@ -23,14 +22,12 @@ pub fn binary_name(body: [u8], mime: str) -> Option<str> {
     })
 }
 
-/// A picture's format and size, read from its first bytes.
 pub fn picture_about(bytes: [u8]) -> Option<(str, u32, u32)> {
     let h = image.probe(bytes, image.Caps { max_pixels: MOST_PIXELS })?
     let what = match h.format { .Png => "PNG", .Jpeg => "JPEG", .Gif => "GIF", .Webp => "WebP", .Bmp => "BMP", .Tiff => "TIFF", .Qoi => "QOI", .Ppm => "PPM", .Tga => "TGA" }
     .Some((what.clone(), h.w, h.h))
 }
 
-/// The ending of a file with this in it, with its dot, or "".
 pub fn file_ending(body: [u8], mime: str) -> str {
     let kind = plain_mime(mime)
     if kind.is_empty() || kind.contains("octet-stream") { kind = std.mime.sniff(body) }

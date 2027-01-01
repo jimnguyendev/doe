@@ -36,7 +36,6 @@ priv fn tab_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, items: V
     }
 }
 
-/// How wide `tabs` will be.
 pub fn tabs_w<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, items: Vec<Tab>) -> f32 {
     let w: f32 = 0.0
     for t in items { w += v.measure_text(t.name, l.body()) + 2.0 * doe.tokens.S8 + (if t.note.is_empty() { 0.0 } else { 5.0 + v.measure_text(t.note, l.small()) }) }

@@ -1,13 +1,9 @@
-/// Which objects and arrays of a body are closed on screen. A line is one of the body's, a row is one
-/// that is drawn. With nothing closed this holds nothing and every row is its line.
+/// Which objects and arrays of a body are closed on screen.
 namespace doe.core
 
 pub struct Folds {
-    /// Every closed one by its first line, also those inside another.
     priv each: Vec<Fold> = []
-    /// Those that are on screen, each with the lines hidden above it.
     priv tops: Vec<Top> = []
-    /// Everything was closed at once, so what is opened shows its own parts closed.
     priv deep: bool = false
 }
 
@@ -37,7 +33,6 @@ pub fn Folds.line_of(f: Folds, row: u64) -> u64 {
     row + t.above.to_u64() + t.hidden()
 }
 
-/// A hidden line is on the row that hides it.
 pub fn Folds.row_of(f: Folds, line: u64) -> u64 {
     let n = first_where(f.tops.len()) { i => f.tops[i].from.to_u64() >= line }
     if n == 0 { return line }
@@ -45,7 +40,6 @@ pub fn Folds.row_of(f: Folds, line: u64) -> u64 {
     if line <= t.to.to_u64() { t.row() } else { line - t.above.to_u64() - t.hidden() }
 }
 
-/// The last line hidden behind this one, when it is closed.
 pub fn Folds.end_of(f: Folds, line: u64) -> Option<u64> {
     let n = f.place(line)
     if n < f.each.len() && f.each[n].from.to_u64() == line { .Some(f.each[n].to.to_u64()) } else { .None }
@@ -53,7 +47,6 @@ pub fn Folds.end_of(f: Folds, line: u64) -> Option<u64> {
 
 fn Folds.place(f: Folds, line: u64) -> u64 { first_where(f.each.len()) { i => f.each[i].from.to_u64() >= line } }
 
-/// Opens what is closed at a line, or closes what opens there.
 pub fn Folds.flip(mut f: Folds, l: Lines, line: u64) {
     let at = f.place(line)
     if f.end_of(line) is .Some(to) {
@@ -63,7 +56,6 @@ pub fn Folds.flip(mut f: Folds, l: Lines, line: u64) {
     f.rise()
 }
 
-/// Opens whatever hides a line.
 pub fn Folds.show(mut f: Folds, l: Lines, line: u64) {
     while f.tops.len() > 0 {
         let n = first_where(f.tops.len()) { i => f.tops[i].from.to_u64() >= line }
@@ -72,7 +64,6 @@ pub fn Folds.show(mut f: Folds, l: Lines, line: u64) {
     }
 }
 
-/// Closes what stands right inside the whole. When that is nothing, the whole itself.
 pub fn Folds.close_all(mut f: Folds, l: Lines) {
     f.each = []
     f.deep = true
@@ -85,7 +76,6 @@ pub fn Folds.close_all(mut f: Folds, l: Lines) {
 
 pub fn Folds.open_all(mut f: Folds) { f.each = []; f.tops = []; f.deep = false }
 
-/// Closes every block one step deeper than the one from `line` to `end`.
 fn Folds.close_inside(mut f: Folds, l: Lines, line: u64, end: u64) {
     let found: Vec<Fold> = []
     let w = l.from(line)
@@ -120,7 +110,6 @@ fn Folds.rise(mut f: Folds) {
     }
 }
 
-/// The first of `0..n` for which `yes` holds, or `n`. What follows one that holds holds too.
 fn first_where(n: u64, yes: |u64| -> bool) -> u64 {
     let (low, high) = (0u64, n)
     while low < high { let mid = (low + high) / 2; if yes(mid) { high = mid } else { low = mid + 1 } }

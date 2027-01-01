@@ -7,18 +7,14 @@ pub const AIR: f32 = 8.0
 
 pub fn view_h(s: App) -> f32 { panes_h(s) - AIR - 2.0 * doe.tokens.BAR - 2.0 - (if s.shown is .Some(x) { foot_h(s, x) } else { 0.0 }) }
 
-/// What stands under the text: why it broke off, a word about it, what the tests said.
 pub fn foot_h(s: App, x: Shown) -> f32 { (if broke_off(x) { 32.0 } else { 0.0 }) + (if s.mode == .Sent && !x.sent_note.is_empty() { 32.0 } else { 0.0 }) + (if x.run.checks.is_empty() { 0.0 } else { 32.0 }) }
 
-/// Something came, and then it went wrong.
 pub fn broke_off(x: Shown) -> bool { !x.live && x.run.status != 0 && !x.run.error.is_empty() }
 
-/// The text that is read in this mode.
 pub fn sheet(x: Shown, m: Mode) -> view doe.core.Lines { match m { .Headers => x.head, .Sent => x.sent, _ => x.lines } }
 
 pub fn is_sheet(s: App, x: Shown) -> bool { match s.mode { .Headers | .Sent => true, .Body => x.kind is .Text && x.run.status != 0, _ => false } }
 
-/// Rows to draw: lines without those that are folded away.
 pub fn row_count(s: App) -> u64 {
     let .Some(x) = s.shown else { return 0 }
     match s.mode {
@@ -37,7 +33,6 @@ pub fn header_lines(head: str) -> Vec<str> {
     out
 }
 
-/// What was sent: where to, the head, then the body when this window still has it.
 pub fn lay_sent(mut x: Shown, body: Option<str>) {
     let run = x.run
     let lines = header_lines(run.request_head)
@@ -53,7 +48,6 @@ pub fn lay_sent(mut x: Shown, body: Option<str>) {
     x.sent_note = note
 }
 
-/// The address the last head went to, which after a redirect is not the one that was asked for.
 pub fn sent_url(run: doe.core.Run) -> str {
     let lines = header_lines(run.request_head)
     if lines.is_empty() { return run.url.clone() }
@@ -64,7 +58,6 @@ pub fn sent_url(run: doe.core.Run) -> str {
     run.url.clone()
 }
 
-/// A request's body in words, the way it went out. A file is named, not shown.
 pub fn body_words(b: doe.core.Body) -> str {
     let out = ""
     match b {
@@ -79,7 +72,6 @@ pub fn body_words(b: doe.core.Body) -> str {
     out
 }
 
-/// Keeps the scroll inside the text. In wrapped text that is done where the rows are measured.
 pub fn hold(mut s: App) {
     let most = most_top(s)
     if !s.wrap && s.top > most { s.top = most }
@@ -92,12 +84,8 @@ priv fn most_top(s: App) -> f64 { std.num.max<f64>(0.0, row_count(s).to_f64() * 
 
 pub fn at_end(s: App) -> bool { s.top >= most_top(s) - 1.0 }
 
-/// Rows a line takes when `cols` characters fit on one.
 pub fn rows_for(chars: u64, cols: u64) -> u64 { if cols == 0 || chars <= cols { 1 } else { (chars + cols - 1) / cols } }
 
-/// Moves through wrapped text. `top` counts in rows, each as tall as an unwrapped line; how far it is
-/// into one says how far down the wrapped line the window starts. So nobody has to know how tall all
-/// the lines are.
 pub fn scroll_wrapped(mut s: App, dy: f32, cols: u64) {
     let .Some(x) = s.shown else { return }
     let n = row_count(s)
@@ -108,7 +96,6 @@ pub fn scroll_wrapped(mut s: App, dy: f32, cols: u64) {
     let off = (s.top / h - row.to_f64()) * now + dy.to_f64()
     while off < 0.0 && row > 0 { row -= 1; now = tall_row(s, x, row, cols); off += now }
     while off >= now && row + 1 < n { off -= now; row += 1; now = tall_row(s, x, row, cols) }
-    // The last rows stop at the foot of the pane.
     let room = view_h(s).to_f64() - 24.0
     let below = now - off
     let at = row + 1
@@ -126,7 +113,6 @@ priv fn tall_row(s: App, x: Shown, row: u64, cols: u64) -> f64 { rows_for(chars_
 
 pub fn chars_in(line: [u8]) -> u64 { chars_to(line, line.len()) }
 
-/// Scrolls so that a line is a third of the way down, opening what hides it.
 pub fn reach(mut s: App, line: u64) {
     let row = line
     if s.mode == .Body { with_shown(mut s) { mut x => { x.folds.show(x.lines, line); row = x.folds.row_of(line) } } }
@@ -149,7 +135,6 @@ pub fn chars_to(line: [u8], to: u64) -> u64 {
 
 priv fn wordy(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-' || b == '.' || b == '@' || b >= 0x80 }
 
-/// What a double click takes: a whole value of JSON, else a word.
 priv fn taken_at(s: App, x: Shown, line: u64, col: u64) -> Selection {
     let l = sheet(x, s.mode)
     if s.mode == .Body && l.value_at(line, col) is .Some((a, b)) { return Selection { a_line: a.0, a_col: a.1, b_line: b.0, b_col: b.1 } }
@@ -184,7 +169,6 @@ pub fn ordered(sel: Option<Selection>) -> Option<Selection> {
     } else { .Some(x) }
 }
 
-/// The selected text. A line that was only cut for being long goes on without a break.
 pub fn selected(s: App) -> str {
     let out = std.bytes.Bytes.new()
     let .Some(r) = s.shown else { return "" }
@@ -202,7 +186,6 @@ pub fn selected(s: App) -> str {
     std.text.from_utf8_lossy(out.view_of())
 }
 
-/// Copies what is selected, or the whole of what is read as it came.
 pub fn copy(mut s: App) {
     let .Some(r) = s.shown else { return }
     if ordered(s.sel) is .Some(_) { s.ask(.Clip { text: selected(s) }); return }
@@ -247,7 +230,6 @@ pub fn read_act(mut s: App, act: ReadAct) {
         }
         .FoldAll => { with_shown(mut s) { mut x => { x.folds.close_all(x.lines); if x.folds.rows(x.lines) == 1 { x.folds.flip(x.lines, 0) } } }; s.top = 0.0; s.sel = .None }
         .UnfoldAll => { with_shown(mut s) { mut x => x.folds.open_all() }; back_to(mut s, first) }
-        // The line pressed stays under the pointer.
         .Fold(line) => { with_shown(mut s) { mut x => x.folds.flip(x.lines, line) }; hold(mut s) }
         .Save => s.ask(.SaveBody { name: file_name(s) })
         .Value(line) => { let (_path, raw) = value_on(s, line); clip(mut s, doe.core.bare_json(raw)) }
@@ -286,7 +268,6 @@ priv fn value_on(s: App, line: u64) -> (str, str) {
     (path, raw ?? "")
 }
 
-/// Short, whole, and nothing of it hidden, so a check can hold on to it.
 priv fn is_plain_value(text: str) -> bool {
     let t = if text.ends_with(",") { text[0..text.len() - 1].clone() } else { text.clone() }
     t.len() < 300 && !t.contains("••••") && !["{", "}", "[", "]"].any({ c => t.ends_with(c) })
@@ -321,7 +302,6 @@ priv fn back_to(mut s: App, line: u64) {
     hold(mut s)
 }
 
-/// What a saved response is called: as the server says, else from the address.
 priv fn file_name(s: App) -> str {
     let .Some(x) = s.shown else { return "response" }
     for h in header_lines(x.run.response_head) {

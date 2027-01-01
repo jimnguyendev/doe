@@ -1,11 +1,8 @@
 /// Where a line of a JSON body is, written the way `expect` and `capture` name it: `json.items[0].id`.
 namespace doe.core
 
-/// An object or array above the place, and how far into it the place is.
 struct Above { list: bool, at: u64 = 0, name: str = "" }
 
-/// The value that line `i` shows, or the whole block when the line opens or closes one. Nothing for
-/// text that is not JSON. Reads the body from its start to the line, so ask only when it is wanted.
 pub fn Lines.place_at(l: Lines, i: u64) -> Option<str> {
     if !l.json || i >= l.count { return .None }
     let s = l.body.view_of()
@@ -45,7 +42,6 @@ fn needs_no_quotes(t: str) -> bool {
     !t.is_empty()
 }
 
-/// A name for what is taken from `path`: the last name in it that can be one.
 pub fn name_from(path: str) -> str {
     let out = ""
     let word = ""
@@ -56,11 +52,8 @@ pub fn name_from(path: str) -> str {
     if out.is_empty() { "value" } else { out }
 }
 
-/// A JSON string without its quotes and escapes; anything else as it is.
 pub fn bare_json(raw: str) -> str { if raw.starts_with("\"") { (try std.json.Cursor.new(raw).as_str()).ok() ?? raw.clone() } else { raw.clone() } }
 
-/// JSON laid out with two spaces, `{{names}}` left as they are typed. Numbers and strings are not
-/// touched. Text that is not JSON comes back with its own faults, so look at it first.
 pub fn tidy_json(text: str) -> str {
     let s = std.bytes.of_str(text)
     let out = std.bytes.Bytes.new()

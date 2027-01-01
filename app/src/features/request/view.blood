@@ -53,7 +53,6 @@ pub fn ask_view(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-/// Tabs, and on the right what opens a menu. In a narrow pane first the notes go, then the word on the right.
 priv fn tabs_and_menu(mut v: ui.View<Msg>, l: doe.tokens.Look, w: f32, tabs0: Vec<doe.parts.Tab>, at: u64, menu: Option<(str, Msg)>, pick: |u64| -> Msg) {
     let tabs = tabs0.clone()
     let word = if menu is .Some(m) { v.measure_text(m.0, l.body()) + 38.0 } else { 0.0 }
@@ -175,7 +174,6 @@ priv fn body_form(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     }
 }
 
-/// A word at the foot of a pane, such as why something cannot work.
 pub fn foot(s: App, mut v: ui.View<Msg>, key: str, why: str, as_: doe.parts.Words) {
     doe.parts.rule(mut v, s.look, "$key line")
     v.row(key, ui.Box { h: .Fixed { pt: 31.0 }, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => doe.parts.text_line(mut v, s.look, "t", why, as_) }

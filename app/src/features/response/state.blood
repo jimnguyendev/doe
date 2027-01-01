@@ -3,27 +3,20 @@ namespace doe.app
 
 pub struct Shown {
     pub run: doe.core.Run = doe.core.Run {}
-    /// The body, laid out once and drawn a windowful at a time.
     pub lines: doe.core.Lines
     pub kind: Kind = .Text
-    /// The heads of the response and of the request, the latter with its body.
     pub head: doe.core.Lines = doe.core.raw_lines([])
     pub sent: doe.core.Lines = doe.core.raw_lines([])
-    /// Lines of `sent` before its body, and a word about a body that is not there.
     pub sent_head: u64 = 0
     pub sent_note: str = ""
     pub folds: doe.core.Folds = doe.core.no_folds()
-    /// The body just as it came, not laid out.
     pub raw: bool = false
-    /// Still arriving.
     pub live: bool = false
 }
 
 pub enum Kind {
     Text
-    /// Shown as a picture. `pixels` are empty once they are on the graphics card.
     Picture { what: str, w: u32, h: u32, pixels: doe.core.Picture }
-    /// Not for reading. Says what it is.
     Binary { what: str }
 }
 
@@ -35,10 +28,8 @@ pub enum ReadAct {
     HeaderValue { line: u64 }, Line { line: u64 }, FindTaken
 }
 
-/// How much of a response still arriving is on screen.
 pub struct Live {
     pub bytes: u64 = 0
     pub since_ms: u64 = 0
-    /// The person went to look at something else meanwhile.
     pub away: bool = false
 }

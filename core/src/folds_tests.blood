@@ -1,6 +1,5 @@
 namespace doe.core
 
-/// What is on screen, worked out the slow way: every line that no closed block hides.
 fn seen(f: Folds, l: Lines) -> Vec<u64> {
     let out: Vec<u64> = []
     let i: u64 = 0
@@ -45,7 +44,6 @@ test "a block ends at its own bracket, and everything closed leaves the outline"
     let f = Folds {}
     f.close_all(l)
     assert seen(f, l) == [0, 1, 7, 8, 13]
-    // What was inside is closed as well once its parent opens.
     f.flip(l, 1)
     assert seen(f, l) == [0, 1, 2, 3, 6, 7, 8, 13]
 }
@@ -80,7 +78,6 @@ test "a body that arrives in pieces has the lines it would have had at once" {
         let at: u64 = 0
         while at < whole.len() { let to = std.num.min(whole.len(), at + 1 + r.below(900)); l.add(whole[at..to]); at = to }
         let once = raw_lines(whole.clone())
-        // A piece can end inside a character, which only moves where a long line is cut.
         if text.len() < 4000 { assert l.len() == once.len(); for i in 0..l.len() { assert l.at(i) == once.at(i) } }
         assert l.body == once.body
     }

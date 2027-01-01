@@ -39,7 +39,6 @@ pub fn hang(mut s: App, mut win: ui.Window) -> bool needs { doe.art.Shelf, ui.Wi
     true
 }
 
-/// The picture that came as a response. Its pixels are not kept here once they are over there.
 priv fn hang_response(mut s: App, mut win: ui.Window) -> bool needs { ui.WindowHost } {
     let (key, pixels) = if s.shown is .Some(x) && x.kind is .Picture { pixels, .. } { (x.run.key.clone(), pixels.w > 0) } else { ("", false) }
     if key == s.picture_key && !pixels { return false }

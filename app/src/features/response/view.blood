@@ -24,7 +24,6 @@ pub fn answer_view(s: App, mut v: ui.View<Msg>, w: f32) {
     }
 }
 
-/// The tabs that fit, and the rest in a menu.
 priv fn mode_tabs(s: App, mut v: ui.View<Msg>, x: Shown, w: f32) {
     let l = s.look
     let tabs: Vec<doe.parts.Tab> = []
@@ -69,7 +68,6 @@ priv fn status_row(s: App, mut v: ui.View<Msg>, x: Shown) {
     doe.parts.icon_button(mut v, l, "more", "ellipsis", l.say("How the response is shown"), s.menu is .Reading, .Show { menu: .Reading })
 }
 
-/// What the response can be made to look like, and where it can go.
 pub fn reading_items(s: App) -> Vec<doe.parts.Item<Msg>> {
     let l = s.look
     let out: Vec<doe.parts.Item<Msg>> = []
@@ -140,10 +138,8 @@ priv fn body_view(s: App, mut v: ui.View<Msg>, x: Shown, w: f32) {
     }
 }
 
-/// One row on screen: a line of the text, or a part of one that is wrapped.
 struct Piece { line: u64, text: Vec<u8>, from: u64, to: u64, skip: u64, y: f32, opens: bool, end: Option<u64> }
 
-/// The rows on screen, from the first that shows. `cols` characters fit on one when it is wrapped.
 fn pieces(s: App, x: Shown, cols: u64) -> Vec<Piece> {
     let l = sheet(x, s.mode)
     let h = s.look.line_h()
@@ -185,7 +181,6 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
     let gutter = if s.mode == .Body { doe.blocks.gutter_w(all.len(), adv) } else { doe.blocks.GUTTER }
     let room = (answer_w(s) / adv).to_u64() + 1
     let cols = if s.wrap { std.num.max<u64>(8, ((answer_w(s) - gutter - 18.0) / adv).to_u64()) } else { 0 }
-    // Sideways it moves by whole characters, so only what fits is ever laid out.
     let skip = if s.wrap { 0 } else { (s.left / adv).to_u64() }
     let seen = pieces(s, x, cols)
     let first = (s.top / h.to_f64()).to_u64()
@@ -235,7 +230,6 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
     } }
 }
 
-/// The line and the byte in it at a point.
 priv fn under(seen: Vec<Piece>, x: f32, y: f32, h: f32, adv: f32, skip: u64) -> (u64, u64) {
     if seen.is_empty() { return (0, 0) }
     let k: u64 = 0

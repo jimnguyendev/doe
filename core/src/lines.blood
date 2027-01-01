@@ -22,9 +22,7 @@ pub struct LineWalk {
     priv spot: Spot
     priv left: u64
     pub line: std.bytes.Bytes
-    /// This line was too long and goes on in the next.
     pub cut: bool = false
-    /// An object or array starts at the end of this line and has lines of its own.
     pub opens: bool = false
 }
 
@@ -47,7 +45,6 @@ pub fn raw_lines(move body: Vec<u8>) -> Lines {
     l
 }
 
-/// Gives the body back, to lay it out another way.
 pub fn Lines.into_body(move l: Lines) -> Vec<u8> { let Lines { body, .. } = move l; body }
 
 pub fn Lines.is_json(l: Lines) -> bool { l.json }
@@ -82,7 +79,6 @@ pub fn Lines.at(l: Lines, i: u64) -> Vec<u8> {
     w.line.view_of().to_vec()
 }
 
-/// Goes on with a body that is still arriving, one laid out by `raw_lines`.
 pub fn Lines.add(mut l: Lines, more: [u8]) {
     let s = Spot { at: l.body.len() }
     if l.count > 0 && l.body[s.at - 1] != '\n' {
@@ -94,7 +90,6 @@ pub fn Lines.add(mut l: Lines, more: [u8]) {
     l.mark_raw_from(s)
 }
 
-/// The line that closes what opens at the end of line `i`. Reads one mark in 64 lines on the way.
 pub fn Lines.block_end(l: Lines, i: u64) -> Option<u64> {
     if !l.json || i >= l.count { return .None }
     let w = l.from(i)
@@ -108,8 +103,6 @@ pub fn Lines.block_end(l: Lines, i: u64) -> Option<u64> {
     .Some(at)
 }
 
-/// Both ends, as line and byte, of the string, number or word at a place. A string gives what is
-/// between its quotes, also when it was cut over several lines.
 pub fn Lines.value_at(l: Lines, line: u64, col: u64) -> Option<((u64, u64), (u64, u64))> {
     if !l.json || line >= l.count { return .None }
     let first = l.chain_start(line)
@@ -139,7 +132,6 @@ fn spot_in(starts: Vec<u64>, first: u64, at: u64) -> (u64, u64) {
 
 fn is_gap(c: u8) -> bool { c <= ' ' || c == ',' || c == ':' || c == '{' || c == '}' || c == '[' || c == ']' }
 
-/// The line where the long one that holds line `i` begins.
 fn Lines.chain_start(l: Lines, i: u64) -> u64 {
     let part = i / EVERY
     loop {
