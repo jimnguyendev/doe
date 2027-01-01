@@ -359,10 +359,10 @@ fn merge_captured(state: str, root: str, env: str, pairs: Vec<Pair>, from: str) 
     std.sys.Fs.write(captured_path(history_dir(state, root), env), std.bytes.of_str(std.json.encode(rows)))?
 }
 
-fn make_private_folders(state: str, dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    if std.sys.Fs.exists("$dir/lock")? { return }
+pub fn make_private_folders(state: str, dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists("$dir/loads")? { return }
     std.sys.Fs.make_dir_all(std.path.parent(state) ?? "/")?
-    for path in [state.clone(), "$state/history", dir.clone(), "$dir/bodies", "$dir/captured"] {
+    for path in [state.clone(), "$state/history", dir.clone(), "$dir/bodies", "$dir/captured", "$dir/loads"] {
         std.sys.Fs.create_dir_mode(path, 0o700) catch { std.sys.IoError { kind, .. } if kind is .Exists => (), e => fail e }
     }
     std.sys.Fs.close_quiet(std.sys.Fs.open_mode_os(std.path.OsPath.from_str("$dir/lock"), .ReadWriteCreate, 0o600)?)

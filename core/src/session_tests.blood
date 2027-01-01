@@ -26,7 +26,7 @@ test "a login is planned, judged, captured and stored without its secrets" {
         let w = login_workspace(root)
         let asked: Vec<str> = []
         allow(state, root, .Secret { env: "dev", name: "password", host: "x.io" })?
-        let p = plan_with(w, login(), "", [], state, false) { e =>
+        let p = plan_with(w, login(), "", [], known_in(w, "", state)?, false) { e =>
             asked = e.secrets.clone()
             [named("password", secret_kept(service, "password", "made-up")? ?? "")]
         }?
@@ -51,14 +51,14 @@ test "a login is planned, judged, captured and stored without its secrets" {
         for hidden in ["hunter-22", sent, "tok/en-9", "tok%2Fen-9"] { assert !index.contains(hidden) && !stored.contains(hidden) }
         assert stored == "{\"access_token\":\"••••\",\"id\":42,\"echo\":\"••••\"}"
 
-        let next = plan_with(w, Request { url: "{{base}}/u/{{user_id}}", auth: .Bearer { token: "{{access_token}}" } }, "dev", [], state, false) { _ => fail problem("nothing to ask for") }?
+        let next = plan_with(w, Request { url: "{{base}}/u/{{user_id}}", auth: .Bearer { token: "{{access_token}}" } }, "dev", [], known_in(w, "dev", state)?, false) { _ => fail problem("nothing to ask for") }?
         assert next.ready.url == "https://x.io/u/42" && next.ready.secrets.contains("tok/en-9")
     }
 }
 
 test "a value given by hand is used and the Keychain is not asked" {
     provide { std.sys.Host } {
-        let p = plan_with(login_workspace("/w"), login(), "dev", [named("password", "typed-by-hand")], "/nowhere", false) { _ => fail problem("asked") }?
+        let p = plan_with(login_workspace("/w"), login(), "dev", [named("password", "typed-by-hand")], Known {}, false) { _ => fail problem("asked") }?
         assert p.ready.auth == Auth.Basic { user: "me", password: "typed-by-hand" } && p.ready.secrets.contains("typed-by-hand")
     }
 }
@@ -100,7 +100,7 @@ test "names in checks and captures are filled" {
             ],
             capture: [named("second", "json.list[{{i}}]"), Pair { name: "off", value: "{{gone}}", on: false }],
         }
-        let p = plan_with(rules_workspace("/w"), r, "", [], "/nowhere", false) { _ => fail problem("asked") }?
+        let p = plan_with(rules_workspace("/w"), r, "", [], Known {}, false) { _ => fail problem("asked") }?
         assert p.request.expect[0] == "json.id == 42" && p.request.capture[0].value == "json.list[1]"
         let body = "{\"id\":42,\"list\":[\"\\\"x\",\"Lê \\\"A\\\"\",\"\"],\"a \\\"b\\\"\":1,\"sent\":${p.ready.url["https://x.io/".len()..]}}"
         for c in check_all(p.request.expect, Run { status: 200 }, body) { std.r#test.assert_eq_str(c.text, c.got, "") }
@@ -111,7 +111,7 @@ test "names in checks and captures are filled" {
 test "a name missing in a check or capture stops the request with the others" {
     provide { std.sys.Host } {
         let r = Request { url: "x.io/{{a}}", expect: ["json.id == {{b}}"], capture: [named("t", "json.{{c}}")] }
-        let said = match (try plan_with(rules_workspace("/w"), r, "", [], "/nowhere", false, { _ => fail problem("asked") })) { .Ok(_) => "", .Err(p) => p.message.clone() }
+        let said = match (try plan_with(rules_workspace("/w"), r, "", [], Known {}, false, { _ => fail problem("asked") })) { .Ok(_) => "", .Err(p) => p.message.clone() }
         for name in ["a", "b", "c"] { assert said.split(" has no value")[0].split(" have no value")[0].contains(name) }
         assert said.contains("have no value in dev")
     }
@@ -134,7 +134,7 @@ test "a secret in a check is asked for and never comes back readable" {
                 capture: [named("gone", "json[\"{{pw}}\"]")],
             }
             allow(root, root, .Secret { env: "dev", name: "pw", host: "x.io" })?
-            let p = plan_with(rules_workspace(root), r, "", [], root, false) { e =>
+            let p = plan_with(rules_workspace(root), r, "", [], known_in(rules_workspace(root), "", root)?, false) { e =>
                 assert e.secrets == ["pw"]
                 [named("pw", secret)]
             }?

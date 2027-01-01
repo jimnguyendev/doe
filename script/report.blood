@@ -75,7 +75,7 @@ priv fn json_rows(name: str, bytes: [u8]) -> Vec<Vec<doe.core.Pair>> fails { doe
     rows
 }
 
-priv fn escaped(text: str) -> str {
+pub fn escaped(text: str) -> str {
     let out = std.bytes.Bytes.new()
     for b in std.bytes.of_str(text) {
         match b {
@@ -176,5 +176,10 @@ pub fn html(name: str, summary: str, entries: Vec<Entry>) -> str {
         for line in e.logs { body.push("<pre class=\"dim\">console: ${escaped(line)}</pre>\n") }
         body.push("</article>\n")
     }
-    "<!doctype html>\n$MADE\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>${escaped(name)}</title>\n<style>$STYLE</style>\n</head>\n<body>\n<h1>${escaped(name)}</h1>\n<p>${escaped(summary)}</p>\n$body</body>\n</html>\n"
+    page(name, STYLE, "<h1>${escaped(name)}</h1>\n<p>${escaped(summary)}</p>\n$body")
+}
+
+/// A whole HTML page that `is_report` knows again.
+pub fn page(name: str, style: str, body: str) -> str {
+    "<!doctype html>\n$MADE\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>${escaped(name)}</title>\n<style>$style</style>\n</head>\n<body>\n$body</body>\n</html>\n"
 }

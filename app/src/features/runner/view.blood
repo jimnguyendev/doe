@@ -55,7 +55,7 @@ pub fn runner_view(s: App, mut v: ui.View<Msg>) {
             for c in e.checks { if !c.ok { why.push(c.clone()) } }
             doe.blocks.ran_row(mut v, l, i, doe.blocks.Ran {
                 method: e.method.clone(), name, state: if e.skipped { .Skipped } else if bad { .Failed } else { .Passed }
-                status: if e.status == 0 { "" } else { "${e.status}" }, time: if e.status == 0 { "" } else { ms_words(e.micros) }
+                status: if e.status == 0 { "" } else { "${e.status}" }, time: if e.status == 0 { "" } else { doe.core.time_words(e.micros) }
                 round: if t.times > 1 { l.say("round ${e.iteration + 1}") } else { "" }, why, logs: e.logs.clone()
             }, .Open { id: e.id.clone() })
         }

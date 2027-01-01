@@ -57,7 +57,7 @@ priv fn status_row(s: App, mut v: ui.View<Msg>, x: Shown) {
     let who = match run.source { .App => "", .Cli => "${l.say("terminal")}, ", .Agent => if run.who.is_empty() { "${l.say("agent")}, " } else { "${run.who}, " } }
     let when = "$who${l.say(ago_words(run.at_ms, s.now_ms))}"
     let web = s.mode == .Body && run.mime.contains("html") && !x.live
-    let need = 28.0 + v.measure_text(status, l.data_strong()) + 10.0 + v.measure_text(ms_words(run.timing.total), l.body()) + (if web { 4.0 } else { 3.0 }) * (doe.tokens.CONTROL + 2.0)
+    let need = 28.0 + v.measure_text(status, l.data_strong()) + 10.0 + v.measure_text(doe.core.time_words(run.timing.total), l.body()) + (if web { 4.0 } else { 3.0 }) * (doe.tokens.CONTROL + 2.0)
     let size_w = 10.0 + v.measure_text(size_words(run.size), l.body())
     let when_w = 38.0 + v.measure_text(when, l.label())
     let says_who = need + when_w <= answer_w(s)
@@ -65,7 +65,7 @@ priv fn status_row(s: App, mut v: ui.View<Msg>, x: Shown) {
     v.row("st", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets { left: 8.0 } }) { mut v =>
         doe.parts.text(mut v, l, "s", status, if going && !x.live { .Strong } else if run.status == 0 || run.status >= 400 { .BadStrong } else { .GoodStrong })
         if run.status > 0 && (!going || x.live) {
-            doe.parts.text(mut v, l, "ms", ms_words(run.timing.total), .Quiet)
+            doe.parts.text(mut v, l, "ms", doe.core.time_words(run.timing.total), .Quiet)
             if sized { doe.parts.text(mut v, l, "sz", size_words(run.size), .Quiet) }
         }
     }
@@ -279,7 +279,7 @@ priv fn timing_view(mut v: ui.View<Msg>, l: doe.tokens.Look, run: doe.core.Run, 
                 v.row("b", ui.Box { w: .Fixed { pt: room }, align: .Center, pad: ui.Insets { left: room * from.to_f32() / all.to_f32() } }) { mut v =>
                     doe.parts.meter(mut v, l, "m", std.num.max<f32>(2.0, room * (to - from).to_f32() / all.to_f32()), name == "Wait")
                 }
-                v.row("v", ui.Box { w: .Fixed { pt: 76.0 }, justify: .End }) { mut v => doe.parts.text(mut v, l, "t", ms_words(to - from), .Data) }
+                v.row("v", ui.Box { w: .Fixed { pt: 76.0 }, justify: .End }) { mut v => doe.parts.text(mut v, l, "t", doe.core.time_words(to - from), .Data) }
             }
         }
         if !run.address.is_empty() { v.row("a", ui.Box { pad: ui.Insets { top: 10.0 } }) { mut v => doe.parts.para(mut v, l, "t", l.say("From ${run.address} over HTTP/${if run.http == 11 { "1.1" } else if run.http == 20 { "2" } else { "${run.http}" }}"), .Faint) } }

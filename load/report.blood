@@ -1,0 +1,117 @@
+namespace doe.load
+
+@derive(std.Json, std.Eq)
+pub struct Point {
+    /// Seconds since the start, at the end of this stretch.
+    pub at: u64
+    pub users: u64
+    pub sent: u64
+    pub failed: u64
+    pub p50_us: u64
+    pub p95_us: u64
+}
+
+@derive(std.Json, std.Eq)
+pub struct Row {
+    pub id: str
+    pub method: str = ""
+    pub sent: u64 = 0
+    pub failed: u64 = 0
+    pub p50_us: u64 = 0
+    pub p95_us: u64 = 0
+    pub p99_us: u64 = 0
+    pub max_us: u64 = 0
+}
+
+@derive(std.Json, std.Eq)
+pub struct Fault {
+    pub id: str
+    pub why: str
+    pub count: u64 = 0
+    /// The first answer of this kind, in the history. "" when nothing was sent.
+    pub run: str = ""
+}
+
+@derive(std.Json, std.Eq)
+pub enum State { Going, Done, Stopped, Nobody }
+
+@derive(std.Json, std.Eq)
+pub struct Report {
+    pub key: str = ""
+    pub plan: Plan = Plan {}
+    pub who: str = ""
+    pub at_ms: u64 = 0
+    pub state: State = .Going
+    pub passed: bool = false
+    /// Seconds it has run.
+    pub ran: u64 = 0
+    pub users: u64 = 0
+    /// All requests together.
+    pub all: Row = Row { id: "" }
+    pub rows: Vec<Row> = []
+    pub faults: Vec<Fault> = []
+    pub points: Vec<Point> = []
+    pub found: Option<Found> = .None
+    /// Requests without an answer when the time was over.
+    pub left: u64 = 0
+    pub bytes: u64 = 0
+    /// How much of one processor Doe itself used, in percent. Near 100 the times say more about this machine.
+    pub busy: u64 = 0
+}
+
+pub fn Report.errors(r: Report) -> f64 { if r.all.sent == 0 { 0.0 } else { r.all.failed.to_f64() * 100.0 / r.all.sent.to_f64() } }
+
+pub fn Report.each_second(r: Report) -> u64 { if r.ran == 0 { r.all.sent } else { r.all.sent / r.ran } }
+
+pub const BUSY: u64 = 85
+
+priv const KEPT: u64 = 30
+
+priv fn folder(state: str, root: str) -> str { "${doe.core.history_dir(state, root)}/loads" }
+
+/// Written whole each second, so that whoever reads it sees a complete one.
+pub fn keep(state: str, root: str, r: Report) needs { std.sys.Fs } fails { doe.core.Problem } {
+    let dir = folder(state, root)
+    try {
+        doe.core.make_private_folders(state, doe.core.history_dir(state, root))?
+        std.sys.Fs.write_atomic("$dir/${r.key}.json", std.json.encode(r.clone()))?
+    } catch { e => fail doe.core.problem("The load test could not be written to $dir: ${e}") }
+}
+
+/// The newest first.
+pub fn kept(state: str, root: str) -> Vec<Report> needs { std.sys.Fs } {
+    let out: Vec<Report> = []
+    for key in keys(state, root) { if kept_one(state, root, key) is .Some(r) { out.push(r) } }
+    out
+}
+
+pub fn kept_one(state: str, root: str, key: str) -> Option<Report> needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow("${folder(state, root)}/$key.json", 64_000_000) catch { _ => return .None }
+    let r = std.json.decode_bytes<Report>(bytes) catch { _ => return .None }
+    .Some(r)
+}
+
+priv fn keys(state: str, root: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for e in std.sys.Fs.list(folder(state, root)) ?? [] { if e.name.ends_with(".json") { out.push(e.name[..e.name.len() - 5].clone()) } }
+    out.sort_by { a, b => b.cmp(a) }
+    out
+}
+
+pub fn forget_old(state: str, root: str) needs { std.sys.Fs } {
+    let all = keys(state, root)
+    for i in KEPT..std.num.max(all.len(), KEPT) { std.sys.Fs.remove("${folder(state, root)}/${all[i]}.json") ?? () }
+}
+
+/// Anybody may ask a running test to end: the window one that an agent started.
+pub fn ask_to_stop(state: str, root: str, key: str) needs { std.sys.Fs } fails { doe.core.Problem } {
+    let path = "${folder(state, root)}/$key.stop"
+    std.sys.Fs.write(path, std.bytes.of_str("")) catch { e => fail doe.core.problem("$path could not be written: ${e}") }
+}
+
+pub fn stop_was_asked(state: str, root: str, key: str) -> bool needs { std.sys.Fs } {
+    let path = "${folder(state, root)}/$key.stop"
+    if !(std.sys.Fs.exists(path) ?? false) { return false }
+    std.sys.Fs.remove(path) ?? ()
+    true
+}

@@ -1,0 +1,244 @@
+namespace doe.load
+
+pub struct Job {
+    pub w: doe.core.Workspace
+    pub requests: Vec<doe.core.Request>
+    pub plan: Plan
+    /// One row for each user, over again when there are more users.
+    pub rows: Vec<Vec<doe.core.Pair>> = []
+    pub values: Vec<doe.core.Pair> = []
+    pub source: doe.core.Source
+    pub who: str = ""
+    pub state: str
+}
+
+priv struct User {
+    walk: doe.script.Walk
+    known: doe.core.Known
+    sent: Option<doe.script.Before> = .None
+    left_ms: u64 = 0
+    due_ms: u64 = 0
+}
+
+priv struct Crew {
+    job: Job
+    crowd: doe.wire.Crowd
+    users: Vec<User>
+    report: Report
+    all: Spread
+    each: Vec<Spread>
+    now: Spread
+    point: Point
+    seeks: bool
+    search: Search
+    began: u64
+    answered: bool = false
+}
+
+priv const GRACE_MS: u64 = 5_000
+priv const TICK_MS: u64 = 1_000
+priv const MOST_POINTS: u64 = 600
+priv const MOST_FAULTS: u64 = 20
+priv const ROUNDS: u64 = 1 << 40
+/// When no answer came at all, this many failures end the test.
+priv const NOBODY: u64 = 20
+
+/// Runs the whole test. `tell` is called once a second and answers whether to go on.
+pub fn run(move job: Job, tell: |Report| -> bool) -> Report
+    needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let c = gather(move job)?
+    let busy = doe.wire.cpu_us()
+    let stretch = (c.job.plan.seconds + MOST_POINTS - 1) / MOST_POINTS
+    let all = c.job.plan.seconds * 1000
+    let told: u64 = 0
+    let over = false
+    loop {
+        let ms = c.ms()
+        if !over && ms >= all { over = true; c.report.state = .Done }
+        if !over { c.send_due(ms)? }
+        if !over && !c.answered && c.report.all.failed >= std.num.min(c.job.plan.users * 2 + 1, NOBODY) { over = true; c.report.state = .Nobody }
+        if !over && c.seeks && c.search.done { over = true; c.report.state = .Done }
+        if ms >= (told + 1) * TICK_MS {
+            told = ms / TICK_MS
+            if c.seeks { let waiting = c.waiting(); c.search.turn(ms, waiting); c.report.found = .Some(c.search.found.clone()) }
+            c.report.ran = told
+            c.report.busy = (doe.wire.cpu_us() - busy) / 10 / std.num.max(ms, 1)
+            if told % stretch == 0 { c.mark(told) }
+            c.total()
+            if !tell(c.report) && !over { over = true; c.report.state = .Stopped }
+        }
+        if over && (c.waiting().is_empty() || c.report.state != .Done || ms >= all + GRACE_MS) { break }
+        let wait = std.num.min((told + 1) * TICK_MS - std.num.min(c.ms(), (told + 1) * TICK_MS), if over { 50 } else { c.idle(ms) })
+        for i in 0..c.users.len() {
+            let .Some((who, out)) = c.crowd.next(if i == 0 { wait } else { 0 }) else { break }
+            c.came(who, out, over)
+        }
+    }
+    c.finish(busy)
+}
+
+priv fn gather(move job: Job) -> Crew needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Process } fails { doe.core.Problem } {
+    let p = job.plan.clone()
+    let known = doe.core.known_in(job.w, p.env, job.state)?
+    known.read_secrets(job.w, p.env, job.requests)?
+    let users: Vec<User> = []
+    let each: Vec<Spread> = []
+    let at_ms = (std.sys.Clock.wall().ns / 1_000_000).to_u64()
+    let report = Report { plan: p.clone(), who: job.who.clone(), at_ms }
+    for r in job.requests {
+        each.push(Spread.new())
+        report.rows.push(Row { id: r.id.clone(), method: r.method.clone() })
+    }
+    for i in 0..p.users {
+        let row: Vec<Vec<doe.core.Pair>> = []
+        if !job.rows.is_empty() { row.push(job.rows[i % job.rows.len()].clone()) }
+        users.push(User { walk: doe.script.Walk.new(job.requests.clone(), move row, .Some(ROUNDS), false), known: known.clone() })
+    }
+    Crew {
+        crowd: doe.wire.Crowd.new(p.users)?, users: move users, report: move report, all: Spread.new(), each: move each, now: Spread.new()
+        point: Point { at: 0, users: 0, sent: 0, failed: 0, p50_us: 0, p95_us: 0 }, seeks: p.shape == .Limit, search: Search.new(p)
+        began: std.sys.Clock.now(), job: move job
+    }
+}
+
+priv fn Crew.ms(c: Crew) -> u64 needs { std.sys.Clock } { (std.sys.Clock.now() - c.began) / 1_000_000 }
+
+priv fn Crew.waiting(c: Crew) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for u in c.users { if u.sent is .Some(_) { out.push(u.left_ms) } }
+    out
+}
+
+priv fn Crew.idle(c: Crew, ms: u64) -> u64 {
+    let least = TICK_MS
+    for i in 0..c.report.users { if c.users[i].sent is .None { least = std.num.min(least, std.num.max(c.users[i].due_ms, ms) - ms) } }
+    least
+}
+
+priv fn Crew.send_due(mut c: Crew, ms: u64) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    c.report.users = if c.seeks { c.search.users } else { c.job.plan.users_at(ms) }
+    for i in 0..c.report.users { if c.users[i].sent is .None && c.users[i].due_ms <= ms { c.send(i) } }
+}
+
+/// Sends the next request of one user.
+priv fn Crew.send(mut c: Crew, who: u64) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    for _ in 0..doe.script.MOST_SENDS {
+        let .Some(step) = c.users[who].walk.next() else { return }
+        if step.pass.at > 0 && c.job.plan.once.contains(step.request_id) { let _ = try c.users[who].walk.came(.None, false, true); continue }
+        let .Some(r) = c.request(step.request_id) else { return }
+        let values = step.pass.row.clone()
+        for v in c.job.values { values.push(v.clone()) }
+        let went = try {
+            let b = doe.script.plan_known(c.job.w, r, c.job.plan.env, values, mut c.users[who].known, step.pass)?
+            if !b.skip { c.crowd.send(who, b.plan.ready, c.job.source, doe.core.history_dir(c.job.state, c.job.w.root))? }
+            b
+        }
+        match went {
+            .Ok(b) if b.skip => { let _ = try c.users[who].walk.came(b.next.clone(), false, true) }
+            .Ok(b) => { c.users[who].left_ms = c.ms(); c.users[who].sent = .Some(b); return }
+            .Err(why) => {
+                c.count(r.id, 0, .Some(why.message.clone()), "")
+                let _ = try c.users[who].walk.came(.None, true, false)
+                break
+            }
+        }
+    }
+    c.users[who].due_ms = c.ms() + std.num.max(c.job.plan.pause_ms, 1000)
+}
+
+priv fn Crew.request(c: Crew, id: str) -> Option<doe.core.Request> {
+    for r in c.job.requests { if r.id == id { return .Some(r.clone()) } }
+    .None
+}
+
+priv fn Crew.came(mut c: Crew, who: u64, move out: doe.wire.Outcome, over: bool) needs { doe.wire.Sys, doe.script.Engine, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    let .Some(b) = std.mem.replace(mut c.users[who].sent, .None) else { return }
+    let doe.wire.Outcome { run, body, wire } = move out
+    c.report.bytes += wire
+    if run.status != 0 { c.answered = true }
+    let id = b.request.id.clone()
+    let wrong: Option<str> = .None
+    let next: Option<str> = .None
+    let secrets = b.plan.ready.secrets.clone()
+    match try doe.script.settle_known(b, c.job.w, mut run, body, mut c.users[who].known) {
+        .Ok((to, judged)) => { next = to; secrets = judged.secrets.clone(); if doe.core.run_failed(run) { wrong = .Some(doe.core.mask(reason(run), secrets)) } }
+        .Err(why) => wrong = .Some(why.message.clone())
+    }
+    if (try c.users[who].walk.came(next, wrong is .Some(_), false)) is .Err(why) { if wrong is .None { wrong = .Some(why.message.clone()) } }
+    let key = ""
+    if wrong is .Some(why) && !c.report.faults.any({ f => f.id == id && f.why == why }) && c.report.faults.len() < MOST_FAULTS {
+        run.who = c.job.who.clone()
+        if (try doe.core.keep_run(b.plan, mut run, body, c.job.w.root, c.job.state, secrets)) is .Ok(_) { key = run.key.clone() }
+    }
+    if c.seeks { c.search.came(c.users[who].left_ms, run.timing.total, wrong is .Some(_)) }
+    c.count(id, run.timing.total, wrong, key)
+    c.users[who].due_ms = c.ms() + c.job.plan.pause_ms
+    if !over && c.job.plan.pause_ms == 0 && who < c.report.users { c.send(who) }
+}
+
+priv fn reason(run: doe.core.Run) -> str {
+    if run.status == 0 || !run.error.is_empty() { return without_time(run.error) }
+    for c in run.checks { if !c.ok { return if c.got.is_empty() { c.text.clone() } else { "${c.text}, but got ${c.got}" } } }
+    "answered ${run.status}"
+}
+
+/// libcurl says how long it tried, which would make each failure one of its own.
+priv fn without_time(error: str) -> str {
+    let .Ok(at) = try error.find(" after ") else { return error.clone() }
+    let end = at + " after ".len()
+    while end < error.len() && error.byte(end) >= '0' && error.byte(end) <= '9' { end += 1 }
+    if error[end..].starts_with(" ms") { "${error[..at]}${error[end + 3..]}" } else { error.clone() }
+}
+
+priv fn Crew.count(mut c: Crew, id: str, micros: u64, wrong: Option<str>, key: str) {
+    for i in 0..c.report.rows.len() {
+        if c.report.rows[i].id != id { continue }
+        c.report.rows[i].sent += 1
+        if micros > 0 { c.each[i].add(micros) }
+        if wrong is .Some(_) { c.report.rows[i].failed += 1 }
+    }
+    c.report.all.sent += 1
+    c.point.sent += 1
+    if micros > 0 { c.all.add(micros); c.now.add(micros) }
+    let .Some(why) = wrong else { return }
+    c.report.all.failed += 1
+    c.point.failed += 1
+    for i in 0..c.report.faults.len() { if c.report.faults[i].id == id && c.report.faults[i].why == why { c.report.faults[i].count += 1; return } }
+    if c.report.faults.len() < MOST_FAULTS { c.report.faults.push(Fault { id: id.clone(), why: why.clone(), count: 1, run: key.clone() }) }
+}
+
+priv fn Crew.mark(mut c: Crew, at: u64) {
+    c.point.at = at
+    c.point.users = c.report.users
+    c.point.p50_us = c.now.at(50.0)
+    c.point.p95_us = c.now.at(95.0)
+    c.report.points.push(c.point.clone())
+    c.now.clear()
+    c.point = Point { at: 0, users: 0, sent: 0, failed: 0, p50_us: 0, p95_us: 0 }
+}
+
+priv fn Crew.total(mut c: Crew) {
+    measure(mut c.report.all, c.all)
+    for i in 0..c.report.rows.len() { measure(mut c.report.rows[i], c.each[i]) }
+    c.report.faults.sort_by { a, b => b.count.cmp(a.count) }
+    let p = c.job.plan.clone()
+    c.report.passed = if c.report.found is .Some(f) { f.holds > 0 } else { c.report.all.sent > 0 && c.report.all.p95_us <= p.p95_ms * 1000 && c.report.errors() <= p.errors }
+}
+
+priv fn measure(mut r: Row, s: Spread) {
+    r.p50_us = s.at(50.0)
+    r.p95_us = s.at(95.0)
+    r.p99_us = s.at(99.0)
+    r.max_us = s.max
+}
+
+priv fn Crew.finish(move c: Crew, busy: u64) -> Report needs { doe.wire.Sys, std.sys.Clock } {
+    let ms = c.ms()
+    c.report.ran = std.num.max((ms + 500) / 1000, 1)
+    c.report.busy = (doe.wire.cpu_us() - busy) / 10 / std.num.max(ms, 1)
+    if c.point.sent > 0 { c.mark(c.report.ran) }
+    c.total()
+    let Crew { crowd, report, .. } = move c
+    report.left = (move crowd).close()
+    report
+}

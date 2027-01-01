@@ -35,8 +35,8 @@ test "a body that starts like JSON is JSON and other text is text" {
 test "sizes and times are short" {
     assert size_text(842) == "842 B"
     assert size_text(1300) == "1.2 KB"
-    assert time_text(45_200) == "45 ms"
-    assert time_text(1_050_000) == "1.05 s"
+    assert doe.core.time_words(45_200) == "45 ms"
+    assert doe.core.time_words(1_050_000) == "1.05 s"
 }
 
 test "setup outranks silence, which outranks a failed check" {

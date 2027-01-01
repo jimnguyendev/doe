@@ -1,0 +1,48 @@
+namespace doe.load
+
+priv const STYLE: str = ":root{color-scheme:light dark;--line:#ddd;--dim:#666;--ink:#1c1c1c;--one:#9a5b13;--good:#17713a;--bad:#b3261e}@media(prefers-color-scheme:dark){:root{--line:#383838;--dim:#9a9a9a;--ink:#eee;--one:#e0a458;--good:#6fce8f;--bad:#ff8a80}}body{font:14px/1.5 system-ui,sans-serif;color:var(--ink);max-width:60rem;margin:2rem auto;padding:0 1rem}h1{font-size:1.4rem;margin-bottom:.2rem}h2{font-size:1rem;margin-top:2rem}.dim,figcaption{color:var(--dim)}.good{color:var(--good)}.bad{color:var(--bad)}figure{margin:1.2rem 0}svg{display:block;width:100%;height:120px;overflow:visible}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:.35rem .5rem;border-bottom:1px solid var(--line)}th{font-weight:500;color:var(--dim)}th:first-child,td:first-child{text-align:left;overflow-wrap:anywhere}"
+
+priv const WIDE: u64 = 900
+priv const HIGH: u64 = 100
+
+/// One page with everything in it, to attach to a ticket.
+pub fn html(name: str, r: Report) -> str {
+    let class = if r.passed { "good" } else { "bad" }
+    let out = "<h1>${esc(name)}</h1>\n<p class=\"dim\">${esc(plan_words(r.plan))}${if r.plan.env.is_empty() { "" } else { ", on ${esc(r.plan.env)}" }}. Passes when p95 is at most ${r.plan.p95_ms} ms and at most ${percent(r.plan.errors)} fail.</p>\n"
+    out.push("<p><strong class=\"$class\">${esc(verdict(r))}</strong></p>\n<p>${r.all.sent} sent in ${length_words(r.ran)}, ${r.each_second()} a second.</p>\n")
+    if !doubt(r).is_empty() { out.push("<p class=\"dim\">${esc(doubt(r))}</p>\n") }
+    let slow: Vec<u64> = []
+    let users: Vec<u64> = []
+    let failed: Vec<u64> = []
+    for p in r.points { slow.push(p.p95_us / 1000); users.push(p.users); failed.push(p.failed) }
+    out.push(chart("95% of the answers took no longer than this", " ms", slow, r.plan.p95_ms))
+    out.push(chart("Users at once", "", users, 0))
+    out.push(chart("Failed", "", failed, 0))
+    out.push("<h2>Requests</h2>\n<table>\n<tr><th>Request</th><th>Sent</th><th>p50</th><th>p95</th><th>p99</th><th>Longest</th><th>Failed</th></tr>\n")
+    for x in r.rows {
+        out.push("<tr><td>${esc(x.method)} ${esc(x.id)}</td><td>${x.sent}</td>")
+        for t in [x.p50_us, x.p95_us, x.p99_us, x.max_us] { out.push("<td>${doe.core.time_words(t)}</td>") }
+        out.push("<td>${x.failed}</td></tr>\n")
+    }
+    out.push("</table>\n")
+    if !r.faults.is_empty() {
+        out.push("<h2>What failed</h2>\n<table>\n<tr><th>Why</th><th>Request</th><th>Times</th></tr>\n")
+        for f in r.faults { out.push("<tr><td>${esc(f.why)}</td><td>${esc(f.id)}</td><td>${f.count}</td></tr>\n") }
+        out.push("</table>\n")
+    }
+    doe.script.page(name, STYLE, out)
+}
+
+priv fn chart(title: str, unit: str, values: Vec<u64>, limit: u64) -> str {
+    let most = std.num.max(limit, 1)
+    for v in values { most = std.num.max(most, v) }
+    let peak: u64 = 0
+    for v in values { peak = std.num.max(peak, v) }
+    let line = ""
+    for i in 0..values.len() { line.push("${if values.len() < 2 { 0 } else { i * WIDE / (values.len() - 1) }},${HIGH - values[i] * HIGH / most} ") }
+    let rule = if limit == 0 { "" } else { "<line x1=\"0\" x2=\"$WIDE\" y1=\"${HIGH - limit * HIGH / most}\" y2=\"${HIGH - limit * HIGH / most}\" stroke=\"var(--dim)\" stroke-width=\"1.5\" stroke-dasharray=\"6 4\" vector-effect=\"non-scaling-stroke\"/>" }
+    let said = if limit == 0 { "" } else { "; the dashed line is the limit, $limit$unit" }
+    "<figure><figcaption>$title. Highest $peak$unit$said.</figcaption>\n<svg viewBox=\"0 0 $WIDE $HIGH\" preserveAspectRatio=\"none\" role=\"img\" aria-label=\"$title\"><line x1=\"0\" x2=\"$WIDE\" y1=\"$HIGH\" y2=\"$HIGH\" stroke=\"var(--line)\" vector-effect=\"non-scaling-stroke\"/>$rule<polyline points=\"$line\" fill=\"none\" stroke=\"var(--one)\" stroke-width=\"2\" stroke-linejoin=\"round\" vector-effect=\"non-scaling-stroke\"/></svg></figure>\n"
+}
+
+priv fn esc(text: str) -> str { doe.script.escaped(text) }

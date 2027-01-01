@@ -33,7 +33,7 @@ pub fn past(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.Clo
     if runs.is_empty() { r.note("Nothing has been sent yet.") }
     for run in runs {
         let status = if run.status == 0 { "---" } else { "${run.status}" }
-        r.say("${run.key}  ${local_time(run.at_ms)}  ${padded(source_name(run.source), 5)}  ${padded(run.env, 5)}  ${if run_code(run) == 0 { "✓" } else { "✗" }} $status  ${padded(time_text(run.timing.total), 7)}  ${run.method} ${run.request}")
+        r.say("${run.key}  ${local_time(run.at_ms)}  ${padded(source_name(run.source), 5)}  ${padded(run.env, 5)}  ${if run_code(run) == 0 { "✓" } else { "✗" }} $status  ${padded(doe.core.time_words(run.timing.total), 7)}  ${run.method} ${run.request}")
     }
 }
 

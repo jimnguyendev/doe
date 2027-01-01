@@ -14,12 +14,7 @@ pub fn run_folder(ask: Ask, mut r: Reply) needs { doe.wire.Sys, doe.script.Engin
         fail_broken(s, folder)?
         fail doe.core.problem(if folder.is_empty() { "There are no requests to run." } else { "There are no requests in `$folder`." })
     }
-    let rows: Vec<Vec<doe.core.Pair>> = []
-    if ask.args.has("data") {
-        let path = ask.args.one("data")
-        let bytes = std.sys.Fs.read(path) catch { e => fail doe.core.problem("Could not read $path: ${e}") }
-        rows = doe.script.rows_from(path, bytes)?
-    }
+    let rows = data_rows(ask)?
     let iterations: Option<u64> = .None
     if ask.args.has("iterations") {
         let n = number(ask.args.one("iterations"), "--iterations")?
@@ -86,17 +81,28 @@ pub fn run_folder(ask: Ask, mut r: Reply) needs { doe.wire.Sys, doe.script.Engin
     }
     let (passed, failed, skipped, ran) = (walk.passed, walk.failed, walk.skipped, walk.iterations())
     let sent = passed + failed
-    let total = "$sent sent: $passed passed, $failed failed, $skipped skipped, $ran ${if ran == 1 { "iteration" } else { "iterations" }}, ${time_text(took)}"
+    let total = "$sent sent: $passed passed, $failed failed, $skipped skipped, $ran ${if ran == 1 { "iteration" } else { "iterations" }}, ${doe.core.time_words(took)}"
     if json { r.say("{\"results\":[${std.text.join(results, ",")}],\"sent\":$sent,\"passed\":$passed,\"failed\":$failed,\"skipped\":$skipped,\"iterations\":$ran,\"us\":$took}") }
     else { r.say(total) }
     let title = if folder.is_empty() { s.w.name.clone() } else { folder.clone() }
     for path in reports {
         let text = if std.text.ascii_lower_str(path).ends_with(".xml") { doe.script.junit(title, entries.clone()) } else { doe.script.html(title, total, entries.clone()) }
-        if (try std.sys.Fs.write(path, std.bytes.of_str(text))) is .Err(e) { fail doe.core.problem("Could not write the report $path: ${e}") }
+        write_report(path, text)?
     }
 }
 
-priv fn report_allowed(s: Space, ask: Ask, path: str) needs { std.sys.Fs } fails { doe.core.Problem } {
+fn data_rows(ask: Ask) -> Vec<Vec<doe.core.Pair>> needs { std.sys.Fs } fails { doe.core.Problem } {
+    if !ask.args.has("data") { return [] }
+    let path = ask.args.one("data")
+    let bytes = std.sys.Fs.read(path) catch { e => fail doe.core.problem("Could not read $path: ${e}") }
+    doe.script.rows_from(path, bytes)?
+}
+
+fn write_report(path: str, text: str) needs { std.sys.Fs } fails { doe.core.Problem } {
+    std.sys.Fs.write(path, std.bytes.of_str(text)) catch { e => fail doe.core.problem("Could not write the report $path: ${e}") }
+}
+
+fn report_allowed(s: Space, ask: Ask, path: str) needs { std.sys.Fs } fails { doe.core.Problem } {
     if ask.source != .Agent { return }
     let at = doe.core.real_path(path)
     let home = doe.core.real_path(s.root)
@@ -109,7 +115,7 @@ priv fn report_allowed(s: Space, ask: Ask, path: str) needs { std.sys.Fs } fails
 priv fn say_entry(mut r: Reply, e: doe.script.Entry, code: u8) {
     let mark = if code != 0 { "✗" } else if e.skipped { "-" } else { "✓" }
     let status = if e.skipped { "skip" } else if e.status == 0 { "---" } else { "${e.status}" }
-    let time = if e.status == 0 { "" } else { time_text(e.micros) }
+    let time = if e.status == 0 { "" } else { doe.core.time_words(e.micros) }
     r.say("$mark ${padded(status, 4)} ${padded(time, 7)}  ${e.method} ${e.id}")
     if !e.error.is_empty() { r.say("    ${e.error}") }
     for c in e.checks { if !c.ok { r.say("    ${check_line(c)}") } }

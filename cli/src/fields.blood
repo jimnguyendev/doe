@@ -117,7 +117,7 @@ pub fn edit_request(mut q: doe.core.Request, a: Args, data: Option<str>) fails {
         if doe.core.check_syntax(text) is .Some(why) { fail doe.core.problem("`$text`: $why") }
         if !q.expect.contains(text) { q.expect.push(text.clone()) }
     }
-    if a.has("timeout") { q.options.timeout_ms = millis(a.one("timeout"))? }
+    if a.has("timeout") { q.options.timeout_ms = millis(a.one("timeout"), "--timeout")? }
     if a.has("follow") { q.options.follow = number(a.one("follow"), "--follow")? }
     if a.has("insecure") { q.options.verify = false }
     if a.has("verify") { q.options.verify = true }
@@ -158,11 +158,9 @@ pub fn number(text: str, what: str) -> u64 fails { doe.core.Problem } {
 }
 
 /// `1500`, `500ms`, `30s` or `2m`.
-pub fn millis(text: str) -> u64 fails { doe.core.Problem } {
-    if text.ends_with("ms") { return number(text[..text.len() - 2].clone(), "--timeout")? }
-    if text.ends_with("s") { return number(text[..text.len() - 1].clone(), "--timeout")? * 1000 }
-    if text.ends_with("m") { return number(text[..text.len() - 1].clone(), "--timeout")? * 60_000 }
-    number(text, "--timeout")?
+pub fn millis(text: str, what: str) -> u64 fails { doe.core.Problem } {
+    for (unit, ms) in [("ms", 1u64), ("s", 1000), ("m", 60_000)] { if text.ends_with(unit) { return number(text[..text.len() - unit.len()].clone(), what)? * ms } }
+    number(text, what)?
 }
 
 priv fn bare(text: str) -> bool { !text.is_empty() && !text.contains("{{") }

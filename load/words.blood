@@ -1,0 +1,55 @@
+namespace doe.load
+
+/// What the test found, in one sentence for a person.
+pub fn verdict(r: Report) -> str {
+    let p = r.plan.clone()
+    if r.state == .Nobody { return "Ended early: nothing answered." }
+    if r.all.sent == 0 { return if r.state == .Going { "Starting" } else { "Ended before anything was sent." } }
+    if r.found is .Some(f) {
+        if r.state == .Going { return if f.holds == 0 { "Trying ${r.users} users" } else { "Holds ${f.holds} users so far, now trying ${r.users}" } }
+        let broke = "${doe.core.time_words(f.p95_us)}, ${percent(f.errors)} failed"
+        if f.breaks == 0 { return if f.holds == 0 { "Ended before the first step was over." } else { "Holds ${f.holds} users, the most it was asked to try." } }
+        if f.holds == 0 { return "Does not hold even ${f.breaks} users: p95 $broke." }
+        return "Holds ${f.holds} users. At ${f.breaks}: p95 $broke."
+    }
+    let slow = r.all.p95_us > p.p95_ms * 1000
+    let wrong = r.errors() > p.errors
+    let p95 = "p95 ${doe.core.time_words(r.all.p95_us)}"
+    let failed = "${percent(r.errors())} failed"
+    if slow && wrong { return "Too slow and too many failed: $p95, $failed." }
+    if slow { return "Too slow: $p95, over the ${p.p95_ms} ms allowed." }
+    if wrong { return "Too many failed: ${percent(r.errors())}, over the ${percent(p.errors)} allowed." }
+    if r.state == .Going { "Within the limits: $p95, $failed" } else { "Passed: $p95, $failed." }
+}
+
+/// What makes the numbers less sure, or "".
+pub fn doubt(r: Report) -> str {
+    if r.busy >= BUSY { return "Doe used ${r.busy}% of a processor. The real times may be shorter: this machine was the limit." }
+    if r.state != .Going && r.left > 0 { return "${r.left} requests had no answer yet when the test ended. They are not counted." }
+    if r.state == .Done && r.all.sent < 20 { return "Only ${r.all.sent} requests were sent, too few to say much." }
+    ""
+}
+
+/// One place after the point, and none for a whole number.
+pub fn percent(x: f64) -> str {
+    let tenths = (x * 10.0).round().to_u64()
+    if tenths == 0 && x > 0.0 { return "under 0.1%" }
+    if tenths % 10 == 0 { "${tenths / 10}%" } else { "${tenths / 10}.${tenths % 10}%" }
+}
+
+pub fn shape_word(s: Shape) -> str { match s { .Steady => "steady", .Climb => "climb", .Spike => "spike", .Limit => "limit" } }
+
+pub fn plan_words(p: Plan) -> str {
+    let length = length_words(p.seconds)
+    let pause = if p.pause_ms == 0 { "no pause" } else if p.pause_ms % 1000 == 0 { "a pause of ${length_words(p.pause_ms / 1000)}" } else { "a pause of ${p.pause_ms} ms" }
+    match p.shape {
+        .Steady => "${p.users} users for $length, $pause",
+        .Climb => "up to ${p.users} users over $length, $pause",
+        .Spike => "a spike of ${p.users} users within $length, $pause",
+        .Limit => "more and more users, up to ${p.users}, $pause",
+    }
+}
+
+pub fn length_words(seconds: u64) -> str {
+    if seconds < 60 { "$seconds s" } else if seconds % 60 == 0 { "${seconds / 60} min" } else { "${seconds / 60} min ${seconds % 60} s" }
+}

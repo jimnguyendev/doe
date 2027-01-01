@@ -17,6 +17,14 @@ int32_t sd_perform(uint64_t h);
 int32_t sd_start(uint64_t h, int32_t fd);
 void sd_wait(uint64_t h);
 void sd_cancel(uint64_t h);
+
+uint64_t sd_crowd_new(uint32_t users);
+void sd_crowd_free(uint64_t g);
+void sd_crowd_send(uint64_t g, uint64_t h, uint32_t user, uint32_t with_cookies);
+int32_t sd_crowd_take(uint64_t g, int32_t ms);
+int32_t sd_stop_asked(int32_t listen);
+int64_t sd_cpu_us(void);
+
 int64_t sd_stat(uint64_t h, uint32_t key);
 size_t sd_read(uint64_t h, uint32_t what, uint64_t at, uint8_t *out, size_t n);
 

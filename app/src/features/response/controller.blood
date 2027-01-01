@@ -350,12 +350,6 @@ pub fn size_words(n: u64) -> str {
     "${n / 1_000_000}.${n % 1_000_000 / 100_000} MB"
 }
 
-pub fn ms_words(us: u64) -> str {
-    let ms = us / 1000
-    if ms < 10 { return "$ms.${us % 1000 / 100} ms" }
-    if ms < 1000 { "$ms ms" } else { "${ms / 1000}.${if ms % 1000 / 10 < 10 { "0" } else { "" }}${ms % 1000 / 10} s" }
-}
-
 pub fn ago_words(then_ms: u64, now_ms: u64) -> str {
     let s = if now_ms > then_ms { (now_ms - then_ms) / 1000 } else { 0 }
     if s < 60 { "just now" } else if s < 3600 { "${s / 60} min ago" } else if s < 86400 { "${s / 3600} h ago" } else { "${s / 86400} days ago" }

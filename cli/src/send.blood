@@ -103,11 +103,15 @@ priv fn confirm(s: Space, ask: Ask, requests: Vec<doe.core.Request>) needs { std
     for q in requests { if doe.core.is_write(q.method) { writes.push("${q.method} ${q.id}") } }
     if writes.is_empty() { return }
     let what = std.text.join(writes, ", ")
+    yes_or_fail(ask, "$name is careful and this would write: $what.")?
+}
+
+/// Asks the person at the terminal. Anybody else is told how to say yes.
+fn yes_or_fail(ask: Ask, what: str) needs { std.sys.Stdio } fails { doe.core.Problem } {
     if ask.source == .Agent || !std.sys.Stdio.is_tty(0) {
-        let how = if ask.given is .Some(_) { "Ask the user, then send it again with confirm: true." } else { "Add --yes to send it." }
-        fail doe.core.problem("$name is careful and this would write: $what. $how")
+        fail doe.core.problem("$what ${if ask.given is .Some(_) { "Ask the user, then send it again with confirm: true." } else { "Add --yes to send it." }}")
     }
-    std.sys.Stdio.eprintln("$name is careful. Send $what? Type y to send:")
+    std.sys.Stdio.eprintln("$what Type y to send:")
     let typed = std.bytes.Bytes.new()
     let got = try std.sys.Stdio.read_in(mut typed)
     if got is .Err(_) || !typed.view_of().starts_with(std.bytes.of_str("y")) { fail doe.core.problem("Not sent.") }

@@ -39,5 +39,5 @@ pub fn entry_failed(e: doe.script.Entry) -> bool { !e.skipped && (!e.error.is_em
 
 pub fn tour_words(t: Tour) -> str {
     let (ok, bad, skipped) = (t.walk.passed, t.walk.failed, t.walk.skipped)
-    "${ok + bad} sent, $ok passed, $bad failed${if skipped > 0 { ", $skipped skipped" } else { "" }} in ${ms_words(t.took)}"
+    "${ok + bad} sent, $ok passed, $bad failed${if skipped > 0 { ", $skipped skipped" } else { "" }} in ${doe.core.time_words(t.took)}"
 }

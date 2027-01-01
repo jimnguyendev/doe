@@ -35,17 +35,17 @@ priv fn stop(move s: Server) needs { std.sys.Process, std.sys.Fs } {
     std.r#test.TempDir.close_quiet(move tmp)
 }
 
-priv fn Server.at(s: Server, path: str) -> str { "http://127.0.0.1:${s.http}${path}" }
+fn Server.at(s: Server, path: str) -> str { "http://127.0.0.1:${s.http}${path}" }
 
-priv fn Server.elsewhere(s: Server, path: str) -> str { "http://localhost:${s.http}${path}" }
+fn Server.elsewhere(s: Server, path: str) -> str { "http://localhost:${s.http}${path}" }
 
-priv fn Server.tls(s: Server, path: str) -> str { "https://localhost:${s.https}${path}" }
+fn Server.tls(s: Server, path: str) -> str { "https://localhost:${s.https}${path}" }
 
-priv fn Server.ask(s: Server, r: doe.core.Ready) -> Outcome needs { Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
+fn Server.ask(s: Server, r: doe.core.Ready) -> Outcome needs { Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
     send(r, .Cli, s.state)?
 }
 
-priv fn Server.get(s: Server, path: str) -> str needs { Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
+fn Server.get(s: Server, path: str) -> str needs { Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
     said(s.ask(get(s.at(path)))?)
 }
 

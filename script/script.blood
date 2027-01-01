@@ -49,23 +49,32 @@ struct Output {
 
 pub fn plan(w: doe.core.Workspace, r: doe.core.Request, env: str, overrides: Vec<doe.core.Pair>, state: str, pass: Pass) -> Before
     needs { Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let known = doe.core.known_in(w, env, state)?
+    let b = plan_known(w, r, env, overrides, mut known, pass)?
+    doe.core.captured_forget(state, w.root, b.plan.env, b.said.dropped)?
+    doe.core.captured_save(state, w.root, b.plan.env, b.said.kept, r.id)?
+    b
+}
+
+/// The same from what is known already. What the script sets goes into `known` and nowhere else.
+pub fn plan_known(w: doe.core.Workspace, r: doe.core.Request, env: str, overrides: Vec<doe.core.Pair>, mut known: doe.core.Known, pass: Pass) -> Before
+    needs { Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let code = joined(w, r, false)
     if code.is_empty() {
-        return Before { plan: doe.core.plan(w, r, env, overrides, state)?, request: r.clone(), said: doe.core.Said {}, pass: pass.clone(), over: overrides.clone() }
+        return Before { plan: doe.core.plan_known(w, r, env, overrides, mut known)?, request: r.clone(), said: doe.core.Said {}, pass: pass.clone(), over: overrides.clone() }
     }
-    let (chosen, scope) = doe.core.names_for_script(w, r, env, overrides, state, text_of(code))?
+    let (chosen, scope) = doe.core.names_for_script(w, r, env, overrides, mut known, text_of(code))?
     let out = run(code, Input { after: false, names: names_in(scope.names), row: names_in(pass.row), made: names_in(doe.core.made_up_rows()), cookies: [], info: info_of(r, chosen, pass), request: asked(r, r.url, .None), response: .None }, "")?
     if !out.errors.is_empty() { fail doe.core.problem("Not sent. The script of ${doe.core.mask(out.errors[0], scope.secrets)}") }
     let said = said_by(out, scope.secrets, "before sending")
     doe.core.refuse_secret_copies(scope, said.kept)?
-    doe.core.captured_forget(state, w.root, chosen, said.dropped)?
-    doe.core.captured_save(state, w.root, chosen, said.kept, r.id)?
+    known.learn(said.kept, said.dropped)
     let to = r.clone()
     if out.changed { change(mut to, out) }
     let all: Vec<doe.core.Pair> = []
     for v in out.local { all.push(doe.core.Pair { name: v.name.clone(), value: v.value.clone() }) }
     for o in overrides { if !all.any({ a => a.name == o.name }) { all.push(o.clone()) } }
-    let ready = doe.core.plan(w, to, env, all.clone(), state)?
+    let ready = doe.core.plan_known(w, to, env, all.clone(), mut known)?
     Before { plan: move ready, request: r.clone(), said, skip: out.skip, next: if out.jump { .Some(out.next.clone()) } else { .None }, pass: pass.clone(), over: move all }
 }
 
@@ -73,30 +82,45 @@ pub fn plan(w: doe.core.Workspace, r: doe.core.Request, env: str, overrides: Vec
 /// script named one: "" is to stop.
 pub fn settle(b: Before, w: doe.core.Workspace, mut ran: doe.core.Run, body: [u8], state: str) -> Option<str>
     needs { Engine, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
-    let code = if ran.status == 0 { [] } else { joined(w, b.request, true) }
-    let said = b.said.clone()
-    let next = b.next.clone()
-    if !code.is_empty() {
-        let (_, scope) = doe.core.names_for_script(w, b.request, b.plan.env, b.over.clone(), state, text_of(code))?
-        let input = Input {
-            after: true, names: names_in(scope.names), row: names_in(b.pass.row), made: names_in(doe.core.made_up_rows()), cookies: cookies_in(ran.response_head), info: info_of(b.request, b.plan.env, b.pass)
-            request: asked(b.request, ran.url, .Some(b.plan.ready.headers.clone()))
-            response: .Some(Came { status: ran.status, reason: reason_in(ran.response_head), ms: ran.timing.total.to_f64() / 1000.0, size: ran.size, headers: headers_in(ran.response_head) })
-        }
-        let out = run(code, input, std.text.from_utf8_lossy(body))?
-        let secrets = scope.secrets.clone()
-        for x in b.plan.ready.secrets { secrets.push(x.clone()) }
-        let more = said_by(out, secrets, "after the response")
-        for t in more.tests { said.tests.push(t.clone()) }
-        for t in more.logs { said.logs.push(t.clone()) }
-        for t in more.secrets { said.secrets.push(t.clone()) }
-        doe.core.refuse_secret_copies(scope, more.kept)?
-        said.kept = more.kept.clone()
-        said.dropped = more.dropped.clone()
-        if out.jump { next = .Some(out.next.clone()) }
-    } else { said.kept = []; said.dropped = [] }
+    let known = doe.core.known_in(w, b.plan.env, state)?
+    let (said, next) = tests(b, w, ran, body, mut known)?
     doe.core.settle_with(b.plan, mut ran, body, w.root, state, said)?
     next
+}
+
+/// Runs the tests and judges, and keeps nothing but in `known`.
+pub fn settle_known(b: Before, w: doe.core.Workspace, mut ran: doe.core.Run, body: [u8], mut known: doe.core.Known) -> (Option<str>, doe.core.Judged)
+    needs { Engine, std.sys.Clock, std.sys.Process } fails { doe.core.Problem } {
+    let (said, next) = tests(b, w, ran, body, mut known)?
+    let judged = doe.core.judge(b.plan, mut ran, body, said)
+    known.learn(judged.taken, said.dropped)
+    (next, judged)
+}
+
+priv fn tests(b: Before, w: doe.core.Workspace, ran: doe.core.Run, body: [u8], mut known: doe.core.Known) -> (doe.core.Said, Option<str>)
+    needs { Engine, std.sys.Clock, std.sys.Process } fails { doe.core.Problem } {
+    let code = if ran.status == 0 { [] } else { joined(w, b.request, true) }
+    let said = b.said.clone()
+    said.kept = []
+    said.dropped = []
+    if code.is_empty() { return (said, b.next.clone()) }
+    let (_, scope) = doe.core.names_for_script(w, b.request, b.plan.env, b.over.clone(), mut known, text_of(code))?
+    let input = Input {
+        after: true, names: names_in(scope.names), row: names_in(b.pass.row), made: names_in(doe.core.made_up_rows()), cookies: cookies_in(ran.response_head), info: info_of(b.request, b.plan.env, b.pass)
+        request: asked(b.request, ran.url, .Some(b.plan.ready.headers.clone()))
+        response: .Some(Came { status: ran.status, reason: reason_in(ran.response_head), ms: ran.timing.total.to_f64() / 1000.0, size: ran.size, headers: headers_in(ran.response_head) })
+    }
+    let out = run(code, input, std.text.from_utf8_lossy(body))?
+    let secrets = scope.secrets.clone()
+    for x in b.plan.ready.secrets { secrets.push(x.clone()) }
+    let more = said_by(out, secrets, "after the response")
+    for t in more.tests { said.tests.push(t.clone()) }
+    for t in more.logs { said.logs.push(t.clone()) }
+    for t in more.secrets { said.secrets.push(t.clone()) }
+    doe.core.refuse_secret_copies(scope, more.kept)?
+    said.kept = more.kept.clone()
+    said.dropped = more.dropped.clone()
+    (said, if out.jump { .Some(out.next.clone()) } else { b.next.clone() })
 }
 
 /// Why this cannot be read as JavaScript, or "".

@@ -391,6 +391,37 @@ pm.test('token ' + pm.environment.get('api_token'), () => pm.expect('y'.repeat(5
   ok('a person has no agent name', json(['history', 'rep/a', '-n', '1'])[0].who === '')
 }
 
+const crowds = async () => {
+  doe(['new', 'crowd/1-login', '{{base}}/users', '-d', '{"name":"{{who}}"}', '--expect', 'status == 201', '--capture', 'user_token=json.id'])
+  doe(['new', 'crowd/2-me', '{{base}}/users/{{user_token}}', '--expect', 'json.name == {{who}}', '--after', "pm.environment.set('seen', pm.response.json().name)"])
+  doe(['new', 'crowd/3-again', '{{base}}/echo?seen={{seen}}', '--expect', 'body contains seen={{who}}'])
+  writeFileSync(join(ws, 'people.csv'), 'who\nAn\nBinh\nChi\n')
+  const before = doe(['history']).out
+  const ran = doe(['load', 'crowd', '--users', '3', '--for', '2s', '--pause', '100ms', '--data', 'people.csv', '--report', 'load.html'])
+  has(ran, 'Passed: p95')
+  has(ran, '3       0       POST crowd/1-login (once per user)')
+  ok('the page is a report', readFileSync(join(ws, 'load.html'), 'utf8').includes('Users at once'), ran.shown)
+  ok('a load test that passes leaves no runs behind', doe(['history']).out === before)
+  ok('a load test keeps no values', !doe(['env', 'show']).out.includes('seen'))
+  const last = JSON.parse(doe(['load', '--last', '--json']).out)
+  ok('the result is kept', last.state === 'Done' && last.passed && last.all.sent > 20 && last.points.length === 2, JSON.stringify(last))
+
+  doe(['new', 'broken', '{{base}}/status/500', '--expect', 'status == 200'])
+  const bad = doe(['load', 'broken', '--users', '2', '--for', '1s', '--pause', '100ms'], 1)
+  has(bad, 'Too many failed: 100%')
+  const key = /--run (\S+)/.exec(bad.out)?.[1]
+  has(doe(['last', 'broken', '--run', key], 1), '500')
+  has(doe(['load', 'crowd', '--users', '3', '--shape', 'limit', '--for', '9s', '--pause', '50ms', '--data', 'people.csv']), 'Holds 3 users, the most it was asked to try.')
+  doe(['new', 'far', 'https://example.invalid/'])
+  has(doe(['load', 'far'], 2), 'example.invalid. Add --yes', 'err')
+  doe(['load', 'crowd/1-login', '--users', '1', '--for', '1s', '--var', 'who=An'])
+  doe(['load', 'crowd', '--once', 'crowd/2-me', '--once', 'crowd/3-again'], 2)
+  doe(['load', 'crowd', '--users', '0'], 2)
+  doe(['load', 'crowd', '--shape', 'wild'], 2)
+  doe(['rm', 'crowd'])
+  doe(['rm', 'far', 'broken'])
+}
+
 const sharing = async () => {
   const pack = join(top, 'pack')
   const put = (name, text) => {
@@ -502,7 +533,7 @@ const mcp = async () => {
   ok('initialize answers', hello.result?.serverInfo?.name === 'doe', JSON.stringify(hello))
   child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`)
   const tools = (await ask('tools/list', {})).result.tools
-  ok('eleven tools', tools.length === 11, tools.map(t => t.name).join(' '))
+  ok('twelve tools', tools.length === 12, tools.map(t => t.name).join(' '))
 
   ok('list', (await use('list', {})).includes('users/create'))
   await use('write', { id: 'agent/ping', toml: `url = "{{base}}/echo"\nexpect = ["status == 200"]\n` })
@@ -581,6 +612,7 @@ try {
   if (process.platform === 'linux') await linux()
   await walls()
   await scripts()
+  await crowds()
   await mcp()
   await sharing()
 } finally {

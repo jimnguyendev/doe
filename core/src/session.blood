@@ -1,36 +1,87 @@
 namespace doe.core
 
+/// What is known beside the files: values captured from responses, what this workspace may reach, and the secrets
+/// read so far. Read once with `known_in`, it serves many sends.
+pub struct Known {
+    pub captured: Vec<Pair> = []
+    pub allowed: Vec<Reach> = []
+    priv secrets: Vec<Pair> = []
+    priv asked: Vec<str> = []
+}
+
+pub fn known_in(w: Workspace, env: str, state: str) -> Known needs { std.sys.Fs } fails { Problem } {
+    Known { captured: captured_load(state, w.root, env_or_default(w, env))?, allowed: allowed_in(state, w.root)? }
+}
+
+/// Keeps these and drops those, for the sends that follow.
+pub fn Known.learn(mut k: Known, kept: Vec<Pair>, dropped: Vec<str>) {
+    k.captured.retain({ p => !dropped.contains(p.name) && !kept.any({ n => n.name == p.name }) })
+    for p in kept { k.captured.push(p.clone()) }
+}
+
+/// Reads every secret these requests may use, so that nobody waits for one later.
+pub fn Known.read_secrets(mut k: Known, w: Workspace, env: str, requests: Vec<Request>) needs { std.sys.Process } fails { Problem } {
+    let .Some(e) = w.env(env_or_default(w, env)) else { return }
+    let named: Vec<str> = []
+    for r in requests {
+        for n in names_used(w, r, scope_for(w, r, e.name, [], k.captured, [])) { add_once(mut named, n) }
+        for s in scripts_of(w, r) { for n in e.secrets { if s.1.before.contains(n) || s.1.after.contains(n) { add_once(mut named, n) } } }
+    }
+    let wanted: Vec<str> = []
+    for n in e.secrets { if named.contains(n) { wanted.push(n.clone()) } }
+    let _ = k.secrets_of(w.root, Env { secrets: move wanted, ..e.clone() })?
+}
+
+fn Known.secrets_of(mut k: Known, root: str, e: Env) -> Vec<Pair> needs { std.sys.Process } fails { Problem } {
+    let fresh: Vec<str> = []
+    for n in e.secrets { if !k.asked.contains(n) { fresh.push(n.clone()) } }
+    if !fresh.is_empty() {
+        for p in secrets_for(root, Env { secrets: fresh.clone(), ..e.clone() })? { k.secrets.push(p.clone()) }
+        for n in fresh { k.asked.push(n.clone()) }
+    }
+    let out: Vec<Pair> = []
+    for p in k.secrets { if e.secrets.contains(p.name) { out.push(p.clone()) } }
+    out
+}
+
+fn env_or_default(w: Workspace, env: str) -> str { if env.is_empty() { w.default_env.clone() } else { env.clone() } }
+
 /// `request` has its checks and captures filled in, so it may hold secrets: show `Run.checks` instead.
 pub struct Plan { pub ready: Ready, pub request: Request, pub env: str }
 
 /// The first of three steps: `plan`, send its `ready`, then `settle`. Fills the request in, or says what is missing. `env` "" is the workspace's default.
 pub fn plan(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str) -> Plan
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
-    plan_with(w, r, env, overrides, state, false) { e => secrets_for(w.root, e)? }?
+    let known = known_in(w, env, state)?
+    plan_known(w, r, env, overrides, mut known)?
+}
+
+pub fn plan_known(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, mut known: Known) -> Plan
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
+    plan_with(w, r, env, overrides, known.clone(), false) { e => known.secrets_of(w.root, e)? }?
 }
 
 /// The same for looking at it only: nothing leaves, so nobody is asked where a secret may go.
 pub fn plan_to_show(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str) -> Plan
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
-    plan_with(w, r, env, overrides, state, true) { e => secrets_for(w.root, e)? }?
+    plan_with(w, r, env, overrides, known_in(w, env, state)?, true) { e => secrets_for(w.root, e)? }?
 }
 
-fn plan_with(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str, showing: bool, ask: Env -> Vec<Pair> fails E) -> Plan
+fn plan_with(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, known: Known, showing: bool, ask: Env -> Vec<Pair> fails E) -> Plan
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } fails { Problem, E } {
-    let chosen = if env.is_empty() { w.default_env.clone() } else { env.clone() }
-    let captured = captured_load(state, w.root, chosen)?
+    let chosen = env_or_default(w, env)
     let secrets: Vec<Pair> = []
     if !chosen.is_empty() {
         let .Some(e) = w.env(chosen) else { fail problem(no_such_env(w, chosen)) }
-        let given = scope_for(w, Request {}, "", overrides, captured, [])
+        let given = scope_for(w, Request {}, "", overrides, known.captured, [])
         let reached: Vec<str> = []
-        for name in names_used(w, r, scope_for(w, r, chosen, overrides, captured, [])) {
+        for name in names_used(w, r, scope_for(w, r, chosen, overrides, known.captured, [])) {
             if e.secrets.contains(name) && !given.literal.contains(name) && !overrides.any({ o => o.on && o.name == name }) { reached.push(name.clone()) }
         }
         if !reached.is_empty() { secrets = ask(Env { secrets: move reached, ..e.clone() })? }
     }
-    let scope = scope_for(w, r, chosen, overrides, captured, secrets)
-    scope.allowed = allowed_in(state, w.root)?
+    let scope = scope_for(w, r, chosen, overrides, known.captured, secrets)
+    scope.allowed = known.allowed.clone()
     scope.showing = showing
     let now = std.sys.Clock.wall()
     let ready = resolve_at(w, r, chosen, scope, now)?
@@ -57,18 +108,17 @@ pub struct Said {
 
 /// Everything a script of `r` may look up: the scope's names and values, with only those secrets
 /// that the script or the request names.
-pub fn names_for_script(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str, code: str) -> (str, Scope)
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Problem } {
-    let chosen = if env.is_empty() { w.default_env.clone() } else { env.clone() }
-    let captured = captured_load(state, w.root, chosen)?
+pub fn names_for_script(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, mut known: Known, code: str) -> (str, Scope)
+    needs { std.sys.Process } fails { Problem } {
+    let chosen = env_or_default(w, env)
     let secrets: Vec<Pair> = []
     if !chosen.is_empty() {
         let .Some(e) = w.env(chosen) else { fail problem(no_such_env(w, chosen)) }
         let reached: Vec<str> = []
         for name in e.secrets { if code.contains(name) { reached.push(name.clone()) } }
-        if !reached.is_empty() { secrets = secrets_for(w.root, Env { secrets: move reached, ..e.clone() })? }
+        if !reached.is_empty() { secrets = known.secrets_of(w.root, Env { secrets: move reached, ..e.clone() })? }
     }
-    (chosen, scope_for(w, r, chosen, overrides, captured, secrets))
+    (chosen, scope_for(w, r, chosen, overrides, known.captured, secrets))
 }
 
 /// The scripts that apply to a request, from the workspace down to the request itself.
@@ -88,6 +138,21 @@ pub fn settle(p: Plan, mut run: Run, body: [u8], root: str, state: str) needs { 
 }
 
 pub fn settle_with(p: Plan, mut run: Run, body: [u8], root: str, state: str, said: Said) needs { std.sys.Fs } fails { Problem } {
+    let judged = judge(p, mut run, body, said)
+    let written = try keep_run(p, mut run, body, root, state, judged.secrets)
+    captured_forget(state, root, p.env, said.dropped)?
+    captured_save(state, root, p.env, judged.taken, p.ready.id)?
+    written?
+}
+
+pub struct Judged {
+    /// What was captured from the response or set by a script.
+    pub taken: Vec<Pair>
+    pub secrets: Vec<str>
+}
+
+/// Fills in the checks. Nothing is written, and the secrets still show in `run`: see `keep_run`.
+pub fn judge(p: Plan, mut run: Run, body: [u8], said: Said) -> Judged {
     let taken: Vec<Pair> = said.kept.clone()
     let missed: Vec<Check> = []
     if run.status != 0 {
@@ -105,16 +170,18 @@ pub fn settle_with(p: Plan, mut run: Run, body: [u8], root: str, state: str, sai
     run.checks.append_move(move missed)
     for t in said.tests { run.checks.push(t.clone()) }
     run.logs = said.logs.clone()
+    Judged { taken: move taken, secrets: move secrets }
+}
+
+/// Hides the secrets in `run` and writes it and its body to the history.
+pub fn keep_run(p: Plan, mut run: Run, body: [u8], root: str, state: str, secrets: Vec<str>) needs { std.sys.Fs } fails { Problem } {
     hide_in_run(mut run, secrets)
     run.request_body = body_sent(p.ready, secrets)
     run.hidden = false
-    let written = match masked(body, secrets) {
-        .Some(hidden) => { run.hidden = true; try history_add(state, root, run, hidden) }
-        .None => try history_add(state, root, run, body)
+    match masked(body, secrets) {
+        .Some(hidden) => { run.hidden = true; history_add(state, root, run, hidden)? }
+        .None => history_add(state, root, run, body)?
     }
-    captured_forget(state, root, p.env, said.dropped)?
-    captured_save(state, root, p.env, taken, p.ready.id)?
-    written?
 }
 
 fn hide_in_run(mut run: Run, secrets: Vec<str>) {

@@ -3,12 +3,14 @@
 #include <curl/curl.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/file.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <zlib.h>
@@ -72,8 +74,8 @@ enum { POKE_EVERY_MS = 66 };
 
 typedef struct {
   CURL *c;
-  CURLM *m;
-  struct curl_slist *head, *elsewhere;
+  CURLM *m, *shared;
+  struct curl_slist *head, *elsewhere, *had;
   curl_mime *mime;
   pthread_mutex_t mu;
   pthread_cond_t ended;
@@ -84,7 +86,8 @@ typedef struct {
   atomic_int refs, started, cancel, done, truncated, status;
   int code;
   int fd, dirty, signs, set_cookie;
-  int64_t last_poke;
+  int64_t last_poke, t0;
+  uint32_t user;
   FILE *upload;
   char *method, *jar;
   int coding, unpacking, whole;
@@ -265,8 +268,7 @@ uint64_t sd_new(void) {
   job *j = calloc(1, sizeof *j);
   if (!j) return 0;
   j->c = curl_easy_init();
-  j->m = curl_multi_init();
-  if (!j->c || !j->m) { curl_easy_cleanup(j->c); curl_multi_cleanup(j->m); free(j); return 0; }
+  if (!j->c) { free(j); return 0; }
   pthread_mutex_init(&j->mu, NULL);
   pthread_cond_init(&j->ended, NULL);
   atomic_store(&j->refs, 1);
@@ -277,6 +279,7 @@ uint64_t sd_new(void) {
   curl_easy_setopt(c, CURLOPT_QUICK_EXIT, 1L); // a cancel does not wait for a slow name lookup
   curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "http,https");
   curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+  curl_easy_setopt(c, CURLOPT_PRIVATE, j);
   curl_easy_setopt(c, CURLOPT_ERRORBUFFER, j->err);
   curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, on_body);
   curl_easy_setopt(c, CURLOPT_WRITEDATA, j);
@@ -295,6 +298,7 @@ uint64_t sd_new(void) {
 
 static void drop(job *j) {
   if (atomic_fetch_sub(&j->refs, 1) != 1) return;
+  if (j->shared) curl_multi_remove_handle(j->shared, j->c);
   curl_easy_cleanup(j->c);
   curl_multi_cleanup(j->m);
   curl_slist_free_all(j->head);
@@ -311,7 +315,7 @@ static void drop(job *j) {
 void sd_cancel(uint64_t h) {
   if (!h) return;
   atomic_store(&J(h)->cancel, 1);
-  curl_multi_wakeup(J(h)->m);
+  if (J(h)->m) curl_multi_wakeup(J(h)->m);
 }
 
 void sd_free(uint64_t h) { if (h) { sd_cancel(h); drop(J(h)); } }
@@ -505,7 +509,7 @@ static void finish(job *j, int code) {
   pthread_mutex_unlock(&j->mu);
 }
 
-static int work(job *j) {
+static int begin(job *j) {
   CURL *c = j->c;
   if (!j->setup[0] && j->signs && j->upload) sign_file(j);
   if (j->setup[0]) { say(j->err, j->setup); finish(j, CURLE_READ_ERROR); return CURLE_READ_ERROR; }
@@ -515,11 +519,13 @@ static int work(job *j) {
   else if (j->method) curl_easy_setopt(c, CURLOPT_CUSTOMREQUEST, j->method);
   // Only a POST becomes a GET after a 301 or 302. To libcurl every verb with a body is a POST.
   if (j->method && strcmp(j->method, "POST")) curl_easy_setopt(c, CURLOPT_POSTREDIR, (long)(CURL_REDIR_POST_301 | CURL_REDIR_POST_302));
-  struct curl_slist *before = NULL;
-  if (j->jar) { curl_easy_setopt(c, CURLOPT_COOKIELIST, "RELOAD"); before = cookies(c); }
+  if (j->jar) { curl_easy_setopt(c, CURLOPT_COOKIELIST, "RELOAD"); j->had = cookies(c); }
+  j->t0 = sys_now_us();
+  return 0;
+}
 
-  int64_t t0 = sys_now_us();
-  int code = transfer(j);
+static int end(job *j, int code) {
+  CURL *c = j->c;
   char *s = NULL;
   j->dns = off(c, CURLINFO_NAMELOOKUP_TIME_T);
   j->tcp = off(c, CURLINFO_CONNECT_TIME_T);
@@ -529,14 +535,15 @@ static int work(job *j) {
 #endif
   if (!j->out) j->out = off(c, CURLINFO_PRETRANSFER_TIME_T);
   j->first = off(c, CURLINFO_STARTTRANSFER_TIME_T);
-  j->total = code == CURLE_ABORTED_BY_CALLBACK ? sys_now_us() - t0 : off(c, CURLINFO_TOTAL_TIME_T);
+  j->total = code == CURLE_ABORTED_BY_CALLBACK ? sys_now_us() - j->t0 : off(c, CURLINFO_TOTAL_TIME_T);
   j->wire = off(c, CURLINFO_SIZE_DOWNLOAD_T);
   j->version = lng(c, CURLINFO_HTTP_VERSION);
   j->oserr = lng(c, CURLINFO_OS_ERRNO);
   if (!curl_easy_getinfo(c, CURLINFO_PRIMARY_IP, &s) && s) buf_add(&j->addr, s, strlen(s));
   if (!curl_easy_getinfo(c, CURLINFO_EFFECTIVE_URL, &s) && s) buf_add(&j->url, s, strlen(s));
-  if (j->jar && j->set_cookie) merge_cookies_into_jar(j, before);
-  curl_slist_free_all(before);
+  if (j->jar && j->set_cookie) merge_cookies_into_jar(j, j->had);
+  curl_slist_free_all(j->had);
+  j->had = NULL;
 
   if (!code && j->unpacking && !j->whole) {
     say(j->setup, "The packed body ended too early.");
@@ -549,6 +556,12 @@ static int work(job *j) {
   else if (code && !j->err[0]) say(j->err, curl_easy_strerror(code));
   finish(j, code);
   return code;
+}
+
+static int work(job *j) {
+  if (!(j->m = j->m ? j->m : curl_multi_init())) { say(j->setup, "Too many files are open to send this request."); }
+  int code = begin(j);
+  return code ? code : end(j, transfer(j));
 }
 
 int32_t sd_perform(uint64_t h) {
@@ -569,6 +582,7 @@ int32_t sd_start(uint64_t h, int32_t fd) {
   job *j = J(h);
   if (atomic_exchange(&j->started, 1)) return -1;
   j->fd = sys_own_fd(fd);
+  j->m = curl_multi_init();
   atomic_fetch_add(&j->refs, 1);
   pthread_t t;
   pthread_attr_t a;
@@ -592,6 +606,108 @@ void sd_wait(uint64_t h) {
   pthread_mutex_lock(&j->mu);
   while (!atomic_load(&j->done)) pthread_cond_wait(&j->ended, &j->mu);
   pthread_mutex_unlock(&j->mu);
+}
+
+typedef struct {
+  CURLM *m;
+  CURLSH **own;
+  uint32_t users, first, waiting, *ended;
+} crowd;
+
+#define G(h) ((crowd *)(uintptr_t)(h))
+static atomic_int asked_to_stop;
+static void on_stop(int s) { (void)s; atomic_store(&asked_to_stop, 1); }
+
+int32_t sd_stop_asked(int32_t listen) {
+  if (listen) {
+    struct sigaction a = { .sa_handler = on_stop, .sa_flags = SA_RESETHAND };
+    int all[] = { SIGINT, SIGTERM, SIGHUP };
+    for (int i = 0; i < 3; i++) sigaction(all[i], &a, NULL);
+  }
+  return atomic_load(&asked_to_stop);
+}
+
+void sd_crowd_free(uint64_t h) {
+  crowd *g = G(h);
+  if (!g) return;
+  for (uint32_t i = 0; g->own && i < g->users; i++) if (g->own[i]) curl_share_cleanup(g->own[i]);
+  curl_multi_cleanup(g->m);
+  free(g->own); free(g->ended); free(g);
+}
+
+// 0 when this many connections cannot be open at once.
+uint64_t sd_crowd_new(uint32_t users) {
+  pthread_once(&once, init);
+  struct rlimit l;
+  rlim_t want = (rlim_t)users + 128;
+  if (!getrlimit(RLIMIT_NOFILE, &l) && l.rlim_cur < want) {
+    l.rlim_cur = want;
+    if ((l.rlim_max != RLIM_INFINITY && want > l.rlim_max) || setrlimit(RLIMIT_NOFILE, &l)) return 0;
+  }
+  crowd *g = calloc(1, sizeof *g);
+  if (!g) return 0;
+  g->m = curl_multi_init();
+  g->own = calloc(users, sizeof *g->own);
+  g->ended = calloc(users, sizeof *g->ended);
+  g->users = users;
+  if (!g->m || !g->own || !g->ended) { sd_crowd_free((uint64_t)(uintptr_t)g); return 0; }
+  return (uint64_t)(uintptr_t)g;
+}
+
+static void arrive(crowd *g, job *j) { g->ended[(g->first + g->waiting++) % g->users] = j->user; }
+
+// Each user has connections and cookies of their own, as each person has a browser of their own.
+void sd_crowd_send(uint64_t h, uint64_t one, uint32_t user, uint32_t with_cookies) {
+  crowd *g = G(h);
+  job *j = J(one);
+  j->user = user;
+  atomic_store(&j->started, 1);
+  if (!g->own[user] && (g->own[user] = curl_share_init())) {
+    curl_share_setopt(g->own[user], CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT);
+    curl_share_setopt(g->own[user], CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE);
+  }
+  if (with_cookies && g->own[user]) {
+    curl_easy_setopt(j->c, CURLOPT_SHARE, g->own[user]);
+    curl_easy_setopt(j->c, CURLOPT_COOKIEFILE, "");
+  }
+  if (begin(j)) { arrive(g, j); return; }
+  if (curl_multi_add_handle(g->m, j->c)) { end(j, CURLE_OUT_OF_MEMORY); arrive(g, j); return; }
+  j->shared = g->m;
+}
+
+int32_t sd_crowd_take(uint64_t h, int32_t ms) {
+  crowd *g = G(h);
+  for (int64_t last = sys_now_us() + ms * 1000ll;;) {
+    if (!g->waiting) {
+      int running, more;
+      if (curl_multi_perform(g->m, &running)) return -1;
+      for (CURLMsg *m; (m = curl_multi_info_read(g->m, &more));) {
+        if (m->msg != CURLMSG_DONE) continue;
+        job *j = NULL;
+        int code = m->data.result;
+        curl_easy_getinfo(m->easy_handle, CURLINFO_PRIVATE, &j);
+        curl_multi_remove_handle(g->m, j->c);
+        j->shared = NULL;
+        end(j, code);
+        arrive(g, j);
+      }
+    }
+    if (g->waiting) {
+      uint32_t user = g->ended[g->first];
+      g->first = (g->first + 1) % g->users;
+      g->waiting--;
+      return (int32_t)user;
+    }
+    int64_t left = last - sys_now_us();
+    if (left <= 0) return -1;
+    curl_multi_poll(g->m, NULL, 0, (int)((left + 999) / 1000), NULL);
+  }
+}
+
+int64_t sd_cpu_us(void) {
+  struct rusage u;
+  if (getrusage(RUSAGE_SELF, &u)) return 0;
+  return (u.ru_utime.tv_sec + u.ru_stime.tv_sec) * 1000000ll + u.ru_utime.tv_usec + u.ru_stime.tv_usec;
 }
 
 int64_t sd_stat(uint64_t h, uint32_t key) {

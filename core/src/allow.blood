@@ -108,6 +108,22 @@ fn hosts_of(r: Request) -> Vec<str> {
     out
 }
 
+/// The hosts a request goes to, this machine left out. A name without a value yet stays as it is written.
+pub fn strangers(w: Workspace, r: Request, env: str, captured: Vec<Pair>) -> Vec<str> needs { std.sys.Clock, std.sys.Random, std.sys.Env } {
+    let chosen = env_or_default(w, env)
+    let scope = scope_for(w, r, chosen, [], captured, [])
+    let now = std.sys.Clock.wall()
+    let sent = effective(w, r)
+    sent.url = fill_names(sent.url, scope, now) ?? sent.url.clone()
+    let out: Vec<str> = []
+    for host in hosts_of(sent) { if !is_this_machine(host) { out.push(host.clone()) } }
+    out
+}
+
+fn is_this_machine(host: str) -> bool {
+    host == "localhost" || host.ends_with(".localhost") || host == "::1" || host == "0.0.0.0" || host.starts_with("127.")
+}
+
 /// What is left to ask when the person sends this themselves. A secret that never went anywhere is
 /// theirs to send, and from then on belongs to that host; only another host is asked about.
 pub fn ask_person(state: str, root: str, wanted: Vec<Reach>) -> Vec<Reach> needs { std.sys.Fs } fails { Problem } {

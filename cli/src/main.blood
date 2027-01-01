@@ -13,6 +13,13 @@ doe: send, check and keep HTTP requests. A workspace is a folder with doe.toml.
   run [FOLDER] [--yes]             send in order, captures flowing on
       --data F.csv|F.json          once for each row; -n N times; --bail; --delay MS
       --report F.xml|F.html        write a JUnit or HTML report
+  load [FOLDER|ID...] [--yes]      many users at once; passes or fails by --p95 and --errors
+      --users 5 --for 30s --pause 1s --shape steady|climb|spike
+      --shape limit                add users until it gets too slow, and say how many it holds
+      --p95 500ms --errors 1       what passes: 95% within this time, at most 1% failed
+      --once ID                    only in a user's first round; requests that keep a token are
+                                   already (--every ID undoes it); --data F: one row per user
+      --report F.html; --last      write a page; show the newest result again
   new ID [URL] [flags]             make a request (--folder for a folder)
   set ID [flags]                   change a request or folder; `set .` is the workspace
   rm ID...    mv FROM TO    cp FROM TO
@@ -80,6 +87,7 @@ priv fn flags_of(name: str) -> (str, str) fails { doe.core.Problem } {
         "init" => ("name", ""),
         "send" => ("output path", "full head stream sent yes"),
         "run" => ("data iterations delay report", "yes bail"),
+        "load" => ("users for pause shape p95 errors once every data report key", "yes last"),
         "new" | "set" => (FIELD_VALUES, FIELD_SWITCHES),
         "env" => ("", "careful all"),
         "import" => ("into as", ""),
@@ -133,6 +141,7 @@ pub fn command(name: str, ask: Ask, mut r: Reply)
         "show" => show(ask, mut r)?,
         "send" => send(ask, mut r)?,
         "run" => run_folder(ask, mut r)?,
+        "load" => load(ask, mut r)?,
         "new" => new_item(ask, mut r)?,
         "set" => set_item(ask, mut r)?,
         "rm" => delete(ask)?,

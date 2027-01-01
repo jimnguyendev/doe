@@ -1,0 +1,116 @@
+namespace doe.cli
+
+pub fn load(ask: Ask, mut r: Reply) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { doe.core.Problem } {
+    let s = open_space(ask)?
+    if ask.args.has("last") {
+        let all = doe.load.kept(s.state, s.root)
+        if all.is_empty() { fail doe.core.problem("There was no load test here yet. Start one with: doe load") }
+        say_load(mut r, ask, all[0])
+        return
+    }
+    let requests = aimed_at(s, ask)?
+    let rows = data_rows(ask)?
+    let plan = plan_of(s, ask, requests)?
+    let report = ask.args.one("report")
+    if ask.args.has("report") {
+        if !std.text.ascii_lower_str(report).ends_with(".html") { fail doe.core.problem("--report takes a file ending in .html, not `$report`.") }
+        report_allowed(s, ask, report)?
+    }
+    may_load(s, ask, plan, requests)?
+    let key = ask.args.one("key")
+    if key.is_empty() { key = doe.core.new_key((std.sys.Clock.wall().ns / 1_000_000).to_u64()) }
+    let terminal = std.sys.Stdio.is_tty(2)
+    doe.wire.listen_for_stop()
+    doe.load.forget_old(s.state, s.root)
+    let job = doe.load.Job { w: s.w.clone(), requests: move requests, plan: move plan, rows: move rows, values: overrides(ask.args)?, source: ask.source.clone(), who: ask.who.clone(), state: s.state.clone() }
+    let wrong = ""
+    let done = doe.load.run(move job) { now =>
+        let said = now.clone()
+        said.key = key.clone()
+        if terminal && now.ran % 5 == 0 { std.sys.Stdio.eprintln(progress(said)) }
+        if (try doe.load.keep(s.state, s.root, said)) is .Err(why) { wrong = why.message.clone() }
+        wrong.is_empty() && !doe.wire.stop_asked() && !doe.load.stop_was_asked(s.state, s.root, key)
+    }?
+    done.key = key.clone()
+    if !wrong.is_empty() { fail doe.core.problem(wrong) }
+    doe.load.keep(s.state, s.root, done)?
+    if ask.args.has("report") { write_report(report, doe.load.html(if done.plan.target.is_empty() { s.w.name.clone() } else { done.plan.target.clone() }, done))? }
+    say_load(mut r, ask, done)
+}
+
+priv fn aimed_at(s: Space, ask: Ask) -> Vec<doe.core.Request> fails { doe.core.Problem } {
+    if ask.args.words.is_empty() {
+        if s.w.requests.is_empty() { fail doe.core.problem("There are no requests to send.") }
+        return s.w.requests.clone()
+    }
+    let out: Vec<doe.core.Request> = []
+    for named in ask.args.words {
+        let below = s.w.below(named)
+        if below.is_empty() { below = [request_of(s, named)?].to_vec() }
+        for q in below { if !out.any({ x => x.id == q.id }) { out.push(q.clone()) } }
+    }
+    out
+}
+
+priv fn plan_of(s: Space, ask: Ask, requests: Vec<doe.core.Request>) -> doe.load.Plan fails { doe.core.Problem } {
+    let a = ask.args.clone()
+    let p = doe.load.Plan { target: std.text.join(a.words, " "), env: chosen_env(s, ask), once: doe.load.logins(requests) }
+    match if a.has("shape") { a.one("shape") } else { "steady" } {
+        "steady" => {},
+        "climb" => p.shape = .Climb,
+        "spike" => p.shape = .Spike,
+        "limit" => { p.shape = .Limit; p.users = 200; p.seconds = 300 },
+        other => fail doe.core.problem("--shape is steady, climb, spike or limit, not `$other`."),
+    }
+    if a.has("users") { p.users = number(a.one("users"), "--users")? }
+    if p.users == 0 || p.users > doe.load.MOST_USERS { fail doe.core.problem("--users takes 1 to ${doe.load.MOST_USERS}.") }
+    if a.has("for") { p.seconds = millis(a.one("for"), "--for")? / 1000 }
+    if p.seconds == 0 || p.seconds > doe.load.MOST_SECONDS { fail doe.core.problem("--for takes 1s to ${doe.load.MOST_SECONDS / 60}m.") }
+    if a.has("pause") { p.pause_ms = millis(a.one("pause"), "--pause")? }
+    if a.has("p95") { p.p95_ms = millis(a.one("p95"), "--p95")? }
+    if a.has("errors") {
+        let text = a.one("errors")
+        p.errors = std.num.parse_f64(if text.ends_with("%") { text[..text.len() - 1].clone() } else { text.clone() }) catch { _ => fail doe.core.problem("--errors takes a percentage such as 1 or 0.5, not `$text`.") }
+        if !(p.errors >= 0.0 && p.errors <= 100.0) { fail doe.core.problem("--errors takes 0 to 100.") }
+    }
+    for id in a.all("once") { let q = request_of(s, id)?; if !p.once.contains(q.id) { p.once.push(q.id.clone()) } }
+    for id in a.all("every") { let q = request_of(s, id)?; p.once.retain({ x => x != q.id }) }
+    if requests.all({ q => p.once.contains(q.id) }) { fail doe.core.problem("Every request would be sent once only. Add one that each user repeats.") }
+    p
+}
+
+/// A load test can hurt a server that others use, so anything but this machine is asked about.
+priv fn may_load(s: Space, ask: Ask, p: doe.load.Plan, requests: Vec<doe.core.Request>) needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio } fails { doe.core.Problem } {
+    let captured = doe.core.captured_load(s.state, s.root, p.env)?
+    let hosts: Vec<str> = []
+    for q in requests {
+        for h in doe.core.strangers(s.w, q, p.env, captured) { if !hosts.contains(h) { hosts.push(h.clone()) } }
+        if ask.source != .Agent { let _ = doe.core.ask_person(s.state, s.root, doe.core.wanted(s.w, q, p.env, overrides(ask.args)?, s.state)?)? }
+    }
+    let careful = s.w.env(p.env) is .Some(e) && e.careful && requests.any({ q => doe.core.is_write(q.method) })
+    if ask.args.has("yes") || (hosts.is_empty() && !careful) { return }
+    let what = "${doe.load.plan_words(p)}, to ${if hosts.is_empty() { p.env.clone() } else { std.text.join(hosts, ", ") }}"
+    if careful { what.push(", which is careful, and this writes") }
+    yes_or_fail(ask, "This is a load test: $what.")?
+}
+
+priv fn progress(r: doe.load.Report) -> str {
+    let last = if r.points.is_empty() { 0 } else { r.points[r.points.len() - 1].p95_us }
+    "${r.ran / 60}:${if r.ran % 60 < 10 { "0" } else { "" }}${r.ran % 60}  ${padded("${r.users} users", 11)} ${padded("${r.all.sent} sent", 13)} p95 ${padded(doe.core.time_words(last), 8)} ${r.all.failed} failed"
+}
+
+priv fn say_load(mut r: Reply, ask: Ask, done: doe.load.Report) {
+    if !done.passed { r.failing(if done.state == .Nobody { CODE_SILENT } else { CODE_FAILED }) }
+    if ask.args.has("json") { r.say(std.json.encode(done.clone())); return }
+    r.say(doe.load.verdict(done))
+    r.say("${doe.load.plan_words(done.plan)}: ${done.all.sent} sent in ${doe.load.length_words(done.ran)}, ${done.each_second()} a second")
+    if !doe.load.doubt(done).is_empty() { r.say(doe.load.doubt(done)) }
+    r.say("\n${padded("p50", 9)}${padded("p95", 9)}${padded("p99", 9)}${padded("longest", 9)}${padded("sent", 8)}${padded("failed", 8)}")
+    for x in done.rows {
+        let line = ""
+        for t in [x.p50_us, x.p95_us, x.p99_us, x.max_us] { line.push(padded(if x.sent == 0 { "-" } else { doe.core.time_words(t) }, 9)) }
+        r.say("$line${padded("${x.sent}", 8)}${padded("${x.failed}", 8)}${x.method} ${x.id}${if done.plan.once.contains(x.id) { " (once per user)" } else { "" }}")
+    }
+    if !done.faults.is_empty() { r.say("") }
+    for f in done.faults { r.say("${f.count}x ${f.id}: ${f.why}${if f.run.is_empty() { "" } else { "   doe last ${f.id} --run ${f.run}" }}") }
+}

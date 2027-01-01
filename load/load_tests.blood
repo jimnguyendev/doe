@@ -1,0 +1,72 @@
+namespace doe.load
+
+test "a spread answers within 1.6% and stays exact for the largest" {
+    let s = Spread.new()
+    assert s.at(95.0) == 0
+    for i in 1..1001u64 { s.add(i * 1000) }
+    assert s.n == 1000 && s.max == 1_000_000
+    for (percent, right) in [(50.0f64, 500_000u64), (95.0, 950_000), (99.0, 990_000)] {
+        let got = s.at(percent)
+        assert got >= right && got - right <= right * 16 / 1000
+    }
+    assert s.at(100.0) == 1_000_000
+    s.add(u64.MAX)
+    s.clear()
+    assert s.n == 0 && s.at(50.0) == 0
+    s.add(7)
+    assert s.at(50.0) == 7
+}
+
+test "each shape brings its users at its own time" {
+    let p = Plan { users: 100, seconds: 100 }
+    assert p.users_at(0) == 1 && p.users_at(5_000) == 50 && p.users_at(10_000) == 100 && p.users_at(99_000) == 100
+    p.shape = .Climb
+    assert p.users_at(0) == 1 && p.users_at(50_000) == 50
+    p.shape = .Spike
+    assert p.users_at(0) == 10 && p.users_at(40_000) == 100 && p.users_at(60_000) == 10
+    p.users = 3
+    assert p.users_at(0) == 1
+}
+
+/// A server that answers in 100 ms up to `holds` users and in a second beyond.
+fn searched(holds: u64, most: u64) -> (Found, u64) {
+    let s = Search.new(Plan { users: most, p95_ms: 500 })
+    let ms: u64 = 0
+    while !s.done && ms < 1_000_000 {
+        ms += 1000
+        for _ in 0..s.users { s.came(ms, if s.users <= holds { 100_000 } else { 1_000_000 }, false) }
+        s.turn(ms, [])
+    }
+    (s.found, ms / 1000)
+}
+
+test "the search closes in on how many users it holds" {
+    let (a, seconds) = searched(137, 1000)
+    assert a.holds <= 137 && a.holds >= 120 && a.breaks > 137 && a.breaks <= 150
+    assert seconds < 120
+    let (b, _) = searched(1000, 200)
+    assert b.holds == 200 && b.breaks == 0
+    let (none, _) = searched(0, 200)
+    assert none.holds == 0 && none.breaks == 1
+}
+
+test "a step where nobody answers counts as broken" {
+    let s = Search.new(Plan { users: 4 })
+    s.turn(7_000, [3_000])
+    assert !s.done && s.users == 4
+    s.turn(8_000, [3_000])
+    assert s.found.breaks == 4 && s.found.p95_us == 5_000_000
+}
+
+test "a request that keeps a token is a login" {
+    let login = doe.core.Request { id: "login", capture: [doe.core.Pair { name: "token", value: "json.token" }] }
+    let list = doe.core.Request { id: "list", capture: [doe.core.Pair { name: "first_id", value: "json.0.id" }] }
+    assert logins([login.clone(), list]) == ["login"]
+    assert logins([login]).is_empty()
+}
+
+test "failures that differ only in how long they took are one kind" {
+    assert without_time("No connection: failed after 14 ms: refused") == "No connection: failed: refused"
+    assert without_time("Timed out after 30 s.") == "Timed out after 30 s."
+    assert without_time("Nothing is listening.") == "Nothing is listening."
+}

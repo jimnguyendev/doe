@@ -62,15 +62,16 @@ priv fn launch(h: Handle, fd: i32, here: bool) needs { Sys } {
     let _ = if here { Sys.perform(h) } else { Sys.start(h, fd) }
 }
 
-priv fn Flight.step(f: Flight, here: bool) -> bool needs { Sys } {
-    if Sys.stat(f.main, STARTED) == 1 { return Sys.stat(f.main, DONE) == 1 }
+enum Login { Asking, Ready, Refused }
+
+fn Flight.login(f: Flight, here: bool) -> Login needs { Sys } {
     for i in 0..f.tokens.len() {
         let ask = f.tokens[i]
         if Sys.stat(ask, STARTED) == 0 {
             launch(ask, f.fd, here)
-            return false
+            return .Asking
         }
-        if Sys.stat(ask, DONE) == 0 { return false }
+        if Sys.stat(ask, DONE) == 0 { return .Asking }
         match answer_of(ask, f.ready.options) {
             .Got(grant) => {
                 keep_token(f.token_file, grant, f.at_ms)
@@ -78,8 +79,18 @@ priv fn Flight.step(f: Flight, here: bool) -> bool needs { Sys } {
                 break
             },
             .TryNext(_) if i + 1 < f.tokens.len() => {},
-            _ => { return true },
+            _ => { return .Refused },
         }
+    }
+    .Ready
+}
+
+fn Flight.step(f: Flight, here: bool) -> bool needs { Sys } {
+    if Sys.stat(f.main, STARTED) == 1 { return Sys.stat(f.main, DONE) == 1 }
+    match f.login(here) {
+        .Asking => { return false },
+        .Refused => { return true },
+        .Ready => {},
     }
     launch(f.main, f.fd, here)
     Sys.stat(f.main, DONE) == 1
@@ -111,13 +122,21 @@ pub fn Flight.finish(move f: Flight) -> Outcome needs { Sys, std.sys.Random } {
         for t in f.tokens { Sys.wait(t) }
         Sys.wait(f.main)
     }
+    f.land()
+}
+
+fn Flight.land(move f: Flight) -> Outcome needs { Sys, std.sys.Random } {
     let out = f.outcome()
-    for t in f.tokens { Sys.close(t) }
-    Sys.close(f.main)
+    f.close()
     out
 }
 
-priv fn Flight.outcome(f: Flight) -> Outcome needs { Sys, std.sys.Random } {
+fn Flight.close(move f: Flight) needs { Sys } {
+    for t in f.tokens { Sys.close(t) }
+    Sys.close(f.main)
+}
+
+fn Flight.outcome(f: Flight) -> Outcome needs { Sys, std.sys.Random } {
     let run = doe.core.Run {
         key: doe.core.new_key(f.at_ms)
         request: f.ready.id.clone()

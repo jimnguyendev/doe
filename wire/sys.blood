@@ -4,6 +4,10 @@ namespace doe.wire
 @repr(transparent)
 pub struct Handle { priv raw: u64 }
 
+@derive(Copy)
+@repr(transparent)
+pub struct Group { priv raw: u64 }
+
 shareable extern service Sys {
     fn open() -> Handle = "sd_new"
     fn close(h: Handle) -> () = "sd_free"
@@ -17,6 +21,12 @@ shareable extern service Sys {
     fn cancel(h: Handle) -> () = "sd_cancel"
     fn stat(h: Handle, key: u32) -> i64 = "sd_stat"
     fn read(h: Handle, what: u32, at: u64, mut out: [u8]) -> u64 = "sd_read"
+    fn gather(users: u32) -> Group = "sd_crowd_new"
+    fn scatter(g: Group) -> () = "sd_crowd_free"
+    fn join(g: Group, h: Handle, user: u32, with_cookies: u32) -> () = "sd_crowd_send"
+    fn take(g: Group, ms: i32) -> i32 = "sd_crowd_take"
+    fn stop_asked(listen: i32) -> i32 = "sd_stop_asked"
+    fn cpu_us() -> i64 = "sd_cpu_us"
     fn keep(path: [u8], bytes: [u8]) -> i32 = "sd_keep"
     fn pipe(mut rd: i32, mut wr: i32) -> i32 = "sd_pipe"
     fn drain(fd: i32) -> i64 = "sd_drain"

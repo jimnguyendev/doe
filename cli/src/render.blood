@@ -9,12 +9,6 @@ pub fn size_text(bytes: u64) -> str {
     "${tenths / 10}.${tenths % 10} $name"
 }
 
-pub fn time_text(micros: u64) -> str {
-    if micros < 1_000_000 { return "${(micros + 500) / 1000} ms" }
-    let hundredths = micros / 10_000
-    "${hundredths / 100}.${hundredths / 10 % 10}${hundredths % 10} s"
-}
-
 /// The words after the code on the first line of the response, empty over HTTP/2.
 pub fn reason(head: str) -> str {
     let line = match try std.text.split_once(head, "\n") { .Ok(halves) => halves.before.trim().clone(), .Err(_) => head.trim().clone() }
@@ -28,7 +22,7 @@ pub fn summary(run: doe.core.Run) -> str {
     if run.status == 0 { return "no response: ${run.error}" }
     let why = reason(run.response_head)
     let code = if why.is_empty() { "${run.status}" } else { "${run.status} $why" }
-    "$code  ${time_text(run.timing.total)}  ${size_text(run.size)}  ${run.method} ${run.url}"
+    "$code  ${doe.core.time_words(run.timing.total)}  ${size_text(run.size)}  ${run.method} ${run.url}"
 }
 
 pub fn check_line(c: doe.core.Check) -> str { 

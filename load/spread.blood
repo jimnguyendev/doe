@@ -1,0 +1,52 @@
+namespace doe.load
+
+/// How long many answers took, in buckets at most 1.6% wide. It stays small however many there are.
+pub struct Spread {
+    priv counts: Vec<u32>
+    pub n: u64 = 0
+    pub max: u64 = 0
+}
+
+priv const FINE: u64 = 128
+priv const HALF: u64 = 64
+priv const LONGEST: u64 = (1 << 31) - 1
+
+pub fn Spread.new() -> Spread { Spread { counts: Vec.filled(bucket(LONGEST) + 1, 0) } }
+
+pub fn Spread.add(mut s: Spread, micros: u64) {
+    let v = std.num.min(micros, LONGEST)
+    s.counts[bucket(v)] += 1
+    s.n += 1
+    s.max = std.num.max(s.max, v)
+}
+
+pub fn Spread.clear(mut s: Spread) {
+    if s.n == 0 { return }
+    for i in 0..s.counts.len() { s.counts[i] = 0 }
+    s.n = 0
+    s.max = 0
+}
+
+/// The time that `percent` of the answers did not pass. 0 when there are none.
+pub fn Spread.at(s: Spread, percent: f64) -> u64 {
+    if s.n == 0 { return 0 }
+    let rank = std.num.max((s.n.to_f64() * percent / 100.0).ceil().to_u64(), 1)
+    let seen: u64 = 0
+    for i in 0..s.counts.len() {
+        seen += s.counts[i].to_u64()
+        if seen >= rank { return std.num.min(top(i), s.max) }
+    }
+    s.max
+}
+
+priv fn bucket(v: u64) -> u64 {
+    if v < FINE { return v }
+    let shift = 57 - v.leading_zeros()
+    shift * HALF + (v >> shift)
+}
+
+priv fn top(i: u64) -> u64 {
+    if i < FINE { return i }
+    let shift = i / HALF - 1
+    ((i - shift * HALF + 1) << shift) - 1
+}

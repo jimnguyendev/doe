@@ -1,0 +1,44 @@
+namespace doe.wire
+
+test "a crowd sends at once, and each user keeps their own cookies and connection" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let c = Crowd.new(40)?
+        defer { let _ = (move c).close() }
+        for u in 0..40u64 { c.send(u, crowd_get(s.at("/cookies/set?who=u$u")), .Cli, s.state)? }
+        let first = gather(mut c, 40)
+        assert first.len() == 40
+        for u in 0..40u64 { c.send(u, crowd_get(s.at("/cookies")), .Cli, s.state)? }
+        for (u, out) in gather(mut c, 40) {
+            assert out.run.status == 200 && said(out).contains("\"who\":\"u$u\"")
+            assert out.run.timing.tcp == 0
+        }
+    }
+}
+
+test "a slow answer does not hold up the others, and what is left is counted" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let c = Crowd.new(3)?
+        c.send(0, crowd_get(s.at("/delay/5000")), .Cli, s.state)?
+        c.send(1, crowd_get(s.at("/echo")), .Cli, s.state)?
+        c.send(2, crowd_get("http://127.0.0.1:1/"), .Cli, s.state)?
+        let came = gather(mut c, 2)
+        for (u, out) in came { assert u != 0; assert (u == 1) == (out.run.status == 200); assert (u == 2) == (out.run.error != "") }
+        assert c.next(10) is .None
+        assert (move c).close() == 1
+    }
+}
+
+priv fn crowd_get(url: str) -> doe.core.Ready { doe.core.Ready { url: url.clone() } }
+
+priv fn gather(mut c: Crowd, most: u64) -> Vec<(u64, Outcome)> needs { Sys, std.sys.Random } {
+    let out: Vec<(u64, Outcome)> = []
+    for _ in 0..50 {
+        while out.len() < most && c.next(100) is .Some(one) { out.push(one) }
+        if out.len() == most { break }
+    }
+    out
+}

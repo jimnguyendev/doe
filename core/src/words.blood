@@ -65,3 +65,11 @@ priv fn filled(s: Shape, words: str) -> Option<str> {
     }
     .Some(out)
 }
+
+/// A duration for a person: "4.2 ms", "212 ms", "1.05 s".
+pub fn time_words(micros: u64) -> str {
+    let ms = micros / 1000
+    if ms < 10 { return "$ms.${micros % 1000 / 100} ms" }
+    if ms < 1000 { return "$ms ms" }
+    "${ms / 1000}.${if ms % 1000 < 100 { "0" } else { "" }}${ms % 1000 / 10} s"
+}

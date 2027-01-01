@@ -1,0 +1,56 @@
+namespace doe.load
+
+pub const MOST_USERS: u64 = 5000
+pub const MOST_SECONDS: u64 = 3600
+
+@derive(std.Json, std.Eq)
+pub enum Shape {
+    /// The same number of users from start to end.
+    Steady
+    /// From one user to all of them, in a straight line.
+    Climb
+    /// A few users, then all of them at once, then a few again.
+    Spike
+    /// More users step by step until the answers are too slow or wrong, to find how many it holds.
+    Limit
+}
+
+@derive(std.Json, std.Eq)
+pub struct Plan {
+    /// A folder or a request. "" is the whole workspace.
+    pub target: str = ""
+    pub env: str = ""
+    pub shape: Shape = .Steady
+    /// At most this many at once.
+    pub users: u64 = 5
+    pub seconds: u64 = 30
+    /// How long a user waits after an answer.
+    pub pause_ms: u64 = 1000
+    /// The test passes when 95% of the answers take no longer than this and no more than `errors` percent fail.
+    pub p95_ms: u64 = 500
+    pub errors: f64 = 1.0
+    /// Requests each user sends in the first round only, such as a login.
+    pub once: Vec<str> = []
+}
+
+priv const CLIMB_MS: u64 = 10_000
+
+/// How many users there are this long after the start. `Limit` decides as it goes instead.
+pub fn Plan.users_at(p: Plan, ms: u64) -> u64 {
+    let all = p.seconds * 1000
+    match p.shape {
+        .Steady => part(p.users, ms, std.num.min(CLIMB_MS, all / 10)),
+        .Climb => part(p.users, ms, all),
+        .Spike => if ms >= all * 2 / 5 && ms < all * 3 / 5 { p.users } else { std.num.max(p.users / 10, 1) },
+        .Limit => p.users,
+    }
+}
+
+priv fn part(users: u64, ms: u64, of: u64) -> u64 { if ms >= of { users } else { std.num.max(users * ms / of, 1) } }
+
+/// A request that keeps something like a token logs in, and a person does that once.
+pub fn logins(requests: Vec<doe.core.Request>) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in requests { if r.capture.any({ c => c.on && doe.core.looks_secret(c.name) }) { out.push(r.id.clone()) } }
+    if out.len() == requests.len() { [] } else { out }
+}
