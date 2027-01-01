@@ -47,7 +47,10 @@ priv fn line_row<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u6
                 number_cell(mut v, l, line, if opens is .Folded { .. } { "chevron.right" } else { "chevron.down" })
             }
         } else { v.row("n", ui.Box { w: size, h: .Fill, align: .Center }) { mut v => number_cell(mut v, l, line, "") } }
-        inked(mut v, l, l.data(), line.text, line.mime, char_at(line.text, line.skip), char_at(line.text, line.skip + line.room))
+        let (from, to) = (char_at(line.text, line.skip), char_at(line.text, line.skip + line.room))
+        let wide = std.f32.ceil(v.measure_text(line.text[from..to], l.data())) + 8.0
+        // As wide as its text, or the row would shrink the parts of a long line, each with its own "…".
+        v.row("ink", ui.Box { w: .Fixed { pt: wide }, h: .Fill, align: .Center }) { mut v => inked(mut v, l, l.data(), line.text, doe.core.inks(line.text, line.mime), from, to) }
         if msg is .Some(m) && opens is .Folded(tail) {
             v.row("more", ui.Box { w: .Hug, h: .Fixed { pt: l.line_h() - 4.0 }, align: .Center, pad: ui.Insets.xy(5.0, 0.0), style: v.style(ui.Style { radius: 4.0, bg: .Some(l.hover), hover_bg: .Some(l.press), pressed_bg: .Some(l.pick) }) }) { mut v =>
                 v.on_click(m.clone())
@@ -69,42 +72,95 @@ priv fn number_cell<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, line: Line, ma
     }
 }
 
-/// A body, query or script with line numbers and colours. `h` is what the pane has to give, so that
-/// a press anywhere in it starts typing.
-///
-/// The toolkit draws the text of an editor in one colour. So the coloured text is laid over it, glyph
-/// on glyph; what is only in the editor, such as a word still being composed, shows through in grey.
-/// When a line is too long for the pane the editor wraps it, and then the colours are left out.
+/// The toolkit draws the text of an editor in one colour and does not tell where it wraps. So the
+/// coloured text lies over it, glyph on glyph, wrapped by the same rule in `rows_of_line`.
 pub fn code_edit<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, hint: str, doc: ui.SharedDocument, pane: ui.authority.Owner, mime: str, w: f32, h: f32, send: |move ui.EditorChange| -> Msg) {
     let line_h = l.line_h()
     let font = ui.Font { line_height: line_h, ..l.data() }
-    let room = w - GUTTER - doe.tokens.S12
-    let adv = v.measure_text("0000000000", font) / 10.0
-    // A long text is not even split: this runs again at every key pressed.
-    let fits = few_lines(doc.text())
-    let text = if fits { doc.text().to_owned() } else { "…" }
-    let lines = if fits { text.split("\n") } else { [] }
-    for t in lines { if fits && t.len().to_f32() * adv > room && chars_in(t).to_f32() * adv > room { fits = false } }
-    let base = if fits { ui.Color.mix_srgb(l.panel, l.ink, 0.35) } else { l.ink }
+    let few = few_lines(doc.text())
+    let text = if few { doc.text().to_owned() } else { "…" }
+    let lines = if few { text.split("\n") } else { [] }
+    let rows: Vec<(u64, u64, u64)> = []
+    for i in 0..lines.len() { if few { for r in rows_of_line(mut v, font, lines[i], w - GUTTER - doe.tokens.S12) { rows.push((i, r.0, r.1)) }; few = rows.len() <= MOST_COLOURED } }
+    let base = if few { ui.Color.mix_srgb(l.panel, l.ink, 0.35) } else { l.ink }
     let st = v.style(ui.Style { font, color: .Some(base), caret_ink: .Some(l.ink), bg: .Some(ui.Color.clear()), pad: ui.Insets { right: doe.tokens.S12 } })
     v.scroll(key, ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.row("in", ui.Box { min_h: h, pad: ui.Insets { top: 9.0, bottom: 9.0 } }) { mut v =>
             v.col("no", ui.Box { w: .Fixed { pt: GUTTER } }) { mut v =>
                 v.decorative()
-                if fits { for i in 0..lines.len() { number(mut v, l, i, "${i + 1}") } }
+                if few { for k in 0..rows.len() { number(mut v, l, k, if rows[k].1 == 0 { "${rows[k].0 + 1}" } else { "" }) } }
             }
             v.stack("text", ui.Box { w: .Fill, min_h: h - 18.0 }) { mut v =>
-                v.editor("doc", if text.is_empty() { hint } else { label }, doc, pane, ui.EditorSpec { style: st, font: .Some(font), h: if fits { .Fixed { pt: std.num.max<f32>(h - 18.0, lines.len().to_f32() * line_h) } } else { .Hug } }, send)
                 // The toolkit shows the name of an empty editor in it, so then the hint is its name.
-                if fits && !text.is_empty() {
+                v.editor("doc", if text.is_empty() { hint } else { label }, doc, pane, ui.EditorSpec { style: st, font: .Some(font), h: if few { .Fixed { pt: std.num.max<f32>(h - 18.0, rows.len().to_f32() * line_h) } } else { .Hug } }, send)
+                if few && !text.is_empty() {
                     v.col("ink", ui.Box { w: .Fill }) { mut v =>
                         v.decorative()
-                        for i in 0..lines.len() { v.row_ix(i, ui.Box { h: .Fixed { pt: line_h } }) { mut v => inked(mut v, l, font, lines[i], mime, 0, lines[i].len()) } }
+                        let spans: Vec<(u64, u64, doe.core.Ink)> = []
+                        for k in 0..rows.len() {
+                            let (i, from, to) = rows[k]
+                            if from == 0 { spans = doe.core.inks(lines[i], mime) }
+                            v.row_ix(k, ui.Box { h: .Fixed { pt: line_h } }) { mut v => inked(mut v, l, font, lines[i], spans, from, to) }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+/// Where the toolkit's editor cuts a line: at spaces, the one it cuts at left out, and inside a word
+/// only when the word alone is wider than the pane (`WrapCursor` in its host/text.blood).
+priv fn rows_of_line<Msg>(mut v: ui.View<Msg>, font: ui.Font, t: str, room: f32) -> Vec<(u64, u64)> {
+    let space = v.measure_text("0000000000", font) / 10.0
+    if t.len().to_f32() * space <= room { return [(0, t.len())] }
+    let out: Vec<(u64, u64)> = []
+    let (lo, hi, at, gaps) = (0u64, 0u64, 0u64, 0u64)
+    let w: f32 = 0.0
+    loop {
+        while at < t.len() && t.byte(at) == ' ' { gaps += 1; at += 1 }
+        let end = at
+        while end < t.len() && t.byte(end) != ' ' { end += 1 }
+        let word = wide(mut v, font, t[at..end], space)
+        while gaps > 0 {
+            if w + space * gaps.to_f32() + word <= room { w += space * gaps.to_f32(); hi += gaps; gaps = 0; break }
+            let fit = std.num.min<u64>(gaps, (std.num.max<f32>(0.0, room - w) / space).to_u64())
+            if fit > 0 { hi += fit - 1; gaps -= fit } else { gaps -= 1 }
+            out.push((lo, hi))
+            lo = hi + 1
+            hi = lo
+            w = 0.0
+        }
+        if at == t.len() { out.push((lo, hi)); return out }
+        if w > 0.0 && w + word > room { out.push((lo, hi)); lo = at; w = 0.0 }
+        while w == 0.0 && word > room {
+            let cut = lo + fitting(mut v, font, t[lo..end], room, space)
+            if cut >= end { break }
+            out.push((lo, cut))
+            lo = cut
+            word = wide(mut v, font, t[lo..end], space)
+        }
+        w += word
+        hi = end
+        at = end
+    }
+}
+
+priv fn wide<Msg>(mut v: ui.View<Msg>, font: ui.Font, t: str, adv: f32) -> f32 {
+    for b in std.bytes.of_str(t) { if b >= 0x80 { return v.measure_text(t, font) } }
+    t.len().to_f32() * adv
+}
+
+/// Bytes of the longest start of `t` that fits, one character at least.
+priv fn fitting<Msg>(mut v: ui.View<Msg>, font: ui.Font, t: str, room: f32, adv: f32) -> u64 {
+    let (low, high) = (1u64, std.num.min<u64>(t.len(), (room / adv).to_u64() * 4 + 4))
+    while low < high {
+        let mid = (low + high + 1) / 2
+        if wide(mut v, font, t[0..std.text.floor_char_boundary(t, mid)], adv) <= room { low = mid } else { high = mid - 1 }
+    }
+    let cut = std.text.floor_char_boundary(t, low)
+    while cut == 0 || !std.text.is_char_boundary(t, cut) { cut += 1 }
+    cut
 }
 
 /// Past this many lines drawing them all would be felt while typing.
@@ -119,20 +175,13 @@ priv fn few_lines(t: str) -> bool {
     n <= MOST_COLOURED
 }
 
-priv fn chars_in(t: str) -> u64 {
-    let n: u64 = 0
-    for i in 0..t.len() { if (t.byte(i) & 0xC0) != 0x80 { n += 1 } }
-    n
-}
-
 priv fn number<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, text: str) {
     v.row_ix(ix, ui.Box { w: .Fixed { pt: GUTTER }, h: .Fixed { pt: l.line_h() }, justify: .End, pad: ui.Insets { right: 14.0 } }) { mut v =>
         v.text("t", text, v.style(ui.Style { font: ui.Font { line_height: l.line_h(), ..l.data() }, color: .Some(l.thin(l.faint, 0.75)) }))
     }
 }
 
-priv fn inked<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, font: ui.Font, text: str, mime: str, first: u64, last: u64) {
-    let spans = doe.core.inks(text, mime)
+priv fn inked<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, font: ui.Font, text: str, spans: Vec<(u64, u64, doe.core.Ink)>, first: u64, last: u64) {
     for i in 0..spans.len() {
         let (a, b, kind) = spans[i]
         let from = std.num.max<u64>(a, first)
