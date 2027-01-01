@@ -18,10 +18,10 @@ pub fn update(mut s: App, move m: Msg) {
         }
         .LinkOpen => { s.ask(.OpenLink { url: s.link.clone() }); s.link = "" }
         .LinkNo => s.link = ""
-        .Tick => if !s.toast.is_empty() && s.now_ms >= s.toast_until { s.toast = "" }
+        .Tick => { s.landed = s.landed || !s.flying.is_empty(); if !s.toast.is_empty() && s.now_ms >= s.toast_until { s.toast = "" } }
         .Sized { w, h } => { s.w_pt = w; s.h_pt = h }
         .Type { slot, text } => typed(mut s, slot, text)
-        .Pairs { table, edit } => with_rows(mut s, table) { mut rows => edit_pairs(mut rows, edit) }
+        .Pairs { table, edit } => { if s.menu is .Pair { .. } { s.menu = .None }; with_rows(mut s, table) { mut rows => edit_pairs(mut rows, edit) } }
         .PartFile(ix) => if s.draft.body is .Multipart(rows) {
             let r = rows.clone()
             if ix < r.len() { r[ix].file = !r[ix].file }
@@ -66,8 +66,11 @@ pub fn update(mut s: App, move m: Msg) {
         .SplitReset => { s.side = SIDE_W; s.across = 0.46; s.down = 0.62; s.ask(.KeepEdges) }
         .Mode(mode) => {
             s.mode = mode
+            s.menu = .None
             s.top = 0.0
             s.sel = .None
+            s.left = 0.0
+            search(mut s)
             if mode == .Compare && s.run + 1 < s.runs.len() { s.ask(.Before { key: s.runs[s.run + 1].key.clone() }) }
         }
         .Method(name) => { s.draft.method = name.clone(); s.menu = .None }
@@ -197,23 +200,23 @@ pub fn update(mut s: App, move m: Msg) {
         .CopyAddress(id) => { s.menu = .None; s.ask(.Clip { text: if id == s.open { s.draft.url.clone() } else { edited(s, id).url.clone() } }); s.say("Copied", false) }
         .Pick(ix) => pick_run(mut s, ix)
         .Held { by, on } => if on { s.held = by } else if s.held == by { s.held = .Nothing }
-        .Scroll { dx, dy } => { s.left += dx; s.top += dy; hold(mut s) }
-        .SelectFrom { x, y, clicks } => {
-            let (line, col) = place(s, x, y)
-            if clicks >= 3 { s.sel = .Some(Selection { a_line: line, a_col: 0, b_line: line, b_col: line_len(s, line) }) }
-            else if clicks == 2 { let (a, b) = word_at(s, line, col); s.sel = .Some(Selection { a_line: line, a_col: a, b_line: line, b_col: b }) }
-            else { s.sel = .Some(Selection { a_line: line, a_col: col, b_line: line, b_col: col }); s.selecting = true }
-        }
-        .SelectTo { x, y } => if s.selecting && s.sel is .Some(x0) {
-            let (line, col) = place(s, x, y)
-            s.sel = .Some(Selection { b_line: line, b_col: col, ..x0 })
+        .Scroll { dx, dy, cols } => if cols > 0 { scroll_wrapped(mut s, dy, cols) } else { s.left += dx; s.top += dy.to_f64(); hold(mut s) }
+        .SelectFrom { line, col, clicks } => select_from(mut s, line, col, clicks)
+        .SelectTo { line, col } => if s.selecting && s.sel is .Some(from) { s.sel = .Some(Selection { b_line: line, b_col: col, ..from }) }
+        .Read(act) => read_act(mut s, act)
+        .Edit { which, act } => edit(mut s, which, act)
+        .RowDo { table, ix, act } => row_act(mut s, table, ix, act)
+        .StoryOf(ix) => { s.menu = .None; if ix < s.runs.len() { s.ask(.Story { run: s.runs[ix].clone(), request: s.draft.clone() }) } }
+        .CompareWith(ix) => if ix < s.runs.len() {
+            s.menu = .None
+            s.mode = .Compare
+            s.top = 0.0
+            s.before = .None
+            s.ask(.Before { key: s.runs[ix].key.clone() })
         }
         .SelectEnd => s.selecting = false
-        .SelectAll => if s.shown is .Some(x) && x.lines.len() > 0 {
-            let last = x.lines.len() - 1
-            s.sel = .Some(Selection { a_line: 0, a_col: 0, b_line: last, b_col: x.lines.at(last).len() })
-        }
-        .Copy => copy(mut s)
+        .SelectAll => select_all(mut s)
+        .Copy => { s.menu = .None; copy(mut s) }
         .FindOpen => if s.shown is .Some(_) { s.finding = true; s.focus = .Find }
         .FindStep(by) => if s.hits.len() > 0 {
             s.hit = wrap(s.hit, by, s.hits.len())
@@ -331,7 +334,7 @@ pub fn update(mut s: App, move m: Msg) {
         .KeySheet => { s.sheet = !s.sheet; s.going = false; s.menu = .None }
         .ChangeKeys => { s.sheet = false; s.ask(.ChangeKeys) }
         .UrlFocus => { s.page = .Request; s.focus = .Url }
-        .CopyAll => { s.sel = .None; copy(mut s) }
+        .CopyAll => { s.menu = .None; s.sel = .None; copy(mut s) }
         .NextRequest(by) => next_request(mut s, by)
         .TabAt(ix) => if ix < s.tabs.len() { let to = s.tabs[ix].clone(); open_request(mut s, to) }
         .Reopen => while (try s.shut.pop()).ok() is .Some(id) { if s.w.request(id) is .Some(_) { open_request(mut s, id); break } }
@@ -492,7 +495,7 @@ pub fn lay_texts(mut s: App) {
 
 priv const PATIENCE_MS: u64 = 900
 
-priv fn wrote(mut s: App, which: u64, change: ui.EditorChange) {
+pub fn wrote(mut s: App, which: u64, change: ui.EditorChange) {
     if which >= s.texts.len() { return }
     let _ = s.texts[which].doc.apply_change(change)
     let text = s.texts[which].doc.text().to_owned()
@@ -721,6 +724,8 @@ priv fn spot(s: App, m: Menu) -> (f32, f32) {
         .More => (s.w_pt - 340.0, title_y(s) + doe.tokens.CONTROL_L + 2.0)
         .Languages => (left + YOURS_W - 198.0, title_y(s) + 128.0)
         .Runs => (s.w_pt - 330.0, panes + doe.tokens.BAR)
+        .Reading => (s.w_pt - 250.0, panes + doe.tokens.BAR)
+        .Modes => (s.w_pt - 198.0, panes + 2.0 * doe.tokens.BAR)
         _ => (left, title_y(s))
     }
 }

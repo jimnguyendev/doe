@@ -1,0 +1,95 @@
+/// Changing the text of an editor and the rows of a table from a menu.
+namespace doe.app
+
+@derive(std.Copy, std.Eq)
+pub enum EditAct { Cut, Copy, Paste, All, Tidy }
+
+@derive(std.Copy, std.Eq)
+pub enum RowAct { Value, Both, Twice }
+
+pub fn taken_in(s: App, which: u64) -> str {
+    let (text, sel) = text_in(s, which)
+    text[sel.start()..sel.end()].clone()
+}
+
+priv fn text_in(s: App, which: u64) -> (str, ui.doc.Selection) {
+    if which >= s.texts.len() { return ("", ui.doc.Selection {}) }
+    let t = s.texts[which]
+    (t.doc.text().to_owned(), if t.doc.session(t.pane) is .Some(x) { x.selection } else { ui.doc.Selection {} })
+}
+
+pub fn write_in(mut s: App, which: u64, operation: ui.FieldOperation, selection: ui.doc.Selection, text: str) {
+    if which >= s.texts.len() { return }
+    let t = s.texts[which]
+    let .Some(right) = t.doc.lifetimes.right(t.pane.key) else { return }
+    let change = ui.EditorChange { document: t.doc.owner, target: right.target, change: ui.FieldChange { operation, selection, text: text.clone(), basis: .Some(t.doc.rev()) } }
+    wrote(mut s, which, change)
+}
+
+pub fn edit(mut s: App, which: u64, act: EditAct) {
+    s.menu = .None
+    let (text, sel) = text_in(s, which)
+    match act {
+        .Copy => s.ask(.Clip { text: taken_in(s, which) })
+        .Cut => { s.ask(.Clip { text: taken_in(s, which) }); write_in(mut s, which, .Backspace, sel, "") }
+        .Paste => s.ask(.Paste { which })
+        .All => write_in(mut s, which, .Select, ui.doc.Selection { anchor: 0, caret: text.len() }, "")
+        .Tidy => write_in(mut s, which, .Paste, ui.doc.Selection { anchor: 0, caret: text.len() }, doe.core.tidy_json(text))
+    }
+}
+
+pub fn put_in(mut s: App, which: u64, text: str) { let (_old, sel) = text_in(s, which); write_in(mut s, which, .Paste, sel, text) }
+
+pub fn can_tidy(s: App, which: u64) -> bool {
+    let json = match s.draft.body { .Json { .. } => which == 0, .GraphQL { .. } => which == 1, _ => false }
+    if !json || which >= s.texts.len() { return false }
+    let text = s.texts[which].doc.text()
+    !text.trim().is_empty() && json_trouble(text).is_empty()
+}
+
+pub fn text_items(s: App, which: u64) -> Vec<doe.parts.Item<Msg>> {
+    let l = s.look
+    let out: Vec<doe.parts.Item<Msg>> = []
+    if !taken_in(s, which).is_empty() {
+        out.push(doe.parts.Item { label: l.say("Cut"), note: "⌘X", msg: .Edit { which, act: .Cut } })
+        out.push(doe.parts.Item { label: l.say("Copy"), note: "⌘C", msg: .Edit { which, act: .Copy } })
+    }
+    out.push(doe.parts.Item { label: l.say("Paste"), note: "⌘V", msg: .Edit { which, act: .Paste } })
+    out.push(doe.parts.Item { label: l.say("Select all"), note: "⌘A", msg: .Edit { which, act: .All } })
+    if can_tidy(s, which) { out.push(doe.parts.Item { label: l.say("Beautify"), apart: true, msg: .Edit { which, act: .Tidy } }) }
+    out
+}
+
+pub fn rows_in(s: App, t: Table) -> Vec<doe.core.Pair> {
+    match t {
+        .Query => s.draft.query.clone(), .Headers => s.draft.headers.clone(), .Capture => s.draft.capture.clone()
+        .FolderHeaders => s.folder.headers.clone(), .FolderVars => s.folder.vars.clone(), .EnvVars => s.env_draft.vars.clone()
+        .Form => if s.draft.body is .Form(rows) { rows.clone() } else { [] }
+        .Parts => if s.draft.body is .Multipart(rows) { parts_as_pairs(rows) } else { [] }
+    }
+}
+
+pub fn row_act(mut s: App, t: Table, ix: u64, act: RowAct) {
+    s.menu = .None
+    let rows = rows_in(s, t)
+    if ix >= rows.len() { return }
+    let r = rows[ix].clone()
+    match act {
+        .Value => { s.ask(.Clip { text: r.value.clone() }); s.say("Copied", false) }
+        .Both => { s.ask(.Clip { text: "${r.name}: ${r.value}" }); s.say("Copied", false) }
+        .Twice => with_rows(mut s, t) { mut all => { let _ = try all.insert(ix + 1, r.clone()) } }
+    }
+}
+
+pub fn pair_items(s: App, t: Table, ix: u64) -> Vec<doe.parts.Item<Msg>> {
+    let l = s.look
+    let out: Vec<doe.parts.Item<Msg>> = []
+    let rows = rows_in(s, t)
+    if ix >= rows.len() { return out }
+    if !rows[ix].value.is_empty() { out.push(doe.parts.Item { label: l.say("Copy the value"), msg: .RowDo { table: t, ix, act: .Value } }) }
+    out.push(doe.parts.Item { label: l.say("Copy as name: value"), msg: .RowDo { table: t, ix, act: .Both } })
+    out.push(doe.parts.Item { label: l.say("Duplicate"), apart: true, msg: .RowDo { table: t, ix, act: .Twice } })
+    out.push(doe.parts.Item { label: if rows[ix].on { l.say("Turn off") } else { l.say("Turn on") }, msg: .Pairs { table: t, edit: .Flip { ix } } })
+    out.push(doe.parts.Item { label: l.say("Delete"), bad: true, apart: true, msg: .Pairs { table: t, edit: .Remove { ix } } })
+    out
+}

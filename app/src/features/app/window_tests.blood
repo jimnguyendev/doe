@@ -1,9 +1,9 @@
 /// The window as a person uses it: real view, real keys and clicks, no screen.
 namespace doe.app
 
-priv struct Sat { s: App, scene: ui.Scene<Msg>, shell: ui.FakeShell, p: Pipes, at: u64 }
+struct Sat { s: App, scene: ui.Scene<Msg>, shell: ui.FakeShell, p: Pipes, at: u64 }
 
-priv fn desk() -> Sat needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+fn desk() -> Sat needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let (out, into) = doe.wire.wake_pipe()?
     let (saw, watch) = doe.wire.wake_pipe()?
     let p = Pipes { out, into, saw, watch }
@@ -16,7 +16,7 @@ priv fn desk() -> Sat needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui
     d
 }
 
-priv fn Sat.rest(mut d: Sat) {
+fn Sat.rest(mut d: Sat) {
     for _ in 0..3u64 {
         d.at += 500_000_000
         d.scene.input_with(mut d.s, .Tick { now_ns: d.at }, draw_it, hear_it)
@@ -24,20 +24,20 @@ priv fn Sat.rest(mut d: Sat) {
     }
 }
 
-priv fn Sat.key(mut d: Sat, sign: str) {
+fn Sat.key(mut d: Sat, sign: str) {
     let c = doe.core.Chord {}
     for part in sign.split("+") { match part { "cmd" => c.cmd = true, "shift" => c.shift = true, "ctrl" => c.ctrl = true, "opt" => c.opt = true, k => c.key = k.clone() } }
     d.scene.input_with(mut d.s, .Key { key: key_in(c), mods: mods_of(c) }, draw_it, hear_it)
     d.rest()
 }
 
-priv fn Sat.type_in(mut d: Sat, text: str) {
+fn Sat.type_in(mut d: Sat, text: str) {
     d.scene.input_with(mut d.s, .Commit { text: text.clone() }, draw_it, hear_it)
     d.rest()
 }
 
-priv fn draw_it(s: App, mut v: ui.View<Msg>) { view(.Main, s, mut v) }
-priv fn hear_it(mut s: App, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> { turn(mut s, move m, mut c); c }
+fn draw_it(s: App, mut v: ui.View<Msg>) { view(.Main, s, mut v) }
+fn hear_it(mut s: App, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> { turn(mut s, move m, mut c); c }
 
 test "escape and the arrows work in whatever floats over the window" {
     provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
@@ -96,7 +96,7 @@ test "the keyboard alone reaches the method, the tabs, the panes and another req
 }
 
 /// What can be pressed but has no name, as VoiceOver would meet it.
-priv fn Sat.nameless(d: Sat) -> Vec<str> {
+fn Sat.nameless(d: Sat) -> Vec<str> {
     let out: Vec<str> = []
     let nodes: Vec<ui.engine.A11yNode> = []
     let gone: Vec<u64> = []
@@ -162,7 +162,7 @@ test "text of a response can be taken with the pointer and copied" {
 }
 
 /// A workspace of its own, since these change files.
-priv fn Sat.own_space(mut d: Sat) -> str needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+fn Sat.own_space(mut d: Sat) -> str needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let root = "${d.s.state}-space"
     doe.core.init_workspace(root, "Own")?
     for id in ["a", "b", "bb", "box/d", "box/e"] { doe.core.save_request(root, doe.core.Request { id: id.clone(), name: id.clone(), url: "https://x.io/$id" })? }
@@ -170,7 +170,7 @@ priv fn Sat.own_space(mut d: Sat) -> str needs { doe.wire.Sys, doe.script.Engine
     root
 }
 
-priv fn Sat.say(mut d: Sat, move m: Msg) needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+fn Sat.say(mut d: Sat, move m: Msg) needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     ui.dispatch_with(mut d.scene, mut d.s, move m, draw_it, hear_it)
     for _ in 0..3u64 { work(mut d.s, d.p, 0) }
     d.rest()
@@ -220,7 +220,7 @@ test "lines, marks and presses stand on the same place however far the response 
         d.s.shown = .Some(Shown { run: doe.core.Run { status: 200, mime: "text/plain" }, lines: doe.core.lay_out(std.bytes.of_str(body), "text/plain") })
         d.say(.Mode { mode: .Body })
         let h = d.s.look.line_h()
-        d.say(.Scroll { dx: 0.0, dy: h * 3.5 })
+        d.say(.Scroll { dx: 0.0, dy: h * 3.5, cols: 0 })
         let text = ui.key("window").child("cols").child("work").child("panes").child("answer").child("pane").child("text")
         let .Some(room) = d.scene.rect_of(text) else { assert false; return }
         let .Some(fifth) = d.scene.rect_of(text.child("lines").index(5)) else { assert false; return }
@@ -229,7 +229,7 @@ test "lines, marks and presses stand on the same place however far the response 
         d.scene.input_with(mut d.s, .Up { x: room.x + 60.0, y: fifth.y + 1.0 }, draw_it, hear_it)
         assert d.s.sel is .Some(z) && z.a_line == 5
         d.scene.input_with(mut d.s, .Wheel { x: room.x + 60.0, y: fifth.y, dy: 10.0, dx: 0.0 }, draw_it, hear_it)
-        assert std.f32.abs(d.s.top - (h * 3.5 + 10.0)) < 0.1
+        assert std.f64.abs(d.s.top - (h * 3.5 + 10.0).to_f64()) < 0.1
     }
 }
 
@@ -360,7 +360,7 @@ test "the frame that is coloured is the one the keys go to, and the response tak
         d.press(d.scene.rect_of(answer) ?? ui.Rect.zero())
         assert d.s.held == .Answer
         d.key("down")
-        assert d.s.top == d.s.look.line_h()
+        assert d.s.top == d.s.look.line_h().to_f64()
         d.key("cmd+a")
         assert d.s.sel is .Some(z) && z.b_line == 399
         d.key("end")

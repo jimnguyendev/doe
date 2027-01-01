@@ -1,25 +1,24 @@
 /// Keys in the response once it was pressed: they read it, as in any document.
 namespace doe.app
 
-pub fn answer_key(s: App, key: ui.KeyIn, mods: ui.Mods) -> Option<Msg> {
+pub fn answer_key(s: App, key: ui.KeyIn, mods: ui.Mods, cols: u64) -> Option<Msg> {
     let line = s.look.line_h()
     let page = view_h(s) - line * 2.0
-    let end: f32 = 1.0e9
     let plain = mods == ui.Mods {}
     let cmd = mods == ui.Mods { cmd: true }
     let shift = mods == ui.Mods { shift: true }
     let (dx, dy): (f32, f32) = match key {
         .Char { ch: 'a' } => if cmd { return .Some(.SelectAll) } else { return .None }
-        .Down => if plain { (0.0, line) } else if cmd { (0.0, end) } else { return .None }
-        .Up => if plain { (0.0, -line) } else if cmd { (0.0, -end) } else { return .None }
+        .Down => if plain { (0.0, line) } else if cmd { (0.0, LEAP) } else { return .None }
+        .Up => if plain { (0.0, -line) } else if cmd { (0.0, -LEAP) } else { return .None }
         .Left => if plain { (-line * 2.0, 0.0) } else { return .None }
         .Right => if plain { (line * 2.0, 0.0) } else { return .None }
         .PageDown => (0.0, page)
         .PageUp => (0.0, -page)
         .Space => if plain { (0.0, page) } else if shift { (0.0, -page) } else { return .None }
-        .Home => (0.0, -end)
-        .End => (0.0, end)
+        .Home => (0.0, -LEAP)
+        .End => (0.0, LEAP)
         _ => return .None
     }
-    .Some(.Scroll { dx, dy })
+    .Some(.Scroll { dx, dy, cols })
 }

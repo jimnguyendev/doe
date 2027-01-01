@@ -32,12 +32,38 @@ fn window_shots(dir: str, args: Vec<str>) -> u8 needs { doe.wire.Sys, doe.script
             if args.contains("--folder") { doe.app.update(mut s, .FolderPage { id: word(args, "--folder") }) }
             if args.contains("--env") { doe.app.update(mut s, .EnvPage { name: word(args, "--env") }); doe.app.work(mut s, p, 0) }
             if args.contains("--asks") { s.confirm = true; s.theirs = true; s.reach = .Some(doe.core.Reach.Secret { env: s.env.clone(), name: "customer_identification_number", host: "checkout.northwind-industries-holdings.example.com" }); s.problem = "Could not connect to http://127.0.0.1:4801/v1/orders/2026-12-31/confirm?cursor=eyJpZCI6MTI4NCwiY3JlYXRlZF9hdCI6IjIwMjYtMTItMzFUMjM6NTk6NTlaIn0: connection refused"; s.say("Copied", false) }
+            for act in word(args, "--do").split(",") { play(mut s, p, act) }
             if args.contains("--narrow") { s.w_pt = 940.0; s.h_pt = 560.0 }
             if take(move s, "$dir/window-${t.name}.png") { "" } else { "could not draw ${t.name}" }
         } catch { doe.core.Problem { message } => message }
         if !why.is_empty() { std.sys.Stdio.eprintln(why); return 1 }
     }
     0
+}
+
+fn play(mut s: doe.app.App, p: doe.app.Pipes, act: str) needs { std.sys.Stdio, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    if act.is_empty() { return }
+    if act == "wait" || act == "pause" {
+        for i in 0..200u64 {
+            if s.flying.is_empty() || (act == "pause" && i > 10) { break }
+            std.time.sleep(std.time.millis(100))
+            s.now_ms = doe.app.wall_ms()
+            s.now_ns = std.sys.Clock.now()
+            doe.app.landed(mut s)
+            doe.app.work(mut s, p, 0)
+        }
+        return
+    }
+    let msg: Option<doe.app.Msg> = match act {
+        "menu-reading" => .Some(.Show { menu: .Reading }), "menu-modes" => .Some(.Show { menu: .Modes })
+        _ if act.starts_with("line-menu-") => .Some(.ShowAt { menu: .Reply { line: ((try std.num.parse_u64(act[10..])).ok() ?? 1) - 1 }, x: 900.0, y: 300.0 })
+        "row-menu" => .Some(.ShowAt { menu: .Pair { table: .Headers, ix: 0 }, x: 300.0, y: 250.0 }), "text-menu" => .Some(.ShowAt { menu: .Editor { which: 0 }, x: 400.0, y: 250.0 })
+        _ if act.starts_with("fold-") => .Some(.Read { act: .Fold { line: ((try std.num.parse_u64(act[5..])).ok() ?? 1) - 1 } })
+        _ => doe.app.act_msg(s, act)
+    }
+    if msg is .Some(m) { doe.app.update(mut s, m.clone()) } else { std.sys.Stdio.eprintln("no action $act here") }
+    s.now_ns = std.sys.Clock.now()
+    doe.app.work(mut s, p, 0)
 }
 
 fn word(args: Vec<str>, name: str) -> str {

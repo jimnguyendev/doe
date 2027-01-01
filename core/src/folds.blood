@@ -1,0 +1,117 @@
+/// Which objects and arrays of a body are closed on screen.
+namespace doe.core
+
+pub struct Folds {
+    priv each: Vec<Fold> = []
+    priv tops: Vec<Top> = []
+    priv deep: bool = false
+}
+
+@derive(std.Copy)
+struct Fold { from: u32, to: u32 }
+
+@derive(std.Copy)
+struct Top { from: u32, to: u32, above: u32 }
+
+fn Top.row(t: Top) -> u64 { (t.from - t.above).to_u64() }
+fn Top.hidden(t: Top) -> u64 { (t.to - t.from).to_u64() }
+
+pub fn no_folds() -> Folds { Folds {} }
+
+pub fn Folds.any(f: Folds) -> bool { !f.tops.is_empty() }
+
+pub fn Folds.rows(f: Folds, l: Lines) -> u64 {
+    if f.tops.is_empty() { return l.len() }
+    let t = f.tops[f.tops.len() - 1]
+    l.len() - t.above.to_u64() - t.hidden()
+}
+
+pub fn Folds.line_of(f: Folds, row: u64) -> u64 {
+    let n = first_where(f.tops.len()) { i => f.tops[i].row() >= row }
+    if n == 0 { return row }
+    let t = f.tops[n - 1]
+    row + t.above.to_u64() + t.hidden()
+}
+
+pub fn Folds.row_of(f: Folds, line: u64) -> u64 {
+    let n = first_where(f.tops.len()) { i => f.tops[i].from.to_u64() >= line }
+    if n == 0 { return line }
+    let t = f.tops[n - 1]
+    if line <= t.to.to_u64() { t.row() } else { line - t.above.to_u64() - t.hidden() }
+}
+
+pub fn Folds.end_of(f: Folds, line: u64) -> Option<u64> {
+    let n = f.place(line)
+    if n < f.each.len() && f.each[n].from.to_u64() == line { .Some(f.each[n].to.to_u64()) } else { .None }
+}
+
+fn Folds.place(f: Folds, line: u64) -> u64 { first_where(f.each.len()) { i => f.each[i].from.to_u64() >= line } }
+
+pub fn Folds.flip(mut f: Folds, l: Lines, line: u64) {
+    let at = f.place(line)
+    if f.end_of(line) is .Some(to) {
+        let _ = try f.each.remove(at)
+        if f.deep { f.close_inside(l, line, to) }
+    } else if l.block_end(line) is .Some(to) { let _ = try f.each.insert(at, Fold { from: line.to_u32(), to: to.to_u32() }) }
+    f.rise()
+}
+
+pub fn Folds.show(mut f: Folds, l: Lines, line: u64) {
+    while f.tops.len() > 0 {
+        let n = first_where(f.tops.len()) { i => f.tops[i].from.to_u64() >= line }
+        if n == 0 || f.tops[n - 1].to.to_u64() < line { return }
+        f.flip(l, f.tops[n - 1].from.to_u64())
+    }
+}
+
+pub fn Folds.close_all(mut f: Folds, l: Lines) {
+    f.each = []
+    f.deep = true
+    if l.block_end(0) is .Some(to) {
+        f.close_inside(l, 0, to)
+        if f.each.is_empty() { f.each.push(Fold { from: 0, to: to.to_u32() }) }
+    }
+    f.rise()
+}
+
+pub fn Folds.open_all(mut f: Folds) { f.each = []; f.tops = []; f.deep = false }
+
+fn Folds.close_inside(mut f: Folds, l: Lines, line: u64, end: u64) {
+    let found: Vec<Fold> = []
+    let w = l.from(line)
+    let _ = w.next(l)
+    let depth = w.spot.depth
+    let open = line
+    for i in line + 1..end {
+        let (here, _) = (w.spot.depth, w.next(l))
+        if here != depth { continue }
+        if open > line { found.push(Fold { from: open.to_u32(), to: i.to_u32() }); open = line }
+        if w.opens { open = i }
+    }
+    let at = f.place(line + 1)
+    let inside = f.place(end)
+    let all: Vec<Fold> = f.each.slice(0, at)
+    for x in found { all.push(x) }
+    for i in at..inside { if !found.any({ x => x.from == f.each[i].from }) { all.push(f.each[i]) } }
+    if inside > at { all.sort_by { a, b => a.from.cmp(b.from) } }
+    for i in inside..f.each.len() { all.push(f.each[i]) }
+    f.each = all
+}
+
+fn Folds.rise(mut f: Folds) {
+    f.tops = []
+    let above: u32 = 0
+    let to: u32 = 0
+    for x in f.each {
+        if !f.tops.is_empty() && x.from <= to { continue }
+        f.tops.push(Top { from: x.from, to: x.to, above })
+        above += x.to - x.from
+        to = x.to
+    }
+}
+
+fn first_where(n: u64, yes: |u64| -> bool) -> u64 {
+    let (low, high) = (0u64, n)
+    while low < high { let mid = (low + high) / 2; if yes(mid) { high = mid } else { low = mid + 1 } }
+    low
+}

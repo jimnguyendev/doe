@@ -1,0 +1,94 @@
+/// Where a line of a JSON body is, written the way `expect` and `capture` name it: `json.items[0].id`.
+namespace doe.core
+
+struct Above { list: bool, at: u64 = 0, name: str = "" }
+
+pub fn Lines.place_at(l: Lines, i: u64) -> Option<str> {
+    if !l.json || i >= l.count { return .None }
+    let s = l.body.view_of()
+    let to = l.from(l.chain_start(i)).spot.at
+    let above: Vec<Above> = []
+    let at = bom_len(s)
+    let naming = false
+    while at < to {
+        let c = s[at]
+        match c {
+            '{' | '[' => { above.push(Above { list: c == '[' }); naming = c == '{' }
+            '}' | ']' => { let _ = try above.pop(); naming = false }
+            ',' => { let n = above.len() - 1; above[n].at += 1; naming = !above[n].list }
+            '"' => {
+                let end = string_end(s, at)?
+                if naming { above[above.len() - 1].name = std.text.from_utf8_lossy(s[at..end]); naming = false }
+                at = end
+                continue
+            }
+            _ => {}
+        }
+        at += 1
+    }
+    if to < s.len() && (s[to] == '}' || s[to] == ']') { let _ = try above.pop() }
+    else if naming && to < s.len() && s[to] == '"' { above[above.len() - 1].name = std.text.from_utf8_lossy(s[to..string_end(s, to)?]) }
+    let out = "json"
+    for a in above {
+        if a.list { out.push("[${a.at}]"); continue }
+        let plain = a.name[1..a.name.len() - 1]
+        if needs_no_quotes(plain) { out.push(".$plain") } else { out.push("[${a.name}]") }
+    }
+    .Some(out)
+}
+
+fn needs_no_quotes(t: str) -> bool {
+    for b in std.bytes.of_str(t) { if !(is_digit(b) || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_' || b == '-' || b == '$' || b >= 0x80) { return false } }
+    !t.is_empty()
+}
+
+pub fn name_from(path: str) -> str {
+    let out = ""
+    let word = ""
+    for c in std.bytes.of_str("$path.") {
+        if is_digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-' { word.push(std.text.from_utf8_lossy([c])) }
+        else { if !word.is_empty() && !is_digit(word.byte(0)) && word != "json" { out = word.clone() }; word = "" }
+    }
+    if out.is_empty() { "value" } else { out }
+}
+
+pub fn bare_json(raw: str) -> str { if raw.starts_with("\"") { (try std.json.Cursor.new(raw).as_str()).ok() ?? raw.clone() } else { raw.clone() } }
+
+pub fn tidy_json(text: str) -> str {
+    let s = std.bytes.of_str(text)
+    let out = std.bytes.Bytes.new()
+    let deep: u64 = 0
+    let at = skip_ws(s, 0)
+    while at < s.len() {
+        let c = s[at]
+        if c == '"' {
+            let to = at + 1
+            while to < s.len() && s[to] != '"' { to += if s[to] == '\\' { 2 } else { 1 } }
+            to = std.num.min<u64>(to + 1, s.len())
+            out.push_bytes(s[at..to])
+            at = to
+        } else if c == '{' && at + 1 < s.len() && s[at + 1] == '{' {
+            let to = std.num.min<u64>(s.len(), std.bytes.find(s, at, s.len(), "}}") + 2)
+            out.push_bytes(s[at..to])
+            at = to
+        } else if c == '{' || c == '[' {
+            out.push_byte(c)
+            at = skip_ws(s, at + 1)
+            if at < s.len() && (s[at] == '}' || s[at] == ']') { out.push_byte(s[at]); at += 1 } else { deep += 1; new_line(mut out, deep) }
+        } else if c == '}' || c == ']' {
+            if deep > 0 { deep -= 1 }
+            new_line(mut out, deep)
+            out.push_byte(c)
+            at += 1
+        } else if c == ',' { out.push_byte(c); new_line(mut out, deep); at += 1 }
+        else if c == ':' { out.push_str(": "); at += 1 }
+        else { out.push_byte(c); at += 1 }
+        at = skip_ws(s, at)
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn new_line(mut out: std.bytes.Bytes, deep: u64) {
+    out.push_byte('\n')
+    for _ in 0..deep { out.push_str("  ") }
+}

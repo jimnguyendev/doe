@@ -2,53 +2,88 @@
 /// lines on screen are drawn, so size does not matter.
 namespace doe.app
 
-pub const MODES: [(Mode, str); 6] = [(Mode.Body, "Body"), (Mode.Headers, "Headers"), (Mode.Tests, "Tests"), (Mode.Timing, "Timing"), (Mode.Compare, "Compare"), (Mode.Panel, "Plugins")]
+pub const MODES: [(Mode, str); 7] = [(Mode.Body, "Body"), (Mode.Headers, "Headers"), (Mode.Sent, "Sent"), (Mode.Tests, "Tests"), (Mode.Timing, "Timing"), (Mode.Compare, "Compare"), (Mode.Panel, "Plugins")]
 
 pub fn answer_view(s: App, mut v: ui.View<Msg>, w: f32) {
     let l = s.look
     doe.parts.pane(mut v, l, "pane", .Fill, s.held == .Answer) { mut v =>
         let .Some(x) = s.shown else { not_sent(s, mut v); return }
-        doe.parts.pane_head(mut v, l, "status") { mut v => status_row(s, mut v, x.run) }
-        doe.parts.pane_head(mut v, l, "head") { mut v =>
-            let tabs: Vec<doe.parts.Tab> = []
-            let at: u64 = 0
-            for i in 0..MODES.len() {
-                if MODES[i].0 == .Panel && !has_hook(s, "panel") { continue }
-                let note = match MODES[i].0 { .Headers => "${std.num.max<u64>(header_lines(x.run.response_head).len(), 1) - 1}", .Tests => checks_words(x.run), _ => "" }
-                let held = x.run.checks.all({ c => c.ok })
-                tabs.push(doe.parts.Tab { name: l.say(MODES[i].1), note, tone: if MODES[i].0 == .Tests { if held { .Good } else { .Bad } } else { .Faint } })
-                if MODES[i].0 == s.mode { at = i }
-            }
-            if s.finding { find_box(s, mut v) } else { doe.parts.tabs(mut v, l, "t", tabs, at) { i => Msg.Mode { mode: MODES[i].0 } } }
-        }
+        doe.parts.pane_head(mut v, l, "status") { mut v => status_row(s, mut v, x) }
+        doe.parts.pane_head(mut v, l, "head") { mut v => if s.finding { find_box(s, mut v) } else { mode_tabs(s, mut v, x, w) } }
         match s.mode {
-            .Body => text_view(s, mut v, x)
-            .Headers => { let all = header_lines(x.run.response_head); v.scroll("h", ui.Box { h: .Fill, pad: ui.Insets { top: 8.0 } }) { mut v => for i in 0..all.len() { doe.blocks.line(mut v, l, i, doe.blocks.Line { no: i + 1, text: all[i].clone(), mime: "text/plain" }) } } }
+            .Body => body_view(s, mut v, x, w)
+            .Headers | .Sent => text_view(s, mut v, x)
             .Tests => tests_view(mut v, l, x.run)
             .Timing => timing_view(mut v, l, x.run, w)
             .Compare => compare_view(s, mut v, x)
             .Panel => panels_view(s, mut v)
         }
+        if broke_off(x) { foot(s, mut v, "broke", l.say(x.run.error), .Bad) }
+        if s.mode == .Sent && !x.sent_note.is_empty() { foot(s, mut v, "note", l.say(x.sent_note), .Faint) }
         if !x.run.checks.is_empty() && s.mode != .Tests { doe.blocks.results_line(mut v, l, x.run.checks, w, .Mode { mode: .Tests }) }
     }
 }
 
-priv fn status_row(s: App, mut v: ui.View<Msg>, run: doe.core.Run) {
+priv fn mode_tabs(s: App, mut v: ui.View<Msg>, x: Shown, w: f32) {
     let l = s.look
+    let tabs: Vec<doe.parts.Tab> = []
+    let modes: Vec<Mode> = []
+    let at: u64 = 99
+    let left = w - 44.0
+    let held = x.run.checks.all({ c => c.ok })
+    for m in MODES {
+        if m.0 == .Panel && !has_hook(s, "panel") { continue }
+        let t = doe.parts.Tab { name: l.say(m.1), note: match m.0 { .Headers => if x.live { "" } else { "${std.num.max<u64>(x.head.len(), 1) - 1}" }, .Tests => checks_words(x.run), _ => "" }, tone: if m.0 == .Tests { if held { .Good } else { .Bad } } else { .Faint } }
+        left -= doe.parts.tabs_w(mut v, l, [t.clone()])
+        if left < 0.0 { break }
+        if m.0 == s.mode { at = tabs.len() }
+        tabs.push(t)
+        modes.push(m.0)
+    }
+    doe.parts.tabs(mut v, l, "t", tabs, at) { i => Msg.Mode { mode: modes[i] } }
+    if left < 0.0 { v.space(); doe.parts.icon_button(mut v, l, "rest", "chevron.down", l.say("More about this response"), at == 99, .Show { menu: .Modes }) }
+}
+
+priv fn status_row(s: App, mut v: ui.View<Msg>, x: Shown) {
+    let l = s.look
+    let run = x.run
+    let going = is_flying(s, s.open)
     v.row("st", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets { left: 8.0 } }) { mut v =>
-        doe.parts.text(mut v, l, "s", if is_flying(s, s.open) { l.say("Sending") } else { l.say(status_words(run)) }, if is_flying(s, s.open) { .Strong } else if run.status == 0 || run.status >= 400 { .BadStrong } else { .GoodStrong })
-        if run.status > 0 {
+        doe.parts.text(mut v, l, "s", if going && !x.live { l.say("Sending") } else { l.say(status_words(run)) }, if going && !x.live { .Strong } else if run.status == 0 || run.status >= 400 { .BadStrong } else { .GoodStrong })
+        if run.status > 0 && (!going || x.live) {
             doe.parts.text(mut v, l, "ms", ms_words(run.timing.total), .Quiet)
             if answer_w(s) > 340.0 { doe.parts.text(mut v, l, "sz", size_words(run.size), .Quiet) }
         }
     }
     v.space()
-    let who = match run.source { .App => "", .Cli => "${l.say("terminal")}, ", .Agent => if run.who.is_empty() { "${l.say("agent")}, " } else { "${run.who}, " } }
-    let when = "$who${l.say(ago_words(run.at_ms, s.now_ms))}"
-    if answer_w(s) > 520.0 { doe.parts.button(mut v, l, "when", when, doe.parts.Button { icon: "clock", on: s.menu is .Runs }, .Show { menu: .Runs }) }
-    else { doe.parts.icon_button(mut v, l, "when", "clock", when, s.menu is .Runs, .Show { menu: .Runs }) }
+    if going { doe.parts.button(mut v, l, "stop", l.say("Stop"), doe.parts.Button { icon: "stop.fill" }, .Cancel) } else {
+        let who = match run.source { .App => "", .Cli => "${l.say("terminal")}, ", .Agent => if run.who.is_empty() { "${l.say("agent")}, " } else { "${run.who}, " } }
+        let when = "$who${l.say(ago_words(run.at_ms, s.now_ms))}"
+        if answer_w(s) > 520.0 { doe.parts.button(mut v, l, "when", when, doe.parts.Button { icon: "clock", on: s.menu is .Runs }, .Show { menu: .Runs }) }
+        else { doe.parts.icon_button(mut v, l, "when", "clock", when, s.menu is .Runs, .Show { menu: .Runs }) }
+    }
+    if s.mode == .Body && x.run.mime.contains("html") && !x.live { doe.parts.icon_button(mut v, l, "web", "safari", l.say("Open in the browser"), false, .Read { act: .Browser }) }
     doe.parts.icon_button(mut v, l, "find", "magnifyingglass", named(s, "Find in the response", "find"), s.finding, .FindOpen)
-    doe.parts.icon_button(mut v, l, "copy", "square.on.square", l.say("Copy the response"), false, .Copy)
+    doe.parts.icon_button(mut v, l, "copy", "square.on.square", if ordered(s.sel).is_some() { l.say("Copy the selection") } else { l.say("Copy the response") }, false, .Copy)
+    doe.parts.icon_button(mut v, l, "more", "ellipsis", l.say("How the response is shown"), s.menu is .Reading, .Show { menu: .Reading })
+}
+
+pub fn reading_items(s: App) -> Vec<doe.parts.Item<Msg>> {
+    let l = s.look
+    let out: Vec<doe.parts.Item<Msg>> = []
+    let .Some(x) = s.shown else { return out }
+    let text = x.kind is .Text
+    out.push(doe.parts.Item { label: l.say("Save to a file"), note: s.keymap.sign("save-response"), msg: .Read { act: .Save } })
+    if x.run.mime.contains("html") { out.push(doe.parts.Item { label: l.say("Open in the browser"), msg: .Read { act: .Browser } }) }
+    if text { out.push(doe.parts.Item { label: l.say("Wrap long lines"), note: s.keymap.sign("wrap"), on: s.wrap, apart: true, msg: .Read { act: .Wrap } }) }
+    if text && !x.live && s.mode == .Body {
+        out.push(doe.parts.Item { label: l.say("As it came"), note: s.keymap.sign("raw"), on: x.raw, msg: .Read { act: .Raw } })
+        if x.lines.is_json() {
+            out.push(doe.parts.Item { label: l.say("Fold all"), note: s.keymap.sign("fold-all"), apart: true, msg: .Read { act: .FoldAll } })
+            if x.folds.any() { out.push(doe.parts.Item { label: l.say("Unfold all"), note: s.keymap.sign("unfold-all"), msg: .Read { act: .UnfoldAll } }) }
+        }
+    }
+    out
 }
 
 priv fn tests_view(mut v: ui.View<Msg>, l: doe.tokens.Look, run: doe.core.Run) {
@@ -86,66 +121,137 @@ priv fn find_box(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
+priv fn body_view(s: App, mut v: ui.View<Msg>, x: Shown, w: f32) {
     let l = s.look
     if x.run.status == 0 { v.col("err", ui.Box { pad: ui.Insets.all(16.0) }) { mut v => doe.parts.para(mut v, l, "t", l.say(x.run.error), .Bad) }; return }
     if x.lines.len() == 0 { v.col("nob", ui.Box { pad: ui.Insets.all(16.0) }) { mut v => doe.parts.text(mut v, l, "t", l.say("The response has no body."), .Quiet) }; return }
+    match x.kind {
+        .Text => text_view(s, mut v, x)
+        .Picture { what, w: pw, h: ph, .. } => if s.picture is .Some(p) && s.picture_key == x.run.key {
+            doe.parts.picture(mut v, l, "picture", p, ui.Size { w: pw.to_f32(), h: ph.to_f32() }, ui.Size { w: w - 34.0, h: view_h(s) - 64.0 }, l.say("The picture in the response"), "$what, $pw × $ph, ${size_words(x.run.size)}")
+        }
+        .Binary(what) => v.col("bin", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+            doe.parts.text(mut v, l, "t", l.say(what), .Heading)
+            doe.parts.text(mut v, l, "d", size_words(x.run.size), .Quiet)
+            v.row("b", ui.Box { w: .Hug, pad: ui.Insets { top: 6.0 } }) { mut v => doe.parts.button(mut v, l, "save", l.say("Save to a file"), doe.parts.Button { kind: .Framed }, .Read { act: .Save }) }
+        }
+    }
+}
+
+struct Piece { line: u64, text: Vec<u8>, from: u64, to: u64, skip: u64, y: f32, opens: bool, end: Option<u64> }
+
+fn pieces(s: App, x: Shown, cols: u64) -> Vec<Piece> {
+    let l = sheet(x, s.mode)
+    let h = s.look.line_h()
+    let rows = row_count(s)
+    let out: Vec<Piece> = []
+    let row = (s.top / h.to_f64()).to_u64()
+    let part = s.top / h.to_f64() - row.to_f64()
+    let y: f32 = 0.0
+    let started = false
+    let walk = l.from(line_of(s, x, row))
+    let at = line_of(s, x, row)
+    while row < rows && y < view_h(s) {
+        let line = line_of(s, x, row)
+        if line != at { walk = l.from(line); at = line }
+        if !walk.next(l) { break }
+        at += 1
+        let text = walk.line.view_of().to_vec()
+        let end: Option<u64> = if s.mode == .Body { x.folds.end_of(line) } else { .None }
+        let opens = walk.opens && s.mode == .Body && !x.live
+        let many = if s.wrap { rows_for(chars_in(text), cols) } else { 1 }
+        if !started { y = 0.0 - (part * many.to_f64() * h.to_f64()).to_f32(); started = true }
+        let from: u64 = 0
+        for k in 0..many {
+            let to = if k + 1 == many { text.len() } else { from + doe.blocks.char_at(text[from..], cols) }
+            if y > 0.0 - h && y < view_h(s) { out.push(Piece { line, text: text.clone(), from, to, skip: k * cols, y, opens: opens && k == 0, end: if k + 1 == many { end } else { .None } }) }
+            from = to
+            y += h
+        }
+        row += 1
+    }
+    out
+}
+
+priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
+    let l = s.look
     let adv = v.measure_text("0000000000", l.data()) / 10.0
     let h = l.line_h()
-    let first = (s.top / h).to_u64()
-    let many = (view_h(s) / h).to_u64() + 2
-    let sel = ordered(s.sel)
-    // Sideways it moves by whole characters, so only what fits is ever laid out.
-    let skip = (s.left / adv).to_u64()
+    let all = sheet(x, s.mode)
+    let gutter = if s.mode == .Body { doe.blocks.gutter_w(all.len(), adv) } else { doe.blocks.GUTTER }
     let room = (answer_w(s) / adv).to_u64() + 1
+    let cols = if s.wrap { std.num.max<u64>(8, ((answer_w(s) - gutter - 18.0) / adv).to_u64()) } else { 0 }
+    let skip = if s.wrap { 0 } else { (s.left / adv).to_u64() }
+    let seen = pieces(s, x, cols)
+    let first = (s.top / h.to_f64()).to_u64()
+    let sel = ordered(s.sel)
+    let mime = if x.live { "text/plain" } else { x.run.mime.clone() }
     // Everything here stands on the same place: the lines, what is marked, and the point under a press.
-    let (top, left) = (s.top, skip.to_f32() * adv)
-    let seen: Vec<Vec<u8>> = []
-    let walk = x.lines.from(first)
-    while seen.len() < many && walk.next(x.lines) { seen.push(walk.line.view_of().to_vec()) }
     v.spacer("air", .Fill, .Fixed { pt: AIR })
     doe.parts.clipped(mut v, "text") { mut v =>
-        for k in 0..seen.len() {
-            let i = first + k
-            let y = i.to_f32() * h - top
-            let bytes = seen[k]
-            if s.hits.len() > 0 { mark_hits(s, mut v, bytes, i, y, adv, left) }
-            if sel is .Some(z) && i >= z.a_line && i <= z.b_line {
-                let a = if i == z.a_line { chars_to(bytes, z.a_col) } else { 0 }
-                let b = if i == z.b_line { chars_to(bytes, z.b_col) } else { chars_to(bytes, bytes.len()) + 1 }
-                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: doe.blocks.GUTTER + a.to_f32() * adv - left, y, w: (b - a).to_f32() * adv, h }, fill: l.taken() })
+        for p in seen {
+            let x0 = gutter - (p.skip + skip).to_f32() * adv
+            if s.hits.len() > 0 { mark_hits(s, mut v, p, x0, adv) }
+            if sel is .Some(z) && p.line >= z.a_line && p.line <= z.b_line {
+                let a = std.num.max<u64>(p.from, if p.line == z.a_line { z.a_col } else { 0 })
+                let b = std.num.min<u64>(p.to, if p.line == z.b_line { z.b_col } else { p.text.len() })
+                let more = if p.line < z.b_line && p.to == p.text.len() { 1u64 } else { 0 }
+                if b + more > a { let from = chars_to(p.text, a); let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: x0 + from.to_f32() * adv, y: p.y, w: (chars_to(p.text, b) + more - from).to_f32() * adv, h }, fill: l.taken() }) }
             }
         }
-        v.list("lines", ui.Box { h: .Fill }, ui.ListAt { first, end: first + seen.len(), anchor: first, top: first.to_f32() * h - top, count: x.lines.len(), sticky: .None }) { mut v =>
+        let end = first + seen.len()
+        v.list("lines", ui.Box { h: .Fill }, ui.ListAt { first, end, anchor: first, top: if seen.is_empty() { 0.0 } else { seen[0].y }, count: std.num.max<u64>(end, row_count(s)), sticky: .None }) { mut v =>
             for k in 0..seen.len() {
-                let i = first + k
-                doe.blocks.line(mut v, l, i, doe.blocks.Line { no: i + 1, text: std.text.from_utf8_lossy(seen[k]), mime: x.run.mime.clone(), skip, room, note: s.notes.lookup(i) ?? "" })
+                let p = seen[k]
+                let head = s.mode == .Headers || (s.mode == .Sent && p.line < x.sent_head)
+                let shown = doe.blocks.Line {
+                    no: if p.from > 0 || (s.mode == .Sent && !head) { 0 } else { p.line + 1 }, text: std.text.from_utf8_lossy(p.text)
+                    mime: if head { "text/plain" } else if s.mode == .Sent { "application/json" } else { mime.clone() }
+                    skip: p.skip + skip, room: if s.wrap { cols } else { room }, gutter, note: if s.mode == .Body { s.notes.lookup(p.line) ?? "" } else { "" }
+                }
+                if !p.opens && p.end is .None { doe.blocks.line(mut v, l, first + k, shown); continue }
+                let fold = Msg.Read { act: .Fold { line: p.line } }
+                if p.end is .Some(end) {
+                    shown.note = l.say("${end - p.line} lines")
+                    doe.blocks.fold_line(mut v, l, first + k, shown, .Folded { tail: std.text.from_utf8_lossy(all.at(end)).trim().clone() }, l.say("Unfold line ${p.line + 1}"), fold)
+                } else { doe.blocks.fold_line(mut v, l, first + k, shown, .Below, l.say("Fold line ${p.line + 1}"), fold) }
             }
         }
     }
     // It belongs to the node just closed, so it stands after it.
     v.cursor(.Text)
     v.on_input { move e => match e.kind {
-        .Wheel { dx, dy, .. } => .Send(Msg.Scroll { dx, dy })
-        .Down { button, clicks } => if button is .Left { .Send(Msg.SelectFrom { x: (e.x - doe.blocks.GUTTER + left) / adv, y: (e.y + top) / h, clicks: clicks.to_u64() }) } else { .Pass }
-        .Move => .Send(Msg.SelectTo { x: (e.x - doe.blocks.GUTTER + left) / adv, y: (e.y + top) / h })
+        .Wheel { dx, dy, .. } => .Send(Msg.Scroll { dx, dy, cols })
+        .Down { button: .Right, .. } => { let (line, _col) = under(seen, e.x - gutter, e.y, h, adv, skip); .Send(Msg.ShowAt { menu: .Reply { line }, x: e.rect.x + e.x, y: e.rect.y + e.y }) }
+        .Down { button, clicks } => if button is .Left && e.x >= gutter { let (line, col) = under(seen, e.x - gutter, e.y, h, adv, skip); .Send(Msg.SelectFrom { line, col, clicks: clicks.to_u64() }) } else if button is .Left { .Take } else { .Pass }
+        .Move => if s.selecting { let (line, col) = under(seen, e.x - gutter, e.y, h, adv, skip); .Send(Msg.SelectTo { line, col }) } else { .Pass }
         .Up { .. } | .Cancel => .Send(Msg.SelectEnd)
         .Focus => .Send(Msg.Held { by: .Answer, on: true })
         .Blur => .Send(Msg.Held { by: .Answer, on: false })
-        .Key { key, .. } => if answer_key(s, key, e.mods) is .Some(m) { .Send(m) } else { .Pass }
+        .Key { key, .. } => if answer_key(s, key, e.mods, cols) is .Some(m) { .Send(m) } else { .Pass }
         _ => .Pass
     } }
 }
 
-priv fn mark_hits(s: App, mut v: ui.View<Msg>, line: [u8], i: u64, y: f32, adv: f32, left: f32) {
+priv fn under(seen: Vec<Piece>, x: f32, y: f32, h: f32, adv: f32, skip: u64) -> (u64, u64) {
+    if seen.is_empty() { return (0, 0) }
+    let k: u64 = 0
+    while k + 1 < seen.len() && y >= seen[k].y + h { k += 1 }
+    let p = seen[k]
+    let n = p.skip + skip + (if x < 0.0 { 0 } else { std.f32.round(x / adv).to_u64() })
+    (p.line, std.num.min<u64>(p.to, doe.blocks.char_at(p.text, n)))
+}
+
+priv fn mark_hits(s: App, mut v: ui.View<Msg>, p: Piece, x0: f32, adv: f32) {
     let n = chars_to(s.find, s.find.len())
-    for k in 0..s.hits.len() {
-        let (at, col) = s.hits[k]
-        if at > i { return }
-        if at == i {
-            let x = doe.blocks.GUTTER + chars_to(line, col).to_f32() * adv - left
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x, y: y + 1.0, w: n.to_f32() * adv, h: s.look.line_h() - 2.0 }, fill: s.look.number.with_alpha(if k == s.hit { 0.55 } else { 0.25 }), radius: 2.0 })
+    let (low, high) = (0u64, s.hits.len())
+    while low < high { let mid = (low + high) / 2; if s.hits[mid].0 < p.line { low = mid + 1 } else { high = mid } }
+    while low < s.hits.len() && s.hits[low].0 == p.line {
+        let from = s.hits[low].1
+        if from >= p.from && from < p.to {
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: x0 + chars_to(p.text, from).to_f32() * adv, y: p.y + 1.0, w: n.to_f32() * adv, h: s.look.line_h() - 2.0 }, fill: s.look.number.with_alpha(if low == s.hit { 0.55 } else { 0.25 }), radius: 2.0 })
         }
+        low += 1
     }
 }
 
@@ -175,8 +281,9 @@ priv fn compare_view(s: App, mut v: ui.View<Msg>, x: Shown) {
     let word = if s.runs.len() < 2 { l.say("There is no earlier run to compare with.") } else if s.before is .Some(d) && d.is_empty() { l.say("The same body as the run before.") } else if s.before is .None { l.say("Comparing with the run before.") } else { "" }
     if !word.is_empty() { v.col("w", ui.Box { pad: ui.Insets.all(16.0) }) { mut v => doe.parts.text(mut v, l, "t", word, .Quiet) }; return }
     if s.before is .Some(d) {
+        let mime = x.run.mime.clone()
         v.scroll("d", ui.Box { h: .Fill }) { mut v =>
-            for i in 0..std.num.min<u64>(d.len(), 2000) { doe.blocks.line(mut v, l, i, doe.blocks.Line { no: i + 1, text: d[i].text.clone(), mime: x.run.mime.clone(), mark: d[i].kind }) }
+            for i in 0..std.num.min<u64>(d.len(), 2000) { doe.blocks.line(mut v, l, i, doe.blocks.Line { no: i + 1, text: d[i].text.clone(), mime: mime.clone(), mark: d[i].kind }) }
         }
     }
 }
