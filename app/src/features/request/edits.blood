@@ -34,15 +34,24 @@ pub fn edit(mut s: App, which: u64, act: EditAct) {
         .Cut => { s.ask(.Clip { text: taken_in(s, which) }); write_in(mut s, which, .Backspace, sel, "") }
         .Paste => s.ask(.Paste { which })
         .All => write_in(mut s, which, .Select, ui.doc.Selection { anchor: 0, caret: text.len() }, "")
-        .Tidy => write_in(mut s, which, .Paste, ui.doc.Selection { anchor: 0, caret: text.len() }, doe.core.tidy_json(text))
+        .Tidy => {
+            s.patient_until = 0
+            let why = if text.trim().is_empty() { "The body is empty." } else { json_trouble(text) }
+            if !why.is_empty() { s.say(why, false); return }
+            let tidy = doe.core.tidy_json(text)
+            if tidy == text { s.say("It is already laid out.", false); return }
+            write_in(mut s, which, .Paste, ui.doc.Selection { anchor: 0, caret: text.len() }, tidy)
+        }
     }
 }
 
 pub fn put_in(mut s: App, which: u64, text: str) { let (_old, sel) = text_in(s, which); write_in(mut s, which, .Paste, sel, text) }
 
+/// The editor that holds JSON in the request being edited.
+pub fn tidied(s: App) -> Option<u64> { match s.draft.body { .Json { .. } => .Some(0), .GraphQL { .. } => .Some(1), _ => .None } }
+
 pub fn can_tidy(s: App, which: u64) -> bool {
-    let json = match s.draft.body { .Json { .. } => which == 0, .GraphQL { .. } => which == 1, _ => false }
-    if !json || which >= s.texts.len() { return false }
+    if tidied(s) != .Some(which) || which >= s.texts.len() { return false }
     let text = s.texts[which].doc.text()
     !text.trim().is_empty() && json_trouble(text).is_empty()
 }
@@ -56,7 +65,7 @@ pub fn text_items(s: App, which: u64) -> Vec<doe.parts.Item<Msg>> {
     }
     out.push(doe.parts.Item { label: l.say("Paste"), note: "⌘V", msg: .Edit { which, act: .Paste } })
     out.push(doe.parts.Item { label: l.say("Select all"), note: "⌘A", msg: .Edit { which, act: .All } })
-    if can_tidy(s, which) { out.push(doe.parts.Item { label: l.say("Beautify"), apart: true, msg: .Edit { which, act: .Tidy } }) }
+    if can_tidy(s, which) { out.push(doe.parts.Item { label: l.say("Beautify"), note: s.keymap.sign("beautify"), apart: true, msg: .Edit { which, act: .Tidy } }) }
     out
 }
 

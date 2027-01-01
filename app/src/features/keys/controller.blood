@@ -13,6 +13,7 @@ pub fn act_msg(s: App, id: str) -> Option<Msg> {
         "cancel" => touring(s) || is_flying(s, s.open)
         "save" => !s.w.root.is_empty()
         "send" => here_now || s.page is .Runner || s.page is .Folder
+        "beautify" => here_now && tidied(s) is .Some(_)
         "duplicate" | "rename" | "delete" => kept
         "move" => kept || !s.marked.is_empty()
         "undo" => s.undo.len() > 0 || s.undo_moves.len() > 0 || s.dropped.len() > 0
@@ -40,6 +41,7 @@ pub fn act_msg(s: App, id: str) -> Option<Msg> {
         "address" => .Some(.UrlFocus)
         "method" => .Some(.Show { menu: .Methods })
         "new" => .Some(.New { folder: here(s) })
+        "beautify" => if tidied(s) is .Some(which) { .Some(.Edit { which, act: .Tidy }) } else { .None }
         "duplicate" => .Some(.Duplicate { id: s.open.clone() })
         "rename" => .Some(.StartRename { id: s.open.clone() })
         "delete" => .Some(.Delete { id: s.open.clone() })

@@ -421,3 +421,24 @@ test "nothing moves when a tab is edited or a question comes up" {
         for i in 0..places.len() { assert was[i].is_some() && d.scene.rect_of(places[i]) == was[i] }
     }
 }
+
+test "a JSON body is beautified from its button and its keys, and undone" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.s.draft.body = .Json { text: "{\"a\":{{n}},\"b\":[1,2]}" }
+        lay_texts(mut d.s)
+        d.say(.Tab { tab: .Body })
+        let head = ui.key("window").child("cols").child("work").child("panes").child("ask").child("upper").child("head")
+        d.press(d.scene.rect_of(head.child("tidy")) ?? ui.Rect.zero())
+        let tidy = "{\n  \"a\": {{n}},\n  \"b\": [\n    1,\n    2\n  ]\n}"
+        assert d.s.draft.body is .Json(t) && t == tidy
+        d.key("cmd+opt+l")
+        assert d.s.toast == "It is already laid out."
+        d.s.draft.body = .Json { text: "{\"a\":" }
+        lay_texts(mut d.s)
+        d.key("cmd+opt+l")
+        assert d.s.toast.starts_with("Not JSON yet") && d.s.draft.body is .Json(t) && t == "{\"a\":"
+        d.say(.BodyKind { ix: 2 })
+        assert d.scene.rect_of(head.child("tidy")) is .None
+    }
+}

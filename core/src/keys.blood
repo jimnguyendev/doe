@@ -14,6 +14,7 @@ pub fn acts() -> Vec<Act> {
         ("Request", "address", "Edit the address", "cmd+l"),
         ("Request", "method", "Change the method", "cmd+shift+l"),
         ("Request", "new", "New request", "cmd+n cmd+t"),
+        ("Request", "beautify", "Beautify the JSON body", "cmd+opt+l"),
         ("Request", "duplicate", "Duplicate the request", "cmd+d"),
         ("Request", "rename", "Rename", "f2"),
         ("Request", "delete", "Delete the request", ""),
