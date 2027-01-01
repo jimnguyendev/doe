@@ -191,6 +191,8 @@ const commandLine = async () => {
   doe(['new', 'sneaky/plain', '{{base}}/echo'])
   has(doe(['send', 'sneaky/plain', '-o', 'env/prod.toml'], 2, night), 'is a file that Doe reads', 'err')
   has(doe(['send', 'sneaky/plain', '-o', join(state, 'allowed/x')], 2, night), 'is a file that Doe reads', 'err')
+  doe(['set', 'sneaky/token', '--file', '-'], 0, { input: 'url = "{{base}}/echo"\n[auth]\ntype = "oauth2"\ntoken_url = "{{base}}/users"\nclient_id = "a"\n' })
+  has(doe(['send', 'sneaky/token', '-e', 'prod'], 2, night), `doe allow token 'prod' '${base}/users'`, 'err')
   ok('an agent cannot say yes to a write in a careful environment', (await stats()).requests === byHand.requests)
   doe(['send', 'sneaky/plain', '-o', 'answer.json'], 0, night)
   if (existsSync(join(ws, 'env/PROD.toml'))) {

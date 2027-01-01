@@ -90,6 +90,22 @@ test "a secret goes only where the person sent it or said it may go" {
     }
 }
 
+test "an agent gets a token in a careful environment only where the person got one" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-token")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let state = "${slashed(tmp.path())}/state"
+        let w = Workspace { root: "${slashed(tmp.path())}/shop", default_env: "prod", envs: [Env { name: "prod", careful: true }, Env { name: "dev" }] }
+        let r = Request { url: "https://api.shop.vn", auth: .OAuth2 { token_url: "https://api.shop.vn/orders/7/cancel", client_id: "a", client_secret: "", scope: "", user: "", password: "" } }
+        assert wanted(w, r, "dev", [], state)? == []
+        assert tried(w, state, r) == "This request would first ask for a token with a POST to https://api.shop.vn/orders/7/cancel, where the user has not got one in prod before, and prod is careful. If that is right, the user sends it once in Doe, or runs: doe allow token 'prod' 'https://api.shop.vn/orders/7/cancel'"
+        let good = Request { auth: .OAuth2 { token_url: "https://api.shop.vn/token", client_id: "a", client_secret: "", scope: "", user: "", password: "" }, ..r.clone() }
+        assert ask_person(state, w.root, wanted(w, good, "", [], state)?)? == []
+        assert tried(w, state, good) == "" && tried(w, state, r) != ""
+        assert allowed_in(state, w.root)? == [.Token { env: "prod", url: "https://api.shop.vn/token" }]
+    }
+}
+
 test "a script does not put a secret away under another name" {
     let scope = Scope { names: [named("key", "made-up-key")], sealed: ["key"] }
     assert (try refuse_secret_copies(scope, [named("user", "42")])) is .Ok(_)

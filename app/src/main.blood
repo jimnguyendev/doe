@@ -1,6 +1,6 @@
 namespace doe.app
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Net } {
     let code: u8 = 0
     provide { doe.wire.Sys, doe.core.CredStore, doe.script.Engine, doe.art.Shelf, doe.frame.Frame, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
         code = try { run()? } catch { doe.core.Problem { message } => { std.sys.Stdio.eprintln(message); 1 } }
@@ -8,7 +8,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Ra
     code
 }
 
-priv fn run() -> u8 needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.frame.Frame, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+priv fn run() -> u8 needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.frame.Frame, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Net } fails { doe.core.Problem } {
     let (out, into) = doe.wire.wake_pipe()?
     let (saw, watch) = doe.wire.wake_pipe()?
     let (picked, pick) = doe.wire.wake_pipe()?
@@ -38,6 +38,7 @@ priv fn run() -> u8 needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine,
     tell_time(mut s)
     let crew = no_crew()
     let errands = no_errands()
+    let signers = no_signers()
     let nowhere = false
     let bar = ("", "")
     while r.next(mut s, shell, view, turn) {
@@ -67,6 +68,10 @@ priv fn run() -> u8 needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine,
             if crew_turn(mut s, mut crew) { r.invalidate_all() }
             if s.jobs.len() > 0 { work(mut s, p, r.window_handle(.Main)); r.invalidate_all() }
         }
+        if sign_turn(mut s, mut signers) {
+            work(mut s, p, r.window_handle(.Main))
+            r.invalidate_all()
+        }
         if !s.errands.is_empty() || s.errand_runs {
             if errands_turn(mut s, mut errands) { r.invalidate_all() }
             if s.jobs.len() > 0 { work(mut s, p, r.window_handle(.Main)); r.invalidate_all() }
@@ -85,6 +90,7 @@ priv fn run() -> u8 needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine,
     end_talks(mut s)
     dismiss(move crew)
     leave_errands(s, move errands)
+    leave_signers(move signers)
     if nowhere { fail doe.core.problem(if std.os.windows() { doe.core.NO_WINDOW_HERE } else { doe.core.NO_WINDOW }) }
     0
 }
@@ -192,6 +198,7 @@ priv fn shell(s: App, mut sh: ui.app.Shell<Win, Msg>) {
     // Asked for outside `turn`, by the menu bar or a job, which cannot move the keys themselves.
     if !(s.focus is .None) { sh.every("focus", std.time.millis(1), .Tick) }
     if s.choosing || !s.errands.is_empty() || s.load.reports.any({ r => r.state == .Going && r.ran == 0 }) { sh.every("chooser", std.time.millis(150), .Tick) }
+    if s.sign.wait.is_some() { sh.every("browser", std.time.millis(100), .Tick) }
     if s.plug_wait { sh.every("plugins", std.time.millis(50), .Plugged) }
     if s.now_ms < s.json_error_quiet_until_ms { sh.every("patience", std.time.millis(300), .Tick) }
     if s.toast.is_empty() && s.flying.is_empty() && s.talks.is_empty() && s.learns.is_empty() { sh.every("rest", std.time.seconds(20), .Tick) } else { sh.every("tick", std.time.seconds(1), .Tick) }

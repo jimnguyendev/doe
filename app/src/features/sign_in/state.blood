@@ -1,0 +1,16 @@
+namespace doe.app
+
+/// Somebody is about to sign in with a browser, and what waits for it.
+pub struct SignAsk { pub root: str, pub env: str, pub request: doe.core.Request, pub what: ReachFor, pub sure: bool }
+
+pub struct SignWait { pub ask: SignAsk, pub from: str, pub to: str, pub address: str }
+
+pub struct SignDesk {
+    pub ask: Option<SignAsk> = .None
+    pub wait: Option<SignWait> = .None
+    pub stop: bool = false
+    pub out: bool = false
+    /// The request, environment and login that `held` was looked up for. "" makes it look again.
+    pub looked: str = ""
+    pub held: bool = false
+}

@@ -1,0 +1,84 @@
+namespace doe.app
+
+/// At most one at a time: they all come back to the same port.
+pub linear struct Signers { priv live: Vec<doe.wire.SignIn> }
+
+pub fn no_signers() -> Signers { Signers { live: Vec.new_linear<doe.wire.SignIn>() } }
+
+pub fn sign_turn(mut s: App, mut all: Signers) -> bool
+    needs { doe.core.CredStore, doe.wire.Sys, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    let news = false
+    if s.sign.wait is .Some(w) && w.ask.root != s.w.root { s.sign.stop = true }
+    if s.sign.stop || s.sign.ask.is_some() {
+        news = s.sign.wait.is_some()
+        s.sign.stop = false
+        s.sign.wait = .None
+        leave_signers(std.mem.replace(mut all, no_signers()))
+    }
+    if std.mem.replace(mut s.sign.ask, .None) is .Some(a) {
+        news = true
+        if (try begin_sign_in(mut s, mut all, a)) is .Err(why) { s.problem = why.message.clone() }
+    }
+    if s.sign.wait is .Some(w) && !all.live.is_empty() {
+        let how = all.live[0].step()
+        let over = match how { .Done | .Failed { .. } => true, _ => false }
+        if over {
+            let ask = w.ask.clone()
+            s.sign.wait = .None
+            leave_signers(std.mem.replace(mut all, no_signers()))
+            if how is .Failed { why } { s.problem = why.clone() } else { signed(mut s, ask) }
+            news = true
+        }
+    }
+    if s.sign.out {
+        s.sign.out = false
+        news = true
+        if (try sign_out_now(mut s)) is .Err(why) { s.problem = why.message.clone() }
+    }
+    look_signed(mut s) || news
+}
+
+pub fn leave_signers(move all: Signers) needs { doe.wire.Sys, std.sys.Net } {
+    let Signers { live } = move all
+    for x in move live { (move x).close() }
+}
+
+priv fn begin_sign_in(mut s: App, mut all: Signers, a: SignAsk)
+    needs { doe.core.CredStore, doe.wire.Sys, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let first = doe.core.wanted_to_sign_in(s.w, a.request, a.env, [], s.state)?
+    if !first.is_empty() { s.reach = .Some(first[0].clone()); s.reach_sure = a.sure; s.reach_for = a.what.clone(); return }
+    let ready = doe.core.plan_sign_in(s.w, a.request, a.env, [], s.state)?
+    let (from, to) = doe.core.sign_in_hosts(ready)
+    let x = doe.wire.sign_in(ready, doe.core.history_dir(s.state, s.w.root), doe.wire.PATIENCE_MS)?
+    let address = x.address()
+    all.live.push_linear(move x)
+    s.sign.wait = .Some(SignWait { ask: a.clone(), from, to: std.text.join(to, ", "), address: address.clone() })
+    s.ask(.OpenLink { url: address })
+}
+
+priv fn sign_out_now(mut s: App) needs { doe.core.CredStore, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let ready = doe.core.kept_sign_in(s.w, s.draft, s.env, [], s.state)?
+    let _ = doe.wire.sign_out(ready, doe.core.history_dir(s.state, s.w.root))?
+    s.sign.looked = ""
+    s.say("Signed out", false)
+}
+
+/// Whether a browser has to open before `r` can go out. What else may be wrong with it is for its own plan to say.
+pub fn has_to_sign_in(s: App, r: doe.core.Request) -> bool needs { doe.core.CredStore, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    with_browser(doe.core.effective(s.w, r).auth) && (try is_held(s, r)) is .Ok(false)
+}
+
+priv fn is_held(s: App, r: doe.core.Request) -> bool needs { doe.core.CredStore, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    doe.wire.signed_in(doe.core.kept_sign_in(s.w, r, s.env, [], s.state)?, doe.core.history_dir(s.state, s.w.root))?
+}
+
+priv fn look_signed(mut s: App) -> bool needs { doe.core.CredStore, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    if s.tab != .Auth || !(s.page is .Request) { return false }
+    let auth = doe.core.effective(s.w, s.draft).auth
+    if !with_browser(auth) { return false }
+    let key = "${s.w.root}\0${s.env}\0${doe.core.format_request(doe.core.Request { id: s.open.clone(), url: s.draft.url.clone(), auth })}"
+    if key == s.sign.looked { return false }
+    s.sign.looked = key
+    s.sign.held = (try is_held(s, s.draft)).ok() ?? false
+    true
+}

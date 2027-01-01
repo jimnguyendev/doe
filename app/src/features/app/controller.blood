@@ -94,6 +94,11 @@ pub fn update(mut s: App, move m: Msg) {
         .Name { into, name } => put_name(mut s, into, name)
         .PickBody(part) => s.ask(.PickBody { part })
         .ReachNo => s.reach = .None
+        .SignIn => sign_in(mut s)
+        .SignOut => s.sign.out = true
+        .SignStop => s.sign.stop = true
+        .CopyCallback => if doe.core.effective(s.w, s.draft).auth is .OAuth2 { redirect, .. } { s.ask(.Clip { text: if redirect.is_empty() { doe.core.CALLBACK } else { redirect.clone() } }); s.say("Copied", false) }
+        .CopySignIn => if s.sign.wait is .Some(w) { s.ask(.Clip { text: w.address.clone() }); s.say("Copied", false) }
         .ReachAllow => {
             if std.mem.replace(mut s.reach, .None) is .Some(x) { s.ask(.Allow { reach: move x, request: s.draft.clone(), sure: s.reach_sure }) }
         }
@@ -736,6 +741,7 @@ priv fn close(mut s: App) {
     else if s.yours { s.yours = false }
     else if s.confirm { s.confirm = false }
     else if s.reach.is_some() { s.reach = .None }
+    else if s.sign.wait.is_some() { s.sign.stop = true }
     else if !s.renaming.is_empty() { s.renaming = "" }
     else if !s.marked.is_empty() { unmark(mut s) }
     else if s.finding { find_close(mut s) }

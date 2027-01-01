@@ -117,7 +117,7 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         .Send { request, sure } => launch(mut s, request, sure, p)?
         .Allow { reach, request, sure } => {
             doe.core.allow(s.state, s.w.root, reach)?
-            match s.reach_for.clone() { .Send => launch(mut s, request, sure, p)?, .Learn => learn_now(mut s, request, p)?, .Say { tab, text } => say_now(mut s, tab, text)? }
+            match s.reach_for.clone() { .Send => launch(mut s, request, sure, p)?, .Learn => learn_now(mut s, request, p)?, .SignIn => s.sign.ask = .Some(sign_ask(s, request, .SignIn, sure)), .Say { tab, text } => say_now(mut s, tab, text)? }
         }
         .Cancel => cancel(mut s)
         .Say(text) => { let tab = s.open.clone(); say_now(mut s, tab, text)? }
@@ -332,6 +332,7 @@ priv fn launch(mut s: App, r: doe.core.Request, sure: bool, p: Pipes)
 /// `.None` when it must not go out now: the person is asked first, or its script skipped it.
 pub fn plan_for(mut s: App, r: doe.core.Request, sure: bool, what: ReachFor) -> Option<doe.script.Before>
     needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    if has_to_sign_in(s, r) { s.sign.ask = .Some(sign_ask(s, r, what, sure)); return .None }
     let reach = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, s.env, [], s.state)?)?
     if !reach.is_empty() { s.reach = .Some(reach[0].clone()); s.reach_sure = sure; s.reach_for = what.clone(); return .None }
     let before = match try doe.script.plan(s.w, r, s.env, [], s.state, doe.script.Pass {}) { .Ok(b) => move b, .Err(why) => { find_lacks(mut s, r)?; fail why } }
@@ -374,6 +375,7 @@ priv fn arrived(mut s: App, move f: Flying) needs { doe.core.CredStore, doe.wire
     let out = (move flight).finish()
     if left { return }
     let doe.wire.Outcome { run, body, hides, .. } = move out
+    s.sign.looked = ""
     before.plan.hide(hides)
     hide_more(mut s, hides)
     if touring { tour_landed(mut s, tab, move before, run, body) } else { landed(mut s, tab, move before, run, move body) }

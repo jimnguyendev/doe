@@ -141,9 +141,19 @@ pub fn auth_form(s: App, mut v: ui.View<Msg>, a: doe.core.Auth, folder: bool) {
     if a is .Inherit && !folder { doe.parts.text(mut v, l, "from", inherited(s), .Quiet) }
     let fields = auth_fields(a)
     for i in 0..fields.len() {
+        if fields[i].1.is_empty() && is_idle(a, fields[i].0) { continue }
         let secret = fields[i].0 == "Password" || fields[i].0.contains("ecret") || fields[i].0 == "Token"
-        form_row(mut v, l, i, l.say(fields[i].0)) { mut v => form_field(mut v, l, l.say(fields[i].0), if secret { l.say("{{name of a secret}}") } else { "" }, fields[i].1, if folder { Slot.FolderAuth { ix: i } } else { .Auth { ix: i } }) }
+        form_row(mut v, l, i, l.say(fields[i].0)) { mut v => form_field(mut v, l, l.say(fields[i].0), if secret { l.say("{{name of a secret}}") } else { auth_hint(l, fields[i].0) }, fields[i].1, if folder { Slot.FolderAuth { ix: i } } else { .Auth { ix: i } }) }
     }
+    if !folder { sign_row(s, mut v) }
+}
+
+priv fn is_idle(a: doe.core.Auth, field: str) -> bool {
+    a is .OAuth2 { .. } && match field { "User" | "Password" => with_browser(a), "Callback" => !with_browser(a), _ => false }
+}
+
+priv fn auth_hint(l: doe.tokens.Look, field: str) -> str {
+    match field { "Sign-in address" => l.say("only to sign in with a browser"), "Callback" => doe.core.CALLBACK, _ => "" }
 }
 
 priv fn inherited(s: App) -> str {

@@ -78,6 +78,7 @@ pub enum Msg {
     Branch { act: BranchAct }
     PasteAddress, Name { into: NamePlace, name: str }, PickBody { part: Option<u64> }
     ReachAllow, ReachNo
+    SignIn, SignOut, SignStop, CopySignIn, CopyCallback
     Save
     New { folder: str }, NewFolder { folder: str }, Duplicate { id: str }, DropEdits { id: str }, SendFirst, AddValue, Delete { id: str }, Undo
     StartRename { id: str }, EndRename
@@ -230,7 +231,7 @@ pub struct Flying {
 
 /// What was stopped to ask whether a file, a secret or a value of the shell may go out.
 @derive(Eq)
-pub enum ReachFor { Send, Learn, Say { tab: str, text: str } }
+pub enum ReachFor { Send, Learn, SignIn, Say { tab: str, text: str } }
 
 /// The body a tab had before its method changed, to come back with that method when nothing was written since.
 pub struct Replaced {
@@ -411,6 +412,7 @@ pub struct App {
     pub reach: Option<doe.core.Reach> = .None
     pub reach_sure: bool = false
     pub reach_for: ReachFor = .Send
+    pub sign: SignDesk = SignDesk {}
     pub replaced: Vec<Replaced> = []
     pub menu: Menu = .None
     pub menu_x: f32 = 0.0

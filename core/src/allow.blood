@@ -8,6 +8,8 @@ pub enum Reach {
     Secret { env: str, name: str, host: str }
     /// Who signed in at the host `from` for the app `client` lets what they got there go to `host`.
     SignIn { env: str, client: str, from: str, host: str }
+    /// In the careful environment `env` a token is asked for with a POST to `url`.
+    Token { env: str, url: str }
 }
 
 const ALLOWED_MOST: u64 = 1_048_576
@@ -15,7 +17,7 @@ const ALLOWED_MOST: u64 = 1_048_576
 fn allowed_file(state: str, root: str) -> str { "$state/allowed/${short_hash(std.path.normalize(root))}" }
 
 fn reach_line(x: Reach) -> str {
-    match x { .File { path } => "file $path", .Shell { name } => "env $name", .Secret { env, name, host } => "secret $host $env/$name", .SignIn { env, client, from, host } => "signin $host $from $env/$client" }
+    match x { .File { path } => "file $path", .Shell { name } => "env $name", .Secret { env, name, host } => "secret $host $env/$name", .SignIn { env, client, from, host } => "signin $host $from $env/$client", .Token { env, url } => "token $url $env" }
 }
 
 pub fn allowed_in(state: str, root: str) -> Vec<Reach> needs { std.sys.Fs } fails { Problem } {
@@ -29,6 +31,7 @@ pub fn allowed_in(state: str, root: str) -> Vec<Reach> needs { std.sys.Fs } fail
         if line.starts_with("file ") && is_full_path(line[5..]) { out.push(.File { path: line[5..].clone() }) }
         if line.starts_with("secret ") && read_secret(line[7..].clone()) is .Some(x) { out.push(x) }
         if line.starts_with("signin ") && read_sign_in(line[7..].clone()) is .Some(x) { out.push(x) }
+        if line.starts_with("token ") && (try line.find_from(" ", 6)) is .Ok(gap) && gap > 6 && gap + 1 < line.len() { out.push(.Token { url: line[6..gap].clone(), env: line[gap + 1..].clone() }) }
         if line.starts_with("env ") && line.len() > 4 { out.push(.Shell { name: line[4..].clone() }) }
     }
     out
@@ -94,6 +97,9 @@ fn beyond(w: Workspace, r: Request, used: Vec<str>, scope: Scope) -> Vec<Reach> 
     let allowed = scope.allowed
     let out: Vec<Reach> = []
     if !scope.showing {
+        if w.env(scope.env) is .Some(e) && e.careful && r.auth is .OAuth2 { token_url, auth_url, .. } && auth_url.is_empty() && !token_url.is_empty() {
+            ask_once(mut out, .Token { env: scope.env.clone(), url: token_url.clone() }, allowed)
+        }
         for x in sign_ins(r, scope.env) { ask_once(mut out, x, allowed) }
         for host in hosts_of(r) { for name in secrets_reached(w, r, used, scope) { ask_once(mut out, .Secret { env: scope.env.clone(), name: name.clone(), host: host.clone() }, allowed) } }
     }
@@ -166,7 +172,8 @@ fn is_this_machine(host: str) -> bool {
 }
 
 /// What is left to ask when the person sends this themselves. A secret that never went anywhere is
-/// theirs to send, and from then on belongs to that host; only another host is asked about. Nothing is asked
+/// theirs to send, and from then on belongs to that host; only another host is asked about. Nor is anything asked about
+/// where they get a token, which is only remembered, for what an agent may do later. Nothing is asked
 /// about a sign-in that did not happen yet: such a request fails with the words of `sign_in_first`.
 pub fn ask_person(state: str, root: str, wanted: Vec<Reach>) -> Vec<Reach> needs { std.sys.Fs } fails { Problem } { left_to_ask(state, root, wanted, false)? }
 
@@ -183,6 +190,7 @@ fn is_first(x: Reach, before: Vec<Reach>) -> bool {
     match x {
         .Secret { env, name, .. } => !before.any({ b => b is .Secret { env: e, name: n, .. } && e == env && n == name }),
         .SignIn { env, client, from, .. } => !before.any({ b => b is .SignIn { env: e, client: c, from: f, .. } && e == env && c == client && f == from }),
+        .Token { .. } => true,
         _ => false,
     }
 }
@@ -218,13 +226,18 @@ fn ask_sentence(wanted: Vec<Reach>, id: str, scope: Scope) -> str {
             return "This request would send the secret $name of $env to $host, where the user has not sent it before. If that is right, the user sends it once in Doe, or runs: doe allow secret ${quote("$env/$name")} ${quote(host)}"
         }
     }
+    for x in wanted {
+        if x is .Token { env, url } {
+            return "This request would first ask for a token with a POST to $url, where the user has not got one in $env before, and $env is careful. If that is right, the user sends it once in Doe, or runs: doe allow token ${quote(env)} ${quote(url)}"
+        }
+    }
     let names: Vec<str> = []
     let commands: Vec<str> = []
     for x in wanted {
         match x {
             .File { path } => { names.push("the file $path"); commands.push("doe allow file ${quote(path)}") }
             .Shell { name } => { names.push("$name from your shell"); commands.push("doe allow env ${quote(name)}") }
-            .Secret { .. } | .SignIn { .. } => {}
+            .Secret { .. } | .SignIn { .. } | .Token { .. } => {}
         }
     }
     "This request would send ${name_list(names)}, which is outside the workspace. If that is right, allow it: ${std.text.join(commands, " && ")}"
