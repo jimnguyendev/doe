@@ -97,7 +97,7 @@ npx skills add jimnguyendev/doe        # or as a skill that uses the command lin
 
 What the agent makes shows up in your window while you watch, and every run says who sent it. The agent gets short answers: the status, what failed, and the part of the body it asks for.
 
-It does not get your secrets. They stay in the Keychain, and it sees `••••`. A secret goes only to a host you sent it to yourself. An environment you call careful refuses a write until you say yes. [security.md](docs/security.md) lists each rule, the test that holds it, and what Doe cannot stop.
+It does not get your secrets. They stay in the Keychain, and it sees `••••`. A secret goes only to a host you sent it to yourself. An environment you call careful refuses a write until you say yes. [security.md](docs/security.md) lists each rule, the test that holds it, and what Doe cannot stop. Found a hole? [Report it privately](SECURITY.md).
 
 ## Tests, in lines or in JavaScript
 

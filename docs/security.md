@@ -67,4 +67,4 @@ They are listed in `docs/limits.md`, under Security.
 
 ## Reporting a problem
 
-Use a private security advisory on the repository, not a public issue.
+See [SECURITY.md](../SECURITY.md): privately, not in a public issue.
