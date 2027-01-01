@@ -11,18 +11,26 @@ pub struct Scope {
     pub literal: Vec<str> = []
     /// What the person lets this workspace use beyond its own folder.
     pub allowed: Vec<Reach> = []
+    pub env: str = ""
+    /// Names whose value is a stored secret, whether or not it was read.
+    pub sealed: Vec<str> = []
+    /// The request is only looked at, such as for a curl command with its secrets left out.
+    pub showing: bool = false
 }
 
 pub fn scope_for(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, captured: Vec<Pair>, secret_values: Vec<Pair>) -> Scope {
-    let s = Scope {}
+    let s = Scope { env: env.clone() }
     add_names(mut s, overrides, false)
     add_names(mut s, captured, true)
+    let by_hand: Vec<str> = []
+    for p in s.names { by_hand.push(p.name.clone()) }
     add_names(mut s, secret_values, true)
     let declared: Vec<str> = []
     for e in w.envs {
         if e.name != env { continue }
         add_names(mut s, e.vars, false)
         declared = e.secrets.clone()
+        for n in declared { if !by_hand.contains(n) { s.sealed.push(n.clone()) } }
     }
     for f in folders_above(w, r.id) { add_names(mut s, f.vars, false) }
     add_names(mut s, w.vars, false)
@@ -336,7 +344,7 @@ fn resolve_at(w: Workspace, r: Request, env: str, scope: Scope, now: std.time.Ti
     if !absent.is_empty() { fail problem(missing_sentence(absent, env)) }
 
     let full = rewrite_texts(sent) { t => fill_names(t, scope, now)? }?
-    let asked = beyond(w.root, full, seen.used, scope.allowed)
+    let asked = beyond(w, full, seen.used, scope)
     if !asked.is_empty() { fail problem(mask(ask_sentence(asked), secrets)) }
     let rows: Vec<str> = []
     for p in sent.query {

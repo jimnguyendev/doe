@@ -13,6 +13,7 @@ pub fn tour_step(mut s: App, p: Pipes)
     let sure = s.tour is .Some(t) && t.sure
     let e = doe.script.Entry { iteration: now.pass.at, id: r.id.clone(), method: r.method.clone(), url: r.url.clone() }
     let sent = try {
+        let _ = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, s.env, now.pass.row, s.state)?)?
         let before = doe.script.plan(s.w, r, s.env, now.pass.row, s.state, now.pass)?
         if before.skip { e.skipped = true; e.logs = before.said.logs.clone(); (before.next.clone(), false) }
         else if !sure && asks_first(s, before.plan.ready.method) { fail doe.core.problem("Its script made it change data, and ${s.env} asks before that. Send it on its own.") }

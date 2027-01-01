@@ -111,7 +111,7 @@ doe plugin log ID               # also: off ID, on ID
 ## Rules
 
 - Exit codes: 0 ok, 1 a check failed, 2 usage or setup, 3 nothing came back.
-- Never write a credential into a file. Name it `{{token}}` and ask the user to run `doe secret set token -e dev`. You cannot read secrets and output hides them.
+- Never write a credential into a file. Name it `{{token}}` and ask the user to run `doe secret set token -e dev`. Output hides its value. A secret goes only to hosts where the user has sent it, so a first send may be refused: show the user the address and ask them to press Send in Doe once. Do not look for a way around it.
 - A careful environment (usually prod) refuses a write without `--yes`. Ask the user before adding it.
 - A missing `{{name}}` means nothing was sent. The message says how to set it.
 - `doe help` lists every command and flag.
