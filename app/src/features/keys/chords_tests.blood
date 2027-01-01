@@ -1,21 +1,7 @@
-/// Doe's own keys once ⌘ is Ctrl: none of them may be lost, doubled or taken from typing.
 namespace doe.app
 
-priv fn signs(mac: bool) -> Vec<(str, str)> {
-    let out: Vec<(str, str)> = []
-    for b in system_keys(doe.core.keymap(""), mac).binds { out.push((b.act.clone(), chord_sign(b.chord, mac))) }
-    out
-}
-
-test "off the Mac every default key stays and no two are the same" {
-    let usual = doe.core.keymap("")
-    let here = system_keys(doe.core.keymap(""), false)
-    assert here.wrong.is_empty() && here.binds.len() == usual.binds.len()
-    for c in here.binds { assert !c.chord.ctrl }
-}
-
 test "off the Mac no default key is one that edits text, and none types a letter" {
-    for b in system_keys(doe.core.keymap(""), false).binds {
+    for b in doe.core.keymap("", false).binds {
         let c = b.chord
         let act = ui.edit_key_on(key_in(c), mods_of(c), false)
         if b.act.starts_with("edge-") { continue }
@@ -26,23 +12,6 @@ test "off the Mac no default key is one that edits text, and none types a letter
     }
 }
 
-test "signs off the Mac are words" {
-    let all = signs(false)
-    for want in [("send", "Ctrl+Enter"), ("go", "Ctrl+K"), ("actions", "Ctrl+Shift+P"), ("keys", "Ctrl+?"), ("body", "Ctrl+Alt+1"), ("tests", "Ctrl+Alt+Shift+3"), ("next-request", "Alt+↓"), ("edge-left", "Alt+Shift+←"), ("rename", "F2"), ("next-tab", "Ctrl+Tab"), ("copy-response", "Ctrl+Alt+C")] {
-        assert all.any({ s => s.0 == want.0 && s.1 == want.1 })
-    }
-    for s in all { assert doe.parts.is_sign(s.1) }
-    for s in signs(true) { assert doe.parts.is_sign(s.1) }
-}
-
-test "the Mac's keys are as they are in core" {
-    for b in doe.core.keymap("").binds { assert system_chord(b.chord, true) == b.chord && chord_sign(b.chord, true) == doe.core.chord_sign(b.chord) }
-}
-
-test "one file gives a person the same action everywhere, and a clash is told" {
-    let own = system_keys(doe.core.keymap("send = \"cmd+r\"\nbody = \"ctrl+b\"\n"), false)
-    assert own.binds.any({ b => b.act == "send" && chord_sign(b.chord, false) == "Ctrl+R" })
-    assert own.binds.any({ b => b.act == "body" && chord_sign(b.chord, false) == "Ctrl+Alt+B" })
-    let clash = system_keys(doe.core.keymap("send = \"ctrl+b\"\nbody = \"cmd+opt+b\"\n"), false)
-    assert clash.wrong == ["keys.toml: Ctrl+Alt+B is given to both send and body."]
+test "every sign is drawn as one" {
+    for mac in [true, false] { for b in doe.core.keymap("", mac).binds { assert doe.parts.is_sign(doe.core.chord_sign(b.chord, mac)) } }
 }

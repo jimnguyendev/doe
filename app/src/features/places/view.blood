@@ -40,7 +40,7 @@ pub fn env_view(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     let e = s.env_draft
     page(mut v, l, "env") { mut v =>
-        title(mut v, l, l.say("Environment name"), e.name, l.say("dev, staging, prod"), .EnvName) { mut v => doe.parts.button(mut v, l, "save", l.say("Save"), doe.parts.Button { kind: .Primary, hint: s.keymap.sign("save") }, .SaveEnv)
+        title(mut v, l, l.say("Environment name"), e.name, l.say("dev, staging, prod"), .EnvName) { mut v => doe.parts.button(mut v, l, "save", l.say("Save"), doe.parts.Button { kind: .Primary, hint: s.sign("save") }, .SaveEnv)
             if !s.env_was.is_empty() { doe.parts.icon_button(mut v, l, "more", "ellipsis", l.say("More"), s.menu is .Env { .. }, .Show { menu: .Env { name: s.env_was.clone() } }) }
         }
         v.row("careful", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 9.0 }) { mut v =>

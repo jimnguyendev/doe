@@ -360,7 +360,7 @@ priv fn own_talk(mut s: App, dir: str, code: str) -> Option<doe.core.Talk> needs
 /// Reads what the person, or an agent for them, keeps in the config folder: keys and themes.
 pub fn at_home(mut s: App) needs { std.sys.Fs } fails { doe.core.Problem } {
     let text = match try std.sys.Fs.read("${s.home}/keys.toml") { .Ok(b) => std.text.from_utf8_lossy(b), .Err(_) => "" }
-    s.keymap = system_keys(doe.core.keymap(text), doe.tokens.on_mac())
+    s.keymap = doe.core.keymap(text, doe.tokens.on_mac())
     load_themes(mut s)?
     load_plugins(mut s)?
     follow_look(mut s)
