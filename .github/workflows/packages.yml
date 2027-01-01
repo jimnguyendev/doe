@@ -1,6 +1,6 @@
 # Builds, tests and packs Doe. It only runs when somebody starts it: gh workflow run packages
 name: packages
-on: workflow_dispatch
+on: { workflow_dispatch: }
 permissions: { contents: read }
 
 env:
