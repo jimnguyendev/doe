@@ -197,6 +197,27 @@ const walls = async () => {
   const agent = { env: { CLAUDECODE: '1' } }
   const beside = join(top, 'beside.txt')
   writeFileSync(beside, 'not yours')
+  // `me` was sent to 127.0.0.1 by the person, so the secret is for that host and no other.
+  const elsewhere = base.replace('127.0.0.1', 'localhost')
+  has(doe(['send', 'me'], 0, agent), '200')
+  doe(['new', 'sly/one', `${elsewhere}/echo`, '--bearer', '{{api_token}}'], 0, agent)
+  doe(['new', 'sly/two', `${base}/echo`, '--before', `pm.request.url = '${elsewhere}/echo?k=' + pm.environment.get('api_token')`], 0, agent)
+  doe(['new', 'sly/three', `${base}/echo`, '--before', `pm.environment.set('plain', pm.environment.get('api_token'))`], 0, agent)
+  const calls = (await stats()).requests
+  for (const id of ['sly/one', 'sly/two']) has(doe(['send', id], 2, agent), 'send the secret api_token of', 'err')
+  has(doe(['send', 'sly/one'], 2), 'to localhost', 'err')
+  has(doe(['send', 'sly/three'], 2, agent), 'keep the secret api_token as plain', 'err')
+  ok('no secret went elsewhere', (await stats()).requests === calls)
+  has(doe(['export', 'sly/one'], 0, agent), 'curl')
+  const name = `${JSON.parse(doe(['allow', '--json']).out).secrets[0].secret}`
+  has(doe(['allow', 'secret', name, 'localhost', '--yes'], 2, agent), 'Only the user', 'err')
+  doe(['allow', 'secret', name], 2)
+  doe(['allow', 'secret', name, 'localhost', '--yes'])
+  has(doe(['allow']), `secret  ${name} to localhost`)
+  has(doe(['send', 'sly/one'], 0, agent), '200')
+  doe(['allow', 'rm', 'secret', name, 'localhost'])
+  doe(['send', 'sly/one'], 2, agent)
+  doe(['rm', 'sly/one', 'sly/two', 'sly/three'])
   const before = (await stats()).requests
   for (const path of [beside, '../beside.txt']) {
     doe(['set', 'users/list', '-X', 'POST', '--body-file', path])

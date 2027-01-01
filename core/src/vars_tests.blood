@@ -223,7 +223,9 @@ test "what a request proves itself with is a secret" {
     provide { std.sys.Host } {
         let w = shop_workspace()
         let r = Request { url: "x.io", query: [named("api_key", "query-key")], headers: [named("Cookie", "sid=1234")], auth: .Basic { user: "me", password: "{{pw}}" } }
-        let got = resolve(w, r, "dev", scope_for(w, r, "dev", [], [named("access_token", "captured-1")], [named("pw", "hunter22")]))?
+        let scope = scope_for(w, r, "dev", [], [named("access_token", "captured-1")], [named("pw", "hunter22")])
+        scope.showing = true
+        let got = resolve(w, r, "dev", scope)?
         for s in ["hunter22", "bWU6aHVudGVyMjI=", "query-key", "sid=1234", "captured-1"] { assert got.secrets.contains(s) }
         assert got.auth == Auth.Basic { user: "me", password: "hunter22" }
     }

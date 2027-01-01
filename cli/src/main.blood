@@ -21,7 +21,8 @@ doe: send, check and keep HTTP requests. A workspace is a folder with doe.toml.
   env [show|set NAME VALUE|unset NAME|new NAME [--careful]|use NAME|careful NAME on/off|rm NAME]
   env forget NAME|--all            drop values captured from responses and scripts
   secret [ls|set NAME|rm NAME]     values go to the Keychain, read from a prompt or stdin
-  allow [file PATH|env NAME|rm …]  what requests may send from outside the workspace
+  allow [file PATH|env NAME|secret ENV/NAME HOST|rm …]
+                                   what requests may send, and where secrets may go
   import FILE|-|'curl …' [--into FOLDER] [--as ID]
   export ID                        as curl, secrets hidden
   history [ID] [-n 20]             past runs

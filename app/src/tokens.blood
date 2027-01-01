@@ -109,6 +109,9 @@ priv fn veil(ink: ui.Color, ground: ui.Color, share: f32) -> ui.Color {
 /// A colour laid thinly over the sheet.
 pub fn Look.thin(l: Look, c: ui.Color, share: f32) -> ui.Color { veil(c, l.panel, share) }
 
+/// Behind text that is selected: the colour the toolkit gives a selection in its own fields.
+pub fn Look.taken(_l: Look) -> ui.Color { ui.Color.srgb(88u8, 132u8, 255u8, 0.32) }
+
 /// The ground under a word that wants to be seen: its own colour, washed out.
 pub fn Look.tint(l: Look, c: ui.Color) -> ui.Color { ui.Color.mix_srgb(l.panel, c, if l.dark { 0.22 } else { 0.14 }) }
 

@@ -38,8 +38,23 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
             reload(mut s)?
         }
         .DefaultEnv(name) => { doe.core.save_settings(s.w.root, s.w.name, name, s.w.vars)?; reload(mut s)? }
-        .Remove(id) => { doe.core.remove(s.w.root, id)?; reload(mut s)? }
-        .Move { from, to } => { doe.core.move_to(s.w.root, from, to)?; reload(mut s)? }
+        .Remove(ids) => { for id in ids { doe.core.remove(s.w.root, id)? }; reload(mut s)? }
+        .Move(moves) => {
+            let runs: Vec<(str, str)> = []
+            // The list already calls them by the new name.
+            for (from, to) in moves { if s.w.request(to) is .Some(_) { runs.push((from.clone(), to.clone())) } else { runs.push(("$from/", "$to/")) } }
+            let moved = try { for (from, to) in moves { doe.core.move_to(s.w.root, from, to)? }; doe.core.history_follow(s.state, s.w.root, runs)? }
+            reload(mut s)?
+            if moved is .Err(why) { fail why }
+        }
+        .Restore { folders, requests } => {
+            for f in folders { doe.core.save_folder(s.w.root, f)? }
+            for r in requests { doe.core.save_request(s.w.root, r)? }
+            reload(mut s)?
+        }
+        .Sample => open_space(mut s, sample_space()?, p)?
+        .AgentLine => { let _ = ui.WindowHost.clipboard_write(window, agent_line()); s.say("Copied", false) }
+        .KeepPictures => write_state(s, "pictures", "${if s.no_top { "no-top" } else { "" }} ${if s.no_back { "no-back" } else { "" }}")?
         .Send { request, sure } => launch(mut s, request, sure, p)?
         .Allow { reach, request, sure } => { doe.core.allow(s.state, s.w.root, reach)?; launch(mut s, request, sure, p)? }
         .Cancel => for f in s.flying { if f.touring == (s.page is .Runner) && (f.touring || f.tab == s.open) { f.flight.cancel() } }
@@ -66,13 +81,13 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         }
         .Clip(text) => { let _ = ui.WindowHost.clipboard_write(window, text) }
         .Curl(request) => {
-            let plan = doe.core.plan(s.w, request, s.env, [], s.state)?
+            let plan = doe.core.plan_to_show(s.w, request, s.env, [], s.state)?
             let curl = doe.core.to_curl(plan.ready, true)
             let _ = ui.WindowHost.clipboard_write(window, curl)
             s.say("Copied as curl. Secrets are left out.", false)
         }
         .Story { run, request } => {
-            let plan = doe.core.plan(s.w, request, s.env, [], s.state)?
+            let plan = doe.core.plan_to_show(s.w, request, s.env, [], s.state)?
             let hidden = s.hide.clone()
             for x in plan.ready.secrets { if !hidden.contains(x) { hidden.push(x.clone()) } }
             let story = doe.core.retell(run, doe.core.to_curl(plan.ready, true), doe.core.history_body(s.state, s.w.root, run.key)?, hidden)
@@ -85,8 +100,8 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
             if shown is .Err(_) { fail doe.core.problem("Finder could not show $at.") }
         }
         .PickSpace => if pick(true, s.look.say("Open"))? is .Some(root) { open_space(mut s, root, p)? }
-        .Import => import(mut s)?
-        .Theme(name) => write_state(s, "theme", name)?
+        .Import => import(mut s, p)?
+        .Theme(name) => keep_theme(mut s, name)?
         .SaveTheme(theme) => save_theme(mut s, theme)?
         .PickPicture(place) => if pick(false, s.look.say("Use"))? is .Some(path) { take_picture(mut s, path, place)? }
     }
@@ -104,10 +119,17 @@ priv fn pick(folder: bool, prompt: str) -> Option<str> needs { ui.desktop.Host }
 /// Opens a folder as a workspace, making it one when it is not yet.
 pub fn open_space(mut s: App, root: str, p: Pipes) needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
     let at = match try doe.core.find_root(root) { .Ok(found) => found.clone(), .Err(_) => { doe.core.init_workspace(root, leaf(root))?; root.clone() } }
-    s.w = doe.core.open_workspace(at)?
+    let w = doe.core.open_workspace(at)?
+    keep_session(mut s, true)
+    s.w = w
     s.env = s.w.default_env.clone()
     s.open = ""
     s.drafts = []
+    s.based = Map.new()
+    unmark(mut s)
+    s.undo = []
+    s.undo_folders = []
+    s.undo_moves = []
     s.closed = []
     s.tabs = []
     s.fresh = []
@@ -122,6 +144,7 @@ pub fn open_space(mut s: App, root: str, p: Pipes) needs { doe.wire.Sys, std.sys
     write_state(s, "recent", std.text.join(s.recent, "\n"))?
     let _ = doe.wire.watch([at.clone(), s.state.clone(), s.home.clone()], p.watch)
     look_back(mut s)?
+    if resume(mut s) { s.rows = rows_of(s.w, s.closed); return }
     for r in s.rows { if !r.folder { let id = r.id.clone(); open_request(mut s, id); break } }
     if s.open.is_empty() { update(mut s, .New { folder: "" }) }
 }
@@ -135,6 +158,7 @@ pub fn reload(mut s: App) needs { std.sys.Fs, std.sys.Clock } fails { doe.core.P
     for r in now.requests { if before.request(r.id) is .None && r.id != s.open && !s.fresh.contains(r.id) { s.fresh.push(r.id.clone()) } }
     s.w = now
     s.rows = rows_of(s.w, s.closed)
+    s.marked.retain() { m => s.rows.any({ r => r.id == m }) }
     if s.w.env(s.env) is .None { s.env = s.w.default_env.clone() }
     if is_new(s.open) { return }
     let disk = s.w.request(s.open)
@@ -201,7 +225,7 @@ priv fn show(mut s: App, run: doe.core.Run, move body: Vec<u8>) {
 
 priv fn launch(mut s: App, r: doe.core.Request, sure: bool, p: Pipes)
     needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
-    let reach = doe.core.wanted(s.w, r, s.env, [], s.state)?
+    let reach = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, s.env, [], s.state)?)?
     if !reach.is_empty() { s.reach = .Some(reach[0].clone()); s.reach_sure = sure; return }
     let before = doe.script.plan(s.w, r, s.env, [], s.state, doe.script.Pass {})?
     if before.skip { s.say("Not sent: its script skipped it.", false); return }
@@ -264,7 +288,7 @@ pub fn changed(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
 }
 
 /// A file from Postman, OpenAPI or a curl command in the address.
-priv fn import(mut s: App) needs { ui.desktop.Host, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+priv fn import(mut s: App, p: Pipes) needs { doe.wire.Sys, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { doe.core.Problem } {
     let curl = s.draft.url.trim().clone()
     if doe.core.looks_like_curl(curl) {
         let got = doe.core.from_curl(curl)?
@@ -279,6 +303,8 @@ priv fn import(mut s: App) needs { ui.desktop.Host, std.sys.Fs, std.sys.Clock } 
     let .Some(path) = pick(false, s.look.say("Import"))? else { return }
     let bytes = match try std.sys.Fs.read(path) { .Ok(b) => b, .Err(_) => fail doe.core.problem("$path could not be read.") }
     let got = doe.core.from_any(bytes)?
+    if s.w.root.is_empty() { let name = if got.name.is_empty() { leaf(path) } else { got.name.clone() }; open_space(mut s, new_space(name)?, p)? }
+    if !got.vars.is_empty() { let vars = s.w.vars.clone(); add_missing(mut vars, got.vars); doe.core.save_settings(s.w.root, s.w.name, s.w.default_env, vars)? }
     for f in got.folders {
         let to = f.clone()
         for had in s.w.folders { if had.id == f.id { to = had.clone(); add_missing(mut to.vars, f.vars); add_missing(mut to.headers, f.headers); if to.auth is .Inherit { to.auth = f.auth.clone() } } }
@@ -296,7 +322,8 @@ priv fn import(mut s: App) needs { ui.desktop.Host, std.sys.Fs, std.sys.Clock } 
         doe.core.save_request(s.w.root, to)?
     }
     reload(mut s)?
-    s.say("Imported ${got.requests.len()} requests${if got.skipped.is_empty() { "" } else { ", ${got.skipped.len()} things could not be kept" }}", false)
+    s.say("Imported ${got.requests.len()} requests", false)
+    if !got.skipped.is_empty() { s.left_out = got.skipped.clone() }
 }
 
 /// What is already here wins; an import only adds.
@@ -321,7 +348,9 @@ pub fn read_state(s: App, name: str) -> str needs { std.sys.Fs } {
 /// The look of the theme, still speaking the same language.
 pub fn relook(mut s: App) {
     let talk = std.mem.replace(mut s.look.talk, doe.core.english())
-    s.look = doe.tokens.look_of(s.theme)
+    let t = s.theme.clone()
+    if s.no_back { t.picture = "" }
+    s.look = doe.tokens.look_of(t)
     s.look.talk = talk
 }
 
@@ -340,6 +369,7 @@ pub fn speak(mut s: App) needs { doe.art.Shelf, std.sys.Fs } {
     }
     let mac = if s.language.is_empty() { doe.art.mac_language() } else { s.language.clone() }
     let code = mac.split("-")[0].clone()
+    s.speaks = code.clone()
     let theirs = own_talk(mut s, dir, code)
     s.look.talk = if theirs is .Some(t) { t } else if doe.art.file("$code.toml") is .Some(b) { (try doe.core.read_talk(std.text.from_utf8_lossy(b))).ok() ?? doe.core.english() } else { doe.core.english() }
 }
@@ -355,6 +385,7 @@ pub fn at_home(mut s: App) needs { std.sys.Fs } fails { doe.core.Problem } {
     s.keymap = doe.core.keymap(text)
     load_themes(mut s)?
     load_plugins(mut s)?
+    follow_look(mut s)
     for t in s.themes { if t.name == s.theme.name && doe.core.format_theme(t) != doe.core.format_theme(s.theme) { s.theme = t.clone(); relook(mut s) } }
     if s.keymap.wrong.len() > 0 { s.problem = s.keymap.wrong[0].clone() }
 }
@@ -385,6 +416,31 @@ pub fn load_themes(mut s: App) needs { std.sys.Fs } fails { doe.core.Problem } {
     }
 }
 
+/// `look.toml` names the theme, so that `doe add` and the window mean the same one.
+pub fn keep_theme(mut s: App, name: str) needs { std.sys.Fs } fails { doe.core.Problem } {
+    let look = doe.core.load_look(s.home) catch { _ => doe.core.LookFile {} }
+    look.theme = id_of_theme(s, name)?
+    s.look_theme = look.theme.clone()
+    doe.core.save_look(s.home, look)?
+}
+
+/// Puts on the theme `look.toml` names, when it names another than last time.
+priv fn follow_look(mut s: App) needs { std.sys.Fs } {
+    if !there("${s.home}/look.toml") { return }
+    let .Ok(look) = try doe.core.load_look(s.home) else { return }
+    if look.theme == s.look_theme { return }
+    s.look_theme = look.theme.clone()
+    for t in s.themes { if (try id_of_theme(s, t.name)).ok() is .Some(n) && n == look.theme { s.theme = t.clone(); relook(mut s) } }
+}
+
+/// The name of its file, for a theme that has one.
+priv fn id_of_theme(s: App, name: str) -> str fails { doe.core.Problem } {
+    for i in 0..s.themes.len() {
+        if s.themes[i].name == name && i < s.theme_files.len() && !s.theme_files[i].is_empty() { let file = leaf(s.theme_files[i]); return file[0..file.len() - 5].clone() }
+    }
+    doe.core.clean_id(name)?
+}
+
 priv fn save_theme(mut s: App, t: doe.core.Theme) needs { std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
     let dir = "${s.home}/themes"
     let path = "$dir/${doe.core.clean_id(t.name)?}.toml"
@@ -392,6 +448,6 @@ priv fn save_theme(mut s: App, t: doe.core.Theme) needs { std.sys.Fs, std.sys.En
     for i in 0..s.themes.len() { if s.theme_files[i] == path { s.themes[i] = t.clone(); return } }
     s.themes.push(t.clone())
     s.theme_files.push(path)
-    write_state(s, "theme", t.name)?
+    keep_theme(mut s, t.name)?
 }
 

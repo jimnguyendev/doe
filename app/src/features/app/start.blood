@@ -1,0 +1,48 @@
+/// Getting going without a folder chosen first: the sample, and where an import goes.
+namespace doe.app
+
+/// The API the sample talks to: public, free, and nothing sent to it is kept.
+priv const SAMPLE_API: str = "https://jsonplaceholder.typicode.com"
+
+/// Where Doe puts a workspace nobody chose a place for. Not in Documents, which macOS asks about.
+priv fn spaces_dir() -> str needs { std.sys.Env } fails { doe.core.Problem } {
+    let .Some(home) = std.sys.Env.var("HOME") else { fail doe.core.problem("HOME is not set, so there is no place for a new workspace. Open a folder instead.") }
+    "$home/Doe"
+}
+
+/// An empty folder named after what will be in it.
+pub fn new_space(name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
+    let base = "${spaces_dir()?}/${(try doe.core.clean_id(name)).ok() ?? "requests"}"
+    let to = base.clone()
+    let n: u64 = 2
+    while there(to) { to = "$base-$n"; n += 1 }
+    doe.core.init_workspace(to, name)?
+    to
+}
+
+/// Written once; after that it is the person's own to change.
+pub fn sample_space() -> str needs { std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
+    let root = "${spaces_dir()?}/sample"
+    if there("$root/doe.toml") { return root }
+    doe.core.init_workspace(root, "Sample")?
+    doe.core.save_env(root, doe.core.Env { name: "dev", vars: [pair("base", SAMPLE_API), pair("user", "1")] })?
+    doe.core.save_folder(root, doe.core.Folder { id: "posts", name: "Posts" })?
+    for r in sample_requests() { doe.core.save_request(root, r)? }
+    root
+}
+
+priv fn pair(name: str, value: str) -> doe.core.Pair { doe.core.Pair { name: name.clone(), value: value.clone() } }
+
+pub fn sample_requests() -> Vec<doe.core.Request> {
+    [
+        doe.core.Request { id: "posts/1-list", name: "Posts of a user", url: "{{base}}/posts", query: [pair("userId", "{{user}}")], expect: ["status == 200", "json[0].id exists"], capture: [pair("post", "json[0].id")], notes: "Takes the id of the first post, which the next request uses." }
+        doe.core.Request { id: "posts/2-one", name: "One post", url: "{{base}}/posts/{{post}}", expect: ["status == 200"], script: doe.core.Script { after: "pm.test('it belongs to the user we asked for', () => {\n  pm.expect(pm.response.json().userId).to.equal(Number(pm.environment.get('user')))\n})\n" } }
+        doe.core.Request { id: "posts/3-create", name: "Write a post", method: "POST", url: "{{base}}/posts", body: .Json { text: "{\n  \"title\": \"Hello from Doe\",\n  \"body\": \"Nothing is stored, so send it as often as you like.\",\n  \"userId\": {{user}}\n}" }, expect: ["status == 201", "json.title == \"Hello from Doe\""] }
+    ]
+}
+
+/// What to run once so that an agent can use Doe through MCP.
+pub fn agent_line() -> str needs { doe.art.Shelf } {
+    let tool = doe.art.tool_path()
+    "claude mcp add doe -- ${if tool.is_empty() { "doe" } else if tool.contains(" ") { "\"$tool\"" } else { tool }} mcp"
+}

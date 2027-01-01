@@ -29,6 +29,6 @@ pub fn import_from(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.
 pub fn export(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, std.sys.Process } fails { doe.core.Problem } {
     let s = open_space(ask)?
     let q = request_of(s, ask.args.word(0))?
-    let plan = doe.core.plan(s.w, q, ask.args.one("env"), overrides(ask.args)?, s.state)?
+    let plan = doe.core.plan_to_show(s.w, q, ask.args.one("env"), overrides(ask.args)?, s.state)?
     r.say(doe.core.to_curl(plan.ready, true))
 }
