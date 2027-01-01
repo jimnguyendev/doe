@@ -6,7 +6,7 @@
 
 **给你和你的编程 agent 共用的 API 客户端。**
 
-不用账号，不内嵌浏览器，只有 14 MB。
+不用账号，不内嵌浏览器，只有 17 MB。
 
 所有请求都是一个文件夹里的文本文件。你在原生窗口里打开，agent 在终端里使用，双方都能看到每一次请求。
 
@@ -25,7 +25,7 @@
 | | Doe | Postman |
 | --- | --- | --- |
 | 没有账号能做什么 | 全部功能 | 官方原话：“You can use the Lightweight API Client to send requests and view the responses. But that'll be all.”（只能发送请求、查看响应） |
-| 安装后占用的磁盘 | 14 MB | 479 MB |
+| 安装后占用的磁盘 | 17 MB | 479 MB |
 | 集合存在哪里 | 你仓库里的文本文件 | 他们的云端，或通过 Native Git 存为 YAML 文件 |
 | 按 CSV 的每一行运行一次文件夹 | 免费 | 每月 9 美元起 |
 | 在窗口中保存运行结果 | 免费 | 每月 9 美元起 |

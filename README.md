@@ -6,7 +6,7 @@
 
 **An API client for you and your coding agent.**
 
-No account. No browser inside. 14 MB.
+No account. No browser inside. 17 MB.
 
 One folder of text files. You open it in a native window, your agent uses it from the terminal, and both of you see every request.
 
@@ -25,7 +25,7 @@ English · [简体中文](README.zh-CN.md)
 | | Doe | Postman |
 | --- | --- | --- |
 | Without an account | Everything | "You can use the Lightweight API Client to send requests and view the responses. But that'll be all." |
-| The app on your disk | 14 MB | 479 MB |
+| The app on your disk | 17 MB | 479 MB |
 | Where a collection lives | Text files in your repository | Their cloud, or YAML files with Native Git |
 | A folder that runs once for each row of a CSV | Free | From $9 a month |
 | The result of a run, saved from the window | Free | From $9 a month |

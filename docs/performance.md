@@ -55,7 +55,7 @@ doe new big http://127.0.0.1:4711/orders.json
 | The same in Silver Doe, which has pictures | 93 MB |
 | 200,000 messages over a WebSocket | 3.2 s, 153 MB at most |
 | Processor time in 20 s without input | 0.01 s |
-| Size of the app, with its fonts and the command line | 14 MB |
+| Size of the app, with its fonts and the command line | 17 MB |
 
 About half of the memory is the GPU's, for the surface of the window.
 
