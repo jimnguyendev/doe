@@ -187,7 +187,7 @@ order_id = <span class="s">"json.id"</span></code></pre>
 <section class="wrap next" aria-labelledby="next-h">
   <div class="intro">
     <h2 id="next-h">WebSocket, gRPC and GraphQL</h2>
-    <p>New in 0.2.0. These are files in the same folder, with the same checks and history as your other requests.</p>
+    <p>These are files in the same folder, with the same checks and history as your other requests.</p>
   </div>
   <div class="two">
     <figure>
@@ -206,8 +206,8 @@ order_id = <span class="s">"json.id"</span></code></pre>
   <h2 id="secrets-h">Secrets and production</h2>
   <ul>
     <li><strong>The agent can’t read your secrets</strong> They are kept in the Keychain, the keyring on Linux, or the Credential Manager on Windows. In files, history and output it sees <code>••••</code>.</li>
-    <li><strong>A secret is tied to a host</strong> Doe only sends it to a host you have sent it to yourself, or have allowed.</li>
-    <li><strong>Writes to production need a yes</strong> Mark an environment as careful and the window asks before each write. On the command line the agent has to add <code>--yes</code>, and it is told to ask you first.</li>
+    <li><strong>A secret is tied to a host</strong> Doe only sends it to a host you have sent it to yourself, or have allowed. The same goes for the token when you sign in with a browser.</li>
+    <li><strong>Writes to production need a yes</strong> Mark an environment as careful and the window asks before each write. An agent can’t send one, even with <code>--yes</code>. It shows you the request in the window, and you press Send.</li>
   </ul>
   <p>This only covers calls made through Doe. An agent with a shell can still run curl. <a href="https://github.com/jimnguyendev/doe/blob/main/docs/security.md">Read the rules and how each is tested</a></p>
 </section>
@@ -318,10 +318,15 @@ hooks = [<span class="s">"annotate"</span>]
 <section class="wrap install" id="install" aria-labelledby="install-h">
   <h2 id="install-h">Install</h2>
   <div class="command">
+    <code tabindex="0">brew install jimnguyendev/tap/doe</code>
+    <button type="button" data-copy="brew install jimnguyendev/tap/doe">Copy</button>
+  </div>
+  <p>Or, without Homebrew:</p>
+  <div class="command">
     <code tabindex="0">curl -fsSL https://raw.githubusercontent.com/jimnguyendev/doe/main/install.sh | sh</code>
     <button type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/jimnguyendev/doe/main/install.sh | sh">Copy</button>
   </div>
-  <p>For macOS 15 or later on Apple silicon, and <a href="https://github.com/jimnguyendev/doe/blob/main/docs/linux.md">Linux</a> with glibc 2.38 or later. The script verifies the download and doesn’t need sudo. The app isn’t notarized by Apple yet, so macOS blocks the zip if you download it in a browser. Use the script instead.</p>
+  <p>For macOS 15 or later on Apple silicon, and <a href="https://github.com/jimnguyendev/doe/blob/main/docs/linux.md">Linux</a> with glibc 2.38 or later. The script verifies the download and doesn’t need sudo. The app isn’t notarized by Apple yet, so macOS blocks the zip if you download it in a browser. Use Homebrew or the script instead.</p>
   <h3>On Windows</h3>
   <div class="command">
     <code tabindex="0">irm https://raw.githubusercontent.com/jimnguyendev/doe/main/install.ps1 | iex</code>
@@ -343,7 +348,7 @@ npx skills add jimnguyendev/doe</code></pre>
     </div>
   </div>
   <h3>What’s missing</h3>
-  <p>There is no OAuth2 sign-in page, no page for looking at cookies, and no plugins on Windows. The <a href="https://github.com/jimnguyendev/doe/blob/main/docs/limits.md">full list</a> is in the repository. If you’re blocked by something, <a href="https://github.com/jimnguyendev/doe/issues">open an issue</a>.</p>
+  <p>There is no page for looking at cookies, and no plugins on Windows. The <a href="https://github.com/jimnguyendev/doe/blob/main/docs/limits.md">full list</a> is in the repository. If you’re blocked by something, <a href="https://github.com/jimnguyendev/doe/issues">open an issue</a>.</p>
 </section>
 
 </main>
