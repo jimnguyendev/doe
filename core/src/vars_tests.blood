@@ -67,9 +67,10 @@ test "values are filled everywhere and through each other" {
 test "names without a value stop the request in one sentence" {
     provide { std.sys.Host } {
         assert refusal_of(Request { url: "{{base}}/{{id}}", auth: .None }, "prod") == "id has no value in prod. Add it with: doe env set id VALUE -e prod"
-        assert refusal_of(Request { url: "{{base}}/{{id}}/{{id}}" }, "prod") == "id and token have no value in prod. Add them with: doe env set NAME VALUE -e prod"
+        assert refusal_of(Request { url: "{{base}}/{{id}}/{{id}}" }, "prod") == "id has no value in prod. Add it with: doe env set id VALUE -e prod; token has no value in prod. Add it with: doe secret set token -e prod"
+        assert refusal_of(Request { url: "{{base}}/{{pw}}/{{page}}/{{id}}", auth: .None }, "dev") == "page and id have no value in dev. Add them with: doe env set NAME VALUE -e dev; pw has no value in dev. Add it with: doe secret set pw -e dev"
         assert refusal_of(Request { url: "{{base}}/{{$$env.DOE_NOT_SET}}", auth: .None }, "") == "DOE_NOT_SET is not set in the shell that started Doe"
-        assert refusal_of(Request { url: "{{$$guid}}", auth: .None }, "").starts_with("$$guid is not built in; use $$uuid")
+        assert refusal_of(Request { url: "{{$$who}}", auth: .None }, "").starts_with("$$who is not built in. Use one such as $$uuid")
     }
     let w = shop_workspace()
     let r = Request { url: "{{base}}/{{id}}", query: [named("q", "{{page}}")], headers: [named("X-Team", "{{team}}")] }
@@ -257,4 +258,22 @@ test "a secret is hidden in every form it travels in" {
 test "only GET, HEAD and OPTIONS change nothing" {
     assert !is_write("get") && !is_write("HEAD") && !is_write("OPTIONS")
     assert is_write("POST") && is_write("DELETE") && is_write("PURGE")
+}
+
+fn path_sent(url: str, rows: Vec<Pair>) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } {
+    match try resolved_in(Request { id: "r", url: url.clone(), path: rows.clone(), auth: .None }, "dev") { .Ok(x) => x.url.clone(), .Err(p) => p.message.clone() }
+}
+
+test "a :name in the path takes its value as one part of the address" {
+    provide { std.sys.Host } {
+        assert path_names("https://h:8080/a/:id/:file.json/{{x}}/:id/x:y/:8?u=/:no") == ["id", "file"]
+        assert path_names("{{base}}:80/users") == [] && path_names(":id") == [] && path_names("") == []
+        assert path_sent("{{base}}/u/:id/:f.json?x=:id", [named("id", "a/b ?{{who}}"), named("f", "%2Fz"), named("old", "{{nowhere}}")]) == "https://api.example.com/u/a%2Fb%20%3Fdev/%2Fz.json?x=:id"
+        assert path_sent("x.test/u/:id", [Pair { name: "id", value: "1", on: false }]) == "The address has :id and no value for it. Give it one in Params, or with: doe set r --path id=VALUE"
+        assert path_sent("x.test/u/:id", [named("id", "{{nope}}")]).starts_with("nope has no value")
+        for up in ["..", ".", "%2e%2E"] { assert path_sent("x.test/u/:id", [named("id", up)]).contains("would change the path") }
+        assert resolved_in(Request { url: "x.test/:token", path: [named("token", "a b c d")], auth: .None }, "dev")?.secrets.contains("a b c d")
+        let r = Request { id: "a", url: "x/:id", path: [named("id", "7")] }
+        assert (try parse_request("a", format_request(r))) == .Ok(r)
+    }
 }

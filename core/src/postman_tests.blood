@@ -77,25 +77,26 @@ test "bodies, path variables and disabled rows" {
     provide { std.sys.SystemFs } {
         let form = import_fixture("postman/yaak-params.json")?.requests[0].clone()
         assert form.query.len() == 2 && form.headers.len() == 2
-        assert !form.url.contains(":")
+        for p in form.path { assert !p.value.is_empty() && form.url.contains(":${p.name}") }
         let file = import_fixture("postman/bruno-import-binary-body-mode.json")?.requests[0].clone()
         assert file.body == .File { path: "./binary-payload.bin", mime: "" }
-        assert file.query[0] == Pair { name: "X-API-KEY", value: "12345" }
+        assert file.query[0] == Pair { name: "X-API-KEY", value: "{{X-API-KEY}}" }
         let urlencoded = import_fixture("postman/newman-esc-formdata.json")?.requests[0].clone()
         assert urlencoded.body is .Form { .. }
-        assert with_path_variables("http://h:80/u/:id/:f.json", []) == "http://h:80/u/{{id}}/{{f}}.json"
+        let one = from_postman("{\"item\":[{\"name\":\"a\",\"request\":{\"url\":{\"raw\":\"http://h:80/u/:id/:f.json?a=1\",\"variable\":[{\"key\":\"id\",\"value\":\"7\"}]}}}]}")?.requests[0].clone()
+        assert one.url == "http://h:80/u/:id/:f.json"
+        assert one.path == [Pair { name: "id", value: "7" }, Pair { name: "f", value: "{{f}}" }]
     }
 }
 
 test "an environment's secrets are names only" {
     provide { std.sys.SystemFs } {
         let i = import_fixture("postman/bruno-globals-env.json")?
-        assert i.vars.len() == 5
-        assert skipped_has(i, "doe env set secretApiToken VALUE -e ENV")
+        assert i.vars.len() == 4 && skipped_has(i, "doe secret set apiKey -e ENV")
+        assert skipped_has(i, "doe secret set secretApiToken -e ENV")
         for v in i.vars { assert v.value != "global-secret-token-67890" }
         let env = import_fixture("postman/yaak-environment.json")?.envs[0].clone()
-        assert env.name == "my-environment" && env.vars.len() == 2
-        assert env.secrets.len() == 1 && env.secrets[0] == "disabled"
+        assert env.name == "my-environment" && env.vars.len() == 2 && env.secrets == ["disabled"]
         let mixed = import_fixture("postman/bruno-env-mixed.json")?.envs[0].clone()
         assert mixed.vars[0].on && !mixed.vars[1].on && mixed.vars[2].on && mixed.vars[3].on
     }
@@ -112,14 +113,14 @@ test "v2.0, wrapped v2.1 and redirect settings" {
 }
 
 test "GraphQL, files in form data and Postman's generated values" {
-    let text = "{\"info\":{\"name\":\"g\"},\"item\":[{\"name\":\"q\",\"request\":{\"method\":\"POST\",\"url\":\"https://x.test/{{$$guid}}\",\"body\":{\"mode\":\"graphql\",\"graphql\":{\"query\":\"query { a }\",\"variables\":\"\"}}}},{\"name\":\"f\",\"request\":{\"method\":\"POST\",\"url\":\"https://x.test/{{$$randomEmail}}\",\"body\":{\"mode\":\"formdata\",\"formdata\":[{\"key\":\"a\",\"type\":\"file\",\"src\":[\"/x\",\"/y\"]},{\"key\":\"b\",\"type\":\"file\",\"src\":null}]}}}]}"
+    let text = "{\"info\":{\"name\":\"g\"},\"item\":[{\"name\":\"q\",\"request\":{\"method\":\"POST\",\"url\":\"https://x.test/{{$$guid}}\",\"body\":{\"mode\":\"graphql\",\"graphql\":{\"query\":\"query { a }\",\"variables\":\"\"}}}},{\"name\":\"f\",\"request\":{\"method\":\"POST\",\"url\":\"https://x.test/{{$$randomBs}}\",\"body\":{\"mode\":\"formdata\",\"formdata\":[{\"key\":\"a\",\"type\":\"file\",\"src\":[\"/x\",\"/y\"]},{\"key\":\"b\",\"type\":\"file\",\"src\":null}]}}}]}"
     let i = from_postman(text)?
-    assert i.requests[0].url == "https://x.test/{{$$uuid}}"
+    assert i.requests[0].url == "https://x.test/{{$$guid}}"
     assert i.requests[0].body == .GraphQL { query: "query { a }", variables: "" }
     let .Multipart { rows } = i.requests[1].body.clone() else { assert false; return }
     assert rows.len() == 2
     assert skipped_has(i, "f: the file of the field b is not named")
-    assert skipped_has(i, "f: uses a Postman generated value")
+    assert skipped_has(i, "f: Doe has no {{$$randomBs}}")
 }
 
 test "ids are unique" {
@@ -149,4 +150,12 @@ test "hostile input is refused or read, never a trap" {
     for _ in 0..100_000 { deep.push("{\"item\":[") }
     let refused = try { from_postman(deep)?.name } catch { Problem { message } => "no" }
     assert refused == "no"
+}
+
+test "descriptions are kept as notes, and what has no place is named" {
+    let i = from_postman("{\"info\":{\"name\":\"c\",\"description\":\"All of it\"},\"item\":[{\"name\":\"f\",\"description\":{\"content\":\"A folder\"},\"item\":[{\"name\":\"r\",\"response\":[],\"request\":{\"method\":\"GET\",\"description\":\"Reads\",\"proxy\":{\"host\":\"h\"},\"url\":{\"raw\":\"x.test/:id?q=1\",\"variable\":[{\"key\":\"id\",\"value\":\"1\",\"description\":\"Of the\\nuser\"}],\"query\":[{\"key\":\"q\",\"value\":\"1\",\"description\":\"Search\"}]}}}]}]}")?
+    assert i.folders[0].notes == "All of it" && i.folders[1].notes == "A folder"
+    assert i.requests[0].notes == "Reads\n\n- id (path): Of the user\n- q (query): Search"
+    assert i.skipped == ["f/r: its proxy"]
+    assert (try parse_folder("f", format_folder(i.folders[1]))) == .Ok(i.folders[1].clone())
 }

@@ -78,7 +78,7 @@ priv fn first_part(body: [u8]) -> [u8] {
 }
 
 /// One object. A body that is JSON and short is put in as it is.
-pub fn run_json(run: doe.core.Run, body: [u8], full: bool, captured: Vec<str>, skipped: bool) -> str {
+pub fn run_json(run: doe.core.Run, body: [u8], full: bool, captured: Vec<str>, skipped: bool, sent: bool) -> str {
     let checks: Vec<str> = []
     let tests: Vec<str> = []
     for c in run.checks {
@@ -105,7 +105,8 @@ pub fn run_json(run: doe.core.Run, body: [u8], full: bool, captured: Vec<str>, s
             }
         }
     }
-    "{\"id\":${quoted(run.request)},\"run\":${quoted(run.key)},\"env\":${quoted(run.env)},\"method\":${quoted(run.method)},\"url\":${quoted(run.url)},\"status\":${run.status},\"error\":${quoted(run.error)},\"us\":${run.timing.total},\"bytes\":${run.size},\"mime\":${quoted(run.mime)},\"checks\":[${std.text.join(checks, ",")}],\"captured\":[${std.text.join(names, ",")}],\"tests\":[${std.text.join(tests, ",")}],\"logs\":[${std.text.join(logs, ",")}],\"skipped\":$skipped,\"cut\":$cut,\"body\":$shown}"
+    let sending = if sent { "\"sent\":{\"head\":${quoted(run.request_head)},\"body\":${quoted(run.request_body)}}," } else { "" }
+    "{\"id\":${quoted(run.request)},\"run\":${quoted(run.key)},\"env\":${quoted(run.env)},\"method\":${quoted(run.method)},\"url\":${quoted(run.url)},\"status\":${run.status},\"error\":${quoted(run.error)},\"us\":${run.timing.total},\"bytes\":${run.size},\"mime\":${quoted(run.mime)},\"checks\":[${std.text.join(checks, ",")}],\"captured\":[${std.text.join(names, ",")}],\"tests\":[${std.text.join(tests, ",")}],\"logs\":[${std.text.join(logs, ",")}],\"skipped\":$skipped,\"cut\":$cut,$sending\"body\":$shown}"
 }
 
 /// Text for a terminal: whatever would steer it is written out, such as `\\x1b`.

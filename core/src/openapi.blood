@@ -178,7 +178,7 @@ pub fn from_openapi(bytes: [u8]) -> Imported fails { Problem } {
     let a = Api {
         root: doc,
         swagger: swagger,
-        out: Imported {},
+        out: Imported { from_description: true },
         taken: Set.new<str>(),
         tags: Map.new<str, str>(),
         secrets: Set.new<str>(),
@@ -189,8 +189,9 @@ pub fn from_openapi(bytes: [u8]) -> Imported fails { Problem } {
     let paths = child_of(a.root, "paths")
     for path in keys_of(paths) {
         let item = deref(a.root, child_of(paths, path))
-        for method in ["get", "post", "put", "patch", "delete", "head", "options", "trace"] {
-            if item.get_view(method) is .Some(op) { add_operation(mut a, path, method, item, op.to_owned()) }
+        for method in keys_of(item) {
+            if !"get post put patch delete head options trace".split(" ").contains(method) { continue }
+            add_operation(mut a, path, method, item, child_of(item, method))
         }
     }
     if a.out.requests.is_empty() { fail problem("The document has no operations under paths.") }
@@ -198,7 +199,7 @@ pub fn from_openapi(bytes: [u8]) -> Imported fails { Problem } {
     for name in ["token", "password", "api_key", "client_secret"] {
         if a.secrets.contains(name) {
             env.secrets.push(name.clone())
-            a.skip("$name: set it with: doe env set $name VALUE -e dev")
+            a.skip("$name: set it with: doe secret set $name -e dev")
         }
     }
     for name in ["username", "client_id"] {
@@ -244,7 +245,7 @@ fn var_name(name: str) -> str {
     std.text.from_utf8_lossy(out.view_of())
 }
 
-// `/users/{id}` to `{{base}}/users/{{id}}`.
+// `/users/{id}` to `{{base}}/users/:id`, or `{{id}}` where it is only a piece of a part.
 fn templated(path: str) -> str {
     let out = "{{base}}"
     let rest = path.clone()
@@ -252,7 +253,9 @@ fn templated(path: str) -> str {
         let open = rest.find("{") catch { NotFound {} => break }
         let close = rest.find_from("}", open) catch { NotFound {} => break }
         out.push(rest[0..open])
-        out.push("{{${var_name(rest[open + 1..close])}}}")
+        let name = var_name(rest[open + 1..close])
+        let whole = out.ends_with("/") && path_names("/:$name${rest[close + 1..]}").contains(name)
+        out.push(if whole { ":$name" } else { "{{$name}}" })
         rest = rest[close + 1..].clone()
     }
     out.push(rest)
@@ -274,10 +277,12 @@ fn add_operation(mut a: Api, path: str, method: str, item: std.json.Value, op: s
         url: templated(path),
         notes: text_of(op, "description"),
     }
+    for name in path_names(r.url) { r.path.push(Pair { name: name.clone(), value: "{{$name}}" }) }
     let params = parameters(a.root, item, op)
     for p in params { add_parameter(mut a, mut r, p) }
     if a.swagger { swagger_body(mut a, mut r, op, params) } else { request_body(mut a, mut r, op) }
     r.auth = security(mut a, r.name, op)
+    a.out.order.push(r.id.clone())
     a.out.requests.push(r)
 }
 
@@ -289,6 +294,7 @@ fn tag_folder(mut a: Api, op: std.json.Value) -> str {
     if a.tags.lookup(tag) is .Some(id) { return id }
     let id = unique_id("", tag, mut a.taken)
     a.tags.insert(tag.clone(), id.clone())
+    a.out.order.push(id.clone())
     a.out.folders.push(Folder { id: id.clone(), name: tag })
     id
 }
@@ -333,6 +339,11 @@ fn add_parameter(mut a: Api, mut r: Request, p: std.json.Value) {
     }
     if place == "cookie" {
         a.skip("${r.name}: cookie parameter $name")
+        return
+    }
+    if place == "path" {
+        let given = example_text(a.root, p)
+        for i in 0..r.path.len() { if r.path[i].name == var_name(name) && !given.is_empty() { r.path[i].value = given.clone() } }
         return
     }
     if place != "query" && place != "header" { return }

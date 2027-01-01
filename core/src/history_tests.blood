@@ -42,7 +42,7 @@ test "history is closed to other users from the start" {
         let at = tmp.path().clone()
         let state = "$at/Doe"
         history_add(state, "/w", sample_run(1, "a"), b"x")?
-        captured_save(state, "/w", "dev", [named("token", "made-up")])?
+        captured_save(state, "/w", "dev", [named("token", "made-up")], "users/create")?
         let dir = history_dir(state, "/w")
         for folder in [state.clone(), "$state/history", dir.clone(), "$dir/bodies", "$dir/captured"] { std.r#test.assert_eq_str(folder, file_mode(folder)?, "700") }
         for file in ["lock", "index.jsonl", "bodies/${sample_run(1, "").key}", "captured/env-dev.json"] { std.r#test.assert_eq_str(file, file_mode("$dir/$file")?, "600") }
@@ -137,11 +137,11 @@ test "captured values merge and stay with their environment" {
         defer tmp.close_quiet()
         let at = tmp.path().clone()
         assert captured_load(at, "/w", "dev")? == []
-        captured_save(at, "/w", "dev", [named("id", "1"), named("Id", "2")])?
-        captured_save(at, "/w", "dev", [named("id", "3\n\"")])?
+        captured_save(at, "/w", "dev", [named("id", "1"), named("Id", "2")], "users/create")?
+        captured_save(at, "/w", "dev", [named("id", "3\n\"")], "users/create")?
         assert captured_load(at, "/w", "dev")? == [named("id", "3\n\""), named("Id", "2")]
         assert captured_load(at, "/w", "prod")? == []
-        captured_save(at, "/w", "../x", [named("a", "1")])?
+        captured_save(at, "/w", "../x", [named("a", "1")], "users/create")?
         assert captured_load(at, "/w", "../x")? == [named("a", "1")]
     }
 }
@@ -150,6 +150,23 @@ test "where state is kept" {
     provide { std.sys.Host } { assert state_dir()?.ends_with("Doe") || std.sys.Env.var("DOE_STATE").is_some() }
     assert history_dir("/s", "/work/my shop").starts_with("/s/history/my-shop-")
     assert history_dir("/s", "/work/a/") == history_dir("/s", "/work/a")
+}
+
+test "a captured value says where it came from and which file it hides" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-held")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let state = std.r#test.TempDir.path(tmp)
+        let w = Workspace { root: "/w", vars: [Pair { name: "c", value: "1" }], folders: [Folder { id: "f", vars: [Pair { name: "b", value: "1" }] }], envs: [Env { name: "dev", secrets: ["a"] }] }
+        captured_save(state, "/w", "dev", [Pair { name: "b", value: "2" }, Pair { name: "a", value: "2" }], "login")?
+        captured_save(state, "/w", "dev", [Pair { name: "c", value: "2" }, Pair { name: "d", value: "2" }], "other")?
+        captured_forget(state, "/w", "dev", ["nothing"])?
+        let out: Vec<str> = []
+        for h in captured_held(w, state, "dev")? { out.push("${h.name}<${h.from}>${h.hides}") }
+        assert std.text.join(out, " ") == "a<login>env/dev.toml b<login>f/folder.toml c<other>doe.toml d<other>"
+        std.sys.Fs.write(captured_path(history_dir(state, "/w"), "dev"), std.bytes.of_str("[{\"name\":\"old\",\"value\":\"1\"}]"))?
+        assert captured_held(w, state, "dev")?[0].from == ""
+    }
 }
 
 test "runs follow a request or a folder that is moved" {

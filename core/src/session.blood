@@ -111,13 +111,14 @@ pub fn settle_with(p: Plan, mut run: Run, body: [u8], root: str, state: str, sai
     for t in said.tests { run.checks.push(t.clone()) }
     run.logs = said.logs.clone()
     hide_in_run(mut run, secrets)
+    run.request_body = body_sent(p.ready, secrets)
     run.hidden = false
     let written = match masked(body, secrets) {
         .Some(hidden) => { run.hidden = true; try history_add(state, root, run, hidden) }
         .None => try history_add(state, root, run, body)
     }
     captured_forget(state, root, p.env, said.dropped)?
-    captured_save(state, root, p.env, taken)?
+    captured_save(state, root, p.env, taken, p.ready.id)?
     written?
 }
 

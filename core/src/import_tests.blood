@@ -1,0 +1,129 @@
+namespace doe.core
+
+fn from_fixture(path: str) -> Imported needs { std.sys.Fs } fails { Problem } { from_path("core/fixtures/$path")? }
+
+fn all_text(i: Imported) -> str {
+    let out: Vec<str> = [vars_text(i)]
+    for r in i.requests { out.push(format_request(r)) }
+    for f in i.folders { out.push(format_folder(f)) }
+    for e in i.envs { out.push(format_env(e)) }
+    std.text.join(out, "\n")
+}
+
+fn vars_text(i: Imported) -> str { std.text.join(i.vars.map({ v => "${v.name}=${v.value}" }), "\n") }
+
+fn problem_of(text: str) -> str { match try from_any(text) { .Ok(_) => "", .Err(p) => p.message.clone() } }
+
+test "a HAR from Chrome's own writer gives the calls and not the page" {
+    provide { std.sys.SystemFs } {
+        let i = from_fixture("har/chrome.har")?
+        assert std.text.join(i.order, " ") == "post-api-login get-api-users post-api-form post-api-upload delete-api-users-7"
+        let login = request_named(i, "POST /api/login")
+        assert login.body == (.Json { text: "{\"user\":\"ada\",\"password\":\"{{password}}\"}" })
+        let list = request_named(i, "GET /api/users")
+        assert list.query[1].value == "a b" && list.auth == (.Bearer { token: "{{token}}" })
+        assert request_named(i, "POST /api/form").body == (.Form { rows: [Pair { name: "name", value: "Ada L" }, Pair { name: "note", value: "1&2" }] })
+        assert request_named(i, "POST /api/upload").body is .Multipart { rows } && rows[1].file && rows[1].value == "hi.txt"
+        for r in i.requests { for h in r.headers { assert !["cookie", "host", "sec-fetch-mode", "user-agent"].any({ x => x == std.text.lower(h.name) }) } }
+        assert skipped_has(i, "5 parts of pages") && skipped_has(i, "the cookies of 5 calls")
+        assert !all_text(i).contains("made-up") && !std.text.join(i.skipped, "").contains("made-up")
+        assert from_fixture("har/playwright.har")?.requests.len() == 5
+    }
+}
+
+test "a HAR of several hosts gets a folder for each" {
+    provide { std.sys.SystemFs } {
+        let i = from_fixture("har/yaak-proxy.har")?
+        assert i.folders.len() == 4 && i.order[1] == "api-github-com/get-repos-mountain-loop-yaak-issues"
+        assert !all_text(i).contains("hunter2")
+    }
+}
+
+test "Insomnia 4 and 5 keep folders, order, names and environments" {
+    provide { std.sys.SystemFs } {
+        for path in ["insomnia/insomnia-v4-with-envs.json", "insomnia/insomnia-v5-with-envs.yaml"] {
+            let i = from_fixture(path)?
+            assert i.envs.len() == 2 && i.envs.any({ e => e.name == "staging" && e.vars.any({ v => v.name == "user.name" && v.value == "staging_admin" }) })
+            assert i.vars.any({ v => v.name == "config.timeout" && v.value == "30000" })
+            assert i.envs.any({ e => e.name == "development" && e.secrets.len() == 1 })
+            assert !all_text(i).contains("token_here") && !all_text(i).contains("dev_token_123")
+        }
+        let five = from_fixture("insomnia/insomnia-v5.yaml")?
+        assert std.text.join(five.order, " ") == "data-management data-management/create-post api-tests api-tests/get-users api-tests/authentication api-tests/authentication/login-user"
+        let users = request_named(five, "Get Users")
+        assert users.url == "{{base_url}}/api/users" && users.headers[0].value == "Bearer {{auth_token}}" && users.notes == "Retrieve all users from the system"
+        let rows = from_fixture("insomnia/insomnia-v5-unquoted-query-params.yaml")?.requests[0].query.clone()
+        assert rows == [Pair { name: "date", value: "2024-01-01" }, Pair { name: "count", value: "42" }, Pair { name: "enabled", value: "true" }]
+    }
+}
+
+test "a .bru file with every block" {
+    provide { std.sys.SystemFs } {
+        let i = from_fixture("bruno/request.bru")?
+        let r = i.requests[0].clone()
+        assert r.name == "Send Bulk SMS" && r.method == "GET" && r.path == [Pair { name: "id", value: "123" }]
+        assert r.query.len() == 8 && r.query[4].name == "nested escaped \"quote\"" && !r.query[7].on
+        assert r.body == (.Json { text: "{\n  \"hello\": \"world\"\n}" }) && r.expect == ["status == 200"]
+        assert r.capture == [Pair { name: "token", value: "json.token" }, Pair { name: "orderNumber", value: "json.orderNumber" }, Pair { name: "petId", value: "json.id", on: false }, Pair { name: "transactionId", value: "json.transactionId", on: false }]
+        assert r.script.after.contains("pm.expect(") && skipped_has(i, "departingDate)")
+        assert r.query[0].value == "{{apiKey}}" && skipped_has(i, "the secret apiKey was not written")
+    }
+}
+
+test "the folder of a Bruno collection, also by its bruno.json" {
+    provide { std.sys.SystemFs } {
+        let i = from_fixture("bruno/oauth2")?
+        assert i.name == "OAuth2 Demo" && i.requests.len() == 8 && i.envs.len() == 2
+        assert std.text.join(i.order.slice(8, 11), " ") == "auth/oauth2/client_credentials/token auth/oauth2/client_credentials/resource auth/oauth2/password_credentials"
+        let token = i.requests.filter({ r => r.id == "auth/oauth2/client_credentials/token" })[0].clone()
+        assert token.auth is .OAuth2 { client_secret: "{{client_credentials_client_secret}}", .. }
+        assert token.capture == [Pair { name: "client_credentials_access_token", value: "json.access_token" }]
+        assert i.envs.any({ e => e.name == "prod" && e.vars.any({ v => v.value == "{{$$env.PROC_ENV_VAR}}" }) && e.secrets.contains("bearer_auth_token") })
+        assert !all_text(i).contains("your_secret_token") && !all_text(i).contains("client_secret_1")
+        assert from_fixture("bruno/oauth2/bruno.json")?.requests.len() == 8
+    }
+}
+
+test ".http files of three products" {
+    provide { std.sys.SystemFs } {
+        let shop = from_fixture("http/eshop-catalog.http")?
+        assert shop.requests.len() == 8 && shop.vars[0] == (Pair { name: "HostAddress", value: "http://localhost:5222" })
+        assert shop.requests[7].method == "PUT" && shop.requests[7].body is .Json { .. }
+        let chain = from_fixture("http/restclient-request-variables.http")?
+        assert chain.requests[0].capture == [Pair { name: "login_X-AuthToken", value: "header.X-AuthToken" }]
+        assert chain.requests[1].capture == [Pair { name: "createComment_id", value: "json.id" }]
+        assert chain.vars[1].value == "{{login_X-AuthToken}}" && skipped_has(chain, "getReplies.response.body.//reply[1]/@id")
+        let handler = from_fixture("http/dot-http-response-handler.http")?
+        assert handler.requests[0].capture == [Pair { name: "auth_token", value: "json.json.token" }, Pair { name: "some_id", value: "json.json.id" }]
+        assert handler.requests[1].body is .Json { .. } && handler.requests[1].script == (Script {})
+    }
+}
+
+test "the bodies and logins an .http file can hold" {
+    provide { std.sys.SystemFs } {
+        assert from_fixture("http/restclient-form.http")?.requests[0].body == (.Form { rows: [Pair { name: "name", value: "foo" }, Pair { name: "password", value: "{{password}}" }] })
+        assert from_fixture("http/restclient-multipart.http")?.requests[0].body == (.Multipart { rows: [Part { name: "text", value: "title" }, Part { name: "image", value: "./1.png", file: true }] })
+        assert from_fixture("http/restclient-graphql.http")?.requests[0].body is .GraphQL { query, variables } && query.ends_with("}") && variables.contains("Huachao")
+        assert from_fixture("http/restclient-basic-auth.http")?.requests[0].auth == (.Basic { user: "user", password: "{{password}}" })
+        assert from_fixture("http/restclient-query-lines.http")?.requests[0].query == [Pair { name: "page", value: "2" }, Pair { name: "pageSize", value: "10" }]
+        let made = from_fixture("http/restclient-system-variables.http")?
+        assert made.requests[0].body is .Text { text, .. } && text.contains("{{$$uuid}}") && skipped_has(made, "{{$$timestamp -1 d}}")
+    }
+}
+
+test "what cannot be read is named" {
+    assert problem_of("#%RAML 1.0\ntitle: x").starts_with("This file is RAML")
+    assert problem_of("<definitions/>").starts_with("This file is WSDL")
+    assert problem_of("PK\x03\x04aaaa").starts_with("This is a zip file")
+    assert problem_of("just words").starts_with("Doe cannot tell what this is.")
+    assert problem_of("openapi: 3.0.0\npaths: [").starts_with("This YAML cannot be read at line")
+    assert problem_of("{\"a\":").starts_with("This JSON cannot be read")
+}
+
+test "a credential in a pasted command leaves under one name for one value" {
+    let i = from_any("curl 'https://u:made-up-1@x.test/a?api_key=made-up-2' -H 'X-Api-Key: made-up-2' -H 'Authorization: Token made-up-3' --data-raw '{\"n\":1,\"password\" : \"a\\\"made-up-4\"}' -H 'content-type: application/json'")?
+    let r = i.requests[0].clone()
+    assert !format_request(r).contains("made-up") && !std.text.join(i.skipped, " ").contains("made-up")
+    assert r.query[0].value == "{{api_key}}" && r.headers[0].value == "{{api_key}}" && r.headers[1].value == "Token {{token}}"
+    assert r.body is .Json { text: "{\"n\":1,\"password\" : \"{{password_2}}\"}" }
+}

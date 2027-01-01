@@ -1,7 +1,7 @@
 /// The flags of `new` and `set`, applied to a request or a folder.
 namespace doe.cli
 
-pub const FIELD_VALUES: str = "method url name notes header no-header query no-query data form part mime body-file graphql variables expect no-expect capture no-capture bearer basic api-key timeout follow file default-env clear before after"
+pub const FIELD_VALUES: str = "method url name notes header no-header path no-path query no-query data form part mime body-file graphql variables expect no-expect capture no-capture bearer basic api-key timeout follow file default-env clear before after"
 pub const FIELD_SWITCHES: str = "folder no-auth inherit insecure verify"
 
 /// Rows with a name given again are replaced, so `set` twice leaves one.
@@ -90,11 +90,12 @@ pub fn edit_request(mut q: doe.core.Request, a: Args, data: Option<str>) fails {
         match what {
             "headers" => q.headers = [],
             "query" => q.query = [],
+            "path" => q.path = [],
             "expect" => q.expect = [],
             "capture" => q.capture = [],
             "body" => q.body = .Empty,
             "auth" => q.auth = .Inherit,
-            _ => fail doe.core.problem("--clear takes headers, query, expect, capture, body or auth."),
+            _ => fail doe.core.problem("--clear takes headers, path, query, expect, capture, body or auth."),
         }
     }
     if a.has("method") { q.method = std.text.ascii_upper_str(a.one("method")) }
@@ -102,6 +103,7 @@ pub fn edit_request(mut q: doe.core.Request, a: Args, data: Option<str>) fails {
     if a.has("name") { q.name = a.one("name") }
     if a.has("notes") { q.notes = a.one("notes") }
     put_rows(mut q.headers, a.all("header"), a.all("no-header"), ":", "header", true)?
+    set_path(mut q, a.all("path"), a.all("no-path"))?
     put_rows(mut q.query, a.all("query"), a.all("no-query"), "=", "query", false)?
     put_rows(mut q.capture, a.all("capture"), a.all("no-capture"), "=", "capture", false)?
     if auth_of(a)? is .Some(auth) { q.auth = auth.clone() }
@@ -123,9 +125,21 @@ pub fn edit_request(mut q: doe.core.Request, a: Args, data: Option<str>) fails {
     if a.has("verify") { q.options.verify = true }
 }
 
+/// Values for the `:name` parts of the address.
+pub fn set_path(mut q: doe.core.Request, given: Vec<str>, removed: Vec<str>) fails { doe.core.Problem } {
+    put_rows(mut q.path, given, removed, "=", "path value", false)?
+    let names = doe.core.path_names(q.url)
+    for text in given {
+        let (name, _) = split_pair(text, "=", "--path")?
+        if names.contains(name) { continue }
+        let has = if names.is_empty() { "no part such as :id" } else { "only :${std.text.join(names, ", :")}" }
+        fail doe.core.problem("The address has no :$name. It has $has.")
+    }
+}
+
 pub fn edit_folder(mut f: doe.core.Folder, a: Args) fails { doe.core.Problem } {
-    for name in ["method", "url", "notes", "query", "no-query", "data", "form", "part", "mime", "body-file", "graphql", "variables", "expect", "no-expect", "capture", "no-capture", "timeout", "follow", "insecure", "verify"] {
-        if a.has(name) { fail doe.core.problem("A folder has no --$name. It has a name, headers, auth and variables.") }
+    for name in ["method", "url", "path", "no-path", "query", "no-query", "data", "form", "part", "mime", "body-file", "graphql", "variables", "expect", "no-expect", "capture", "no-capture", "timeout", "follow", "insecure", "verify"] {
+        if a.has(name) { fail doe.core.problem("A folder has no --$name. It has a name, notes, headers, auth and variables.") }
     }
     for what in a.all("clear") {
         match what {
@@ -136,6 +150,7 @@ pub fn edit_folder(mut f: doe.core.Folder, a: Args) fails { doe.core.Problem } {
         }
     }
     if a.has("name") { f.name = a.one("name") }
+    if a.has("notes") { f.notes = a.one("notes") }
     put_rows(mut f.headers, a.all("header"), a.all("no-header"), ":", "header", true)?
     put_rows(mut f.vars, a.all("var"), [], "=", "variable", false)?
     if auth_of(a)? is .Some(auth) { f.auth = auth.clone() }

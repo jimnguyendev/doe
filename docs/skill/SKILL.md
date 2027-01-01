@@ -46,6 +46,16 @@ text = '''
 user_id = "json.id"
 ```
 
+A folder shows and runs its requests by name, unless its `folder.toml` starts with a list. Names are those of the files and folders in it; what the list leaves out follows by name.
+
+```toml
+order = ["login", "create", "get"]
+```
+
+`doe mv users/get --before users/create` (or `--after`) writes that list, also across folders.
+
+An id inside the address can be a part with a name: `url = "{{base}}/users/:id"` and a table `[path]` with `id = "{{user_id}}"`. It is encoded for you. `doe set users/get --path id=7` writes it, `doe send users/get --path id=7` is for once.
+
 Checks: `status`, `time`, `size`, `body`, `header.NAME`, `json.path` with `==` `!=` `<` `<=` `>` `>=` `contains` `matches` `exists` `missing` `is`.
 
 ## Test with scripts
@@ -84,9 +94,21 @@ doe run users --data users.csv --report result.xml    # once for each row
 - `--report` writes `.xml` (JUnit) or `.html`. Give it twice for both.
 - `pm.execution.setNextRequest('name or id')` jumps inside the folder, `null` ends the iteration, `pm.execution.skipRequest()` skips. One iteration stops at 1000 requests.
 
+Made new each time, in requests and in `pm.variables.replaceIn`: `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`, `{{$randomEmail}}`, `{{$randomFullName}}`, `{{$randomPhoneNumber}}`, `{{$randomPassword}}`, `{{$randomUrl}}`, `{{$randomWord}}`, `{{$randomPrice}}` and most other names of Postman.
+
+## Import
+
+`doe import FILE --into FOLDER` reads Postman, Insomnia, OpenAPI, HAR (from the browser's network panel), `.http` and a Bruno folder. A curl command goes in quotes: `doe import 'curl …'`.
+A credential found in the file is not written: the request gets `{{token}}` or the like, and stderr has the `doe secret set` command for the user. `not imported:` lines name everything else that was left out.
+
+## Captured values
+
+A value from `capture` or `pm.environment.set` is used before the one in the environment's file. `doe env show` lists them, with the request each came from. When a send uses an old value: `doe env forget NAME`, or `--all`.
+
 ## Read little
 
 - `--pick json.items[0].id` prints one value.
+- `doe send ID --sent` also shows what went out: the address, the headers and the body, secrets hidden. Look there first when a server answers in an unexpected way. `doe last ID --sent` shows it for an old run.
 - `doe last ID` shows the last response again without sending; `--full` or `-o FILE` for all of it.
 - `doe diff ID` shows what changed between the last two runs.
 - `doe history [ID]` lists runs. `--json` on any command gives one object.

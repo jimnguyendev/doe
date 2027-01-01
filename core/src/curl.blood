@@ -1,42 +1,5 @@
-/// What every importer gives back, and curl commands in both directions.
+/// curl commands, in both directions.
 namespace doe.core
-
-pub struct Imported {
-    pub name: str = ""
-    pub requests: Vec<Request> = []
-    pub folders: Vec<Folder> = []
-    pub envs: Vec<Env> = []
-    pub vars: Vec<Pair> = []
-    /// What did not carry over, each as a sentence the user can act on.
-    pub skipped: Vec<str> = []
-}
-
-/// Decides by content: a curl command, a Postman export or an OpenAPI document.
-pub fn from_any(bytes: [u8]) -> Imported fails { Problem } {
-    let text = std.text.from_utf8_lossy(bytes[bom_len(bytes)..])
-    if looks_like_curl(text) { return from_curl(text)? }
-    let doc = read_document(text)?
-    if doc.get_view("openapi").is_some() || doc.get_view("swagger").is_some() { return from_openapi(bytes)? }
-    if is_postman(doc) { return from_postman(bytes)? }
-    fail problem("This is not a curl command, a Postman export or an OpenAPI document.")
-}
-
-// The id of a new request or folder below `parent`, unlike any in `taken`.
-fn unique_id(parent: str, name: str, mut taken: Set<str>) -> str {
-    let plain = name.replace("/", " ").replace("\\", " ").replace(".", " ")
-    let short = if plain.len() > 60 { plain[0..plain.floor_char_boundary(60)].clone() } else { plain }
-    // A name that is reserved for a file, such as `folder`, gets a number.
-    let base = clean_id(short.clone()) ?? if short.trim().is_empty() { "request" } else { clean_id("$short-1") ?? "request" }
-    let stem = if parent.is_empty() { base } else { "$parent/$base" }
-    let id = stem.clone()
-    let n: u64 = 2
-    while taken.contains(id) {
-        id = "$stem-$n"
-        n += 1
-    }
-    taken.insert(id.clone())
-    id
-}
 
 pub fn looks_like_curl(text: str) -> bool {
     let t = command_start(text)
@@ -773,7 +736,9 @@ fn multipart_rows(text: str, mime: str, mut skipped: Vec<str>) -> Vec<Part> {
         if name.is_empty() { continue }
         let value = block[head_end + 4..]
         if value.ends_with("\r\n") { value = value[0..value.len() - 2] }
-        if head.contains("filename=\"") {
+        if value.starts_with("< ") {
+            rows.push(Part { name: name, value: value[2..].trim().clone(), file: true })
+        } else if head.contains("filename=\"") {
             skipped.push("$name: the command has the file's name but not its content; pick the file again")
             rows.push(Part { name: name, value: disposition(head, "filename"), file: true })
         } else {

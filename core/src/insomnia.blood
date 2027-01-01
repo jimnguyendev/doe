@@ -1,0 +1,241 @@
+/// Insomnia exports: version 4 is a flat list with parents, version 5 a tree in YAML.
+namespace doe.core
+
+fn is_insomnia(doc: std.json.Value) -> bool {
+    text_of(doc, "_type") == "export" || text_of(doc, "type").contains("insomnia.rest/")
+}
+
+fn from_insomnia(text: str) -> Imported fails { Problem } {
+    let p = Intake {}
+    let tags: Vec<str> = []
+    let doc = read_document(swap_tags(swap_refs(text) { inner => insomnia_ref(inner) }, mut tags))?
+    for t in tags { p.skip("Insomnia", "the tag $t has no match here; put a value or a variable in its place") }
+    let all = list_of(doc, "resources")
+    if text_of(doc, "_type") == "export" {
+        let roots: Vec<std.json.Value> = []
+        for x in all { if text_of(x, "_type") == "workspace" { roots.push(x.clone()) } }
+        for x in roots {
+            let name = one_line(text_of(x, "name"))
+            if roots.len() == 1 {
+                p.out.name = name
+                insomnia_children(mut p, x, all, "", "")
+            } else {
+                insomnia_folder(mut p, x, all, "", "")
+            }
+            for base in insomnia_environments(x, all) {
+                insomnia_environment(mut p, base, insomnia_environments(base, all))
+            }
+        }
+    } else {
+        p.out.name = one_line(text_of(doc, "name"))
+        insomnia_children(mut p, doc, [], "", "")
+        let base = child_of(doc, "environments")
+        insomnia_environment(mut p, base, list_of(base, "subEnvironments"))
+    }
+    if p.out.requests.is_empty() && p.out.envs.is_empty() && p.out.vars.is_empty() {
+        fail problem("This Insomnia file holds no requests and no variables. Export the collection again.")
+    }
+    Ok_imported(p.out.clone())
+}
+
+fn insomnia_ref(inner: str) -> str {
+    let name = match try inner.find("|") { .Ok(at) => inner[..at].trim().clone(), .Err(_) => inner.clone() }
+    if name.starts_with("_.") { name = name[2..].clone() }
+    else if name.starts_with("_[") { name = name[2..].clone().replace("'", "").replace("\\\"", "").replace("\"", "").replace("]", "") }
+    "{{$name}}"
+}
+
+fn swap_tags(text: str, mut left: Vec<str>) -> str {
+    let out = ""
+    let at: u64 = 0
+    loop {
+        let open = text.find_from("{%", at) ?? text.len()
+        let close = if open < text.len() { text.find_from("%}", open) ?? text.len() } else { text.len() }
+        if close == text.len() { break }
+        out.push(text[at..open])
+        let inner = text[open + 2..close].trim().clone()
+        let name = inner.split(" ")[0].clone()
+        match name {
+            "uuid" => out.push("{{$$uuid}}"),
+            "timestamp" => out.push("{{$$timestamp}}"),
+            "now" => out.push(if inner.contains("unix") || inner.contains("millis") { "{{$$timestamp}}" } else { "{{$$isoTimestamp}}" }),
+            _ => {
+                out.push(text[open..close + 2])
+                add_once(mut left, name)
+            }
+        }
+        at = close + 2
+    }
+    out.push(text[at..])
+    out
+}
+
+fn insomnia_children(mut p: Intake, node: std.json.Value, all: Vec<std.json.Value>, parent: str, prefix: str) {
+    let kids = list_of(node, if node.get_view("collection").is_some() { "collection" } else { "children" })
+    for x in all {
+        let kind = text_of(x, "_type")
+        if text_of(x, "parentId") == text_of(node, "_id") && (kind.contains("request") && !kind.contains("meta")) { kids.push(x.clone()) }
+    }
+    kids.sort_by { a, b => insomnia_place(a).cmp(insomnia_place(b)) }
+    for x in kids {
+        if x.get_view("children").is_some() || text_of(x, "_type") == "request_group" {
+            insomnia_folder(mut p, x, all, parent, prefix)
+        } else {
+            insomnia_request(mut p, x, parent, prefix)
+        }
+    }
+}
+
+fn insomnia_place(x: std.json.Value) -> i64 {
+    let key = text_of(x, "metaSortKey")
+    if key.is_empty() { key = text_of(child_of(x, "meta"), "sortKey") }
+    let dot = key.find(".") ?? key.len()
+    std.num.parse_i64(key[..dot]) ?? 0
+}
+
+fn insomnia_folder(mut p: Intake, x: std.json.Value, all: Vec<std.json.Value>, parent: str, prefix: str) {
+    let name = one_line(text_of(x, "name"))
+    let label = "$prefix$name"
+    let id = unique_id(parent, name, mut p.taken)
+    p.out.order.push(id.clone())
+    let vars: Vec<Pair> = []
+    flatten(child_of(x, "environment"), "", mut vars)
+    p.out.folders.push(Folder {
+        id: id.clone(), name: name.clone(), notes: insomnia_notes(x), vars: move vars, headers: insomnia_rows(x, "headers")
+        auth: insomnia_auth(mut p, label, x), script: insomnia_scripts(mut p, label, x)
+    })
+    insomnia_children(mut p, x, all, id, "$label/")
+}
+
+fn insomnia_notes(x: std.json.Value) -> str {
+    let own = text_of(x, "description")
+    if own.is_empty() { text_of(child_of(x, "meta"), "description") } else { own }
+}
+
+fn insomnia_rows(x: std.json.Value, key: str) -> Vec<Pair> {
+    let out: Vec<Pair> = []
+    for row in list_of(x, key) {
+        let name = text_of(row, "name")
+        if name.is_empty() && text_of(row, "value").is_empty() { continue }
+        out.push(Pair { name: name, value: text_of(row, "value"), on: !is_true(row, "disabled") })
+    }
+    out
+}
+
+fn insomnia_request(mut p: Intake, x: std.json.Value, parent: str, prefix: str) {
+    let name = one_line(text_of(x, "name"))
+    let label = "$prefix$name"
+    let kind = "${text_of(x, "_type")} ${text_of(child_of(x, "meta"), "id")}"
+    for (mark, what) in [("grpc", "gRPC"), ("greq", "gRPC"), ("websocket", "WebSocket"), ("ws-req", "WebSocket"), ("socketio", "Socket.IO"), ("mcp", "MCP")] {
+        if kind.contains(mark) {
+            p.skip(label, "a $what request, which Doe cannot send")
+            return
+        }
+    }
+    let url = text_of(x, "url")
+    let mark = url.find("?") ?? url.len()
+    let r = Request {
+        id: unique_id(parent, if name.is_empty() { "${text_of(x, "method")} ${url_path(url)}" } else { name }, mut p.taken)
+        name: name.clone(), method: std.text.ascii_upper_str(text_of(x, "method")), url: url[..mark].clone()
+        notes: insomnia_notes(x), headers: insomnia_rows(x, "headers")
+    }
+    if r.method.is_empty() { r.method = "GET" }
+    if mark < url.len() { add_query(mut r.query, url[mark + 1..].clone()) }
+    r.query.append_move(insomnia_rows(x, "parameters"))
+    let given = insomnia_rows(x, "pathParameters")
+    for name in path_names(r.url) {
+        let value = "{{$name}}"
+        for g in given { if g.name == name && !g.value.is_empty() { value = g.value.clone() } }
+        r.path.push(Pair { name: name.clone(), value })
+    }
+    insomnia_body(mut p, mut r, label, child_of(x, "body"))
+    r.auth = insomnia_auth(mut p, label, x)
+    r.script = insomnia_scripts(mut p, label, x)
+    let set = child_of(x, "settings")
+    let follow = "${text_of(x, "settingFollowRedirects")}${text_of(set, "followRedirects")}"
+    if follow == "off" { r.options.follow = 0 }
+    if "${text_of(x, "settingSendCookies")}${text_of(child_of(set, "cookies"), "send")}" == "false" { r.options.cookies = false }
+    p.add(label, move r)
+}
+
+fn insomnia_body(mut p: Intake, mut r: Request, label: str, body: std.json.Value) {
+    let mime = text_of(body, "mimeType")
+    let file = text_of(body, "fileName")
+    if !file.is_empty() {
+        r.body = .File { path: file, mime: if mime == "application/octet-stream" { "" } else { mime } }
+        return
+    }
+    let q = if mime == "application/graphql" { read_document(text_of(body, "text")) catch { _ => std.json.Value.Null } } else { std.json.Value.Null }
+    if q.is_object() {
+        let vars = child_of(q, "variables")
+        r.body = .GraphQL { query: text_of(q, "query"), variables: if vars.is_object() { vars.encode() } else { scalar_text(vars) } }
+        drop_header(mut r.headers, "Content-Type")
+        return
+    }
+    let rows = list_of(body, "params")
+    if mime == "multipart/form-data" {
+        let parts: Vec<Part> = []
+        for x in rows {
+            let is_file = text_of(x, "type") == "file"
+            parts.push(Part { name: text_of(x, "name"), value: text_of(x, if is_file { "fileName" } else { "value" }), file: is_file, on: !is_true(x, "disabled") })
+        }
+        r.body = .Multipart { rows: parts }
+        drop_header(mut r.headers, "Content-Type")
+    } else if !rows.is_empty() {
+        r.body = .Form { rows: insomnia_rows(body, "params") }
+        drop_header(mut r.headers, "Content-Type")
+    } else {
+        p.body(mut r, label, text_of(body, "text"), mime)
+    }
+}
+
+fn insomnia_auth(mut p: Intake, label: str, x: std.json.Value) -> Auth {
+    let a = child_of(x, "authentication")
+    let kind = text_of(a, "type")
+    if kind == "none" || (!kind.is_empty() && is_true(a, "disabled")) { return .None }
+    if kind == "bearer" && !"bearer Bearer".contains(text_of(a, "prefix")) { p.skip(label, "the word ${text_of(a, "prefix")} before its token; Doe writes Bearer") }
+    p.auth(label, match kind { "iam" => "awsv4", "singleToken" => "bearer", _ => kind }) { name =>
+        match name {
+            "in" => if text_of(a, "addTo") == "queryParams" { "query" } else { "header" },
+            "accessKey" => text_of(a, "accessKeyId"),
+            "secretKey" => text_of(a, "secretAccessKey"),
+            "grant_type" => text_of(a, "grantType").replace("password", "password_credentials"),
+            _ => text_of(a, name),
+        }
+    }
+}
+
+fn insomnia_scripts(mut p: Intake, label: str, x: std.json.Value) -> Script {
+    let own = child_of(x, "scripts")
+    let table: Vec<(str, str)> = [("insomnia", "pm")]
+    Script {
+        before: p.script(label, "${text_of(x, "preRequestScript")}${text_of(own, "preRequest")}", table, [])
+        after: p.script(label, "${text_of(x, "afterResponseScript")}${text_of(own, "afterResponse")}", table, [])
+    }
+}
+
+fn insomnia_environments(owner: std.json.Value, all: Vec<std.json.Value>) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for x in all { if text_of(x, "_type") == "environment" && text_of(x, "parentId") == text_of(owner, "_id") { out.push(x.clone()) } }
+    out
+}
+
+fn insomnia_environment(mut p: Intake, base: std.json.Value, subs: Vec<std.json.Value>) {
+    flatten(child_of(base, "data"), "", mut p.out.vars)
+    for x in subs {
+        let name = clean_id(text_of(x, "name").replace("/", " ")) ?? "insomnia"
+        let env = Env { name: name }
+        flatten(child_of(x, "data"), "", mut env.vars)
+        p.out.envs.push(move env)
+    }
+}
+
+/// `{"user": {"name": "a"}}` as `user.name`. A list stays JSON.
+fn flatten(v: std.json.Value, prefix: str, mut out: Vec<Pair>) {
+    for key in keys_of(v) {
+        let x = child_of(v, key)
+        if x.is_object() { flatten(x, "$prefix$key.", mut out) } else {
+            out.push(Pair { name: "$prefix$key", value: if x.is_array() { x.encode() } else { scalar_text(x) } })
+        }
+    }
+}
