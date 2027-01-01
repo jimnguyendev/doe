@@ -7,7 +7,7 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | Chosen | Instead of | Why |
 | --- | --- | --- |
 | The name Doe, the command `doe` | Fathom, Plumb, Leadline | Short, and easy to say in any language |
-| A white doe that glows, on earth brown | A brown one | The doe [the name comes from](blog/why-doe.md) is made of light |
+| A white doe that glows, in a dark forest | A brown one | The doe [the name comes from](blog/why-doe.md) is made of light |
 | One TOML file for each request | YAML, a format of our own, one large JSON file | `'''` keeps a JSON body as it is, an agent writes it right the first time, and a diff in Git can be read |
 | The id of a request is the path of its file | A UUID | An agent can type it without looking it up. Renaming the file renames the request |
 | Two programs, `doe` and `Doe.app` | One binary | The command line does not load AppKit and Metal, so it starts at once |
