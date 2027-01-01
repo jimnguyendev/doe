@@ -42,6 +42,7 @@ fn plan_with(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: st
 }
 
 fn no_such_env(w: Workspace, env: str) -> str {
+    for b in w.broken { if b.path == "env/$env.toml" { return "${b.path}:${b.line}: ${b.why}" } }
     let names: Vec<str> = []
     for e in w.envs { names.push(e.name.clone()) }
     let have = if names.is_empty() { "This workspace has none" } else { "Use ${std.text.join(names, ", ")}" }

@@ -9,9 +9,7 @@ pub fn ask_view(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     let (w, h) = (ask_w(s), upper_h(s))
     let inner = h - doe.tokens.BAR - 2.0
-    let root = v.scope_id()
-    let typing = if s.tab == .Body { root.child("upper").child("text").child("in").child("text").child("doc") } else { ui.NO_KEY }
-    doe.parts.pane(mut v, l, "upper", .Fixed { pt: h }, typing) { mut v =>
+    doe.parts.pane(mut v, l, "upper", .Fixed { pt: h }, s.held == .Upper) { mut v =>
         doe.parts.pane_head(mut v, l, "head") { mut v =>
             let at: u64 = 0
             for i in 0..TABS.len() { if TABS[i] == s.tab { at = i } }
@@ -34,8 +32,7 @@ pub fn ask_view(s: App, mut v: ui.View<Msg>) {
     if s.desk_hidden { return }
     doe.parts.splitter(mut v, "down", l.say("Resize the tests"), false, GAP) { to, done => Msg.Split { edge: .Down, to, done } }
     let low = panes_h(s) - GAP - h
-    let writing = if s.desk == .Checks { ui.NO_KEY } else { root.child("lower").child("code").child("in").child("text").child("doc") }
-    doe.parts.pane(mut v, l, "lower", .Fill, writing) { mut v =>
+    doe.parts.pane(mut v, l, "lower", .Fill, s.held == .Lower) { mut v =>
         doe.parts.pane_head(mut v, l, "head") { mut v =>
             let n = s.draft.expect.len() + s.draft.capture.len()
             let tabs: Vec<doe.parts.Tab> = [
@@ -63,7 +60,8 @@ priv fn padded(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
 
 priv fn code(s: App, mut v: ui.View<Msg>, key: str, label: str, hint: str, which: u64, mime: str, w: f32, h: f32) {
     if which >= s.texts.len() { return }
-    doe.blocks.code_edit(mut v, s.look, key, label, hint, s.texts[which].doc, s.texts[which].pane, mime, w, h) { move change => Msg.Doc { which, change } }
+    let by: Holder = if which < 3 { .Upper } else { .Lower }
+    doe.blocks.code_edit(mut v, s.look, key, label, hint, s.texts[which].doc, s.texts[which].pane, mime, w, h, { move change => Msg.Doc { which, change } }, .Held { by, on: true }, .Held { by, on: false })
 }
 
 priv fn sent(rows: Vec<doe.core.Pair>) -> str {
@@ -207,8 +205,11 @@ priv fn checks_form(s: App, mut v: ui.View<Msg>) {
                     else if got is .Some(c) { doe.parts.symbol(mut v, "i", if c.ok { "checkmark" } else { "xmark" }, if c.ok { l.good } else { l.bad }) }
                 }
                 doe.parts.field(mut v, l, "f", l.say("Check"), text, doe.parts.Field { hint: if i == 0 { "status == 200" } else { "json.id exists" }, mono: true, bare: true, wrong: !why.is_empty(), h: 32.0 }) { move t => Msg.Type { slot: .Check { ix: i }, text: t } }
-                if got is .Some(c) && !c.ok { doe.parts.text(mut v, l, "got", if c.got.starts_with("it is ") || c.got.starts_with("nothing ") { l.say(c.got) } else { l.say("got ${c.got}") }, .Bad) }
-                if !ghost { doe.parts.icon_button(mut v, l, "x", "xmark", l.say("Remove this check"), false, .CheckGone { ix: i }) }
+                if !ghost { v.row("x", ui.Box { w: .Fixed { pt: 32.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v => doe.parts.icon_small(mut v, l, "b", "xmark", l.say("Remove this check"), .CheckGone { ix: i }) } }
+            }
+            if got is .Some(c) && !c.ok {
+                let words = if c.got.starts_with("it is ") || c.got.starts_with("nothing ") { l.say(c.got) } else { l.say("got ${c.got}") }
+                v.row_at("got", i, ui.Box { pad: ui.Insets { left: 42.0, right: 12.0, bottom: 7.0 } }) { mut v => doe.parts.para(mut v, l, "t", words, .Bad) }
             }
             if !why.is_empty() { v.row_at("why", i, ui.Box { pad: ui.Insets { left: 42.0, bottom: 6.0 } }) { mut v => doe.parts.text(mut v, l, "t", why, .Bad) } }
         }

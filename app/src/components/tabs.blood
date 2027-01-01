@@ -14,7 +14,7 @@ pub fn tabs<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, items: Vec<T
         for i in 0..items.len() {
             let on = i == at
             let ink = if on { l.ink } else { l.quiet }
-            v.col_at("tab", i, ui.Box { w: .Hug, h: .Fill, pad: ui.Insets.xy(doe.tokens.S8, 0.0) }) { mut v =>
+            v.col_at("tab", i, ui.Box { w: .Hug, h: .Fill, pad: ui.Insets.xy(doe.tokens.S8, 0.0), style: v.style(l.pressable(ui.Style { radius: l.corner(), pressed_bg: .Some(ui.Color.clear()) })) }) { mut v =>
                 v.on_click(pick(i))
                 v.cursor(.Pointer)
                 v.describe_radio(on)

@@ -149,3 +149,9 @@ test "a secret in a check is asked for and never comes back readable" {
         }
     }
 }
+
+test "an environment that cannot be read says why, not that it is missing" {
+    let w = Workspace { root: "x", broken: [Broken { id: "qa", path: "env/qa.toml", line: 3, why: "Unknown key `base`." }] }
+    assert no_such_env(w, "qa") == "env/qa.toml:3: Unknown key `base`."
+    assert no_such_env(w, "dev").starts_with("There is no environment named dev")
+}

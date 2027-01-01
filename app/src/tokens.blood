@@ -130,6 +130,11 @@ pub fn Look.swatch(l: Look, n: u64) -> ui.Color {
 }
 pub fn Look.on_swatch(_l: Look) -> ui.Color { rgb(0xffffff) }
 
+/// What can be pressed. Its line takes colour when the keyboard is on it, as a pane's does.
+pub fn Look.pressable(l: Look, base: ui.Style) -> ui.Style {
+    ui.Style { border_w: 1.0, border: .Some(base.border ?? ui.Color.clear()), pressed_border: .Some(l.live), pressed_bg: .Some(base.pressed_bg ?? l.press), ..base }
+}
+
 /// Corners. A control inside a pane is rounder than square but tighter than the pane.
 pub fn Look.corner(l: Look) -> f32 { l.radius * 0.7 }
 pub fn Look.corner_l(l: Look) -> f32 { l.radius }

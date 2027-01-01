@@ -6,7 +6,7 @@ pub const MODES: [(Mode, str); 6] = [(Mode.Body, "Body"), (Mode.Headers, "Header
 
 pub fn answer_view(s: App, mut v: ui.View<Msg>, w: f32) {
     let l = s.look
-    doe.parts.pane(mut v, l, "pane", .Fill, ui.NO_KEY) { mut v =>
+    doe.parts.pane(mut v, l, "pane", .Fill, s.held == .Answer) { mut v =>
         let .Some(x) = s.shown else { not_sent(s, mut v); return }
         doe.parts.pane_head(mut v, l, "status") { mut v => status_row(s, mut v, x.run) }
         doe.parts.pane_head(mut v, l, "head") { mut v =>
@@ -29,7 +29,7 @@ pub fn answer_view(s: App, mut v: ui.View<Msg>, w: f32) {
             .Compare => compare_view(s, mut v, x)
             .Panel => panels_view(s, mut v)
         }
-        if !x.run.checks.is_empty() && s.mode != .Tests { doe.blocks.results_line(mut v, l, x.run.checks, .Mode { mode: .Tests }) }
+        if !x.run.checks.is_empty() && s.mode != .Tests { doe.blocks.results_line(mut v, l, x.run.checks, w, .Mode { mode: .Tests }) }
     }
 }
 
@@ -130,6 +130,9 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
         .Down { button, clicks } => if button is .Left { .Send(Msg.SelectFrom { x: (e.x - doe.blocks.GUTTER + left) / adv, y: (e.y + top) / h, clicks: clicks.to_u64() }) } else { .Pass }
         .Move => .Send(Msg.SelectTo { x: (e.x - doe.blocks.GUTTER + left) / adv, y: (e.y + top) / h })
         .Up { .. } | .Cancel => .Send(Msg.SelectEnd)
+        .Focus => .Send(Msg.Held { by: .Answer, on: true })
+        .Blur => .Send(Msg.Held { by: .Answer, on: false })
+        .Key { key, .. } => if answer_key(s, key, e.mods) is .Some(m) { .Send(m) } else { .Pass }
         _ => .Pass
     } }
 }

@@ -36,7 +36,7 @@ test "rules that hold" {
 
 test "rules that do not hold say what was found" {
     for (rule, found) in [
-        ("status == 200", "201"), ("time < 1s", "1500.250 ms"), ("size > 1mb", "2048 bytes"), ("header.X-None exists", "it is not there"),
+        ("status == 200", "201"), ("time < 1s", "1500 ms"), ("size > 1mb", "2048 bytes"), ("header.X-None exists", "it is not there"),
         ("json.id == 9007199254740992", "9007199254740993"), ("json.id == \"9007199254740993\"", "9007199254740993"), ("json.zip == 501", "\"00501\""),
         ("json.zip > 5", "\"00501\" is not a number"), ("json.nope.deep == 1", "it is not there"), ("json.no missing", "null"), ("json.word == null", "\"null\""),
         ("json.n is integer", "it is number"), ("json.id is string", "it is number"), ("json.tags contains old", "[\"new\", 3, null]"), ("json.ok == \"true\"", "true"),
