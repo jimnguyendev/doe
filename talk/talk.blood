@@ -2,6 +2,7 @@ namespace doe.talk
 
 const KEPT_MOST: u64 = 20_000
 const DROPPED_AT_ONCE: u64 = 2_000
+const BYTES_MOST: u64 = 64 * 1024 * 1024
 const SUBSCRIBED: str = "graphql-transport-ws"
 
 @derive(std.Eq)
@@ -31,8 +32,10 @@ pub struct Chat {
     priv status: Option<(u64, str)> = .None
     priv opened_ns: u64 = 0
     priv news_ns: u64 = 0
+    priv heard_ns: u64 = 0
     priv came: u64 = 0
     pub lines: Vec<Line> = []
+    priv bytes: u64 = 0
     /// How many of the first lines were let go to save memory.
     pub dropped: u64 = 0
     pub open: bool = false
@@ -90,21 +93,33 @@ fn Chat.keep(mut c: Chat, from: From, text: str, size: u64) needs { std.sys.Cloc
 }
 
 fn Chat.put(mut c: Chat, move line: Line) {
-    if line.from == .Server { c.came += 1 }
+    if line.from == .Server { c.came += 1; c.news_ns = c.heard_ns }
+    c.bytes += line.text.len()
     c.lines.push(move line)
-    if c.lines.len() < KEPT_MOST + DROPPED_AT_ONCE { return }
-    c.lines = c.lines.slice(DROPPED_AT_ONCE, c.lines.len()).clone()
-    c.dropped += DROPPED_AT_ONCE
+    let gone = too_many(c.lines, c.bytes)
+    if gone == 0 { return }
+    for i in 0..gone { c.bytes -= c.lines[i].text.len() }
+    c.lines = c.lines.slice(gone, c.lines.len()).clone()
+    c.dropped += gone
+}
+
+/// How many of the first lines have to go. The last one always stays.
+fn too_many(lines: Vec<Line>, bytes: u64) -> u64 {
+    if lines.len() >= KEPT_MOST + DROPPED_AT_ONCE { return DROPPED_AT_ONCE }
+    if bytes <= BYTES_MOST { return 0 }
+    let (gone, left) = (0u64, bytes)
+    while gone + 1 < lines.len() && left > BYTES_MOST / 4 * 3 { left -= lines[gone].text.len(); gone += 1 }
+    gone
 }
 
 /// Takes in everything new. True when there was something.
 pub fn Chat.hear(mut c: Chat) -> bool needs { doe.wire.Sys, std.sys.Clock } {
     let news = c.talk.heard()
-    if !news.is_empty() { c.news_ns = std.sys.Clock.now() }
+    c.heard_ns = std.sys.Clock.now()
     let greets = false
     for x in news {
         match x {
-            .Open { .. } => { c.open = true; c.opened_ns = c.news_ns; greets = true },
+            .Open { .. } => { c.open = true; c.opened_ns = c.heard_ns; c.news_ns = c.heard_ns; greets = true },
             .Came { bytes, text, at_us } => c.take(bytes, text, at_us),
             .Closed { code, why } => {
                 c.over = true

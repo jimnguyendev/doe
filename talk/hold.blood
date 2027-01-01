@@ -1,6 +1,7 @@
 namespace doe.talk
 
 pub const QUIET_MS: u64 = 5_000
+pub const OPEN_MS: u64 = 60_000
 const GOODBYE_MS: u64 = 1_000
 const TURN_MS: u64 = 100
 
@@ -9,7 +10,7 @@ pub struct Until {
     /// After this many messages from the server; 0 for no such end.
     pub count: u64 = 0
     /// This long after the connection is open; 0 for no such end.
-    pub open_ms: u64 = 0
+    pub open_ms: u64 = OPEN_MS
     /// After this long without a message.
     pub quiet_ms: u64 = QUIET_MS
 }
@@ -38,10 +39,17 @@ pub fn types_of(ready: doe.core.Ready, root: str, state: str) -> doe.proto.Types
     if doe.core.way_of(ready.method) != .Grpc { return doe.proto.Types {} }
     if !ready.proto.is_empty() { return from_file(root, ready.proto)? }
     let l = learn(ready, service_of(ready.call), state, -1)?
-    let until = std.sys.Clock.now() + ready.options.timeout_ms * 1_000_000
+    let found = try l.all_of(ready.options.timeout_ms)
+    (move l).stop()
+    found?
+}
+
+fn Learning.all_of(mut l: Learning, ms: u64) -> doe.proto.Types
+    needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
+    let until = std.sys.Clock.now() + ms * 1_000_000
     loop {
         if l.hear()? is .Some(types) { return types }
-        if std.sys.Clock.now() > until { l.stop(); fail doe.core.problem("The server did not say what it can do within ${ready.options.timeout_ms} ms. Set proto to the .proto file of the service.") }
+        if std.sys.Clock.now() > until { fail doe.core.problem("The server did not say what it can do within $ms ms. Set proto to the .proto file of the service.") }
         let _ = l.wait(TURN_MS)
     }
 }

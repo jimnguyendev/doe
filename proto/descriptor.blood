@@ -128,6 +128,9 @@ fn described_message(mut d: Draft, b: [u8], f: FileContext, scope: str, path: st
         i += 1
     }
     d.types.messages[at].oneofs.truncate(real)
+    for f in d.types.messages[at].fields {
+        if f.oneof is .Some(one) && one >= real { fail doe.core.problem("$name.${f.name}: the descriptor names a oneof it does not have.") }
+    }
     i = 0
     for (from, to) in spans(b, 3)? {
         described_message(mut d, b[from..to], f, name, "${path}3.$i.", depth + 1, features)?

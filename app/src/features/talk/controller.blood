@@ -290,13 +290,20 @@ pub fn example_in(mut s: App) {
     lay_texts(mut s)
 }
 
-/// Another method keeps what was written, and what cannot be sent with it gives way.
+/// Another method keeps what was written. What cannot be sent with it gives way, and is back with the method before.
 pub fn method_to(mut s: App, name: str) {
     let was = doe.core.way_of(s.draft.method)
     s.draft.method = name.clone()
     if doe.core.way_of(name) == was { return }
-    let body = doe.core.body_for(name, s.draft.body)
-    s.draft.body = if doe.core.way_of(name) == .Http || body is .Messages { .. } || (body is .GraphQL { .. } && doe.core.way_of(name) == .Socket) { body } else { .Empty }
+    let way = doe.core.way_of(name)
+    let old = s.draft.body.clone()
+    let body = doe.core.body_for(name, old)
+    if !(way == .Http || body is .Messages { .. } || (body is .GraphQL { .. } && way == .Socket)) { body = .Empty }
+    let tab = s.open.clone()
+    for x in s.replaced { if x.tab == tab && x.way == way && x.by == old { body = x.body.clone() } }
+    s.replaced.retain() { x => x.tab != tab }
+    s.replaced.push(Replaced { tab: move tab, way: was, body: move old, by: body.clone() })
+    s.draft.body = move body
     s.message = 0
     if s.tab == .Params && doe.core.way_of(name) != .Http { s.tab = .Body }
     lay_texts(mut s)

@@ -286,10 +286,9 @@ test "wss, its certificate, the certificate of the client, and a proxy" {
         assert listen(mut no, ALL).starts_with("fell The certificate of localhost:${s.https} is not trusted: ")
         let _ = no.finish()
         r.options.ca = s.cert.clone()
-        r.options.cert = s.cert.clone()
-        r.options.key = s.key.clone()
+        if !std.os.windows() { r.options.cert = s.cert.clone(); r.options.key = s.key.clone() }
         let t = s.open(r)?
-        assert has_all(listen(mut t, 2), ["open 101 | text ", "\"cert\":\"localhost\""])
+        assert has_all(listen(mut t, 2), ["open 101 | text ", if std.os.windows() { "\"cert\":\"\"" } else { "\"cert\":\"localhost\"" }])
         assert t.say("over tls", true) && listen(mut t, 1) == "text over tls"
         t.done_saying()
         assert listen(mut t, ALL) == "closed 1000"

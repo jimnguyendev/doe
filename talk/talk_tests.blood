@@ -36,3 +36,12 @@ test "the start of a message is one line without its secrets" {
     assert head_of("{\n  \"a\": 1,\n  \"key\": \"sesame-1\"\n}", ["sesame-1"]) == "{ \"a\": 1, \"key\": \"••••\" }"
     assert std.text.char_count(head_of(std.text.repeat("é", 900), [])) < 302
 }
+
+test "the first messages go when there are too many, or too much in them" {
+    let small = [line(.You, 0, "abc"), line(.Server, 0, "defg"), line(.Server, 0, "h")].to_vec()
+    assert too_many(small, 8) == 0
+    let half = std.text.repeat("x", BYTES_MOST / 2)
+    let large = [line(.Server, 0, half), line(.Server, 0, half), line(.Server, 0, "y")].to_vec()
+    assert too_many(large, BYTES_MOST + 1) == 1
+    assert too_many([line(.Server, 0, "${half}${half}y")].to_vec(), BYTES_MOST + 1) == 0
+}

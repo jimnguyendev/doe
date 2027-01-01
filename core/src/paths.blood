@@ -39,11 +39,12 @@ fn windows_folder(variable: str) -> str needs { std.sys.Env } {
     if is_full_path(at) { std.path.normalize(at) } else { "" }
 }
 
-/// What Windows keeps for itself, whatever comes after the first dot.
-fn windows_reserves(segment: str) -> bool {
-    let stem = segment.split(".")[0]
+/// A name in lower case that no file of Windows may have, or that leads somewhere else there.
+fn windows_refuses(segment: str) -> bool {
+    for b in std.bytes.of_str(segment) { if b < 32 || std.bytes.of_str("\\:*?\"<>|").contains(b) { return true } }
+    let stem = segment.split(".")[0].trim_end()
     let port = stem.len() == 4 && (stem.starts_with("com") || stem.starts_with("lpt")) && stem.byte(3) >= '1' && stem.byte(3) <= '9'
-    port || ["con", "prn", "aux", "nul"].to_vec().contains(stem) || segment.ends_with(".")
+    port || ["con", "prn", "aux", "nul"].to_vec().contains(stem) || segment.ends_with(".") || segment.ends_with(" ")
 }
 
 fn not_full(variable: str, given: str) -> Problem {

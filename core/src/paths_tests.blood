@@ -20,6 +20,6 @@ test "a path of Windows is kept with slashes, and other systems keep theirs" {
 }
 
 test "the names that Windows keeps for itself are known" {
-    for name in ["con", "nul.toml", "com1", "lpt9.x", "aux", "ends."] { assert windows_reserves(name) }
-    for name in ["console", "com", "com0", "com10", "lptx", "users", "a.b"] { assert !windows_reserves(name) }
+    for name in ["con", "nul.toml", "com1", "lpt9.x", "aux", "ends.", "ends ", "nul .x", "a\\b", "c:", "a?", "a\tb", "a\"b"] { assert windows_refuses(name) }
+    for name in ["console", "com", "com0", "com10", "lptx", "users", "a.b"] { assert !windows_refuses(name) }
 }

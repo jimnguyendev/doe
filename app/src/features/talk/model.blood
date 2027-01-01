@@ -54,16 +54,37 @@ pub fn leave_talk(mut s: App, i: u64, why: str) needs { doe.wire.Sys, std.sys.Cl
     s.talks[i].chat.leave(why)
 }
 
-pub fn say_now(mut s: App, text: str) needs { doe.core.CredStore, doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
-    let .Some(i) = talking(s) else { return }
-    let r = doe.core.Request { body: .Messages { rows: [doe.core.Pair { name: "", value: text.clone() }] }, ..s.draft.clone() }
-    let reach = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, s.env, [], s.state)?)?
-    if !reach.is_empty() { s.reach = .Some(reach[0].clone()); s.reach_for = .Say; return }
-    let ready = doe.core.plan(s.w, r, s.env, [], s.state)?.ready
+/// Says `text` in the conversation of `tab`, filled in from where that conversation went, whatever the editor shows by now.
+pub fn say_now(mut s: App, tab: str, text: str) needs { doe.core.CredStore, doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let .Some(i) = talk_of(s, tab) else { fail doe.core.problem("This conversation is over. Connect again first.") }
+    let was = s.talks[i].before.plan
+    let (env, over) = (was.env.clone(), s.talks[i].before.over.clone())
+    let r = doe.core.Request {
+        id: was.ready.id.clone(), method: was.ready.method.clone(), url: was.ready.url.clone(), auth: .None,
+        body: .Messages { rows: [doe.core.Pair { name: "", value: text.clone() }] }, options: doe.core.Options { proxy: was.ready.options.proxy.clone() },
+    }
+    let reach = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, env, over, s.state)?)?
+    if !reach.is_empty() { s.reach = .Some(reach[0].clone()); s.reach_for = .Say { tab: tab.clone(), text: text.clone() }; return }
+    let ready = doe.core.plan(s.w, r, env, over, s.state)?.ready
     hide_more(mut s, ready.secrets)
     s.talks[i].chat.hide(ready.secrets)
+    for x in ready.secrets { if !s.talks[i].before.plan.ready.secrets.contains(x) { s.talks[i].before.plan.ready.secrets.push(x.clone()) } }
     if ready.body is .Messages { rows } { for m in rows { s.talks[i].chat.say(m.value)? } }
     log_grow(mut s, i)
+}
+
+/// Says line `ix` of the open conversation once more, as it went the first time.
+pub fn say_again(mut s: App, ix: u64) needs { doe.wire.Sys, std.sys.Clock } fails { doe.core.Problem } {
+    let .Some(i) = talking(s) else { return }
+    if ix >= s.talks[i].chat.lines.len() || s.talks[i].chat.lines[ix].from != .You { return }
+    let text = s.talks[i].chat.lines[ix].text.clone()
+    s.talks[i].chat.say(text)?
+    log_grow(mut s, i)
+}
+
+/// Before the window goes: what was said so far is kept like a conversation that ended.
+pub fn end_talks(mut s: App) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    while (try s.talks.pop()).ok() is .Some(t) { if t.until is .None { talk_over(mut s, move t) } }
 }
 
 /// Asks the server of `r` what it can do, whether or not that is known already.
@@ -93,7 +114,7 @@ pub fn learns_turn(mut s: App, p: Pipes) needs { doe.wire.Sys, doe.script.Engine
 }
 
 /// `.None` while the answer is not all here.
-priv fn heard_of(mut l: Learn) -> Option<Knows> needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock } {
+priv fn heard_of(mut l: Learn) -> Option<Knows> needs { std.sys.Random, doe.wire.Sys, std.sys.Fs, std.sys.Clock } {
     let .Some(asking) = std.mem.replace(mut l.asking, .None) else { return .None }
     match move asking {
         .Types(was) => {

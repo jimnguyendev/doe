@@ -37,7 +37,7 @@ pub fn from_file(root: str, path: str) -> doe.proto.Types needs { std.sys.Fs } f
 }
 
 fn import_of(root: str, from: str, name: str) -> Option<str> needs { std.sys.Fs } {
-    if name.starts_with("/") || name.split("/").any({ part => part == ".." }) { return .None }
+    if name.starts_with("/") || name.contains("\\") || name.contains(":") || name.split("/").any({ part => part == ".." }) { return .None }
     let at = from.clone()
     loop {
         if read_proto("$at/$name") is .Some(text) { return .Some(text) }
@@ -76,11 +76,15 @@ fn Learning.begin(mut l: Learning) needs { doe.wire.Sys } {
 fn Learning.ask(mut l: Learning, bytes: [u8]) needs { doe.wire.Sys } { if l.talk.say(bytes, false) { l.waiting += 1 } }
 
 /// The types once all of them are known, nothing before.
-pub fn Learning.hear(mut l: Learning) -> Option<doe.proto.Types> needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+pub fn Learning.hear(mut l: Learning) -> Option<doe.proto.Types> needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
     for x in l.talk.heard() {
         match x {
             .Open { .. } => {},
-            .Came { bytes, .. } => { l.waiting -= 1; l.take(bytes)? },
+            .Came { bytes, .. } => {
+                if l.waiting == 0 { fail doe.core.problem("The server answered more than it was asked.") }
+                l.waiting -= 1
+                l.take(bytes)?
+            },
             .Closed { code, why } => {
                 if code == 12 && !l.older { return l.try_older()? }
                 l.ended = true
@@ -106,10 +110,10 @@ fn silent(code: u64, why: str) -> str {
     "The server did not say what it can do: ${doe.wire.grpc_word(code)}${if why.is_empty() { "" } else { ", $why" }}."
 }
 
-fn Learning.try_older(mut l: Learning) -> Option<doe.proto.Types> needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+fn Learning.try_older(mut l: Learning) -> Option<doe.proto.Types> needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
     l.older = true
     l.waiting = 0
-    l.talk = ask_server(l.ready, true, l.state, l.fd)?
+    let _ = std.mem.replace(mut l.talk, ask_server(l.ready, true, l.state, l.fd)?).finish()
     l.begin()
     .None
 }
