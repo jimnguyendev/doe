@@ -51,17 +51,27 @@ doe new big http://127.0.0.1:4711/orders.json
 
 | | |
 | --- | --- |
-| Memory with a workspace of 10 requests open, in the theme Night | 78 MB |
-| The same in Silver Doe, which has pictures | 93 MB |
+| Memory with a workspace of 10 requests open, in Silver Doe, which has pictures | 73 MB after 0.2.0, 93 MB in 0.2.0 |
+| The same in the theme Night, in 0.1.0 | 78 MB |
 | 200,000 messages over a WebSocket | 3.2 s, 153 MB at most |
 | Processor time in 20 s without input | 0.01 s |
 | Size of the app, with its fonts and the command line | 17 MB |
 
-About half of the memory is the GPU's, for the surface of the window.
+About half of the memory is the GPU's, for the surface of the window. It is 16 MB more when the system gives the window a third surface.
 
 ```sh
 footprint $(pgrep DoeApp)
 ```
+
+From pressing Send until the response is drawn, with the time on the way from a server on the same Mac. The middle one of six, with the build after 0.2.0. The screen shows it at its next refresh, which is not in the number.
+
+| Body | Received | Drawn |
+| --- | --- | --- |
+| 1 MB of orders | 3 ms | 17 ms |
+| 10 MB of orders | 9 ms | 51 ms |
+| 50 MB of orders | 37 ms | 156 ms |
+
+The first response after the start takes about 20 ms more, for letters that were not drawn before.
 
 ## Beside other clients
 
@@ -72,7 +82,8 @@ Just opened, 30 seconds later:
 | | Memory, three starts |
 | --- | --- |
 | GetCat 1.8.0 | 103, 49 and 50 MB |
-| Doe 0.2.0, in Silver Doe, the theme it starts with | 93, 94 and 94 MB |
+| Doe after 0.2.0, in Silver Doe, the theme it starts with | 73, 73 and 73 MB |
+| Doe 0.2.0, in Silver Doe | 93, 94 and 94 MB |
 | Doe 0.1.0 | 77, 77 and 75 MB |
 | Yaak 2026.9.1 | 271 and 283 MB, the third start did not open |
 | Postman 12.42.3, without an account | 450, 417 and 433 MB |
