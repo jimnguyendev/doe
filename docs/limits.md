@@ -58,7 +58,8 @@ What Doe does not do, or does not do well yet.
 
 - Plugins do not run. There are no walls to put around them yet, so Doe refuses and says so. A request that a plugin has to see is not sent. Packs with layouts and themes work.
 - A secret is at most 8191 bytes.
-- A client certificate has to be a `.p12` or `.pfx` file. The TLS of Windows reads no `.pem` pair.
+- Client certificates do not work, and a request with one is not sent. The TLS of Windows reads no `.pem` pair, and it refuses the key that libcurl loads from a `.p12` file.
+- A Digest or NTLM login needs a user. Without one Windows would use your own account.
 - Modes such as 600 do not exist there. Doe's files are closed to other people because of the folder they are in, so a `DOE_STATE` elsewhere is as open as that folder.
 - The names `con`, `prn`, `aux`, `nul`, `com1` to `com9` and `lpt1` to `lpt9` cannot be the id of a request. A workspace from a Mac that has one cannot be checked out.
 - A folder above an open workspace cannot be renamed while Doe is open.

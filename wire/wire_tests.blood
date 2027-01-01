@@ -297,13 +297,17 @@ test "https: HTTP/2, the certificate, and a client certificate" {
         r.options.verify = false
         let o = s.ask(r)?
         assert o.run.status == 200 && o.run.http == 20 && said(o).contains("\"http\":\"2.0\"") && said(o).contains("\"cert\":\"\"")
+        assert s.ask(get("https://127.0.0.1:${s.http}/"))?.run.error.starts_with("No secure connection to 127.0.0.1:${s.http}: ")
         r.options.cert = s.cert.clone()
         r.options.key = s.key.clone()
+        if std.os.windows() {
+            assert (try s.ask(r)) is .Err(p) && p.message.starts_with("Client certificates do not work on Windows yet")
+            return
+        }
         let known = s.ask(r)?
         assert has_all("${known.run.error} ${said(known)}", ["\"cert\":\"localhost\""])
         r.options.key = "/nope.pem"
         assert s.ask(r)?.run.error == "Cannot read the file /nope.pem: No such file or directory."
-        assert s.ask(get("https://127.0.0.1:${s.http}/"))?.run.error.starts_with("No secure connection to 127.0.0.1:${s.http}: ")
     }
 }
 

@@ -5,7 +5,7 @@ priv fn fill(h: Handle, r: doe.core.Ready, state: str) needs { Sys, std.sys.Fs }
     refuse_line_breaks("URL", r.url)?
     Sys.text(h, METHOD, r.method)
     Sys.text(h, URL, url_of(r))
-    fill_options(h, r.options)
+    fill_options(h, r.options)?
     if r.options.cookies { Sys.text(h, COOKIE_FILE, jar_path(r.env, state)?) }
     fill_auth(h, r)?
     fill_body(h, r)?
@@ -16,7 +16,8 @@ priv fn fill(h: Handle, r: doe.core.Ready, state: str) needs { Sys, std.sys.Fs }
     if !has(r.headers, "Expect") { Sys.header(h, "Expect:", 0) }
 }
 
-priv fn fill_options(h: Handle, o: doe.core.Options) needs { Sys } {
+priv fn fill_options(h: Handle, o: doe.core.Options) needs { Sys } fails { doe.core.Problem } {
+    if std.os.windows() && (o.cert != "" || o.key != "") { fail doe.core.problem("Client certificates do not work on Windows yet, so this request was not sent. Take the certificate out of its options to send it without one.") }
     Sys.num(h, TIMEOUT_MS, std.num.min(o.timeout_ms, MAX_MS).to_i64())
     Sys.num(h, FOLLOW, std.num.min(o.follow, 1000).to_i64())
     Sys.num(h, VERIFY, if o.verify { 1 } else { 0 })
