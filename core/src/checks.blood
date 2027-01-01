@@ -440,7 +440,10 @@ const SHOWN_BYTES: u64 = 80
 
 fn show_found(f: Finding, secrets: Vec<str>) -> str {
     match f {
-        .Measure { text, unit } => "$text$unit",
+        .Measure { text, unit } => {
+            let whole = text.split(".")[0]
+            "${if unit == " ms" && whole.len() > 1 { whole } else { text }}$unit"
+        }
         .Text { text } => clipped_bytes(text, secrets),
         .Json { raw } => clipped_bytes(raw, secrets),
         .Bytes { bytes } => if bytes.len == 0 { "an empty body" } else { clipped_bytes(bytes, secrets) },

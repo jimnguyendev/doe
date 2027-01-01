@@ -1,5 +1,5 @@
-/// What a workspace may reach beyond its own folder: files elsewhere on the disk, and values of the
-/// shell. A workspace can come from a stranger, and a request that uploads `~/.ssh/id_rsa` looks
+/// What a workspace may reach beyond its own folder: files elsewhere on the disk, values of the
+/// shell, and hosts that get a secret. A workspace can come from a stranger, and a request that uploads `~/.ssh/id_rsa` looks
 /// like any other. The person's answer is kept in the state folder, where no workspace can write.
 namespace doe.core
 
@@ -8,6 +8,9 @@ pub enum Reach {
     /// The real path, with every link followed.
     File { path: str }
     Shell { name: str }
+    /// A secret of the Keychain, and the one host it goes to. An agent can write a request that
+    /// carries it anywhere, so where it may go is the person's word and not the request's.
+    Secret { env: str, name: str, host: str }
 }
 
 const ALLOWED_MOST: u64 = 1_048_576
@@ -15,7 +18,7 @@ const ALLOWED_MOST: u64 = 1_048_576
 fn allowed_file(state: str, root: str) -> str { "$state/allowed/${short_hash(std.path.normalize(root))}" }
 
 fn reach_line(x: Reach) -> str {
-    match x { .File { path } => "file $path", .Shell { name } => "env $name" }
+    match x { .File { path } => "file $path", .Shell { name } => "env $name", .Secret { env, name, host } => "secret $host $env/$name" }
 }
 
 /// What the person allowed this workspace.
@@ -28,9 +31,19 @@ pub fn allowed_in(state: str, root: str) -> Vec<Reach> needs { std.sys.Fs } fail
     let out: Vec<Reach> = []
     for line in std.text.from_utf8_lossy(bytes).split("\n") {
         if line.starts_with("file /") { out.push(.File { path: line[5..].clone() }) }
+        if line.starts_with("secret ") && read_secret(line[7..].clone()) is .Some(x) { out.push(x) }
         if line.starts_with("env ") && line.len() > 4 { out.push(.Shell { name: line[4..].clone() }) }
     }
     out
+}
+
+/// `x.io dev/password`.
+fn read_secret(text: str) -> Option<Reach> {
+    let gap = text.find(" ") ?? 0
+    let rest = text[gap + 1..]
+    let cut = rest.find("/") ?? 0
+    if gap == 0 || cut == 0 || cut + 1 == rest.len() { return .None }
+    .Some(.Secret { env: rest[..cut].clone(), name: rest[cut + 1..].clone(), host: text[..gap].clone() })
 }
 
 /// Call this only after the person saw `x` and said yes.
@@ -62,8 +75,13 @@ fn keep_allowed(state: str, root: str, all: Vec<Reach>) needs { std.sys.Fs } fai
 }
 
 /// What a filled-in request reaches beyond the workspace and nobody allowed yet.
-fn beyond(root: str, r: Request, used: Vec<str>, allowed: Vec<Reach>) -> Vec<Reach> needs { std.sys.Fs, std.sys.Env } {
+fn beyond(w: Workspace, r: Request, used: Vec<str>, scope: Scope) -> Vec<Reach> needs { std.sys.Fs, std.sys.Env } {
+    let root = w.root
+    let allowed = scope.allowed
     let out: Vec<Reach> = []
+    if !scope.showing {
+        for host in hosts_of(r) { for name in secrets_reached(w, r, used, scope) { ask_once(mut out, .Secret { env: scope.env.clone(), name: name.clone(), host: host.clone() }, allowed) } }
+    }
     for name in used { if name.starts_with(ENV_PREFIX) { ask_once(mut out, .Shell { name: name[ENV_PREFIX.len()..].clone() }, allowed) } }
     let files = [r.options.cert.clone(), r.options.key.clone()].to_vec()
     match r.body {
@@ -80,6 +98,49 @@ fn beyond(root: str, r: Request, used: Vec<str>, allowed: Vec<Reach>) -> Vec<Rea
     out
 }
 
+/// The secrets that end up in a request: those it names, and those its script can read.
+fn secrets_reached(w: Workspace, r: Request, used: Vec<str>, scope: Scope) -> Vec<str> {
+    let out: Vec<str> = []
+    for name in scope.sealed { if used.contains(name) || scripts_of(w, r).any({ s => s.1.before.contains(name) }) { out.push(name.clone()) } }
+    out
+}
+
+/// Every host that gets to see a request, in small letters: its own, the one that hands out its
+/// token, and a proxy.
+fn hosts_of(r: Request) -> Vec<str> {
+    let out: Vec<str> = []
+    let all = [r.url.clone(), r.options.proxy.clone()].to_vec()
+    if r.auth is .OAuth2 { token_url, .. } { all.push(token_url.clone()) }
+    for url in all {
+        let from = url.find("://") ?? 0
+        let host = std.text.ascii_lower_str(host_of(if url[from..].starts_with("://") { url[from + 3..] } else { url[..] }))
+        if !host.is_empty() { add_once(mut out, host) }
+    }
+    out
+}
+
+/// What is left to ask when the person sends this themselves. A secret that never went anywhere is
+/// theirs to send, and from then on belongs to that host; only another host is asked about.
+pub fn ask_person(state: str, root: str, wanted: Vec<Reach>) -> Vec<Reach> needs { std.sys.Fs } fails { Problem } {
+    let before = allowed_in(state, root)?
+    let out: Vec<Reach> = []
+    for x in wanted {
+        let first = x is .Secret { env, name, .. } && !before.any({ b => b is .Secret { env: e, name: n, .. } && e == env && n == name })
+        if first { allow(state, root, x)? } else { out.push(x.clone()) }
+    }
+    out
+}
+
+/// A script may compute with a secret, not put it away under another name: from there it could go
+/// anywhere.
+pub fn refuse_kept(scope: Scope, kept: Vec<Pair>) fails { Problem } {
+    for name in scope.sealed {
+        let .Some(value) = value_of(scope, name) else { continue }
+        if value.len() < 4 { continue }
+        for k in kept { if k.value.contains(value) { fail problem("The script would keep the secret $name as ${k.name}. Use {{$name}} where it is needed instead.") } }
+    }
+}
+
 fn ask_once(mut out: Vec<Reach>, x: Reach, allowed: Vec<Reach>) { if !allowed.contains(x) && !out.contains(x) { out.push(x.clone()) } }
 
 /// The path with every link followed, also for a file that is not there yet.
@@ -93,12 +154,18 @@ pub fn real_path(path: str) -> str needs { std.sys.Fs } {
 
 /// One sentence, and the command for each thing.
 fn ask_sentence(wanted: Vec<Reach>) -> str {
+    for x in wanted {
+        if x is .Secret { env, name, host } {
+            return "This request would send the secret $name of $env to $host, where the user has not sent it before. If that is right, the user sends it once in Doe, or runs: doe allow secret ${quote("$env/$name")} ${quote(host)}"
+        }
+    }
     let names: Vec<str> = []
     let commands: Vec<str> = []
     for x in wanted {
         match x {
             .File { path } => { names.push("the file $path"); commands.push("doe allow file ${quote(path)}") }
             .Shell { name } => { names.push("$name from your shell"); commands.push("doe allow env ${quote(name)}") }
+            .Secret { .. } => {}
         }
     }
     "This request would send ${name_list(names)}, which is outside the workspace. If that is right, allow it: ${std.text.join(commands, " && ")}"
@@ -115,5 +182,6 @@ pub fn wanted(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: s
     if !seen.cycle.is_empty() { return [] }
     let now = std.sys.Clock.wall()
     let full = rewrite_texts(sent) { t => fill_names(t, scope, now)? }?
-    beyond(w.root, full, seen.used, allowed_in(state, w.root)?)
+    scope.allowed = allowed_in(state, w.root)?
+    beyond(w, full, seen.used, scope)
 }

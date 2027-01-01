@@ -6,7 +6,7 @@ pub const MODES: [(Mode, str); 7] = [(Mode.Body, "Body"), (Mode.Headers, "Header
 
 pub fn answer_view(s: App, mut v: ui.View<Msg>, w: f32) {
     let l = s.look
-    doe.parts.pane(mut v, l, "pane", .Fill, ui.NO_KEY) { mut v =>
+    doe.parts.pane(mut v, l, "pane", .Fill, s.held == .Answer) { mut v =>
         let .Some(x) = s.shown else { not_sent(s, mut v); return }
         doe.parts.pane_head(mut v, l, "status") { mut v => status_row(s, mut v, x) }
         doe.parts.pane_head(mut v, l, "head") { mut v => if s.finding { find_box(s, mut v) } else { mode_tabs(s, mut v, x, w) } }
@@ -20,7 +20,7 @@ pub fn answer_view(s: App, mut v: ui.View<Msg>, w: f32) {
         }
         if broke_off(x) { foot(s, mut v, "broke", l.say(x.run.error), .Bad) }
         if s.mode == .Sent && !x.sent_note.is_empty() { foot(s, mut v, "note", l.say(x.sent_note), .Faint) }
-        if !x.run.checks.is_empty() && s.mode != .Tests { doe.blocks.results_line(mut v, l, x.run.checks, .Mode { mode: .Tests }) }
+        if !x.run.checks.is_empty() && s.mode != .Tests { doe.blocks.results_line(mut v, l, x.run.checks, w, .Mode { mode: .Tests }) }
     }
 }
 
@@ -223,9 +223,12 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
     v.on_input { move e => match e.kind {
         .Wheel { dx, dy, .. } => .Send(Msg.Scroll { dx, dy, cols })
         .Down { button: .Right, .. } => { let (line, _col) = under(seen, e.x - gutter, e.y, h, adv, skip); .Send(Msg.ShowAt { menu: .Reply { line }, x: e.rect.x + e.x, y: e.rect.y + e.y }) }
-        .Down { button, clicks } => if button is .Left && e.x >= gutter { let (line, col) = under(seen, e.x - gutter, e.y, h, adv, skip); .Send(Msg.SelectFrom { line, col, clicks: clicks.to_u64() }) } else { .Pass }
+        .Down { button, clicks } => if button is .Left && e.x >= gutter { let (line, col) = under(seen, e.x - gutter, e.y, h, adv, skip); .Send(Msg.SelectFrom { line, col, clicks: clicks.to_u64() }) } else if button is .Left { .Take } else { .Pass }
         .Move => if s.selecting { let (line, col) = under(seen, e.x - gutter, e.y, h, adv, skip); .Send(Msg.SelectTo { line, col }) } else { .Pass }
         .Up { .. } | .Cancel => .Send(Msg.SelectEnd)
+        .Focus => .Send(Msg.Held { by: .Answer, on: true })
+        .Blur => .Send(Msg.Held { by: .Answer, on: false })
+        .Key { key, .. } => if answer_key(s, key, e.mods, cols) is .Some(m) { .Send(m) } else { .Pass }
         _ => .Pass
     } }
 }

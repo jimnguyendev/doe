@@ -4,7 +4,7 @@ namespace doe.blocks
 priv fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
 
 pub fn theme_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, t: doe.core.Theme, on: bool, move msg: Msg) {
-    let st = v.style(ui.Style { radius: l.corner(), bg: .Some(if on { l.pick } else { ui.Color.clear() }), hover_bg: .Some(if on { l.pick } else { l.hover }), pressed_bg: .Some(l.press) })
+    let st = v.style(l.pressable(ui.Style { radius: l.corner(), bg: .Some(if on { l.pick } else { ui.Color.clear() }), hover_bg: .Some(if on { l.pick } else { l.hover }), pressed_bg: .Some(l.press) }))
     v.row_at("theme", ix, ui.Box { h: .Fixed { pt: 40.0 }, align: .Center, gap: 10.0, pad: ui.Insets.xy(6.0, 0.0), style: st }) { mut v =>
         v.on_click(move msg)
         v.cursor(.Pointer)
@@ -41,7 +41,7 @@ pub fn color_row<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix:
 
 /// A theme as a small window, to choose by eye.
 pub fn theme_card<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, t: doe.core.Theme, on: bool, move msg: Msg) {
-    v.col_at("card", ix, ui.Box { w: .Fill, gap: 5.0, pad: ui.Insets.all(4.0), style: v.style(ui.Style { radius: l.corner_l() + 2.0, hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) }) }) { mut v =>
+    v.col_at("card", ix, ui.Box { w: .Fill, gap: 5.0, pad: ui.Insets.all(4.0), style: v.style(l.pressable(ui.Style { radius: l.corner_l() + 2.0, hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })) }) { mut v =>
         v.on_click(move msg)
         v.cursor(.Pointer)
         v.describe_radio(on)

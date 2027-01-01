@@ -8,12 +8,18 @@ pub struct Plan { pub ready: Ready, pub request: Request, pub env: str }
 /// Fills the request in, or says what is missing. `env` "" is the workspace's default.
 pub fn plan(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str) -> Plan
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
-    plan_with(w, r, env, overrides, state) { e => secrets_for(w.root, e)? }?
+    plan_with(w, r, env, overrides, state, false) { e => secrets_for(w.root, e)? }?
+}
+
+/// The same for looking at it only: nothing leaves, so nobody is asked where a secret may go.
+pub fn plan_to_show(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str) -> Plan
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
+    plan_with(w, r, env, overrides, state, true) { e => secrets_for(w.root, e)? }?
 }
 
 /// `ask` gets the environment with only the secrets this request reaches, so others are neither
 /// read nor asked about.
-fn plan_with(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str, ask: Env -> Vec<Pair> fails E) -> Plan
+fn plan_with(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str, showing: bool, ask: Env -> Vec<Pair> fails E) -> Plan
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } fails { Problem, E } {
     let chosen = if env.is_empty() { w.default_env.clone() } else { env.clone() }
     let captured = captured_load(state, w.root, chosen)?
@@ -29,12 +35,14 @@ fn plan_with(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: st
     }
     let scope = scope_for(w, r, chosen, overrides, captured, secrets)
     scope.allowed = allowed_in(state, w.root)?
+    scope.showing = showing
     let now = std.sys.Clock.wall()
     let ready = resolve_at(w, r, chosen, scope, now)?
     Plan { ready: move ready, request: fill_rules(r, scope, now)?, env: move chosen }
 }
 
 fn no_such_env(w: Workspace, env: str) -> str {
+    for b in w.broken { if b.path == "env/$env.toml" { return "${b.path}:${b.line}: ${b.why}" } }
     let names: Vec<str> = []
     for e in w.envs { names.push(e.name.clone()) }
     let have = if names.is_empty() { "This workspace has none" } else { "Use ${std.text.join(names, ", ")}" }

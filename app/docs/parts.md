@@ -29,15 +29,16 @@ Field. One line of text.
 ```blood
 field(mut v, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg)
 seek_field(mut v, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg, by: |i64| -> Msg)
+held_field(mut v, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg, on: Msg, off: Msg)
 ```
 
 ### components/frame.blood
 
-Frames. `pane` is where work happens; give it the editor inside, so that it is ringed while
-typing. `boxed` groups rows that share lines.
+Frames. `pane` is where work happens; its line takes colour while it is `held`, which is when keys
+go to it. One thing in the window is held at a time. `boxed` groups rows that share lines.
 
 ```blood
-pane(mut v, l: doe.tokens.Look, key: str, h: ui.Sizing, typing: ui.Id, body: |mut ui.View<Msg>| -> ())
+pane(mut v, l: doe.tokens.Look, key: str, h: ui.Sizing, held: bool, body: |mut ui.View<Msg>| -> ())
 boxed(mut v, l: doe.tokens.Look, key: str, body: |mut ui.View<Msg>| -> ())
 grouped(mut v, l: doe.tokens.Look, key: str, framed: bool, body: |mut ui.View<Msg>| -> ())
 meter(mut v, l: doe.tokens.Look, key: str, w: f32, strong: bool)
@@ -45,6 +46,7 @@ picture(mut v, l: doe.tokens.Look, key: str, p: Backdrop, size: ui.Size, room: u
 ground(mut v, l: doe.tokens.Look, key: str, back: Option<Backdrop>, top: Option<Backdrop>, size: ui.Size, band: f32, body: |mut ui.View<Msg>| -> ())
 clipped(mut v, key: str, body: |mut ui.View<Msg>| -> ())
 splitter(mut v, key: str, label: str, across: bool, size: f32, moved: |f32, bool| -> Msg)
+tells_held(mut v, on: Msg, off: Msg)
 ```
 
 ### components/menu.blood
@@ -131,7 +133,7 @@ Lines of data: numbers on the left, colours from the theme, and room for a plugi
 ```blood
 line(mut v, l: doe.tokens.Look, ix: u64, line: Line)
 fold_line(mut v, l: doe.tokens.Look, ix: u64, line: Line, opens: Opens, label: str, move msg: Msg)
-code_edit(mut v, l: doe.tokens.Look, key: str, label: str, hint: str, doc: ui.SharedDocument, pane: ui.authority.Owner, mime: str, w: f32, h: f32, send: |move ui.EditorChange| -> Msg)
+code_edit(mut v, l: doe.tokens.Look, key: str, label: str, hint: str, doc: ui.SharedDocument, pane: ui.authority.Owner, mime: str, w: f32, h: f32, send: |move ui.EditorChange| -> Msg, on: Msg, off: Msg)
 ```
 
 ### blocks/list.blood
@@ -181,7 +183,7 @@ panel_node(mut v, l: doe.tokens.Look, ix: u64, node: doe.core.PanelNode, send: |
 What the checks and tests said: in a line under the response, or each on its own row.
 
 ```blood
-results_line(mut v, l: doe.tokens.Look, checks: Vec<doe.core.Check>, move msg: Msg)
+results_line(mut v, l: doe.tokens.Look, checks: Vec<doe.core.Check>, w: f32, move msg: Msg)
 result_row(mut v, l: doe.tokens.Look, ix: u64, c: doe.core.Check)
 ran_row(mut v, l: doe.tokens.Look, ix: u64, r: Ran, move msg: Msg)
 ```

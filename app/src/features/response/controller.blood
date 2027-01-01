@@ -86,14 +86,17 @@ pub fn at_end(s: App) -> bool { s.top >= most_top(s) - 1.0 }
 
 pub fn rows_for(chars: u64, cols: u64) -> u64 { if cols == 0 || chars <= cols { 1 } else { (chars + cols - 1) / cols } }
 
+pub const LEAP: f32 = 1.0e9
+
 pub fn scroll_wrapped(mut s: App, dy: f32, cols: u64) {
     let .Some(x) = s.shown else { return }
     let n = row_count(s)
     if n == 0 { return }
     let h = s.look.line_h().to_f64()
-    let row = std.num.min<u64>(n - 1, (s.top / h).to_u64())
+    let leap = std.f32.abs(dy) >= LEAP
+    let row = if leap { if dy < 0.0 { 0 } else { n - 1 } } else { std.num.min<u64>(n - 1, (s.top / h).to_u64()) }
     let now = tall_row(s, x, row, cols)
-    let off = (s.top / h - row.to_f64()) * now + dy.to_f64()
+    let off = if leap { 0.0 } else { (s.top / h - row.to_f64()) * now + dy.to_f64() }
     while off < 0.0 && row > 0 { row -= 1; now = tall_row(s, x, row, cols); off += now }
     while off >= now && row + 1 < n { off -= now; row += 1; now = tall_row(s, x, row, cols) }
     let room = view_h(s).to_f64() - 24.0
@@ -230,7 +233,7 @@ pub fn read_act(mut s: App, act: ReadAct) {
         }
         .FoldAll => { with_shown(mut s) { mut x => { x.folds.close_all(x.lines); if x.folds.rows(x.lines) == 1 { x.folds.flip(x.lines, 0) } } }; s.top = 0.0; s.sel = .None }
         .UnfoldAll => { with_shown(mut s) { mut x => x.folds.open_all() }; back_to(mut s, first) }
-        .Fold(line) => { with_shown(mut s) { mut x => x.folds.flip(x.lines, line) }; hold(mut s) }
+        .Fold(line) => { with_shown(mut s) { mut x => x.folds.flip(x.lines, line) }; hold(mut s); s.focus = .Answer }
         .Save => s.ask(.SaveBody { name: file_name(s) })
         .Value(line) => { let (_path, raw) = value_on(s, line); clip(mut s, doe.core.bare_json(raw)) }
         .Path(line) => { let (path, _raw) = value_on(s, line); clip(mut s, path) }

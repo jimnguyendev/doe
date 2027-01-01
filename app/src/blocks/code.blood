@@ -74,7 +74,7 @@ priv fn number_cell<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, line: Line, ma
 
 /// The toolkit draws the text of an editor in one colour and does not tell where it wraps. So the
 /// coloured text lies over it, glyph on glyph, wrapped by the same rule in `rows_of_line`.
-pub fn code_edit<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, hint: str, doc: ui.SharedDocument, pane: ui.authority.Owner, mime: str, w: f32, h: f32, send: |move ui.EditorChange| -> Msg) {
+pub fn code_edit<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, hint: str, doc: ui.SharedDocument, pane: ui.authority.Owner, mime: str, w: f32, h: f32, send: |move ui.EditorChange| -> Msg, on: Msg, off: Msg) {
     let line_h = l.line_h()
     let font = ui.Font { line_height: line_h, ..l.data() }
     let few = few_lines(doc.text())
@@ -93,6 +93,7 @@ pub fn code_edit<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: 
             v.stack("text", ui.Box { w: .Fill, min_h: h - 18.0 }) { mut v =>
                 // The toolkit shows the name of an empty editor in it, so then the hint is its name.
                 v.editor("doc", if text.is_empty() { hint } else { label }, doc, pane, ui.EditorSpec { style: st, font: .Some(font), h: if few { .Fixed { pt: std.num.max<f32>(h - 18.0, rows.len().to_f32() * line_h) } } else { .Hug } }, send)
+                doe.parts.tells_held(mut v, on, off)
                 if few && !text.is_empty() {
                     v.col("ink", ui.Box { w: .Fill }) { mut v =>
                         v.decorative()

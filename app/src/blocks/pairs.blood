@@ -32,7 +32,7 @@ pub fn pairs<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: st
                     doe.parts.field(mut v, l, "f", l.say("Value"), value, doe.parts.Field { hint: l.say("value"), mono: !ghost, bare: true, off, h: 32.0 }) { move text => send(.Value { ix: i, text }) }
                 }
                 if !ghost {
-                    v.row("x", ui.Box { w: .Fixed { pt: 32.0 }, h: .Fill, align: .Center }) { mut v => doe.parts.icon_button(mut v, l, "b", "xmark", l.say("Remove $name"), false, send(.Remove { ix: i })) }
+                    v.row("x", ui.Box { w: .Fixed { pt: 32.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v => doe.parts.icon_small(mut v, l, "b", "xmark", l.say("Remove $name"), send(.Remove { ix: i })) }
                 }
             }
             if !ghost { v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind { .Down { button: .Right, .. } => .Send(on_menu(i, e.rect.x + e.x, e.rect.y + e.y)), _ => .Pass } } }

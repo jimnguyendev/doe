@@ -7,7 +7,7 @@ priv fn Sat.lay(mut d: Sat, body: str, mime: str) {
     d.rest()
 }
 
-priv fn Sat.press(mut d: Sat, x: f32, y: f32, times: u64) {
+priv fn Sat.tap(mut d: Sat, x: f32, y: f32, times: u64) {
     for _ in 0..times {
         d.scene.input_with(mut d.s, .Move { x, y }, draw_it, hear_it)
         d.scene.input_with(mut d.s, .Down { x, y }, draw_it, hear_it)
@@ -42,15 +42,15 @@ test "a press on the number of a line folds it, and another brings it back" {
         d.lay("{\"a\":{\"b\":1,\"c\":[1,2]},\"d\":\"two words\"}", "application/json")
         assert row_count(d.s) == 10
         let .Some((x, y)) = d.find_button("Fold line 2") else { assert false; return }
-        d.press(x, y, 1)
+        d.tap(x, y, 1)
         assert row_count(d.s) == 4
         assert d.s.sel is .None
-        d.press(x + 130.0, y + d.s.look.line_h(), 2)
+        d.tap(x + 130.0, y + d.s.look.line_h(), 2)
         assert selected(d.s) == "two words"
-        d.press(x + 130.0, y + d.s.look.line_h(), 3)
+        d.tap(x + 130.0, y + d.s.look.line_h(), 3)
         assert selected(d.s) == "  \"d\": \"two words\""
         let .Some(_) = d.find_button("Unfold line 2") else { assert false; return }
-        d.press(x, y, 1)
+        d.tap(x, y, 1)
         assert row_count(d.s) == 10
         ui.dispatch_with(mut d.scene, mut d.s, .Read { act: .FoldAll }, draw_it, hear_it)
         assert row_count(d.s) == 4
@@ -162,5 +162,44 @@ test "rows and editors have a menu of their own, and an edit from it can be undo
         assert labels(text_items(d.s, 0)).starts_with("Cut, Copy, Paste")
         update(mut d.s, .Edit { which: 0, act: .Cut })
         assert d.s.draft.body is .Json(text) && text.is_empty()
+    }
+}
+
+test "a press anywhere in the text of the response gives it the keys" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.s.language = "en"
+        speak(mut d.s)
+        d.lay("{\"a\":{\"b\":1},\"d\":2}", "application/json")
+        let text = ui.key("window").child("cols").child("work").child("panes").child("answer").child("pane").child("text")
+        let .Some(room) = d.scene.rect_of(text) else { assert false; return }
+        let .Some((fx, fy)) = d.find_button("Fold line 2") else { assert false; return }
+        for at in [(room.x + 8.0, room.y + 4.0), (room.x + 200.0, room.y + room.h - 6.0), (room.x + 8.0, room.y + room.h - 6.0), (fx, fy)] {
+            d.say(.UrlFocus)
+            assert d.s.held == .Address
+            d.tap(at.0, at.1, 1)
+            assert d.s.held == .Answer
+        }
+        for mode in [Mode.Headers, .Sent] {
+            d.say(.Mode { mode })
+            d.say(.UrlFocus)
+            d.tap(room.x + 200.0, room.y + 4.0, 1)
+            assert d.s.held == .Answer
+            d.key("cmd+a")
+            assert !selected(d.s).is_empty()
+        }
+    }
+}
+
+test "end and home reach the last and the first line of wrapped text" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.lay("${"words that wrap ".repeat(60)}\n".repeat(300), "text/plain")
+        d.key("cmd+opt+z")
+        scroll_wrapped(mut d.s, LEAP, 60)
+        let top = (d.s.top / d.s.look.line_h().to_f64()).to_u64()
+        assert top > 250 && top < 300
+        scroll_wrapped(mut d.s, -LEAP, 60)
+        assert d.s.top == 0.0
     }
 }
