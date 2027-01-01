@@ -92,7 +92,7 @@ typedef struct {
   int64_t cap, wire, dns, tcp, tls, out, first, total, version, oserr, limit_ms;
   atomic_int refs, started, cancel, done, truncated, status;
   int code;
-  int fd, dirty, signs, set_cookie, near;
+  int fd, dirty, signs, set_cookie, stay;
   int64_t last_poke, t0;
   uint32_t user;
   FILE *upload;
@@ -234,18 +234,18 @@ static int same_origin(const char *a, const char *b) {
 
 // Where a Location leads, when that is another computer.
 static char *far_host(const char *here, const char *to) {
-  char *host = NULL, *far = NULL;
+  char *host = NULL, *away = NULL;
   CURLU *u = curl_url();
   if (u && !curl_url_set(u, CURLUPART_URL, here, CURLU_GUESS_SCHEME) && !curl_url_set(u, CURLUPART_URL, to, CURLU_URLENCODE)
       && !curl_url_get(u, CURLUPART_HOST, &host, 0)) {
     size_t n = strlen(host), tail = strlen(".localhost");
-    int near = !strcasecmp(host, "localhost") || (n > tail && !strcasecmp(host + n - tail, ".localhost"))
+    int local = !strcasecmp(host, "localhost") || (n > tail && !strcasecmp(host + n - tail, ".localhost"))
       || !strcmp(host, "[::1]") || !strcmp(host, "0.0.0.0") || (!strncmp(host, "127.", 4) && strspn(host, "0123456789.") == n);
-    if (!near) far = strdup(host);
+    if (!local) away = strdup(host);
   }
   curl_free(host);
   curl_url_cleanup(u);
-  return far;
+  return away;
 }
 
 static char *host_read(const char *url) {
@@ -290,10 +290,10 @@ static size_t on_head(char *p, size_t s, size_t n, void *u) {
     // libcurl itself holds back only Authorization and Cookie.
     char *here = NULL;
     curl_easy_getinfo(j->c, CURLINFO_EFFECTIVE_URL, &here);
-    char *far = j->near && here ? far_host(here, v) : NULL;
-    if (far) {
-      snprintf(j->setup, sizeof j->setup, "It was sent on to %.200s, which this load test may not reach.", far);
-      free(far); free(v);
+    char *away = j->stay && here ? far_host(here, v) : NULL;
+    if (away) {
+      snprintf(j->setup, sizeof j->setup, "It was sent on to %.200s, which this load test may not reach.", away);
+      free(away); free(v);
       return 0;
     }
     if (!here || !same_origin(here, v)) curl_easy_setopt(j->c, CURLOPT_HTTPHEADER, j->elsewhere);
@@ -476,7 +476,7 @@ void sd_num(uint64_t h, uint32_t key, int64_t v) {
     case SD_VERIFY: curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, (long)(v != 0)); curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, v ? 2L : 0L); break;
     case SD_AUTH: curl_easy_setopt(c, CURLOPT_HTTPAUTH, v == 2 ? (long)CURLAUTH_DIGEST : v == 3 ? (long)CURLAUTH_NTLM : (long)CURLAUTH_BASIC); break;
     case SD_CAP: j->cap = v; break;
-    case SD_NEAR: j->near = v != 0; break;
+    case SD_NEAR: j->stay = v != 0; break;
   }
 }
 
