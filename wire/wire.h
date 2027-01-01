@@ -9,7 +9,7 @@ enum { SD_URL = 1, SD_METHOD, SD_BODY, SD_BODY_FILE, SD_USER, SD_PASS, SD_PROXY,
 // sd_num keys
 enum { SD_TIMEOUT_MS = 1, SD_FOLLOW, SD_VERIFY, SD_AUTH, SD_CAP };
 // sd_stat keys. DONE, TRUNCATED, STATUS and BYTES_BODY can be asked at any time, the rest is 0 until DONE.
-enum { SD_STATUS = 1, SD_T_DNS, SD_T_TCP, SD_T_TLS, SD_T_SENT, SD_T_FIRST, SD_T_TOTAL, SD_BYTES_BODY, SD_BYTES_WIRE, SD_VERSION, SD_TRUNCATED, SD_ERR, SD_ERRNO, SD_STARTED, SD_DONE, SD_LEN_HEAD, SD_LEN_SENT, SD_LEN_ERR, SD_LEN_ADDR, SD_LEN_URL };
+enum { SD_STATUS = 1, SD_T_DNS, SD_T_TCP, SD_T_TLS, SD_T_SENT, SD_T_FIRST, SD_T_TOTAL, SD_BYTES_BODY, SD_BYTES_WIRE, SD_VERSION, SD_TRUNCATED, SD_ERR, SD_REFUSED, SD_STARTED, SD_DONE, SD_LEN_HEAD, SD_LEN_SENT, SD_LEN_ERR, SD_LEN_ADDR, SD_LEN_URL };
 // sd_read streams. Only BODY can be read before DONE. URL is the last hop's. TAKE is the body after DONE,
 // read once from front to back: what was read is given back to the system, so it is never there twice.
 enum { SD_R_BODY = 1, SD_R_HEAD, SD_R_SENT, SD_R_ERR, SD_R_ADDR, SD_R_URL, SD_R_TAKE };

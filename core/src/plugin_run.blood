@@ -54,7 +54,7 @@ pub linear struct Running {
 pub fn start_plugin(p: Plugin, state: str) -> Running
     needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Problem } {
     if !approved(state, p)? { fail problem("The plugin ${p.name} is new or has changed, so it was not run. Look at what it does, then approve it.") }
-    if !can_run(SANDBOX_EXEC) { fail problem("This Mac has no $SANDBOX_EXEC, so Doe cannot keep the plugin ${p.name} away from your files. It was not run.") }
+    if walls_missing(p.name) is .Some(why) { fail problem(why) }
     let i = find_interpreter(p)?
     let dir = plugin_folders(real_state(state)?, p.id)?
     let data = "$dir/data"
@@ -75,12 +75,28 @@ pub fn start_plugin(p: Plugin, state: str) -> Running
     }
 }
 
+/// Why nothing can be run here, where the program that builds the walls is not there.
+fn walls_missing(name: str) -> Option<str> needs { std.sys.Fs } {
+    match std.os.target() {
+        .MacOs => if can_run(SANDBOX_EXEC) { .None } else { .Some("This Mac has no $SANDBOX_EXEC, so Doe cannot keep the plugin $name away from your files. It was not run.") },
+        .Linux => if can_run(BWRAP) { .None } else { .Some("Doe keeps plugins away from your files with $BWRAP, which is not installed, so the plugin $name was not run. Install it with: sudo apt install bubblewrap (on Fedora and Arch the package has the same name)") },
+        _ => .Some("Doe has no sandbox for plugins on ${system_name()} yet, so the plugin $name was not run."),
+    }
+}
+
 fn plugin_command(p: Plugin, data: str, i: Interpreter) -> std.sys.Command {
     let path = "${std.path.parent(i.program) ?? "/usr/bin"}:/usr/bin:/bin:/usr/sbin:/sbin"
-    let args: Vec<str> = [
-        "-c", PLUGIN_START.clone(), "doe-plugin", "PATH=$path", "HOME=$data", "LANG=en_US.UTF-8", "DOE_PLUGIN=${p.id}",
-        SANDBOX_EXEC.clone(), "-p", sandbox_profile(p, data, i), i.program.clone(),
-    ]
+    let mac = std.os.macos()
+    let args: Vec<str> = ["-c", if mac { PLUGIN_START.clone() } else { LINUX_START.clone() }, "doe-plugin"]
+    if !mac { args.push(plugin_filter(std.os.host_cpu(), p.network, false)) }
+    for a in ["PATH=$path", "HOME=$data", if mac { "LANG=en_US.UTF-8" } else { "LANG=C.UTF-8" }, "DOE_PLUGIN=${p.id}"] { args.push(a.clone()) }
+    if mac {
+        for a in [SANDBOX_EXEC.clone(), "-p", sandbox_profile(p, data, i)] { args.push(a.clone()) }
+    } else {
+        args.push(BWRAP.clone())
+        for a in bwrap_args(p, data, i) { args.push(a.clone()) }
+    }
+    args.push(i.program.clone())
     for a in p.run.slice(1, p.run.len()) { args.push(a.clone()) }
     std.sys.Command { args, cwd: p.folder.clone(), env: .Some(["PATH=/usr/bin:/bin"]), ..std.sys.command("/bin/bash") }
 }
@@ -218,6 +234,7 @@ priv fn Running.exchange(mut r: Running, mut c: std.sys.IoChild) needs { std.sys
     r.read_errors(mut c, true)
     let said = if r.last_error == "" { "It wrote nothing about why." } else { "Its last words: ${r.last_error}" }
     if r.last_error.starts_with("sandbox-exec:") { fail problem("was not run, because macOS refused its sandbox. $said") }
+    if r.last_error.starts_with("bwrap:") { fail problem("was not run, because Linux refused its sandbox. $said${bwrap_advice(r.last_error)}") }
     fail problem("stopped by itself. $said")
 }
 

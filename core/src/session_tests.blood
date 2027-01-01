@@ -22,12 +22,12 @@ test "a login is planned, judged, captured and stored without its secrets" {
         let state = "$root/state"
         let service = trial_service()?
         defer forget_trial(service, "password")
-        keychain_set(service, "password", "made-up", "hunter-22/x")?
+        keep_secret(service, "password", "made-up", "hunter-22/x")?
         let w = login_workspace(root)
         let asked: Vec<str> = []
         let p = plan_with(w, login(), "", [], state) { e =>
             asked = e.secrets.clone()
-            [named("password", keychain_get(service, "password", "made-up")? ?? "")]
+            [named("password", secret_kept(service, "password", "made-up")? ?? "")]
         }?
         assert asked == ["password"]
         assert p.env == "dev" && p.ready.auth == Auth.Basic { user: "me", password: "hunter-22/x" }

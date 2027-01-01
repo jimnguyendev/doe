@@ -233,7 +233,7 @@ plain.on('connection', () => count.connections++)
 plain.on('connect', (req, socket, head) => {
   count.proxied++
   const [host, port] = req.url.split(':')
-  const far = net.connect(port, host, () => { socket.write('HTTP/1.1 200 Connection established\r\n\r\n'); far.write(head); far.pipe(socket).pipe(far) })
+  const far = net.connect({ port, host, family: 4 }, () => { socket.write('HTTP/1.1 200 Connection established\r\n\r\n'); far.write(head); far.pipe(socket).pipe(far) })
   far.on('error', () => socket.destroy())
   socket.on('error', () => far.destroy())
 })

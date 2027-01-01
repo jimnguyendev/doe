@@ -1,4 +1,4 @@
-/// The walls around a plugin: which program really runs, and the Seatbelt profile it runs under.
+/// The walls around a plugin: which program really runs, and the Seatbelt profile it runs under on a Mac.
 ///
 /// The profile denies by default, so what is not written here is refused: the home folder, other
 /// programs' sockets, the Keychain, the clipboard, launchd, Apple events, the screen. It cannot start
@@ -83,7 +83,7 @@ fn folders_on_the_way(own: Vec<str>, data: str) -> Vec<str> {
 }
 
 /// Where programs are kept when `PATH` does not say, as in an app started from the Finder.
-const PROGRAM_FOLDERS: [str; 9] = ["/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin", "~/.vite-plus/bin", "~/.volta/bin", "~/.bun/bin", "~/.deno/bin", "/usr/bin", "/bin"]
+const PROGRAM_FOLDERS: [str; 10] = ["/opt/homebrew/bin", "/home/linuxbrew/.linuxbrew/bin", "/usr/local/bin", "~/.local/bin", "~/.vite-plus/bin", "~/.volta/bin", "~/.bun/bin", "~/.deno/bin", "/usr/bin", "/bin"]
 
 /// Finds the real program behind `p.run[0]`. `node` and `python3` are often small programs that
 /// choose a version, so they are asked where they live. That runs the person's own program, with

@@ -1,0 +1,8 @@
+/// What a system is called, so that a sentence is right on each.
+namespace doe.core
+
+pub fn system_name() -> str {
+    match std.os.target() { .MacOs => "macOS", .Linux => "Linux", .Windows => "Windows", .Wasm => "this system" }
+}
+
+pub fn this_computer() -> str { if std.os.macos() { "this Mac" } else { "this computer" } }

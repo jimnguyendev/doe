@@ -1,0 +1,52 @@
+namespace doe.core
+
+/// Runs the filter as the kernel does, for one call, and gives its answer: 0 for an instruction it should not have.
+priv fn filtered(filter: str, arch: u32, call: u32, first: u32) -> u32 {
+    let b = std.enc.hex_decode_vec(filter.replace("\\x", "")) ?? []
+    let at: u64 = 0
+    let held: u32 = 0
+    while at + 8 <= b.len() {
+        let (code, yes, no) = (b[at], b[at + 2], b[at + 3])
+        let k: u32 = b[at + 4].to_u32() | b[at + 5].to_u32() << 8 | b[at + 6].to_u32() << 16 | b[at + 7].to_u32() << 24
+        at += 8
+        match code {
+            0x20 => held = match k { 0 => call, 4 => arch, 16 => first, _ => return 0 },
+            0x06 => return k,
+            _ => {
+                let holds = match code { 0x15 => held == k, 0x35 => held >= k, 0x45 => held & k != 0, _ => return 0 }
+                at += if holds { yes.to_u64() * 8 } else { no.to_u64() * 8 }
+            },
+        }
+    }
+    0
+}
+
+test "the filter refuses the same on both processors" {
+    // clone, socket, listen, read, as each processor counts them.
+    for trial in [(std.os.CpuArch.Aarch64, 0xC00000B7u32, 220u32, 198u32, 201u32, 63u32), (.X86_64, 0xC000003E, 56, 41, 50, 0)] {
+        let (arch, name, clone, socket, listen, read) = trial
+        let shut = plugin_filter(arch, false, false)
+        let online = plugin_filter(arch, true, false)
+        for f in [shut.clone(), online.clone()] {
+            assert filtered(f, name, read, 0) == ALLOW
+            assert filtered(f, name, clone, 0x003D0F00) == ALLOW // what pthread_create asks for
+            assert filtered(f, name, clone, 17) == SAY_EPERM && filtered(f, name, clone, CLONE_NEWUSER | 17) == SAY_EPERM
+            assert filtered(f, name, 435, 0) == SAY_ENOSYS && filtered(f, name, 425, 0) == SAY_ENOSYS
+            assert filtered(f, name, listen, 0) == SAY_EPERM
+            assert filtered(f, name, socket, 1) == SAY_EPERM && filtered(f, name, socket, 16) == SAY_EPERM
+            assert filtered(f, 0x40000003, read, 0) == KILL && filtered(f, name, X32_CALLS | read, 0) == KILL
+        }
+        assert filtered(shut, name, socket, INET) == SAY_EPERM
+        assert filtered(online, name, socket, INET) == ALLOW && filtered(online, name, socket, INET6) == ALLOW
+    }
+    assert filtered(plugin_filter(.X86_64, false, false), 0xC000003E, 57, 0) == SAY_EPERM && filtered(plugin_filter(.X86_64, false, false), 0xC000003E, 58, 0) == SAY_EPERM
+}
+
+test "only the plugin's own data can be written, and the network is asked for" {
+    let p = Plugin { id: "a", folder: "/p" }
+    let args = std.text.join(bwrap_args(p, "/s/data", Interpreter { program: "/usr/bin/node" }), " ")
+    assert args.split("--bind ").len() == 2 && args.contains("--bind /s/data /s/data --remount-ro / --chdir /p --")
+    assert args.contains("--unshare-net") && !args.contains("/etc/resolv.conf")
+    let online = std.text.join(bwrap_args(Plugin { network: true, ..p }, "/s/data", Interpreter { program: "/usr/bin/node" }), " ")
+    assert !online.contains("--unshare-net") && online.contains("--ro-bind-try /etc/resolv.conf /etc/resolv.conf")
+}

@@ -6,7 +6,7 @@ pub struct Scope {
     pub names: Vec<Pair> = []
     /// Values to hide from any text shown, logged or stored.
     pub secrets: Vec<str> = []
-    /// Names whose value came from the Keychain or from a response. It is sent as it is, so a
+    /// Names whose value came from the secret store or from a response. It is sent as it is, so a
     /// server that answers `{{$env.AWS_SECRET}}` does not get it filled in.
     pub literal: Vec<str> = []
     /// What the person lets this workspace use beyond its own folder.
@@ -192,7 +192,7 @@ fn fill_name(name: str, scope: Scope, now: std.time.Timestamp) -> str needs { st
 }
 
 fn random_bytes(n: u64) -> Vec<u8> needs { std.sys.Random } fails { Problem } {
-    std.sys.Random.bytes(n) catch { _ => fail problem("macOS gave no random bytes, so the request was not built. Try again.") }
+    std.sys.Random.bytes(n) catch { _ => fail problem("${system_name()} gave no random bytes, so the request was not built. Try again.") }
 }
 
 fn uuid_of(move b: Vec<u8>) -> str {

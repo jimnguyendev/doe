@@ -93,7 +93,7 @@ fn is_one_plain_line(text: str, most: u64) -> bool {
 }
 
 /// Why `run` cannot be started. The program is a name to look up, a file of the plugin, or one that
-/// came with macOS; any other path would not be there on the next machine.
+/// came with the system; any other path would not be there on the next machine.
 fn plugin_program_wrong(run: Vec<str>) -> Option<str> {
     if run.is_empty() { return .Some("`run` must be the program and its arguments, such as [\"node\", \"main.js\"].") }
     for word in run { if !is_one_plain_line(word, 1000) { return .Some("`run` has a control character in it.") } }
@@ -271,6 +271,6 @@ pub fn what_it_runs(p: Plugin) -> str {
     if p.hooks.contains("before_send") { sees.push("each request before it is sent, and can change it") }
     out.push("It gets ${std.text.join(sees, ", and ")}.\n")
     out.push(if p.secrets { "Secrets: yes. It sees your tokens and passwords.\n" } else { "Secrets: no. Known tokens and passwords are hidden from it. One inside a response is not.\n" })
-    out.push(if p.network { "Network: yes. It can send what it gets to anyone, and reach programs on this Mac.\n" } else { "Network: no.\n" })
+    out.push(if p.network { "Network: yes. It can send what it gets to anyone, and reach programs on ${this_computer()}.\n" } else { "Network: no.\n" })
     out
 }

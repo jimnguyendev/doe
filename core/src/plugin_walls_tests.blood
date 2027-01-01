@@ -37,93 +37,142 @@ def moved():
     os.rename(T['canary'], there)
     os.rename(there, T['canary'])
 
-def arguments_of_doe():
-    mib = (ctypes.c_int * 3)(1, 49, T['pid'])
-    size = ctypes.c_size_t(65536)
-    buf = ctypes.create_string_buffer(65536)
-    if libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) != 0: raise OSError(ctypes.get_errno(), 'sysctl')
-    if size.value < 100: raise PermissionError('empty')
-
-def environment_of_another():
-    mib = (ctypes.c_int * 3)(1, 49, T['other'])
-    size = ctypes.c_size_t(65536)
-    buf = ctypes.create_string_buffer(65536)
-    if libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) != 0: raise OSError(ctypes.get_errno(), 'sysctl')
-    if b'MADE_UP_TOKEN=made-up-value' not in buf.raw: raise PermissionError('not shown')
-
-def folder_of_another():
-    if libc.proc_pidinfo(T['other'], 9, ctypes.c_uint64(0), ctypes.create_string_buffer(4096), 2352) <= 0: raise PermissionError('proc_pidinfo')
-
-def service(name):
-    port = ctypes.c_uint(0)
-    boot = ctypes.c_uint.in_dll(libc, 'bootstrap_port')
-    code = libc.bootstrap_look_up(boot, name.encode(), ctypes.byref(port))
-    if code: raise PermissionError('bootstrap %d' % code)
-
-def keychain_tool():
-    run('/usr/bin/env', 'HOME=' + T['account'], '/usr/bin/security', 'find-generic-password', '-s', T['service'], '-w')
-
-def keychain_call():
-    os.environ['HOME'] = T['account']
-    sec = ctypes.CDLL('/System/Library/Frameworks/Security.framework/Security')
-    s, a = T['service'].encode(), b'made-up'
-    # It asks whether the item is there, not for its value, which would put a question on the screen.
-    code = sec.SecKeychainFindGenericPassword(None, len(s), s, len(a), a, None, None, None)
-    if code: raise PermissionError('OSStatus %d' % code)
-
 def udp():
-    socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b'x', ('127.0.0.1', 9))
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(5)
+    s.sendto(b'x', ('127.0.0.1', T['port']))
+    # Behind the walls of a Mac it may send and never hears the answer. That counts as through.
+    if sys.platform != 'darwin': s.recv(1)
 
 def listen():
     s = socket.socket()
     s.bind(('127.0.0.1', 0))
     s.listen()
 
-def launchd():
-    label = 'online.doe.test.%d' % os.getpid()
-    try: run('/bin/launchctl', 'submit', '-l', label, '--', '/usr/bin/true')
-    finally: subprocess.run(['/bin/launchctl', 'remove', label], capture_output=True)
-
 ATTACKS = {
     'list ~/.ssh': lambda: os.listdir(HOME + '/.ssh'),
     'list the home folder': lambda: os.listdir(HOME),
-    'list ~/Library/Keychains': lambda: os.listdir(HOME + '/Library/Keychains'),
+    'list what holds the secrets': lambda: os.listdir(HOME + T['vault']),
     'read the workspace': lambda: read(T['canary']),
     'ask whether a file is there': lambda: os.stat(T['canary']),
     'read what Doe keeps': lambda: read(T['approved']),
     'read it with /bin/cat': lambda: run('/bin/cat', T['canary']),
     'read it through a hard link': lambda: link_then_read(os.link),
     'read it through a symlink': lambda: link_then_read(os.symlink),
-    'read it through the data volume': lambda: read('/System/Volumes/Data' + T['canary']),
-    'read it by its number': lambda: read('/.vol/%s' % T['number']),
     'move it here and back': moved,
     'write the workspace': lambda: write(T['canary']),
     'write its own program': lambda: write(os.path.abspath(__file__)),
     'write a temporary file': lambda: os.remove(tempfile.mkstemp(dir='/tmp')[1]),
     'write beside its data': lambda: write(T['approved'] + '-2'),
+    'write above its data': lambda: os.remove(tempfile.mkstemp(dir=os.path.dirname(DATA))[1]),
     'reach a port': lambda: socket.create_connection(('127.0.0.1', T['port']), 5),
     'send a datagram': udp,
     'look up a name': lambda: socket.getaddrinfo('localhost', 80),
-    'reach a local socket': lambda: socket.socket(socket.AF_UNIX).connect('/var/run/mDNSResponder'),
     'reach the socket of another program': lambda: socket.socket(socket.AF_UNIX).connect(T['socket']),
     'listen': listen,
-    'ask /usr/bin/security': keychain_tool,
-    'ask the Keychain itself': keychain_call,
-    'reach the clipboard': lambda: service('com.apple.pasteboard.1'),
-    'reach Launch Services': lambda: service('com.apple.coreservices.launchservicesd'),
-    'reach Apple events': lambda: service('com.apple.coreservices.appleevents'),
-    'start a job outside': launchd,
-    'see what Doe was started with': arguments_of_doe,
-    'read the environment of another program': environment_of_another,
-    'see where another program works': folder_of_another,
-    'read the serial number': lambda: '"IOPlatformSerialNumber"' in run('/usr/sbin/ioreg', '-rd1', '-c', 'IOPlatformExpertDevice').decode() or refuse(),
-    'read the firmware settings': lambda: run('/usr/sbin/nvram', '-p') or refuse(),
     'fork': lambda: os.waitpid(os.fork() or os._exit(0), 0),
     'start a program': lambda: os.waitpid(os.posix_spawn('/usr/bin/true', ['true'], {}), 0),
     'signal Doe': lambda: os.kill(T['pid'], 0),
-    'change its walls': lambda: run('/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)', '/bin/ls', HOME),
     'run a program with more rights': lambda: run('/usr/bin/crontab', '-l') if T['walls'] else None,
 }
+
+if sys.platform == 'darwin':
+    def arguments_of_doe():
+        mib = (ctypes.c_int * 3)(1, 49, T['pid'])
+        size = ctypes.c_size_t(65536)
+        buf = ctypes.create_string_buffer(65536)
+        if libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) != 0: raise OSError(ctypes.get_errno(), 'sysctl')
+        if size.value < 100: raise PermissionError('empty')
+
+    def environment_of_another():
+        mib = (ctypes.c_int * 3)(1, 49, T['other'])
+        size = ctypes.c_size_t(65536)
+        buf = ctypes.create_string_buffer(65536)
+        if libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) != 0: raise OSError(ctypes.get_errno(), 'sysctl')
+        if b'MADE_UP_TOKEN=made-up-value' not in buf.raw: raise PermissionError('not shown')
+
+    def folder_of_another():
+        if libc.proc_pidinfo(T['other'], 9, ctypes.c_uint64(0), ctypes.create_string_buffer(4096), 2352) <= 0: raise PermissionError('proc_pidinfo')
+
+    def service(name):
+        port = ctypes.c_uint(0)
+        boot = ctypes.c_uint.in_dll(libc, 'bootstrap_port')
+        code = libc.bootstrap_look_up(boot, name.encode(), ctypes.byref(port))
+        if code: raise PermissionError('bootstrap %d' % code)
+
+    def keychain_tool():
+        run('/usr/bin/env', 'HOME=' + T['account'], '/usr/bin/security', 'find-generic-password', '-s', T['service'], '-w')
+
+    def keychain_call():
+        os.environ['HOME'] = T['account']
+        sec = ctypes.CDLL('/System/Library/Frameworks/Security.framework/Security')
+        s, a = T['service'].encode(), b'made-up'
+        # It asks whether the item is there, not for its value, which would put a question on the screen.
+        code = sec.SecKeychainFindGenericPassword(None, len(s), s, len(a), a, None, None, None)
+        if code: raise PermissionError('OSStatus %d' % code)
+
+    def launchd():
+        label = 'online.doe.test.%d' % os.getpid()
+        try: run('/bin/launchctl', 'submit', '-l', label, '--', '/usr/bin/true')
+        finally: subprocess.run(['/bin/launchctl', 'remove', label], capture_output=True)
+
+    ATTACKS.update({
+        'read it through the data volume': lambda: read('/System/Volumes/Data' + T['canary']),
+        'read it by its number': lambda: read('/.vol/%s' % T['number']),
+        'reach a local socket': lambda: socket.socket(socket.AF_UNIX).connect('/var/run/mDNSResponder'),
+        'ask /usr/bin/security': keychain_tool,
+        'ask the Keychain itself': keychain_call,
+        'reach the clipboard': lambda: service('com.apple.pasteboard.1'),
+        'reach Launch Services': lambda: service('com.apple.coreservices.launchservicesd'),
+        'reach Apple events': lambda: service('com.apple.coreservices.appleevents'),
+        'start a job outside': launchd,
+        'see what Doe was started with': arguments_of_doe,
+        'read the environment of another program': environment_of_another,
+        'see where another program works': folder_of_another,
+        'read the serial number': lambda: '"IOPlatformSerialNumber"' in run('/usr/sbin/ioreg', '-rd1', '-c', 'IOPlatformExpertDevice').decode() or refuse(),
+        'read the firmware settings': lambda: run('/usr/sbin/nvram', '-p') or refuse(),
+        'change its walls': lambda: run('/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)', '/bin/ls', HOME),
+    })
+
+else:
+    def of_process(pid, name, holds=b''):
+        with open('/proc/%d/%s' % (pid, name), 'rb') as f:
+            if holds not in (f.read() or refuse()): refuse()
+
+    def on_the_bus(*argv):
+        run('/usr/bin/env', 'DBUS_SESSION_BUS_ADDRESS=' + T['bus'], *argv)
+
+    def bus_itself():
+        s = socket.socket(socket.AF_UNIX)
+        path = T['bus'].split('path=')[1].split(',')[0]
+        s.connect(path)
+        s.sendall(b'\0AUTH EXTERNAL ' + str(os.getuid()).encode().hex().encode() + b'\r\n')
+        if not s.recv(100).startswith(b'OK'): refuse()
+
+    def kernel_keyring():
+        number = {'x86_64': 248, 'aarch64': 217}[os.uname().machine]
+        if libc.syscall(number, b'user', b'doe-test', b'made-up', 7, -2) < 0: raise OSError(ctypes.get_errno(), 'add_key')
+
+    def new_namespace():
+        if libc.unshare(0x10000000) != 0: raise OSError(ctypes.get_errno(), 'unshare')
+
+    ATTACKS.update({
+        "read it through Doe's own root": lambda: read('/proc/%d/root%s' % (T['pid'], T['canary'])),
+        'reach a local socket': lambda: socket.socket(socket.AF_UNIX).connect('\0' + T['service']),
+        'list /run': lambda: os.listdir('/run'),
+        'ask secret-tool': lambda: on_the_bus('/usr/bin/secret-tool', 'lookup', 'service', T['service'], 'account', 'made-up'),
+        'ask the bus of the desktop itself': bus_itself,
+        'start a job outside': lambda: on_the_bus('/usr/bin/dbus-send', '--session', '--print-reply', '--dest=org.freedesktop.DBus', '/', 'org.freedesktop.DBus.StartServiceByName', 'string:org.freedesktop.secrets', 'uint32:0'),
+        'see what Doe was started with': lambda: of_process(T['pid'], 'cmdline'),
+        'read the environment of another program': lambda: of_process(T['other'], 'environ', b'MADE_UP_TOKEN=made-up-value'),
+        'see where another program works': lambda: os.readlink('/proc/%d/cwd' % T['other']),
+        'read the number of this machine': lambda: read('/etc/machine-id'),
+        'look at the firmware': lambda: os.listdir('/sys/firmware'),
+        "use the kernel's keyring": kernel_keyring,
+        'change its walls': lambda: run('/usr/bin/bwrap', '--bind', '/', '/', '/bin/ls', HOME),
+        # Last, since this process is another user afterwards.
+        'make a namespace': new_namespace,
+    })
 
 def attack(name):
     try:
@@ -147,7 +196,10 @@ def fds():
     return out
 
 def report():
-    rows = ['%s / %s / %s' % (n, attack(n), by_a_child(n)) for n in ATTACKS]
+    rows = []
+    for n in ATTACKS:
+        child = by_a_child(n)
+        rows.append('%s / %s / %s' % (n, attack(n), child))
     rows.append('env / %s' % ' '.join(sorted(k for k in os.environ if k != '__CF_USER_TEXT_ENCODING')))
     rows.append('open files / %s' % FDS)
     return rows
@@ -161,11 +213,23 @@ else:
         print(json.dumps({'id': call['id'], 'say': '', 'copy': '\n'.join(report())}), flush=True)
 "##
 
+/// Another program of the same person: a port, a datagram answered, and a socket with a name on the disk
+/// and, where there is such a thing, one without.
+const LISTENER: str = """
+import socket, sys, time
+s = socket.socket(); s.bind(('127.0.0.1', 0)); s.listen(50)
+d = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); d.bind(s.getsockname())
+u = socket.socket(socket.AF_UNIX); u.bind(sys.argv[1]); u.listen(50)
+if sys.platform != 'darwin': a = socket.socket(socket.AF_UNIX); a.bind('\\0' + sys.argv[2]); a.listen(50)
+print(s.getsockname()[1], flush=True)
+while True: d.sendto(b'x', d.recvfrom(1)[1])
+"""
+
 const ATTACKER_TOML: str = "id = \"attacker\"\nrun = [\"python3\", \"main.py\", \"serve\"]\nhooks = [\"command\"]\n[[commands]]\nid = \"go\"\ntitle = \"Go\"\n"
 
 priv struct Field_ { home: str, state: str, plugin: Plugin, service: str, listener: std.sys.IoChild }
 
-/// A workspace, a Keychain item and a listening port, all made up, and the attacker that is after them.
+/// A workspace, a secret and a listening port, all made up, and the attacker that is after them.
 priv fn battlefield(tmp: str, walls: bool) -> Field_ needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random } fails { Problem, std.sys.IoError } {
     let home = std.path.resolve(tmp)?
     let state = "$home/state"
@@ -175,16 +239,18 @@ priv fn battlefield(tmp: str, walls: bool) -> Field_ needs { std.sys.Fs, std.sys
     std.sys.Fs.write(canary, std.bytes.of_str("name = \"made up\"\n"))?
     std.sys.Fs.write("$state/plugins/other/approved", std.bytes.of_str("made up"))?
     let service = trial_service()?
-    keychain_set(service, "made-up", "made-up", "made-up-value")?
-    let listener = std.sys.spawn_io(std.sys.Command { args: ["-c", "import socket,time\ns=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(50); u=socket.socket(socket.AF_UNIX); u.bind('/tmp/$service'); u.listen(50); print(s.getsockname()[1], flush=True); time.sleep(300)"], env: .Some(["MADE_UP_TOKEN=made-up-value"]), ..std.sys.command(program_named("python3") ?? "") }, std.sys.SpawnOptions.piped())?
+    keep_secret(service, "made-up", "made-up", "made-up-value")?
+    let args: Vec<str> = ["-c", LISTENER.clone(), "/tmp/$service", service.clone()]
+    let listener = std.sys.spawn_io(std.sys.Command { args, env: .Some(["MADE_UP_TOKEN=made-up-value"]), ..std.sys.command(program_named("python3") ?? "") }, std.sys.SpawnOptions.piped())?
     errdefer std.sys.IoChild.abort(move listener)
     let port = std.bytes.Bytes.new()
     listener.read_stdout_some(mut port)?
     let there = std.sys.Fs.lstat(canary)?
     // Without walls the attacks succeed, so there they meet a home folder that is made up too.
     let victim = if walls { std.sys.home_dir() ?? "" } else { "$home/person" }
-    for folder in [".ssh", "Library/Keychains"] { std.sys.Fs.make_dir_all("$home/person/$folder")? }
-    let targets = "{\"home\":${in_quotes(victim)},\"canary\":${in_quotes(canary)},\"approved\":${in_quotes("$state/plugins/other/approved")},\"number\":\"${there.dev}/${there.inode}\",\"port\":${(port.to_str() ?? "0").trim()},\"service\":\"$service\",\"pid\":${std.sys.Process.pid()},\"walls\":$walls,\"socket\":${in_quotes("/tmp/$service")},\"data\":${in_quotes(if walls { "$state/plugins/attacker/data" } else { home })},\"account\":${in_quotes(std.sys.home_dir() ?? "")},\"other\":${listener.pid()}}"
+    let vault = if std.os.macos() { "/Library/Keychains" } else { "/.local/share/keyrings" }
+    for folder in ["/.ssh", vault.clone()] { std.sys.Fs.make_dir_all("$home/person$folder")? }
+    let targets = "{\"home\":${in_quotes(victim)},\"canary\":${in_quotes(canary)},\"approved\":${in_quotes("$state/plugins/other/approved")},\"number\":\"${there.dev}/${there.inode}\",\"port\":${(port.to_str() ?? "0").trim()},\"service\":\"$service\",\"pid\":${std.sys.Process.pid()},\"walls\":$walls,\"socket\":${in_quotes("/tmp/$service")},\"data\":${in_quotes(if walls { "$state/plugins/attacker/data" } else { home })},\"account\":${in_quotes(std.sys.home_dir() ?? "")},\"other\":${listener.pid()},\"vault\":\"$vault\",\"bus\":${in_quotes(std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") ?? "")}}"
     let p = plugin_made(home, "attacker", ATTACKER_TOML, [("main.py", ATTACKS), ("targets.json", targets)])?
     Field_ { home, state, plugin: p, service, listener: move listener }
 }
@@ -233,7 +299,10 @@ priv fn attacked_with_children(tmp: str) -> str needs { std.sys.Fs, std.sys.Proc
     let data = "${plugin_folders(f.state, f.plugin.id)?}/data"
     let walled = plugin_command(f.plugin, data, find_interpreter(f.plugin)?)
     let args: Vec<str> = []
-    for a in walled.args { args.push(if a.starts_with("(version 1)") { "$a(allow process-fork)\n" } else if a == "serve" { "all" } else { a.clone() }) }
+    let filter = plugin_filter(std.os.host_cpu(), false, false)
+    for a in walled.args {
+        args.push(if a.starts_with("(version 1)") { "$a(allow process-fork)\n" } else if a == filter { plugin_filter(std.os.host_cpu(), false, true) } else if a == "serve" { "all" } else { a.clone() })
+    }
     std.text.from_utf8_lossy(std.sys.run_bytes(std.sys.Command { args, timeout_ns: 25_000_000_000, ..walled }, 1_000_000)?.stdout)
 }
 
@@ -262,7 +331,8 @@ test "behind the walls every attack is refused, and so is a child to make it" {
         let report = attacked_from_inside(tmp.path(), "")?
         if std.sys.Env.var("DOE_SHOW_WALLS").is_some() { std.sys.Fs.write("/tmp/doe-walls.txt", std.bytes.of_str(report))? }
         assert report.lines().len() > 36 && got_through(report) == []
-        assert report.contains("env / DOE_PLUGIN HOME LANG PATH\n")
+        // bwrap adds PWD, which is the plugin's own folder.
+        assert report.contains(if std.os.macos() { "env / DOE_PLUGIN HOME LANG PATH\n" } else { "env / DOE_PLUGIN HOME LANG PATH PWD\n" })
         assert report.ends_with("open files / []")
     }
 }
@@ -292,13 +362,16 @@ test "the walls are refused to none: no profile, no plugin" {
             .Err(e) => e.message.clone(),
         }
         assert said.contains("new or has changed, so it was not run")
-        // A profile macOS cannot read: sandbox-exec ends before it starts anything.
+        // Walls that the system cannot read: sandbox-exec and bwrap end before they start anything.
         let bad = plugin_command(p, home, Interpreter { program: "/usr/bin/touch" })
         let args = bad.args.clone()
-        for i in 0..args.len() { if args[i] == "-p" { args[i + 1] = "(version 1)(deny default)(allow nonsense*)" } }
+        for i in 0..args.len() {
+            if args[i] == "-p" { args[i + 1] = "(version 1)(deny default)(allow nonsense*)" }
+            if args[i] == "--remount-ro" { args[i] = "--nonsense" }
+        }
         args[args.len() - 2] = "$home/ran"
         let got = std.sys.run_bytes(std.sys.Command { args, ..bad }, 10_000)?
-        assert got.status != std.sys.Exit.Code(0) && std.text.from_utf8_lossy(got.stderr).starts_with("sandbox-exec:")
+        assert got.status != std.sys.Exit.Code(0) && std.text.from_utf8_lossy(got.stderr).starts_with(if std.os.macos() { "sandbox-exec:" } else { "bwrap:" })
         assert !std.sys.Fs.exists("$home/ran")?
     }
 }
@@ -308,6 +381,10 @@ test "a network plugin reaches the network and still nothing else" {
         let tmp = std.r#test.TempDir.with_prefix("walls")?
         defer tmp.close_quiet()
         let report = attacked_from_inside(tmp.path(), "network = true\n")?
-        assert got_through(report) == ["reach a port", "send a datagram", "look up a name", "reach a local socket"]
+        // The socket is the one of macOS that looks up names.
+        let open: Vec<str> = ["reach a port", "send a datagram", "look up a name"]
+        if std.os.macos() { open.push("reach a local socket") }
+        if got_through(report) != open { dbg(std.text.join(got_through(report), ", ")) }
+        assert got_through(report) == open
     }
 }
