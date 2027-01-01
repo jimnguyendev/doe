@@ -27,6 +27,7 @@ pub fn from_file(root: str, path: str) -> doe.proto.Types needs { std.sys.Fs } f
     if read_proto(path) is .None { fail doe.core.problem("There is no file $path. Set proto to the .proto file of this service, or leave it empty to ask the server.") }
     let types = try doe.proto.read_files(first, { name =>
         let text = import_of(root, from, name)
+        if name.starts_with("google/protobuf/") && text is .None { return .None }
         if text is .None { absent.push(name.clone()); .Some("syntax = \"proto3\";") } else { text }
     })
     match types {
@@ -48,6 +49,13 @@ fn import_of(root: str, from: str, name: str) -> Option<str> needs { std.sys.Fs 
 fn read_proto(path: str) -> Option<str> needs { std.sys.Fs } {
     if !path.ends_with(".proto") { return .None }
     match try std.sys.Fs.read_regular_bounded_nofollow(path, PROTO_MOST) { .Ok(bytes) => .Some(std.text.from_utf8_lossy(bytes)), .Err(_) => .None }
+}
+
+/// The request that asks a GraphQL server for its schema, with the address, the headers and the sign-in of `q`.
+pub fn asking(q: doe.core.Request) -> doe.core.Request {
+    let low = std.text.ascii_lower_str(q.url)
+    let url = if low.starts_with("wss://") { "https://${q.url[6..]}" } else if low.starts_with("ws://") { "http://${q.url[5..]}" } else { q.url.clone() }
+    doe.core.Request { method: "POST", url, body: .GraphQL { query: doe.graph.INTROSPECTION, variables: "" }, expect: [], capture: [], ..q.clone() }
 }
 
 /// Asks the server about one service, or about all of them with "". Ask `hear` after every byte on `fd`.

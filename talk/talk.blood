@@ -29,6 +29,9 @@ pub struct Chat {
     priv started_ns: u64
     priv graph: bool = false
     priv status: Option<(u64, str)> = .None
+    priv opened_ns: u64 = 0
+    priv news_ns: u64 = 0
+    priv came: u64 = 0
     pub lines: Vec<Line> = []
     /// How many of the first lines were let go to save memory.
     pub dropped: u64 = 0
@@ -86,6 +89,7 @@ fn Chat.keep(mut c: Chat, from: From, text: str, size: u64) needs { std.sys.Cloc
 }
 
 fn Chat.put(mut c: Chat, move line: Line) {
+    if line.from == .Server { c.came += 1 }
     c.lines.push(move line)
     if c.lines.len() < KEPT_MOST + DROPPED_AT_ONCE { return }
     c.lines = c.lines.slice(DROPPED_AT_ONCE, c.lines.len()).clone()
@@ -95,9 +99,10 @@ fn Chat.put(mut c: Chat, move line: Line) {
 /// Takes in everything new. True when there was something.
 pub fn Chat.hear(mut c: Chat) -> bool needs { doe.wire.Sys, std.sys.Clock } {
     let news = c.talk.heard()
+    if !news.is_empty() { c.news_ns = std.sys.Clock.now() }
     for x in news {
         match x {
-            .Open { .. } => { c.open = true; c.greet() },
+            .Open { .. } => { c.open = true; c.opened_ns = c.news_ns; c.greet() },
             .Came { bytes, text, at_us } => c.take(bytes, text, at_us),
             .Closed { code, why } => {
                 c.over = true
@@ -112,7 +117,7 @@ pub fn Chat.hear(mut c: Chat) -> bool needs { doe.wire.Sys, std.sys.Clock } {
 
 fn Chat.closing(c: Chat, code: u64, why: str) -> str {
     let more = if why.is_empty() { "" } else { ": $why" }
-    if c.way == .Grpc { return "${doe.wire.grpc_word(code)} ($code)$more" }
+    if c.way == .Grpc { return if code == 0 { "OK" } else { "${doe.wire.grpc_word(code)} ($code)$more" } }
     match code { 1000 | 1005 => "Closed$more", 1006 => "The connection was lost$more", _ => "Closed with $code$more" }
 }
 
@@ -158,7 +163,8 @@ fn Chat.take_subscribed(mut c: Chat, words: str, at_us: u64) needs { doe.wire.Sy
         },
         "ping" => c.say_raw("{\"type\":\"pong\"}"),
         "pong" => {},
-        "next" | "error" => c.put(Line { from: .Server, at_us, text: payload_of(words), size: words.len() }),
+        "error" => { c.put(Line { from: .Server, at_us, text: "{\"errors\":${payload_of(words)}}", size: words.len() }); c.done_saying() },
+        "next" => c.put(Line { from: .Server, at_us, text: payload_of(words), size: words.len() }),
         "complete" => c.done_saying(),
         _ => c.put(Line { from: .Server, at_us, text: words.clone(), size: words.len() }),
     }
@@ -206,8 +212,9 @@ pub fn Chat.shown(c: Chat, at: u64) -> str { doe.core.mask(c.lines[at].text, c.r
 pub fn Chat.finish(move c: Chat) -> (doe.core.Run, Vec<u8>) needs { doe.wire.Sys, std.sys.Random } {
     let refused = if c.open { [] } else { c.talk.refusal() }
     let (text, mime) = c.document()
-    let Chat { talk, .. } = move c
+    let Chat { talk, ready, .. } = move c
     let run = (move talk).finish()
+    run.method = ready.method.clone()
     if !refused.is_empty() { run.size = refused.len(); return (run, refused) }
     run.mime = mime
     run.size = text.len()
@@ -219,24 +226,31 @@ fn Chat.document(c: Chat) -> (str, str) {
         for l in c.lines { if l.from == .Server { return (l.text.clone(), "application/json") } }
         if c.status is .Some((code, why)) { return ("{\"code\":$code,\"status\":\"${doe.wire.grpc_word(code)}\",\"message\":${std.json.encode(why)}}", "application/json") }
     }
-    (document(c.lines), TALK_MIME)
+    if !c.open { return ("", "") }
+    (document(c.lines, c.dropped, c.status), TALK_MIME)
 }
 
 pub const TALK_MIME: str = "application/vnd.doe.talk+json"
 
-/// A conversation as JSON: rows of `at_ms`, `from` and `message`, which is JSON when it was JSON and a string otherwise.
-pub fn document(lines: Vec<Line>) -> str {
-    let out = "["
-    for i in 0..lines.len() {
-        let l = lines[i]
-        if i > 0 { out.push(",\n") }
-        out.push("{\"at_ms\":${l.at_us / 1000},\"from\":\"${match l.from { .You => "you", .Server => "server", .Note => "note" }}\",")
-        out.push(if l.binary { "\"base64\":" } else { "\"message\":" })
-        out.push(if !l.binary && l.from != .Note && is_json(l.text) { l.text.trim() } else { std.json.encode(l.text) })
-        out.push("}")
+/// A conversation as JSON, kept so that a check reads `json.received[0].price`: `received` and `sent` hold the messages,
+/// JSON when they were JSON, `{"base64": …}` when they were bytes, else a string; `at_ms` holds when each one came or went.
+fn document(lines: Vec<Line>, dropped: u64, status: Option<(u64, str)>) -> str {
+    let (received, sent) = (side(lines, .Server), side(lines, .You))
+    let closed = if status is .Some((code, why)) { ",\n\"closed\":{\"code\":$code,\"why\":${std.json.encode(why)}}" } else { "" }
+    let gone = if dropped == 0 { "" } else { ",\n\"dropped\":$dropped" }
+    "{\"received\":[${received.0}],\n\"sent\":[${sent.0}],\n\"at_ms\":{\"received\":[${received.1}],\"sent\":[${sent.1}]}$closed$gone}"
+}
+
+fn side(lines: Vec<Line>, from: From) -> (str, str) {
+    let (messages, times) = ("", "")
+    for l in lines {
+        if l.from != from { continue }
+        if !messages.is_empty() { messages.push(",\n"); times.push(",") }
+        messages.push(if l.binary { "{\"base64\":\"${l.text}\"}" } else if is_json(l.text) { l.text.trim() } else { std.json.encode(l.text) })
+        times.push("${l.at_us / 1000}.")
+        std.text.push_u64_pad_start(mut times, l.at_us % 1000, 3, std.text.Char('0'))
     }
-    out.push("]")
-    out
+    (messages, times)
 }
 
 fn is_json(text: str) -> bool {

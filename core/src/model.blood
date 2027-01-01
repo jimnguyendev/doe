@@ -64,6 +64,8 @@ pub struct Options {
     /// A PEM file with certificates to trust beside those of the system.
     pub ca: str = ""
     pub cookies: bool = true
+    /// Leaves a WebSocket or a stream after this many messages from the server; 0 waits for its end or for silence.
+    pub stop_after: u64 = 0
 }
 
 /// JavaScript around a request: `before` may still change it, `after` tests what came back.

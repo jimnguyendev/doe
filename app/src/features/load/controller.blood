@@ -28,7 +28,7 @@ pub fn load_open(mut s: App, key: str) {
 
 pub fn load_target(s: App) -> str { match s.tour { .Some(t) => if t.picked.is_empty() { t.folder.clone() } else { std.text.join(t.picked, " ") }, .None => "" } }
 
-pub fn load_requests(s: App) -> Vec<doe.core.Request> { match s.tour { .Some(t) => tour_requests(s, t), .None => [] } }
+pub fn load_requests(s: App) -> Vec<doe.core.Request> { match s.tour { .Some(t) => tour_requests(s, t).filter({ r => doe.load.can_load(r) }), .None => [] } }
 
 pub fn load_shape(mut s: App, shape: doe.load.Shape) {
     let (users, length) = usual(s.load.shape)

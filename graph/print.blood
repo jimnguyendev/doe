@@ -133,3 +133,10 @@ priv fn rest_is_indented(text: str) -> bool {
     }
     true
 }
+
+/// The field on one line, such as `orders(first: Int = 10): [Order!]!`.
+pub fn Field.line(f: Field) -> str {
+    let args: Vec<str> = []
+    for a in f.args { args.push("${a.name}: ${a.of}${if a.default.is_empty() { "" } else { " = ${a.default}" }}") }
+    "${f.name}${if args.is_empty() { "" } else { "(${std.text.join(args, ", ")})" }}: ${f.of}"
+}

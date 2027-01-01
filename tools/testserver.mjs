@@ -152,6 +152,11 @@ async function answer(req, res) {
   const wait = ms => new Promise(next => setTimeout(next, ms))
   switch (first) {
     case 'stats': return json(res, 200, count)
+    case 'graphql': case 'ws': {
+      const of = (kind, name, inner = null) => ({ kind, name, ofType: inner }), tick = { name: 'tick', args: [{ name: 'times', type: of('SCALAR', 'Int'), defaultValue: '3' }], type: of('NON_NULL', null, of('SCALAR', 'Int')) }
+      const types = [...['Query', 'Subscription'].map(name => ({ kind: 'OBJECT', name, fields: [tick], interfaces: [] })), { kind: 'SCALAR', name: 'Int' }]
+      return json(res, 200, { data: { __schema: { queryType: { name: 'Query' }, subscriptionType: { name: 'Subscription' }, types, directives: [] } } })
+    }
     case 'status': return json(res, Number(second), { status: Number(second) })
     case 'delay': await wait(Number(second)); return json(res, 200, { waited: Number(second) })
     case 'redirect': res.writeHead(302, { location: Number(second) > 1 ? `/redirect/${second - 1}` : '/echo' }); return res.end('on the way')
@@ -289,6 +294,15 @@ function websocket(req, socket, head) {
     if (op === 8) { count.closes = [...(count.closes ?? []), { code: data.length ? data.readUInt16BE(0) : 0, why: data.subarray(2).toString() }]; return socket.end(frame(8, data)) }
     if (op === 10) return socket.write(text(`pong ${data}`))
     if (op === 9) return socket.write(frame(10, data))
+    if (what === 'graphql') {
+      const said = JSON.parse(data), tell = words => socket.write(text(JSON.stringify(words)))
+      if (said.type === 'connection_init') { tell({ type: 'ping' }); return tell({ type: 'connection_ack' }) }
+      if (said.type !== 'subscribe') return
+      const { id, payload } = said
+      if (payload.query.includes('nothing')) return tell({ id, type: 'error', payload: [{ message: 'no such field' }] })
+      for (let i = 1; i <= payload.variables.times; i++) tell({ id, type: 'next', payload: { data: { tick: i } } })
+      return tell({ id, type: 'complete' })
+    }
     if (what === 'pieces') {
       const third = Math.ceil(data.length / 3)
       socket.write(Buffer.concat([frame(op, data.subarray(0, third), false), frame(9, Buffer.from('between')), frame(0, data.subarray(third, 2 * third), false), frame(0, data.subarray(2 * third))]))
@@ -296,6 +310,13 @@ function websocket(req, socket, head) {
     else socket.write(frame(op, data))
   })
 }
+
+const varint = n => n < 128 ? [n] : [n & 127 | 128, ...varint(n >> 7)]
+const field = (n, value) => typeof value === 'number' ? Buffer.from([...varint(n << 3), ...varint(value)]) : (value = Buffer.from(value), Buffer.concat([Buffer.from([...varint(n << 3 | 2), ...varint(value.length)]), value]))
+const proto = (...all) => Buffer.concat(all.map(([n, value]) => field(n, value)))
+const noteField = (name, number, type) => [2, proto([1, name], [3, number], [4, 1], [5, type])]
+const method = (name, ...streams) => [2, proto([1, name], [2, '.shop.Note'], [3, '.shop.Note'], ...streams.map(n => [n, 1]))]
+const ECHO = proto([1, 'shop/echo.proto'], [2, 'shop'], [4, proto([1, 'Note'], noteField('text', 1, 9), noteField('stars', 2, 5))], [6, proto([1, 'Echo'], method('Unary'), method('ClientStream', 5), method('Both', 5, 6), method('Fail'), method('Never', 6))], [12, 'proto3'])
 
 const message = (data, packed = 0) => { const head = Buffer.alloc(5); head[0] = packed; head.writeUInt32BE(data.length, 1); return Buffer.concat([head, data]) }
 
@@ -315,6 +336,7 @@ async function grpc(stream, headers) {
     }
   }
   switch (method) {
+    case 'ServerReflectionInfo': if (headers['x-older'] && url.pathname.includes('.v1.')) return stream.respond({ ':status': 200, 'content-type': 'application/grpc', 'grpc-status': '12' }, { endStream: true }); begin(); for await (const m of messages()) stream.write(message(m[0] === 58 ? field(6, field(1, field(1, 'shop.Echo'))) : field(4, field(1, ECHO)))); return trailers(good)
     case 'Unary': begin(); for await (const m of messages()) stream.write(message(m)); return trailers(good)
     case 'About': begin(); stream.write(message(Buffer.from(JSON.stringify(headers)))); return trailers({ ...good, 'x-after': 'seen' })
     case 'ServerStream': {

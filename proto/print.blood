@@ -129,3 +129,8 @@ fn print_service(s: Service, mut out: std.bytes.Bytes) {
     }
     print_line(mut out, "", "}")
 }
+
+/// The call on one line, such as `Watch (WatchRequest) returns (stream Order)`, without the package of its messages.
+pub fn Call.line(c: Call) -> str {
+    "${c.name} (${if c.sends_many { "stream " } else { "" }}${last_part(c.input)}) returns (${if c.gets_many { "stream " } else { "" }}${last_part(c.output)})"
+}

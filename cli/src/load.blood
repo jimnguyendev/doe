@@ -41,14 +41,21 @@ pub fn load(ask: Ask, mut r: Reply) needs { doe.wire.Sys, doe.script.Engine, std
 priv fn aimed_at(s: Space, ask: Ask) -> Vec<doe.core.Request> fails { doe.core.Problem } {
     if ask.args.words.is_empty() {
         if s.w.requests.is_empty() { fail doe.core.problem("There are no requests to send.") }
-        return s.w.requests.clone()
+        return loadable(s.w.requests)?
     }
     let out: Vec<doe.core.Request> = []
     for named in ask.args.words {
         let below = s.w.below(named)
         if below.is_empty() { below = [request_of(s, named)?].to_vec() }
+        below = loadable(below)?
         for q in below { if !out.any({ x => x.id == q.id }) { out.push(q.clone()) } }
     }
+    out
+}
+
+priv fn loadable(all: Vec<doe.core.Request>) -> Vec<doe.core.Request> fails { doe.core.Problem } {
+    let out = all.filter({ q => doe.load.can_load(q) })
+    if out.is_empty() && !all.is_empty() { fail doe.core.problem("A load test sends plain requests, and ${all[0].id} is ${all[0].method}.") }
     out
 }
 

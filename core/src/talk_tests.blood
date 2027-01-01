@@ -29,7 +29,7 @@ test "only the messages for the start are filled in" {
 }
 
 test "messages and a call keep their form in the file" {
-    let r = Request { id: "a", call: "shop.Orders/Create", proto: "protos/shop.proto", ..talk_of("GRPC", "{{host}}", [Pair { name: "one", value: "{\n  \"id\": 1\n}" }, Pair { name: "", value: "x", on: false }]) }
+    let r = Request { id: "a", call: "shop.Orders/Create", proto: "protos/shop.proto", options: Options { stop_after: 3, ca: "own.pem" }, ..talk_of("GRPC", "{{host}}", [Pair { name: "one", value: "{\n  \"id\": 1\n}" }, Pair { name: "", value: "x", on: false }]) }
     let text = format_request(r)
     assert parse_request("a", text)? == r
     assert text.contains("call = \"shop.Orders/Create\"") && text.split("on_connect = true").len() == 2

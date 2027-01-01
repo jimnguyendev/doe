@@ -257,7 +257,7 @@ fn rewrite_texts(r: Request, f: str -> str fails E) -> Request fails E {
         headers: rewrite_rows(r.headers, f)?,
         auth: rewrite_auth(r.auth, f)?,
         body: rewrite_body(r.body, f)?,
-        options: Options { proxy: f(r.options.proxy)?, cert: f(r.options.cert)?, key: f(r.options.key)?, ..r.options.clone() },
+        options: Options { proxy: f(r.options.proxy)?, cert: f(r.options.cert)?, key: f(r.options.key)?, ca: f(r.options.ca)?, ..r.options.clone() },
         ..r.clone()
     }
 }
@@ -379,7 +379,7 @@ fn resolve_at(w: Workspace, r: Request, env: str, scope: Scope, now: std.time.Ti
             add_once(mut secrets, h.value[(h.value.find(" ") ?? 0)..].trim())
         }
     }
-    let options = Options { cert: workspace_path(w.root, full.options.cert), key: workspace_path(w.root, full.options.key), ..full.options.clone() }
+    let options = Options { cert: workspace_path(w.root, full.options.cert), key: workspace_path(w.root, full.options.key), ca: workspace_path(w.root, full.options.ca), ..full.options.clone() }
     let url = build_url(way, full.url, rows) catch { Problem { message } => fail problem(mask(message, secrets)) }
     Ready {
         id: r.id.clone(), env: env.clone(), method: clean_method(r.method)?, url: move url, call: full.call.clone(), proto: workspace_path(w.root, full.proto),

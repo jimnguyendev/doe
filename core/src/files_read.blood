@@ -349,7 +349,7 @@ priv fn parts(s: Source_, t: Node) -> Vec<Part> fails { Broken } {
 
 priv fn options(s: Source_, top: Node) -> Options fails { Broken } {
     let t = table(s, top, "options")?
-    only(s, t, ["timeout", "follow", "verify", "proxy", "cert", "key", "cookies"])?
+    only(s, t, ["timeout", "follow", "verify", "proxy", "cert", "key", "ca", "cookies", "stop_after"])?
     let d = Options {}
     Options {
         timeout_ms: timeout(s, t, d.timeout_ms)?,
@@ -358,7 +358,9 @@ priv fn options(s: Source_, top: Node) -> Options fails { Broken } {
         proxy: string(s, t, "proxy", "")?,
         cert: string(s, t, "cert", "")?,
         key: string(s, t, "key", "")?,
+        ca: string(s, t, "ca", "")?,
         cookies: flag(s, t, "cookies", d.cookies)?,
+        stop_after: count(s, t, "stop_after", 0)?,
     }
 }
 

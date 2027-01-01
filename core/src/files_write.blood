@@ -290,5 +290,7 @@ priv fn write_options(mut out: str, o: Options) {
     field(mut out, "proxy", o.proxy)
     field(mut out, "cert", o.cert)
     field(mut out, "key", o.key)
+    field(mut out, "ca", o.ca)
     if o.cookies != d.cookies { entry(mut out, "cookies", "${o.cookies}") }
+    if o.stop_after != d.stop_after { entry(mut out, "stop_after", "${o.stop_after}") }
 }

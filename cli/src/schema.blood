@@ -1,0 +1,94 @@
+namespace doe.cli
+
+const LISTED_MOST: u64 = 80
+const FOUND_MOST: u64 = 30
+
+pub fn schema(ask: Ask, mut r: Reply)
+    needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { doe.core.Problem } {
+    let s = open_space(ask)?
+    let q = request_of(s, ask.args.word(0))?
+    let grpc = doe.core.way_of(q.method) == .Grpc
+    if !grpc && !(q.body is .GraphQL { .. }) { fail doe.core.problem("${q.id} is neither GraphQL nor GRPC. For REST, import the OpenAPI file of the server: doe import openapi.json") }
+    let asked = if grpc { q.clone() } else { doe.talk.asking(q) }
+    let values = overrides(ask.args)?
+    if ask.source != .Agent { let _ = doe.core.ask_person(s.state, s.root, doe.core.wanted(s.w, asked, ask.args.one("env"), values, s.state)?)? }
+    let before = doe.script.plan(s.w, asked, ask.args.one("env"), values, s.state, doe.script.Pass {})?
+    before.plan.ready = pass_plugins(s.state, before.plan.ready)?
+    let ready = before.plan.ready
+    let jar = doe.core.history_dir(s.state, s.root)
+    if grpc {
+        if ready.proto.is_empty() { ready.call = "" }
+        tell_types(ask, mut r, doe.talk.types_of(ready, s.root, jar)?)?
+        return
+    }
+    let out = doe.wire.send(ready, ask.source.clone(), jar)?
+    if out.run.status == 0 { fail doe.core.problem("The schema did not come: ${out.run.error}") }
+    let text = std.text.from_utf8_lossy(out.body)
+    let found = doe.graph.read_schema(text) catch { p => fail doe.core.problem("The server answered ${out.run.status} and no schema: ${p.message}") }
+    tell_graph(ask, mut r, found)?
+}
+
+/// Long lists are cut, with the way to see less of them.
+priv fn tell(ask: Ask, mut r: Reply, lines: Vec<str>) {
+    let most = if ask.args.has("full") { lines.len() } else { std.num.min(lines.len(), LISTED_MOST) }
+    for i in 0..most { r.say(lines[i]) }
+    if most < lines.len() { r.note("… $most of ${lines.len()} lines. Narrow it with --find WORDS or --type NAME, or see all with --full.") }
+}
+
+priv fn tell_graph(ask: Ask, mut r: Reply, s: doe.graph.Schema) fails { doe.core.Problem } {
+    if ask.args.has("type") {
+        let text = doe.graph.print_type(s, ask.args.one("type"))
+        if text.is_empty() { fail doe.core.problem("There is no type ${ask.args.one("type")}. Look for it with --find WORDS.") }
+        r.say(text)
+        return
+    }
+    let roots = [("query", s.query.clone()), ("mutation", s.mutation.clone()), ("subscription", s.subscription.clone())]
+    if ask.args.has("example") {
+        let name = ask.args.one("example")
+        for (word, root) in roots {
+            let .Some(i) = s.find_type(root) else { continue }
+            if s.types[i].field_at(name) is .None { continue }
+            let (query, variables) = doe.graph.toggle(s, "", "", 0, [word.clone(), name.clone()])
+            r.say(query.trim_end())
+            if !variables.trim().is_empty() { r.say("\nvariables\n$variables") }
+            return
+        }
+        fail doe.core.problem("There is no query, mutation or subscription named $name.")
+    }
+    let lines: Vec<str> = []
+    if ask.args.has("find") {
+        for f in doe.graph.find(s, ask.args.one("find"), FOUND_MOST) {
+            let .Some(i) = s.find_type(f.type_name) else { continue }
+            if s.types[i].field_at(f.field_name) is .Some(j) { lines.push("${f.type_name}.${s.types[i].fields[j].line()}") } else { lines.push("type ${f.type_name}") }
+        }
+        if lines.is_empty() { fail doe.core.problem("Nothing is named like that.") }
+    } else {
+        for (word, root) in roots {
+            let .Some(i) = s.find_type(root) else { continue }
+            lines.push(word.clone())
+            for f in s.types[i].fields { lines.push("  ${f.line()}${if f.deprecated is .Some(_) { "  (deprecated)" } else { "" }}") }
+        }
+    }
+    tell(ask, mut r, lines)
+}
+
+priv fn tell_types(ask: Ask, mut r: Reply, t: doe.proto.Types) fails { doe.core.Problem } {
+    if ask.args.has("type") { r.say(doe.proto.print_type(t, ask.args.one("type"))?.trim_end()); return }
+    if ask.args.has("example") {
+        let path = ask.args.one("example")
+        let .Some((i, j)) = t.call(path) else { fail doe.core.problem("There is no method $path. Write it as pkg.Service/Method; doe schema ${ask.args.word(0)} lists them.") }
+        r.say(doe.proto.example(t, t.services[i].calls[j].input)?)
+        return
+    }
+    let words = std.text.lower(ask.args.one("find")).split(" ")
+    let lines: Vec<str> = []
+    for one in t.services {
+        for c in one.calls {
+            let line = "${one.name}/${c.line()}${if c.deprecated { "  (deprecated)" } else { "" }}"
+            let low = std.text.lower(line)
+            if words.all({ w => low.contains(w) }) { lines.push(line) }
+        }
+    }
+    if lines.is_empty() { fail doe.core.problem(if ask.args.has("find") { "Nothing is named like that." } else { "This server offers no service." }) }
+    tell(ask, mut r, lines)
+}
