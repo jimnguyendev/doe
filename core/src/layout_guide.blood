@@ -152,12 +152,12 @@ event}`; `{type: "bars", values, labels}`; `{type: "line", values}`; `{type: "sp
 
 It runs in a sandbox. It reads the system, its interpreter and its own folder. It writes only in
 `$HOME`, which is a folder of its own and not the person's. It cannot read the workspace, the real
-home folder or the Keychain, cannot start another program, and has no network unless `network = true`. Without `secrets = true`
+home folder or the stored secrets, cannot start another program, and has no network unless `network = true`. Without `secrets = true`
 known tokens and passwords arrive as `••••`; leave those values as they are and Doe puts the real
 ones back. There is no `npm install`: use the standard library, or ship the files.
 
-Only answers go to stdout. Write messages for yourself to stderr; they land in
-`~/Library/Application Support/Doe/plugins/ID/log`.
+Only answers go to stdout. Write messages for yourself to stderr; read them with
+`doe plugin log ID`.
 
 The person approves a plugin once. Any change to its files asks again, so finish the plugin, then
 tell them what it does and that Doe will ask. They approve with `doe plugin approve ID` and switch it

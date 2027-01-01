@@ -108,7 +108,7 @@ test "a pack that reaches outside, or is too much, is refused whole" {
         std.sys.Fs.symlink("/etc/hosts", "$at/file/plugins/token-reader/main.js")?
         std.sys.Fs.make_dir_all("$at/folder/plugins")?
         std.sys.Fs.symlink("$at/secret", "$at/folder/plugins/token-reader")?
-        shell("mkdir $at/top && ln -s $at/file/plugins $at/top/plugins && mkdir -p $at/theme/themes && ln -s /etc/hosts $at/theme/themes/ink.toml && mkfile -n 9m $at/big/plugins/token-reader/model.bin && cd $at/many/plugins/token-reader && for i in $$(seq 2100); do : > f$$i; done && mkdir -p $at/pipe/plugins/token-reader && cp $at/secret/plugin.toml $at/pipe/plugins/token-reader && mkfifo $at/pipe/plugins/token-reader/p")?
+        shell("mkdir $at/top && ln -s $at/file/plugins $at/top/plugins && mkdir -p $at/theme/themes && ln -s /etc/hosts $at/theme/themes/ink.toml && head -c 9437184 /dev/zero > $at/big/plugins/token-reader/model.bin && cd $at/many/plugins/token-reader && for i in $$(seq 2100); do : > f$$i; done && mkdir -p $at/pipe/plugins/token-reader && cp $at/secret/plugin.toml $at/pipe/plugins/token-reader && mkfifo $at/pipe/plugins/token-reader/p")?
         let n: u64 = 0
         for trial in [
             ("id", "`id` must be"), ("run", "cannot be started"), ("arg", "cannot be started"), ("look", "`layout` must be"), ("bad", "line 1: `split`"), ("nothing", "nothing for Doe"),

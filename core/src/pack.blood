@@ -77,7 +77,7 @@ pub fn fetch_pack(source: str, into: str) -> Vec<Found> needs { std.sys.Fs, std.
 /// A shallow clone that can run nothing: no hooks, no filters, no settings or logins of the person,
 /// no submodules, and no way of fetching but the one of `url`.
 fn clone_repo(url: str, git_ref: str, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Problem } {
-    let .Some(git) = program_named("git") else { fail problem("Doe needs git to fetch a pack. Install it with: xcode-select --install") }
+    let .Some(git) = program_named("git") else { fail problem("Doe needs git to fetch a pack. Install it with: ${if std.os.macos() { "xcode-select --install" } else { "sudo apt install git, or the same with the package tool of your system" }}") }
     let way = if url.starts_with("file://") { "file" } else { "https" }
     let args: Vec<str> = []
     for c in ["core.hooksPath=/dev/null", "core.fsmonitor=false", "credential.helper=", "protocol.allow=never", "protocol.$way.allow=always", "core.protectHFS=true", "core.protectNTFS=true"] {
