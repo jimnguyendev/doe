@@ -69,7 +69,7 @@ static size_t tape_copy(tape *t, uint64_t at, uint8_t *out, size_t n, int take) 
 static void tape_free(tape *t) { if (t->p && t->room > t->gone) munmap(t->p + t->gone, t->room - t->gone); }
 
 enum { PLAIN, INFLATE, BROTLI };
-enum { POKE_EVERY_MS = 40 };
+enum { POKE_EVERY_MS = 66 };
 
 typedef struct {
   CURL *c;
