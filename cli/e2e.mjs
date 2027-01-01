@@ -404,6 +404,7 @@ const crowds = async () => {
   ok('a load test that passes leaves no runs behind', doe(['history']).out === before)
   ok('a load test keeps no values', !doe(['env', 'show']).out.includes('seen'))
   const last = JSON.parse(doe(['load', '--last', '--json']).out)
+  ok('each second is one point, and the points add up', new Set(last.points.map((p) => p.at)).size === last.points.length && last.points.reduce((n, p) => n + p.sent, 0) === last.all.sent, JSON.stringify(last.points))
   ok('the result is kept', last.state === 'Done' && last.passed && last.all.sent > 20 && last.points.length === 2, JSON.stringify(last))
 
   doe(['new', 'broken', '{{base}}/status/500', '--expect', 'status == 200'])

@@ -87,7 +87,7 @@ priv fn flags_of(name: str) -> (str, str) fails { doe.core.Problem } {
         "init" => ("name", ""),
         "send" => ("output path", "full head stream sent yes"),
         "run" => ("data iterations delay report", "yes bail"),
-        "load" => ("users for pause shape p95 errors once every data report key", "yes last"),
+        "load" => (doe.load.TAKES, doe.load.SWITCHES),
         "new" | "set" => (FIELD_VALUES, FIELD_SWITCHES),
         "env" => ("", "careful all"),
         "import" => ("into as", ""),

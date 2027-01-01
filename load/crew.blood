@@ -228,7 +228,13 @@ priv fn Crew.mark(mut c: Crew, at: u64) {
     c.point.users = c.report.users
     c.point.p50_us = c.now.at(50.0)
     c.point.p95_us = c.now.at(95.0)
-    c.report.points.push(c.point.clone())
+    let last = c.report.points.len()
+    if last > 0 && c.report.points[last - 1].at == at {
+        c.report.points[last - 1].sent += c.point.sent
+        c.report.points[last - 1].failed += c.point.failed
+    } else {
+        c.report.points.push(c.point.clone())
+    }
     c.now.clear()
     c.point = Point { at: 0, users: 0, sent: 0, failed: 0, p50_us: 0, p95_us: 0 }
 }

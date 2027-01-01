@@ -25,6 +25,7 @@ pub fn verdict(l: doe.core.Talk, r: Report) -> str {
 /// What makes the numbers less sure, or "".
 pub fn doubt(l: doe.core.Talk, r: Report) -> str {
     if r.busy >= BUSY { return l.say("Doe used ${r.busy}% of a processor. The real times may be shorter: this machine was the limit.") }
+    if r.state != .Going && r.left == 1 { return l.say("1 request had no answer yet when the test ended. It is not counted.") }
     if r.state != .Going && r.left > 0 { return l.say("${r.left} requests had no answer yet when the test ended. They are not counted.") }
     if r.state == .Done && r.all.sent < 20 { return l.say("Only ${r.all.sent} requests were sent, too few to say much.") }
     ""

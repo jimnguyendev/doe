@@ -119,6 +119,23 @@ test "many points are put together and the worst of each stretch stays" {
     assert round_up(1) == 1 && round_up(4) == 5 && round_up(51) == 80 && round_up(8001) == 10_000
 }
 
+test "the command line takes every flag the window gives it" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        update(mut d.s, .LoadTest { id: "" })
+        work(mut d.s, d.p, 0)
+        let login = d.s.load.once[0].clone()
+        let other = if d.s.w.requests[0].id == login { d.s.w.requests[1].id.clone() } else { d.s.w.requests[0].id.clone() }
+        update(mut d.s, .LoadOnce { id: login.clone() })
+        update(mut d.s, .LoadOnce { id: other })
+        with_tour(mut d.s) { mut t => t.file = "people.csv" }
+        let given = load_args(d.s, "k").filter({ a => a.starts_with("--") })
+        let taken = "${doe.load.TAKES} ${doe.load.SWITCHES}".split(" ")
+        for want in ["--once", "--every", "--data", "--asked"] { assert given.contains(want) }
+        for flag in given { assert taken.contains(flag[2..]) }
+    }
+}
+
 test "opening an earlier test sets the page up to do the same again" {
     provide { std.sys.Host } {
         let s = plain_app()?

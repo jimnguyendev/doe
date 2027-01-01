@@ -3,6 +3,10 @@ namespace doe.load
 pub const MOST_USERS: u64 = 5000
 pub const MOST_SECONDS: u64 = 3600
 
+/// What `doe load` takes, those with a value and those without. The window starts that command too.
+pub const TAKES: str = "users for pause shape p95 errors once every data report key"
+pub const SWITCHES: str = "yes asked last"
+
 @derive(std.Json, std.Copy, std.Eq)
 pub enum Shape {
     /// The same number of users from start to end.
