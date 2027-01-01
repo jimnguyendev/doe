@@ -71,7 +71,7 @@ priv fn not_sent(s: App, mut v: ui.View<Msg>) {
     v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
         if is_flying(s, s.open) { doe.parts.text(mut v, l, "t", l.say("Waiting for the response"), .Heading); return }
         doe.parts.text(mut v, l, "t", l.say("Not sent yet"), .Heading)
-        doe.parts.text(mut v, l, "d", if s.keymap.sign("send").is_empty() { l.say("The response lands here.") } else { l.say("Press ${s.keymap.sign("send")} and the response lands here.") }, .Quiet)
+        doe.parts.text(mut v, l, "d", if s.sign("send").is_empty() { l.say("The response lands here.") } else { l.say("Press ${s.sign("send")} and the response lands here.") }, .Quiet)
     }
 }
 

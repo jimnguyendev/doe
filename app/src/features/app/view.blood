@@ -19,7 +19,7 @@ pub fn view(_win: Win, s: App, mut v: ui.View<Msg>) {
 
 priv fn strip_row(s: App, mut v: ui.View<Msg>) {
     let l = s.look
-    v.row("strip", ui.Box { h: .Fixed { pt: doe.tokens.TITLE }, align: .Center, gap: 4.0, pad: ui.Insets { left: if s.side_hidden && band(s) == 0.0 { 76.0 } else { 0.0 } } }) { mut v =>
+    v.row("strip", ui.Box { h: .Fixed { pt: doe.tokens.TITLE }, align: .Center, gap: 4.0, pad: ui.Insets { left: if s.side_hidden && band(s) == 0.0 && doe.tokens.on_mac() { 76.0 } else { 0.0 } } }) { mut v =>
         if s.side_hidden { doe.parts.icon_button(mut v, l, "side", "sidebar.left", named(s, "Show the list", "list"), false, .SideBar) }
         if s.w.root.is_empty() { v.space(); return }
         v.row("tabs", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 4.0 }) { mut v =>
@@ -56,7 +56,7 @@ priv fn work_view(s: App, mut v: ui.View<Msg>) {
     if s.w.root.is_empty() { doe.parts.pane(mut v, l, "hello", .Fill, ui.NO_KEY) { mut v => welcome(s, mut v) }; return }
     if s.page is .Request {
         let sending = is_flying(s, s.open)
-        doe.blocks.address(mut v, l, doe.blocks.Address { method: s.draft.method.clone(), url: s.draft.url.clone(), sending, edited: dirty(s), save_sign: s.keymap.sign("save"), send_sign: s.keymap.sign("send"), stop_sign: s.keymap.sign("cancel") }) { move d => match d {
+        doe.blocks.address(mut v, l, doe.blocks.Address { method: s.draft.method.clone(), url: s.draft.url.clone(), sending, edited: dirty(s), save_sign: s.sign("save"), send_sign: s.sign("send"), stop_sign: s.sign("cancel") }) { move d => match d {
             .Method => .Show { menu: .Methods }, .Send => if sending { Msg.Cancel } else { .Send }, .Save => .Save, .More => .Show { menu: .More }, .Url(text) => .Type { slot: .Url, text }
         } }
     }
@@ -125,7 +125,7 @@ priv fn welcome(s: App, mut v: ui.View<Msg>) {
             doe.parts.text(mut v, l, "t", l.say("Open a folder to keep requests in"), .Title)
             doe.parts.para(mut v, l, "d", l.say("Requests are plain files, so Git keeps their history and an agent can write them from the terminal with doe."), .Quiet)
             v.row("b", ui.Box { pad: ui.Insets { top: 6.0 }, gap: 8.0 }) { mut v =>
-                doe.parts.button(mut v, l, "o", l.say("Open a folder"), doe.parts.Button { kind: .Primary, large: true, hint: s.keymap.sign("open") }, .PickSpace)
+                doe.parts.button(mut v, l, "o", l.say("Open a folder"), doe.parts.Button { kind: .Primary, large: true, hint: s.sign("open") }, .PickSpace)
             }
             if !s.problem.is_empty() { doe.parts.para(mut v, l, "p", l.say(s.problem), .Bad) }
             for i in 0..s.recent.len() {
@@ -174,7 +174,7 @@ priv fn go_view(s: App, mut v: ui.View<Msg>) {
                     .Request(id) => if s.w.request(id) is .Some(r) {
                         doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: if r.name.is_empty() { leaf(r.id) } else { r.name.clone() }, method: r.method.clone(), on: i == s.go_at, place: parent(r.id) }, .Open { id: r.id.clone() }) { _x, _y => Msg.None }
                     }
-                    .Act { id, title } => doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: l.say(title), act: true, on: i == s.go_at, place: s.keymap.sign(id) }, .Act { id: id.clone() }) { _x, _y => Msg.None }
+                    .Act { id, title } => doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: l.say(title), act: true, on: i == s.go_at, place: s.sign(id) }, .Act { id: id.clone() }) { _x, _y => Msg.None }
                     .Command { plugin, command, title, from } => doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: title.clone(), act: true, on: i == s.go_at, place: from.clone() }, .PlugCommand { plugin: plugin.clone(), command: command.clone() }) { _x, _y => Msg.None }
                 }
             }
@@ -182,6 +182,9 @@ priv fn go_view(s: App, mut v: ui.View<Msg>) {
         }
     }
 }
+
+fn show_words(l: doe.tokens.Look) -> str { if doe.tokens.on_mac() { l.say("Show in Finder") } else { l.say("Show in its folder") } }
+fn system_words(l: doe.tokens.Look) -> str { if doe.tokens.on_mac() { l.say("Same as the Mac") } else { l.say("Same as the system") } }
 
 priv fn item(label: str, move msg: Msg) -> doe.parts.Item<Msg> { doe.parts.Item { label: label.clone(), msg } }
 
@@ -201,20 +204,20 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
         }
         .Spaces => {
             for r in s.recent { out.push(doe.parts.Item { label: leaf(r), note: leaf(parent(r)), on: r == s.w.root, msg: .OpenSpace { root: r.clone() } }) }
-            out.push(doe.parts.Item { label: l.say("Open a folder"), note: s.keymap.sign("open"), apart: !s.recent.is_empty(), msg: .PickSpace })
-            out.push(doe.parts.Item { label: l.say("Make it yours"), note: s.keymap.sign("yours"), msg: .Yours })
-            out.push(doe.parts.Item { label: l.say("Keyboard shortcuts"), note: s.keymap.sign("keys"), msg: .KeySheet })
+            out.push(doe.parts.Item { label: l.say("Open a folder"), note: s.sign("open"), apart: !s.recent.is_empty(), msg: .PickSpace })
+            out.push(doe.parts.Item { label: l.say("Make it yours"), note: s.sign("yours"), msg: .Yours })
+            out.push(doe.parts.Item { label: l.say("Keyboard shortcuts"), note: s.sign("keys"), msg: .KeySheet })
             if !s.w.root.is_empty() {
                 out.push(item(l.say("Import a file"), .Import))
                 out.push(item(l.say("New folder"), .NewFolder { folder: "" }))
                 out.push(item(l.say("Settings for all requests"), .FolderPage { id: "" }))
-                out.push(item(l.say("Show in Finder"), .Reveal { id: "" }))
+                out.push(item(show_words(l), .Reveal { id: "" }))
             }
         }
         .BodyKinds => for i in 0..BODY_KINDS.len() { out.push(doe.parts.Item { label: l.say(BODY_KINDS[i]), on: body_kind(s.draft.body) == i, msg: .BodyKind { ix: i } }) }
         .AuthKinds => for i in 0..AUTH_KINDS.len() { out.push(doe.parts.Item { label: l.say(AUTH_KINDS[i]), on: auth_kind(s.draft.auth) == i, msg: .AuthKind { ix: i, folder: false } }) }
         .FolderAuthKinds => for i in 0..AUTH_KINDS.len() { out.push(doe.parts.Item { label: if i == 0 { l.say("From the folder above") } else { l.say(AUTH_KINDS[i]) }, on: auth_kind(s.folder.auth) == i, msg: .AuthKind { ix: i, folder: true } }) }
-        .More => { if s.shown.is_some() { out.push(doe.parts.Item { label: l.say("Copy for an AI or a ticket"), note: s.keymap.sign("copy-story"), msg: .CopyStory }) }; if is_new(s.open) { out.push(item(l.say("Save"), .Save)); out.push(item(l.say("Copy as curl"), .CopyCurl { id: s.open.clone() })) } else { row_items(l, mut out, s.open, false) } }
+        .More => { if s.shown.is_some() { out.push(doe.parts.Item { label: l.say("Copy for an AI or a ticket"), note: s.sign("copy-story"), msg: .CopyStory }) }; if is_new(s.open) { out.push(item(l.say("Save"), .Save)); out.push(item(l.say("Copy as curl"), .CopyCurl { id: s.open.clone() })) } else { row_items(l, mut out, s.open, false) } }
         .Snippets => {
             let all = if s.desk == .Before { SNIPPETS_BEFORE.to_vec() } else { SNIPPETS.to_vec() }
             for i in 0..all.len() { out.push(item(l.say(all[i].0), .Snippet { ix: i })) }
@@ -226,7 +229,7 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
         }
         .Row { id, folder } => row_items(l, mut out, id, folder)
         .Languages => {
-            out.push(doe.parts.Item { label: l.say("Same as the Mac"), on: s.language.is_empty(), msg: .UseLanguage { code: "" } })
+            out.push(doe.parts.Item { label: system_words(l), on: s.language.is_empty(), msg: .UseLanguage { code: "" } })
             for t in s.languages { out.push(doe.parts.Item { label: t.1.clone(), on: s.language == t.0, msg: .UseLanguage { code: t.0.clone() } }) }
         }
     }
@@ -244,6 +247,6 @@ priv fn row_items(l: doe.tokens.Look, mut out: Vec<doe.parts.Item<Msg>>, id: str
         out.push(item(l.say("Copy as curl"), .CopyCurl { id: id.clone() }))
     }
     out.push(item(l.say("Rename"), .StartRename { id: id.clone() }))
-    out.push(item(l.say("Show in Finder"), .Reveal { id: id.clone() }))
+    out.push(item(show_words(l), .Reveal { id: id.clone() }))
     out.push(doe.parts.Item { label: l.say("Delete"), bad: true, apart: true, msg: .Delete { id: id.clone() } })
 }

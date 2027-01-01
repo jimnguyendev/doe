@@ -15,8 +15,10 @@ fn mods_of(c: doe.core.Chord) -> ui.Mods { ui.Mods { cmd: c.cmd, shift: c.shift,
 fn float_keys(s: App, mut v: ui.View<Msg>, by: |i64| -> Msg, pick: Msg) {
     v.key(.Down, ui.Mods {}, by(1))
     v.key(.Up, ui.Mods {}, by(-1))
-    v.key(.Char { ch: 'n' }, ui.Mods { ctrl: true }, by(1))
-    v.key(.Char { ch: 'p' }, ui.Mods { ctrl: true }, by(-1))
+    if doe.tokens.on_mac() {
+        v.key(.Char { ch: 'n' }, ui.Mods { ctrl: true }, by(1))
+        v.key(.Char { ch: 'p' }, ui.Mods { ctrl: true }, by(-1))
+    }
     v.key(.Enter, ui.Mods {}, pick.clone())
     switch_keys(s, mut v)
 }
@@ -30,7 +32,7 @@ fn switch_keys(s: App, mut v: ui.View<Msg>) {
 
 /// "Find in the response, ⌘F", with the key it has now.
 pub fn named(s: App, words: str, act: str) -> str {
-    let sign = s.keymap.sign(act)
+    let sign = s.sign(act)
     let own = s.look.say(words)
     if sign.is_empty() { own } else { "$own, $sign" }
 }
@@ -69,11 +71,11 @@ priv fn sheet_group(s: App, mut v: ui.View<Msg>, group: str) {
         doe.parts.text(mut v, l, "g", l.say(group), .Faint)
         v.spacer("s", .Fill, .Fixed { pt: 4.0 })
         let all = doe.core.acts()
-        let usual = all.all({ a => !a.id.starts_with("tab-") || s.keymap.sign(a.id) == doe.core.Keymap.sign(doe.core.keymap(""), a.id) })
+        let usual = all.all({ a => !a.id.starts_with("tab-") || s.sign(a.id) == sign_in(system_keys(doe.core.keymap(""), doe.tokens.on_mac()), a.id) })
         for i in 0..all.len() {
             let a = all[i]
             if a.group != group { continue }
-            let sign = s.keymap.sign(a.id)
+            let sign = s.sign(a.id)
             if sign.is_empty() { continue }
             // Eight lines that say the same are one.
             if usual && a.id.starts_with("tab-") && a.id != "tab-1" { continue }

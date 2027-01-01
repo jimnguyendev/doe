@@ -42,8 +42,8 @@ pub fn menu<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, w
     }
 }
 
-/// "⇧⌘P" or "F2", not words.
+/// "⇧⌘P", "Ctrl+Shift+P" or "F2", not words.
 pub fn is_sign(words: str) -> bool {
-    for s in ["⌃", "⌥", "⇧", "⌘"] { if words.starts_with(s) { return true } }
+    for s in ["⌃", "⌥", "⇧", "⌘", "Ctrl+", "Alt+", "Shift+"] { if words.starts_with(s) { return true } }
     words.len() <= 3 && words.starts_with("F")
 }

@@ -27,6 +27,7 @@ priv fn Sat.rest(mut d: Sat) {
 priv fn Sat.key(mut d: Sat, sign: str) {
     let c = doe.core.Chord {}
     for part in sign.split("+") { match part { "cmd" => c.cmd = true, "shift" => c.shift = true, "ctrl" => c.ctrl = true, "opt" => c.opt = true, k => c.key = k.clone() } }
+    c = system_chord(c, doe.tokens.on_mac())
     d.scene.input_with(mut d.s, .Key { key: key_in(c), mods: mods_of(c) }, draw_it, hear_it)
     d.rest()
 }
@@ -46,7 +47,7 @@ test "escape and the arrows work in whatever floats over the window" {
         assert d.s.going && !d.s.go_acts
         d.key("down")
         assert d.s.go_at == 1
-        d.key("ctrl+n")
+        d.key(if doe.tokens.on_mac() { "ctrl+n" } else { "down" })
         assert d.s.go_at == 2
         d.key("cmd+shift+p")
         assert d.s.going && d.s.go_acts

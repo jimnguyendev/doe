@@ -338,6 +338,12 @@ pub struct App {
     pub panels: Vec<Drawn> = []
     /// An address a plugin wants to open. It may carry what the plugin saw, so it is shown first.
     pub link: str = ""
+    /// Programs of the system to start, whether one of them still runs, and whether it is a file
+    /// chooser; then the file chosen in it.
+    pub errands: Vec<Errand> = []
+    pub errand_runs: bool = false
+    pub choosing: bool = false
+    pub chosen: str = ""
     /// Values hidden from plugins: every secret sent or taken since the app started.
     pub hide: Vec<str> = []
     pub changed: bool = false

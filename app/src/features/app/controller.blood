@@ -280,7 +280,7 @@ pub fn update(mut s: App, move m: Msg) {
 
 /// Says how to get back what a key just took away.
 priv fn hidden(mut s: App, act: str, words: str) {
-    let sign = s.keymap.sign(act)
+    let sign = s.sign(act)
     s.say(if sign.is_empty() { words.clone() } else { "$words. $sign brings it back." }, false)
 }
 
