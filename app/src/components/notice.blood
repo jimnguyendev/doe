@@ -19,6 +19,7 @@ priv fn sign<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, bad: bool) {
 }
 
 pub const CARD_W: f32 = 400.0
+const WORDS_W: f32 = 350.0
 
 pub fn card<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, words: str, bad: bool, actions: |mut ui.View<Msg>| -> ()) {
     let st = v.style(ui.Style { pad: ui.Insets { left: 14.0, right: 9.0, top: 11.0, bottom: 9.0 }, ..l.float_style() })
@@ -26,7 +27,7 @@ pub fn card<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, words: str, 
         v.describe_live_polite()
         v.row("say", ui.Box { align: .Start, gap: 9.0 }) { mut v =>
             sign(mut v, l, bad)
-            para(mut v, l, "t", words, .Body)
+            v.col("words", ui.Box { w: .Fixed { pt: WORDS_W } }) { mut v => para(mut v, l, "t", words, .Body) }
         }
         v.row("do", ui.Box { justify: .End, gap: 6.0 }) { mut v => actions(mut v) }
     }
