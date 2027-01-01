@@ -8,31 +8,52 @@ test "every action has its own id and its own keys" {
         seen.push(a.id.clone())
         for k in a.keys.split(" ") {
             if k.is_empty() { continue }
-            let sign = chord_sign(chord(k)?)
+            let sign = chord_sign(chord(k)?, true)
             assert !held.contains(sign)
             held.push(sign)
         }
     }
-    assert keymap("").binds.len() == held.len() && keymap("").wrong.is_empty()
+    assert keymap("", true).binds.len() == held.len() && keymap("", true).wrong.is_empty()
 }
 
 test "a person's own key wins over the one it had before" {
-    let m = keymap("send = [\"cmd+enter\", \"cmd+r\"]\nfind = \"cmd+b\"\nduplicate = \"\"")
+    let m = keymap("send = [\"cmd+enter\", \"cmd+r\"]\nfind = \"cmd+b\"\nduplicate = \"\"", true)
     assert m.wrong.is_empty()
-    assert m.sign("send") == "⌘↩" && m.sign("find") == "⌘B" && m.sign("list") == "" && m.sign("duplicate") == ""
-    assert m.sign("save") == "⌘S"
+    assert m.sign("send", true) == "⌘↩" && m.sign("find", true) == "⌘B" && m.sign("list", true) == "" && m.sign("duplicate", true) == ""
+    assert m.sign("save", true) == "⌘S"
 }
 
 test "mistakes in the file are named and take nothing away" {
-    let m = keymap("sned = \"cmd+r\"\nsave = \"s\"\nfind = 3\ngo = \"cmd+shift+wat\"\nnew = \"cmd+y\"\nlist = \"cmd+y\"")
+    let m = keymap("sned = \"cmd+r\"\nsave = \"s\"\nfind = 3\ngo = \"cmd+shift+wat\"\nnew = \"cmd+y\"\nlist = \"cmd+y\"", true)
     assert m.wrong.len() == 5
-    assert m.sign("send") == "⌘↩" && m.sign("new") == "⌘Y"
-    let broken = keymap("send = ")
-    assert broken.wrong.len() == 1 && broken.sign("send") == "⌘↩"
+    assert m.sign("send", true) == "⌘↩" && m.sign("new", true) == "⌘Y"
+    let broken = keymap("send = ", true)
+    assert broken.wrong.len() == 1 && broken.sign("send", true) == "⌘↩"
 }
 
 test "signs read as on the Mac, and the starting file is all comments" {
-    assert chord_sign(chord("SHIFT+cmd+/")?) == "⌘?" && chord_sign(chord("ctrl+opt+shift+cmd+left")?) == "⌃⌥⇧⌘←" && chord_sign(chord("f2")?) == "F2"
-    let m = keymap(keys_file())
-    assert m.wrong.is_empty() && m.binds.len() == keymap("").binds.len()
+    assert chord_sign(chord("SHIFT+cmd+/")?, true) == "⌘?" && chord_sign(chord("ctrl+opt+shift+cmd+left")?, true) == "⌃⌥⇧⌘←" && chord_sign(chord("f2")?, true) == "F2"
+    let m = keymap(keys_file(), true)
+    assert m.wrong.is_empty() && m.binds.len() == keymap("", true).binds.len()
+}
+
+test "off the Mac every key stays, no two are the same, and signs are words" {
+    let here = keymap("", false)
+    assert here.wrong.is_empty() && here.binds.len() == keymap("", true).binds.len()
+    for b in here.binds { assert !b.chord.ctrl }
+    for want in [("send", "Ctrl+Enter"), ("go", "Ctrl+K"), ("actions", "Ctrl+Shift+P"), ("keys", "Ctrl+?"), ("body", "Ctrl+Alt+1"), ("tests", "Ctrl+Alt+Shift+3"), ("next-request", "Alt+↓"), ("edge-left", "Alt+Shift+←"), ("rename", "F2"), ("copy-response", "Ctrl+Alt+C")] {
+        assert here.sign(want.0, false) == want.1
+    }
+    assert here.binds.any({ b => b.act == "next-tab" && chord_sign(b.chord, false) == "Ctrl+Tab" })
+}
+
+test "one file gives a person the same action everywhere, and a clash is told in the signs of the system" {
+    let own = keymap("send = \"cmd+r\"\nbody = \"ctrl+b\"\n", false)
+    assert own.wrong.is_empty() && own.sign("send", false) == "Ctrl+R" && own.sign("body", false) == "Ctrl+Alt+B"
+    let clash = "send = \"ctrl+b\"\nbody = \"cmd+opt+b\"\n"
+    assert keymap(clash, true).wrong.is_empty()
+    assert keymap(clash, false).wrong == ["keys.toml: Ctrl+Alt+B is given to both send and body."]
+    let same = "send = \"cmd+b\"\nsave = \"cmd+b\"\n"
+    assert keymap(same, true).wrong == ["keys.toml: ⌘B is given to both send and save."]
+    assert keymap(same, false).wrong == ["keys.toml: Ctrl+B is given to both send and save."]
 }

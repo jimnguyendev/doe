@@ -20,7 +20,8 @@ priv fn stem(weight: u8) -> f32 {
 
 priv fn trace(mut c: ui.canvas.Ctx, s: Shape, box: f32, size: f32, weight: u8, ink: ui.Color) {
     let k = size * 1.3 * s.scale / 24.0
-    let off = box / 2.0 - 12.0 * k
+    // `box / 2.0 - 12.0 * k` comes out as 0 here when Blood 0.0.30 builds for x86_64.
+    let off = (box - 24.0 * k) * 0.5
     let st = ui.canvas.StrokeStyle { width: size * stem(weight), ink, caps: ui.CAP_ROUND }
     let n = s.strokes
     let i: u64 = 0

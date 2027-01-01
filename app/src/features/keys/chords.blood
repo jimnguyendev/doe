@@ -1,51 +1,8 @@
-/// Alt alone goes with the arrows only, as with a letter it types. Ctrl+Alt+arrow belongs to GNOME,
-/// which switches workspaces with it.
 namespace doe.app
 
-pub fn system_chord(c: doe.core.Chord, mac: bool) -> doe.core.Chord {
-    if mac { return c.clone() }
-    let arrow = ["left", "right", "up", "down"].any({ k => k == c.key })
-    if arrow && (c.ctrl || c.opt) { return doe.core.Chord { opt: true, shift: c.shift, key: c.key.clone() } }
-    doe.core.Chord { cmd: c.cmd || c.ctrl, opt: c.opt || (c.ctrl && c.key != "tab"), shift: c.shift, key: c.key.clone() }
-}
+pub fn App.sign(s: App, act: str) -> str { s.keymap.sign(act, doe.tokens.on_mac()) }
 
-/// Two keys of the file that are one key here keep the first, and the person is told.
-pub fn system_keys(move m: doe.core.Keymap, mac: bool) -> doe.core.Keymap {
-    if mac { return m }
-    let out = doe.core.Keymap { wrong: m.wrong.clone() }
-    for b in m.binds {
-        let c = system_chord(b.chord, mac)
-        let taken = ""
-        for had in out.binds { if had.chord == c { taken = had.act.clone() } }
-        if taken.is_empty() { out.binds.push(doe.core.Bind { act: b.act.clone(), chord: c }) }
-        else if taken != b.act { out.wrong.push("keys.toml: ${chord_sign(c, mac)} is given to both $taken and ${b.act}.") }
-    }
-    out
-}
-
-priv const KEY_WORDS: [(str, str); 11] = [
-    ("enter", "Enter"), ("tab", "Tab"), ("space", "Space"), ("escape", "Esc"), ("backspace", "Backspace"), ("delete", "Delete")
-    ("home", "Home"), ("end", "End"), ("pageup", "PgUp"), ("pagedown", "PgDn"), ("insert", "Insert")
-]
-
-pub fn chord_sign(c: doe.core.Chord, mac: bool) -> str {
-    if mac { return doe.core.chord_sign(c) }
-    let asks = c.shift && c.key == "/"
-    let out = "${if c.cmd { "Ctrl+" } else { "" }}${if c.opt { "Alt+" } else { "" }}${if c.shift && !asks { "Shift+" } else { "" }}"
-    if asks { out.push("?"); return out }
-    for w in KEY_WORDS { if w.0 == c.key { out.push(w.1); return out } }
-    out.push(doe.core.chord_sign(doe.core.Chord { key: c.key.clone() }))
-    out
-}
-
-pub fn sign_in(m: doe.core.Keymap, act: str) -> str {
-    for b in m.binds { if b.act == act { return chord_sign(b.chord, doe.tokens.on_mac()) } }
-    ""
-}
-
-pub fn App.sign(s: App, act: str) -> str { sign_in(s.keymap, act) }
-
-pub fn edit_sign(key: str) -> str { chord_sign(doe.core.Chord { cmd: true, key: key.clone() }, doe.tokens.on_mac()) }
+pub fn edit_sign(key: str) -> str { doe.core.chord_sign(doe.core.Chord { cmd: true, key: key.clone() }, doe.tokens.on_mac()) }
 
 pub fn keys_start() -> str {
     let all = doe.core.keys_file()

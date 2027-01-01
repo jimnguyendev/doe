@@ -67,7 +67,7 @@ priv fn sheet_group(s: App, mut v: ui.View<Msg>, group: str) {
         doe.parts.text(mut v, l, "g", l.say(group), .Faint)
         v.spacer("s", .Fill, .Fixed { pt: 4.0 })
         let all = doe.core.acts()
-        let usual = all.all({ a => !a.id.starts_with("tab-") || s.sign(a.id) == sign_in(system_keys(doe.core.keymap(""), doe.tokens.on_mac()), a.id) })
+        let usual = all.all({ a => !a.id.starts_with("tab-") || s.sign(a.id) == doe.core.keymap("", doe.tokens.on_mac()).sign(a.id, doe.tokens.on_mac()) })
         for i in 0..all.len() {
             let a = all[i]
             if a.group != group { continue }

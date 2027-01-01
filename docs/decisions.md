@@ -87,7 +87,12 @@ A Mac has what Doe needs. Linux and Windows get a replacement for each part.
 | Changed files | FSEvents | inotify | ReadDirectoryChangesW |
 | Secrets | Keychain | Secret Service, through `secret-tool` | Credential Manager |
 | Walls around a plugin | sandbox-exec | bubblewrap | None yet, so plugins do not run |
-| Icons | SF Symbols | An icon font | An icon font |
+| Icons | SF Symbols | Shapes from Lucide, which Doe draws | The same shapes |
+| Keys | ⌘ | Ctrl, from the same `keys.toml`. `ctrl` in it is Ctrl+Alt, or Alt with an arrow | Open: Ctrl+Alt types letters there |
+| Title bar | The system's | The system's, or Doe's own on GNOME, which draws none | The system's |
+| Choosing a file | The system's panel | `zenity` or `kdialog`, beside the window | The system's panel |
+| `doe open` | `open -b` | A lock in the state folder says whether a window is open. If not, `doe-app` beside `doe` starts | None yet |
+| Package | `Doe.app` | One archive with `install.sh`, for one person and without sudo | None yet |
 | Window | Metal | Wayland or X11, Vulkan | D3D12 |
 
 When a part is missing Doe says which, and how to install it. It never falls back to something less safe without a word, such as secrets in a plain file or a plugin without walls.

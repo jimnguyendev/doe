@@ -129,11 +129,29 @@ priv fn known_key(key: str) -> bool {
     key.len() == 1 || function_key(key) is .Some(_)
 }
 
-/// "⇧⌘P", in the order the Mac draws them.
-pub fn chord_sign(c: Chord) -> str {
-    let out = "${if c.ctrl { "⌃" } else { "" }}${if c.opt { "⌥" } else { "" }}${if c.shift { "⇧" } else { "" }}${if c.cmd { "⌘" } else { "" }}"
+/// The chord as this system has it. `cmd` is Ctrl off the Mac, and the Mac's `ctrl` is Ctrl+Alt there.
+/// With an arrow it is Alt alone, since GNOME switches workspaces with Ctrl+Alt+arrow.
+pub fn system_chord(c: Chord, mac: bool) -> Chord {
+    if mac { return c.clone() }
+    let arrow = ["left", "right", "up", "down"].any({ k => k == c.key })
+    if arrow && (c.ctrl || c.opt) { return Chord { opt: true, shift: c.shift, key: c.key.clone() } }
+    Chord { cmd: c.cmd || c.ctrl, opt: c.opt || (c.ctrl && c.key != "tab"), shift: c.shift, key: c.key.clone() }
+}
+
+priv const KEY_WORDS: [(str, str); 11] = [
+    ("enter", "Enter"), ("tab", "Tab"), ("space", "Space"), ("escape", "Esc"), ("backspace", "Backspace"), ("delete", "Delete")
+    ("home", "Home"), ("end", "End"), ("pageup", "PgUp"), ("pagedown", "PgDn"), ("insert", "Insert")
+]
+
+/// "⇧⌘P" on the Mac, "Ctrl+Shift+P" elsewhere.
+pub fn chord_sign(c: Chord, mac: bool) -> str {
+    let asks = c.shift && c.key == "/"
+    let held: [(bool, str, str); 4] = [(c.ctrl, "⌃", ""), (c.opt, "⌥", "Alt+"), (c.shift && !asks, "⇧", "Shift+"), (c.cmd, "⌘", "")]
+    let out = if !mac && c.cmd { "Ctrl+" } else { "" }
+    for h in held { if h.0 { out.push(if mac { h.1 } else { h.2 }) } }
+    if asks { out.push("?"); return out }
+    if !mac { for w in KEY_WORDS { if w.0 == c.key { out.push(w.1); return out } } }
     for n in NAMED { if n.0 == c.key { out.push(n.1); return out } }
-    if c.shift && c.key == "/" { return "${if c.ctrl { "⌃" } else { "" }}${if c.opt { "⌥" } else { "" }}${if c.cmd { "⌘" } else { "" }}?" }
     out.push(std.text.ascii_upper_str(c.key))
     out
 }
@@ -142,7 +160,8 @@ pub struct Bind { pub act: str, pub chord: Chord }
 
 pub struct Keymap { pub binds: Vec<Bind> = [], pub wrong: Vec<str> = [] }
 
-pub fn keymap(own: str) -> Keymap {
+/// What was asked for, as this system has the keys. A key given to two actions stays with the first.
+pub fn keymap(own: str, mac: bool) -> Keymap {
     let out = Keymap {}
     let all = acts()
     let mine: Vec<(str, Vec<str>)> = []
@@ -166,8 +185,9 @@ pub fn keymap(own: str) -> Keymap {
         for text in given {
             if text.trim().is_empty() { continue }
             match try chord(text) {
-                .Ok(c) => {
-                    for b in out.binds { if b.chord == c { out.wrong.push("keys.toml: ${chord_sign(c)} is given to both ${b.act} and $id.") } }
+                .Ok(asked) => {
+                    let c = system_chord(asked, mac)
+                    for b in out.binds { if b.chord == c && b.act != id { out.wrong.push("keys.toml: ${chord_sign(c, mac)} is given to both ${b.act} and $id.") } }
                     if !out.binds.any({ b => b.chord == c }) { out.binds.push(Bind { act: id.clone(), chord: c }) }
                 }
                 .Err(why) => out.wrong.push("keys.toml, $id: ${why.message}")
@@ -178,15 +198,17 @@ pub fn keymap(own: str) -> Keymap {
         if mine.any({ m => m.0 == a.id }) { continue }
         for text in a.keys.split(" ") {
             if text.is_empty() { continue }
-            if (try chord(text)) is .Ok(c) && !out.binds.any({ b => b.chord == c }) { out.binds.push(Bind { act: a.id.clone(), chord: c }) }
+            let .Ok(asked) = try chord(text) else { continue }
+            let c = system_chord(asked, mac)
+            if !out.binds.any({ b => b.chord == c }) { out.binds.push(Bind { act: a.id.clone(), chord: c }) }
         }
     }
     out
 }
 
 /// How the first key of an action is drawn, "" when it has none.
-pub fn Keymap.sign(m: Keymap, act: str) -> str {
-    for b in m.binds { if b.act == act { return chord_sign(b.chord) } }
+pub fn Keymap.sign(m: Keymap, act: str, mac: bool) -> str {
+    for b in m.binds { if b.act == act { return chord_sign(b.chord, mac) } }
     ""
 }
 

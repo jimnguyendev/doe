@@ -26,7 +26,7 @@ fn Sat.rest(mut d: Sat) {
 fn Sat.key(mut d: Sat, sign: str) {
     let c = doe.core.Chord {}
     for part in sign.split("+") { match part { "cmd" => c.cmd = true, "shift" => c.shift = true, "ctrl" => c.ctrl = true, "opt" => c.opt = true, k => c.key = k.clone() } }
-    c = system_chord(c, doe.tokens.on_mac())
+    c = doe.core.system_chord(c, doe.tokens.on_mac())
     d.scene.input_with(mut d.s, .Key { key: key_in(c), mods: mods_of(c) }, draw_it, hear_it)
     d.rest()
 }
