@@ -71,6 +71,8 @@ const commandLine = async () => {
   has(doe(['send', 'loose'], 2), 'nope has no value in dev', 'err')
   ok('nothing is sent while a name is missing', (await stats()).requests === before.requests)
   doe(['send', 'loose', '--var', 'nope=echo'])
+  const made = doe(['send', 'loose', '--var', 'nope=echo?mail={{$randomEmail}}', '--pick', 'json.query[0][1]'])
+  ok('a made-up address of mail', /^[\w.]+@example\.com\n$/.test(made.out), made.shown)
   doe(['new', 'silent', 'http://127.0.0.1:1/'])
   has(doe(['send', 'silent'], 3), 'Nothing is listening')
 

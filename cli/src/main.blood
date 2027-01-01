@@ -45,6 +45,8 @@ Flags of new and set:
   --before TEXT|@FILE|-   --after TEXT|@FILE|-   JavaScript (pm API); "" removes it
   --file PATH|-   the whole file as TOML
   folders and `.`: --var NAME=VALUE; `.` also --default-env NAME
+Made new for each send: {{$$uuid}} {{$$timestamp}} {{$$isoTimestamp}} {{$$randomInt}} {{$$randomEmail}} and the
+  other names of Postman. {{$$env.NAME}} is from your shell.
 Exit codes: 0 ok, 1 a check failed, 2 usage or setup, 3 nothing came back.
 """
 

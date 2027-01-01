@@ -114,14 +114,14 @@ test "v2.0, wrapped v2.1 and redirect settings" {
 }
 
 test "GraphQL, files in form data and Postman's generated values" {
-    let text = "{\"info\":{\"name\":\"g\"},\"item\":[{\"name\":\"q\",\"request\":{\"method\":\"POST\",\"url\":\"https://x.test/{{$$guid}}\",\"body\":{\"mode\":\"graphql\",\"graphql\":{\"query\":\"query { a }\",\"variables\":\"\"}}}},{\"name\":\"f\",\"request\":{\"method\":\"POST\",\"url\":\"https://x.test/{{$$randomEmail}}\",\"body\":{\"mode\":\"formdata\",\"formdata\":[{\"key\":\"a\",\"type\":\"file\",\"src\":[\"/x\",\"/y\"]},{\"key\":\"b\",\"type\":\"file\",\"src\":null}]}}}]}"
+    let text = "{\"info\":{\"name\":\"g\"},\"item\":[{\"name\":\"q\",\"request\":{\"method\":\"POST\",\"url\":\"https://x.test/{{$$guid}}\",\"body\":{\"mode\":\"graphql\",\"graphql\":{\"query\":\"query { a }\",\"variables\":\"\"}}}},{\"name\":\"f\",\"request\":{\"method\":\"POST\",\"url\":\"https://x.test/{{$$randomBs}}\",\"body\":{\"mode\":\"formdata\",\"formdata\":[{\"key\":\"a\",\"type\":\"file\",\"src\":[\"/x\",\"/y\"]},{\"key\":\"b\",\"type\":\"file\",\"src\":null}]}}}]}"
     let i = from_postman(text)?
-    assert i.requests[0].url == "https://x.test/{{$$uuid}}"
+    assert i.requests[0].url == "https://x.test/{{$$guid}}"
     assert i.requests[0].body == .GraphQL { query: "query { a }", variables: "" }
     let .Multipart { rows } = i.requests[1].body.clone() else { assert false; return }
     assert rows.len() == 2
     assert skipped_has(i, "f: the file of the field b is not named")
-    assert skipped_has(i, "f: uses a Postman generated value")
+    assert skipped_has(i, "f: Doe has no {{$$randomBs}}")
 }
 
 test "ids are unique" {

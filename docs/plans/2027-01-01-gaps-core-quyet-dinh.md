@@ -18,3 +18,7 @@
 | `:id` cần giá trị trong `[path]`, thiếu thì không gửi | Tự lấy biến `id` | Giống Postman. Muốn dùng biến thì ghi `id = "{{id}}"`, và file nhập vào được ghi sẵn như vậy |
 | Giá trị `.` và `..` bị từ chối | Mã hoá thành `%2E` | libcurl và server vẫn hiểu `%2E%2E` là lên một cấp |
 | Dán curl có `/:id` thì giữ nguyên, lúc gửi sẽ hỏi giá trị | Đổi thành `%3Aid` | Lệnh kiểu này gần như luôn chép từ tài liệu API |
+
+## Giá trị tự sinh
+
+Một bảng mẫu trong `core/src/made_up.blood` (`[a|b]`, `%d`, `{{$tên}}`), script nhận đúng bảng đó nên request và `replaceIn` không lệch nhau. Email dùng `example.com`, số điện thoại dùng dải `555-01xx`, IPv6 dùng `2001:db8::/32`, để không trúng người thật.

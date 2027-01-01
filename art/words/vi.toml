@@ -436,6 +436,12 @@ language = "Tiếng Việt"
 
 # Lỗi: dựng request
 "macOS gave no random bytes, so the request was not built. Try again." = "macOS không cấp số ngẫu nhiên nên chưa dựng được request. Thử lại."
+"{} has no value. Add it with: doe {} {}" = "{} chưa có giá trị. Thêm bằng: doe {} {}"
+"{} have no value. Add them with: doe {} {}" = "{} chưa có giá trị. Thêm bằng: doe {} {}"
+"{} has no value in {}. Add it with: doe {} {}" = "{} chưa có giá trị trong {}. Thêm bằng: doe {} {}"
+"{} have no value in {}. Add them with: doe {} {}" = "{} chưa có giá trị trong {}. Thêm bằng: doe {} {}"
+"{} is not set in the shell that started Doe" = "{} chưa có trong shell đã mở Doe"
+"{} is not built in. Use one such as $uuid, $timestamp, $isoTimestamp, $randomInt, $randomEmail or $env.NAME" = "Doe không có sẵn {}. Dùng như $uuid, $timestamp, $isoTimestamp, $randomInt, $randomEmail hoặc $env.TÊN"
 "These variables use each other in a circle: {}. Give one of them a plain value." = "Các biến này gọi vòng lẫn nhau: {}. Đặt giá trị cụ thể cho một biến."
 "The method {} is not one word. Use one such as GET or POST." = "Method {} không phải một từ. Dùng như GET hoặc POST."
 "A header name has a line break in it. Remove it from the name or from the variable it uses." = "Tên header có dấu xuống dòng. Xoá nó khỏi tên hoặc khỏi biến đang dùng."

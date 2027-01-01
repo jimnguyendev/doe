@@ -15,12 +15,7 @@ fn Postman.skip(mut p: Postman, label: str, what: str) {
 }
 
 pub fn from_postman(bytes: [u8]) -> Imported fails { Problem } {
-    // Postman's generated values under the names Doe knows them by.
-    let text = std.text.from_utf8_lossy(bytes[bom_len(bytes)..])
-    for (theirs, ours) in [("guid", "uuid"), ("randomUUID", "uuid"), ("isoTimestamp", "iso"), ("randomInt", "random")] {
-        text = text.replace("{{$$$theirs}}", "{{$$$ours}}").clone()
-    }
-    let doc = std.json.Value.parse(text) catch {
+    let doc = std.json.Value.parse(std.text.from_utf8_lossy(bytes[bom_len(bytes)..])) catch {
         _ => fail problem("This Postman file is not readable JSON. Export it again.")
     }
     let p = Postman { out: Imported {}, taken: Set.new<str>() }
@@ -227,23 +222,22 @@ fn read_request(mut p: Postman, item: std.json.Value, parent: str, name: str, la
         r.capture = simple.capture.clone()
         r.script.after = ""
     }
-    if has_unknown_dynamic(r) { p.skip(label, "uses a Postman generated value that Doe does not have") }
+    for name in unknown_made_up(r) { p.skip(label, "Doe has no {{$name}}; put a value or a variable in its place") }
     p.out.order.push(r.id.clone())
     p.out.requests.push(r)
 }
 
-fn has_unknown_dynamic(r: Request) -> bool {
-    let texts: Vec<str> = [r.url.clone()]
-    for row in r.query { texts.push(row.value.clone()) }
-    for row in r.headers { texts.push(row.value.clone()) }
-    if r.body is .Json { text } { texts.push(text.clone()) }
-    if r.body is .Text { text, .. } { texts.push(text.clone()) }
-    for text in texts {
-        let rest = text.clone()
-        for name in ["uuid", "timestamp", "iso", "random"] { rest = rest.replace("{{$$$name}}", "").clone() }
-        if rest.contains("{{$$") { return true }
+/// The `$names` in a request that Doe cannot make.
+fn unknown_made_up(r: Request) -> Vec<str> {
+    let out: Vec<str> = []
+    for text in texts_of(r) {
+        let at: u64 = 0
+        while next_ref(text, at) is .Some(x) {
+            at = x.end
+            if x.name.starts_with("$$") && !is_built_in(x.name) { add_once(mut out, x.name) }
+        }
     }
-    false
+    out
 }
 
 fn postman_behaviour(mut r: Request, b: std.json.Value) {

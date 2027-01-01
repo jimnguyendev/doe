@@ -1,0 +1,93 @@
+/// Values that are new each time, under the names people know from Postman: `{{$$randomEmail}}`.
+/// Scripts get the same table, so `pm.variables.replaceIn` says the same.
+namespace doe.core
+
+/// How each is made: `[a|b]` is one of these, `%d` a digit, `%a` a letter or digit, `%h` a hex digit
+/// and `%b` 0 to 255. Times and ids are made in `fill_name`.
+const MADE_UP: [(str, str); 33] = [
+    ("$$randomBoolean", "[true|false]"),
+    ("$$randomAlphaNumeric", "%a"),
+    ("$$randomHexadecimal", "%h"),
+    ("$$randomFirstName", "[Ana|Binh|Chloe|Dung|Emma|Farid|Grace|Hoa|Ivan|Jonas|Kim|Linh|Marta|Nadia|Omar|Priya|Quan|Rosa|Sam|Tuan]"),
+    ("$$randomLastName", "[Adams|Bui|Costa|Dang|Evans|Fischer|Garcia|Hoang|Ito|Jensen|Khan|Lopez|Moreau|Nguyen|Okafor|Pham|Rossi|Silva|Tran|Weber]"),
+    ("$$randomFullName", "{{$$randomFirstName}} {{$$randomLastName}}"),
+    ("$$randomUserName", "[ana|binh|chloe|emma|farid|grace|ivan|kim|linh|omar|rosa|sam].[adams|bui|costa|evans|garcia|khan|lopez|nguyen|pham|rossi|silva|tran]%d%d%d"),
+    ("$$randomEmail", "{{$$randomUserName}}%d%d@example.com"),
+    ("$$randomExampleEmail", "{{$$randomUserName}}%d%d@example.com"),
+    ("$$randomPassword", "%a%a%a%a%a%a%a%a%a%a%a%a%a%a%a"),
+    ("$$randomPhoneNumber", "[201|312|415|617|718]-555-01%d%d"),
+    ("$$randomPhoneNumberExt", "%d%d-{{$$randomPhoneNumber}}"),
+    ("$$randomUrl", "https://{{$$randomDomainName}}/[about|docs|items|news|shop]"),
+    ("$$randomDomainName", "[amber|birch|cedar|delta|ember|fjord|maple|river].example.[com|net|org]"),
+    ("$$randomIP", "%b.%b.%b.%b"),
+    ("$$randomIPV6", "2001:db8:%h%h%h%h:%h%h%h%h:%h%h%h%h:%h%h%h%h:%h%h%h%h:%h%h%h%h"),
+    ("$$randomUserAgent", "Mozilla/5.0 ([Macintosh; Intel Mac OS X 10_15_7|Windows NT 10.0; Win64; x64|X11; Linux x86_64]) Gecko/20100101 Firefox/1[28|35|40].0"),
+    ("$$randomCity", "[Accra|Bergen|Da Nang|Hanoi|Kyoto|Lima|Lisbon|Osaka|Porto|Quito|Tampere|Turin]"),
+    ("$$randomCountry", "[Brazil|Canada|Finland|Ghana|Italy|Japan|Norway|Peru|Portugal|Vietnam]"),
+    ("$$randomCountryCode", "[BR|CA|FI|GH|IT|JP|NO|PE|PT|VN]"),
+    ("$$randomStreetName", "[Birch|Cedar|Hill|Lake|Maple|Mill|River|Station] [Avenue|Lane|Road|Street]"),
+    ("$$randomStreetAddress", "[1|2|3|4|5|6|7|8|9]%d {{$$randomStreetName}}"),
+    ("$$randomCompanyName", "[Amber|Birch|Cedar|Delta|Ember|Fjord|Maple|River] [Group|Labs|Supply|Trading|Works]"),
+    ("$$randomJobTitle", "[Junior|Lead|Senior] [Accountant|Analyst|Designer|Engineer|Planner]"),
+    ("$$randomProductName", "[Small|Solid|Soft|Light|Plain] [Cotton|Glass|Steel|Wooden] [Bag|Chair|Cup|Lamp|Shirt|Table]"),
+    ("$$randomPrice", "[1|2|3|4|5|6|7|8|9]%d%d.%d%d"),
+    ("$$randomCurrencyCode", "[EUR|GBP|JPY|THB|USD|VND]"),
+    ("$$randomWord", "[amber|bridge|cloud|garden|letter|market|paper|river|stone|window]"),
+    ("$$randomWords", "{{$$randomWord}} {{$$randomWord}} {{$$randomWord}}"),
+    ("$$randomLoremSentence", "Lorem ipsum {{$$randomWord}} dolor sit {{$$randomWord}} amet {{$$randomWord}}."),
+    ("$$randomColor", "[blue|cyan|gold|green|grey|orange|pink|purple|red|white]"),
+    ("$$randomHexColor", "#%h%h%h%h%h%h"),
+    ("$$randomFileName", "{{$$randomWord}}_{{$$randomWord}}.[csv|jpg|pdf|png|txt]"),
+]
+
+/// Names that `fill_name` knows by itself. Those of Postman come first.
+const MADE_BY_CODE: [str; 8] = ["$$guid", "$$timestamp", "$$isoTimestamp", "$$randomInt", "$$randomUUID", "$$uuid", "$$timestamp_ms", "$$iso"]
+
+/// Every generated name with its `$`, for completing and for help. `$env.NAME` is not among them.
+pub fn made_up_names() -> Vec<str> {
+    let out: Vec<str> = []
+    for name in MADE_BY_CODE { out.push(name.clone()) }
+    for row in MADE_UP { out.push(row.0.clone()) }
+    out
+}
+
+/// The table, for scripts.
+pub fn made_up_rows() -> Vec<Pair> {
+    let out: Vec<Pair> = []
+    for row in MADE_UP { out.push(Pair { name: row.0.clone(), value: row.1.clone() }) }
+    out
+}
+
+fn recipe_of(name: str) -> Option<str> {
+    for row in MADE_UP { if row.0 == name { return .Some(row.1.clone()) } }
+    .None
+}
+
+fn random_below(n: u64) -> u64 needs { std.sys.Random } fails { Problem } { std.bytes.load_u32_le(random_bytes(4)?, 0).to_u64() % n }
+
+/// The first 10 are digits, the first 16 hex digits.
+const ALPHABET: str = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+/// `recipe` with a value in each place, and any `{{name}}` left for the caller to fill.
+fn make_up(recipe: str) -> str needs { std.sys.Random } fails { Problem } {
+    let out = ""
+    let at: u64 = 0
+    while at < recipe.len() {
+        let b = recipe.byte(at)
+        if b == '[' {
+            let end = std.bytes.find_byte(recipe, at, recipe.len(), ']')
+            let choices = split_owned_by(recipe[at + 1..end], "|")
+            out.push(choices[random_below(choices.len())?])
+            at = end + 1
+        } else if b == '%' {
+            let most: u64 = match recipe[at + 1..at + 2] { "d" => 10, "h" => 16, "b" => 256, _ => ALPHABET.len() }
+            let n = random_below(most)?
+            out.push(if most == 256 { "$n" } else { ALPHABET[n..n + 1].clone() })
+            at += 2
+        } else {
+            out.push(recipe[at..at + 1])
+            at += 1
+        }
+    }
+    out
+}
