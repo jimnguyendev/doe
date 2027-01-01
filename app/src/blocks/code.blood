@@ -5,6 +5,7 @@ namespace doe.blocks
 pub const GUTTER: f32 = 44.0
 
 pub struct Line {
+    /// 0 leaves the number out, for a row that goes on with the line above.
     pub no: u64
     pub text: str
     pub mime: str = "application/json"
@@ -14,6 +15,14 @@ pub struct Line {
     pub room: u64 = 400
     /// `+` and `-` when two runs are compared.
     pub mark: doe.core.DiffKind = .Same
+    pub gutter: f32 = GUTTER
+}
+
+/// Wide enough for the number of the last line, `adv` being the width of a figure.
+pub fn gutter_w(lines: u64, adv: f32) -> f32 {
+    let (n, digits) = (lines, 1u64)
+    while n > 9 { n /= 10; digits += 1 }
+    std.num.max<f32>(GUTTER, std.f32.ceil(digits.to_f32() * adv) + 16.0)
 }
 
 pub fn ink_of(l: doe.tokens.Look, i: doe.core.Ink) -> ui.Color {
@@ -22,16 +31,45 @@ pub fn ink_of(l: doe.tokens.Look, i: doe.core.Ink) -> ui.Color {
     }
 }
 
-pub fn line<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, line: Line) {
-    let h = l.line_h()
+pub fn line<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, line: Line) { line_row(mut v, l, ix, line, .Flat, "", Option<Msg>.None) }
+
+/// What a line of JSON opens: nothing, lines below it, or those folded away with what closes them in `tail`.
+pub enum Opens { Flat, Below, Folded { tail: str } }
+
+/// A line that opens an object or an array: a press on its number folds that away or brings it back.
+pub fn fold_line<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, line: Line, opens: Opens, label: str, move msg: Msg) { line_row(mut v, l, ix, line, opens, label, .Some(move msg)) }
+
+priv fn line_row<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, line: Line, opens: Opens, label: str, move msg: Option<Msg>) {
     let bg = match line.mark { .Same => ui.Color.clear(), .Gone => l.thin(l.bad, 0.12), .New => l.thin(l.good, 0.14) }
-    v.row_ix(ix, ui.Box { h: .Fixed { pt: h }, align: .Center, style: v.style(ui.Style { bg: .Some(bg) }) }) { mut v =>
-        let left = match line.mark { .Same => "${line.no}", .Gone => "−", .New => "+" }
-        v.row("n", ui.Box { w: .Fixed { pt: GUTTER }, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { right: 14.0 } }) { mut v =>
-            v.text("t", left, v.style(ui.Style { font: l.data(), color: .Some(l.thin(l.faint, 0.75)) }))
-        }
+    v.row_ix(ix, ui.Box { h: .Fixed { pt: l.line_h() }, align: .Center, style: v.style(ui.Style { bg: .Some(bg) }) }) { mut v =>
+        let size: ui.Sizing = .Fixed { pt: line.gutter }
+        if msg is .Some(m) {
+            v.row("fold", ui.Box { w: size, h: .Fill, align: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) }) }) { mut v =>
+                v.on_click(m.clone())
+                v.cursor(.Pointer)
+                v.describe_label(label)
+                number_cell(mut v, l, line, if opens is .Folded { .. } { "chevron.right" } else { "chevron.down" })
+            }
+        } else { v.row("n", ui.Box { w: size, h: .Fill, align: .Center }) { mut v => number_cell(mut v, l, line, "") } }
         inked(mut v, l, l.data(), line.text, line.mime, char_at(line.text, line.skip), char_at(line.text, line.skip + line.room))
+        if msg is .Some(m) && opens is .Folded(tail) {
+            v.row("more", ui.Box { w: .Hug, h: .Fixed { pt: l.line_h() - 4.0 }, align: .Center, pad: ui.Insets.xy(5.0, 0.0), style: v.style(ui.Style { radius: 4.0, bg: .Some(l.hover), hover_bg: .Some(l.press), pressed_bg: .Some(l.pick) }) }) { mut v =>
+                v.on_click(m.clone())
+                v.cursor(.Pointer)
+                v.describe_label(label)
+                v.text("t", "…", v.style(ui.Style { font: l.data(), color: .Some(l.quiet) }))
+            }
+            v.text("tail", tail, v.style(ui.Style { font: l.data(), color: .Some(l.quiet) }))
+        }
         if !line.note.is_empty() { v.text("note", line.note, v.style(ui.Style { font: l.small(), color: .Some(l.faint), pad: ui.Insets { left: 14.0 } })) }
+    }
+}
+
+priv fn number_cell<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, line: Line, mark: str) {
+    let left = match line.mark { .Same => if line.no == 0 { "" } else { "${line.no}" }, .Gone => "−", .New => "+" }
+    v.row("no", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { right: if mark.is_empty() { 14.0 } else { 1.0 } } }) { mut v =>
+        v.text("t", left, v.style(ui.Style { font: l.data(), color: .Some(l.thin(l.faint, 0.75)) }))
+        if !mark.is_empty() { v.row("m", ui.Box { w: .Fixed { pt: 13.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v => v.system_symbol("i", mark, 10.0, 7.0, ui.FACE_SEMIBOLD, .Color { color: l.faint }) } }
     }
 }
 

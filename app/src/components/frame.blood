@@ -26,6 +26,19 @@ pub fn meter<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, w: f32, str
 @derive(Copy)
 pub struct Backdrop { pub image: ui.ImageId, pub w: f32, pub h: f32 }
 
+/// A picture to look at, in its own size or as large as fits, with a line about it below.
+pub fn picture<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, p: Backdrop, size: ui.Size, room: ui.Size, label: str, about: str) {
+    let scale = std.num.min<f32>(1.0, std.num.min<f32>(room.w / size.w, room.h / size.h))
+    v.col(key, ui.Box { h: .Fill, align: .Center, justify: .Center, gap: doe.tokens.S10 }) { mut v =>
+        // Halfway between light and dark, so that what is clear in the picture hides neither.
+        v.row("frame", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(l.panel, l.ink, 0.4)), border_w: 1.0, border: .Some(l.edge) }) }) { mut v =>
+            v.image("i", ui.Size { w: size.w * scale, h: size.h * scale }, p.image)
+            v.describe_image(label)
+        }
+        text(mut v, l, "t", about, .Quiet)
+    }
+}
+
 /// The ground of the whole window: a colour, or a picture that fills it and is cut at the left, where
 /// the list covers it anyway. `top` runs along its upper edge, `band` points tall.
 pub fn ground<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, back: Option<Backdrop>, top: Option<Backdrop>, size: ui.Size, band: f32, body: |mut ui.View<Msg>| -> ()) {

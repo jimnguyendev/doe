@@ -41,6 +41,7 @@ pane(mut v, l: doe.tokens.Look, key: str, h: ui.Sizing, typing: ui.Id, body: |mu
 boxed(mut v, l: doe.tokens.Look, key: str, body: |mut ui.View<Msg>| -> ())
 grouped(mut v, l: doe.tokens.Look, key: str, framed: bool, body: |mut ui.View<Msg>| -> ())
 meter(mut v, l: doe.tokens.Look, key: str, w: f32, strong: bool)
+picture(mut v, l: doe.tokens.Look, key: str, p: Backdrop, size: ui.Size, room: ui.Size, label: str, about: str)
 ground(mut v, l: doe.tokens.Look, key: str, back: Option<Backdrop>, top: Option<Backdrop>, size: ui.Size, band: f32, body: |mut ui.View<Msg>| -> ())
 clipped(mut v, key: str, body: |mut ui.View<Msg>| -> ())
 splitter(mut v, key: str, label: str, across: bool, size: f32, moved: |f32, bool| -> Msg)
@@ -127,6 +128,7 @@ Lines of data: numbers on the left, colours from the theme, and room for a plugi
 
 ```blood
 line(mut v, l: doe.tokens.Look, ix: u64, line: Line)
+fold_line(mut v, l: doe.tokens.Look, ix: u64, line: Line, opens: Opens, label: str, move msg: Msg)
 code_edit(mut v, l: doe.tokens.Look, key: str, label: str, hint: str, doc: ui.SharedDocument, pane: ui.authority.Owner, mime: str, w: f32, h: f32, send: |move ui.EditorChange| -> Msg)
 ```
 
@@ -161,6 +163,15 @@ real when typed in, so adding never needs a button. A row can be kept without be
 
 ```blood
 pairs(mut v, l: doe.tokens.Look, key: str, rows: Vec<doe.core.Pair>, add: str, flush: bool, send: |move PairEdit| -> Msg)
+```
+
+### blocks/panel.blood
+
+What a plugin draws beside a response. It names parts, never colours or sizes, so it looks right
+in every theme and cannot pass itself off as the window.
+
+```blood
+panel_node(mut v, l: doe.tokens.Look, ix: u64, node: doe.core.PanelNode, send: |str, str| -> Msg)
 ```
 
 ### blocks/results.blood

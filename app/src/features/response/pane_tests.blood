@@ -1,0 +1,110 @@
+/// The response pane under the pointer and the keys: real view, no screen.
+namespace doe.app
+
+priv fn Sat.lay(mut d: Sat, body: str, mime: str) {
+    show(mut d.s, doe.core.Run { key: "k", status: 200, method: "GET", mime: mime.clone(), url: "http://x.io/a/list", request_head: "GET /b?c=1 HTTP/1.1\r\nHost: y.io\r\nContent-Type: application/json\r\n", response_head: "HTTP/1.1 200 OK\r\nA: 1\r\nB: 2\r\n" }, std.bytes.of_str(body))
+    ui.dispatch_with(mut d.scene, mut d.s, .Mode { mode: .Body }, draw_it, hear_it)
+    d.rest()
+}
+
+priv fn Sat.press(mut d: Sat, x: f32, y: f32, times: u64) {
+    for _ in 0..times {
+        d.scene.input_with(mut d.s, .Move { x, y }, draw_it, hear_it)
+        d.scene.input_with(mut d.s, .Down { x, y }, draw_it, hear_it)
+        d.scene.input_with(mut d.s, .Up { x, y }, draw_it, hear_it)
+        let _ = d.scene.step_with(d.s, mut d.shell, ui.OutlineText {}, draw_it)
+    }
+    d.rest()
+}
+
+/// Where a button with this name is, in the middle of it.
+fn Sat.find_button(d: Sat, name: str) -> Option<(f32, f32)> {
+    let nodes: Vec<ui.engine.A11yNode> = []
+    let gone: Vec<u64> = []
+    let bytes: Vec<u8> = []
+    let _ = d.scene.a11y.pack_full(mut nodes, mut gone, mut bytes)
+    for n in nodes {
+        let at = n.label_at.to_u64()
+        if std.text.from_utf8_lossy(bytes[at..at + n.label_len.to_u64()]) == name {
+            let (x, y, up) = (n.x + n.w / 2.0, n.y + n.h / 2.0, n.parent)
+            // A node stands in its parent, and a parent comes before what is in it.
+            for k in 0..nodes.len() { let m = nodes[nodes.len() - 1 - k]; if m.id == up { x += m.x; y += m.y; up = m.parent } }
+            return .Some((x, y))
+        }
+    }
+    .None
+}
+
+test "a press on the number of a line folds it, and another brings it back" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.s.language = "en"
+        speak(mut d.s)
+        d.lay("{\"a\":{\"b\":1,\"c\":[1,2]},\"d\":\"two words\"}", "application/json")
+        assert row_count(d.s) == 10
+        let .Some((x, y)) = d.find_button("Fold line 2") else { assert false; return }
+        d.press(x, y, 1)
+        assert row_count(d.s) == 4
+        assert d.s.sel is .None
+        // Three rows further down is the line after the folded part, then twice for its whole string.
+        d.press(x + 130.0, y + d.s.look.line_h(), 2)
+        assert selected(d.s) == "two words"
+        d.press(x + 130.0, y + d.s.look.line_h(), 3)
+        assert selected(d.s) == "  \"d\": \"two words\""
+        let .Some(_) = d.find_button("Unfold line 2") else { assert false; return }
+        d.press(x, y, 1)
+        assert row_count(d.s) == 10
+        ui.dispatch_with(mut d.scene, mut d.s, .Read { act: .FoldAll }, draw_it, hear_it)
+        assert row_count(d.s) == 1 || row_count(d.s) == 4
+        // A search opens what hides the match.
+        d.s.find = "two"
+        search(mut d.s)
+        assert d.s.hits.len() == 1 && row_count(d.s) > 1
+        ui.dispatch_with(mut d.scene, mut d.s, .Read { act: .UnfoldAll }, draw_it, hear_it)
+        assert row_count(d.s) == 10
+    }
+}
+
+test "what was sent names the last address, and keeps the body of this window" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.lay("{}", "application/json")
+        d.key("ctrl+shift+6")
+        assert d.s.mode == .Sent
+        select_all(mut d.s)
+        assert selected(d.s) == "GET http://y.io/b?c=1 HTTP/1.1\nHost: y.io\nContent-Type: application/json"
+        let .Some(x) = d.s.shown else { assert false; return }
+        assert x.sent_note.contains("not here")
+        keep_body(mut d.s, "k", doe.core.Ready { body: .Json { text: "{\"pass\":\"hunter2\"}" }, secrets: ["hunter2"] })
+        d.lay("{}", "application/json")
+        d.key("ctrl+shift+6")
+        select_all(mut d.s)
+        assert selected(d.s).contains("\"pass\":") && !selected(d.s).contains("hunter2")
+    }
+}
+
+test "long lines wrap, and the text can be had as it came" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let body = "{\"a\":\"${"xy ".repeat(900)}\",\"z\":1}"
+        d.lay(body, "application/json")
+        d.key("cmd+opt+z")
+        assert d.s.wrap
+        let had = d.s.top
+        for _ in 0..40u64 { d.scene.input_with(mut d.s, .Wheel { x: 1000.0, y: 400.0, dy: 60.0 }, draw_it, hear_it) }
+        d.rest()
+        // The end stays at the foot of the pane, so the long line still fills it.
+        assert d.s.top > had && d.s.top < 3.0 * d.s.look.line_h().to_f64()
+        for _ in 0..40u64 { d.scene.input_with(mut d.s, .Wheel { x: 1000.0, y: 400.0, dy: -60.0 }, draw_it, hear_it) }
+        assert d.s.top == 0.0
+        ui.dispatch_with(mut d.scene, mut d.s, .Read { act: .Raw }, draw_it, hear_it)
+        d.rest()
+        select_all(mut d.s)
+        assert selected(d.s) == body
+    }
+}
+
+test "a file is called as the server says, without a way out of its folder" {
+    assert clean_name("\"../../a b.pdf\"; x=1") == "response....a b.pdf"
+
+}

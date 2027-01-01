@@ -1,9 +1,9 @@
 /// The window as a person uses it: real view, real keys and clicks, no screen.
 namespace doe.app
 
-priv struct Sat { s: App, scene: ui.Scene<Msg>, shell: ui.FakeShell, p: Pipes, at: u64 }
+struct Sat { s: App, scene: ui.Scene<Msg>, shell: ui.FakeShell, p: Pipes, at: u64 }
 
-priv fn desk() -> Sat needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+fn desk() -> Sat needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let (out, into) = doe.wire.wake_pipe()?
     let (saw, watch) = doe.wire.wake_pipe()?
     let p = Pipes { out, into, saw, watch }
@@ -16,7 +16,7 @@ priv fn desk() -> Sat needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui
     d
 }
 
-priv fn Sat.rest(mut d: Sat) {
+fn Sat.rest(mut d: Sat) {
     for _ in 0..3u64 {
         d.at += 500_000_000
         d.scene.input_with(mut d.s, .Tick { now_ns: d.at }, draw_it, hear_it)
@@ -24,20 +24,20 @@ priv fn Sat.rest(mut d: Sat) {
     }
 }
 
-priv fn Sat.key(mut d: Sat, sign: str) {
+fn Sat.key(mut d: Sat, sign: str) {
     let c = doe.core.Chord {}
     for part in sign.split("+") { match part { "cmd" => c.cmd = true, "shift" => c.shift = true, "ctrl" => c.ctrl = true, "opt" => c.opt = true, k => c.key = k.clone() } }
     d.scene.input_with(mut d.s, .Key { key: key_in(c), mods: mods_of(c) }, draw_it, hear_it)
     d.rest()
 }
 
-priv fn Sat.type_in(mut d: Sat, text: str) {
+fn Sat.type_in(mut d: Sat, text: str) {
     d.scene.input_with(mut d.s, .Commit { text: text.clone() }, draw_it, hear_it)
     d.rest()
 }
 
-priv fn draw_it(s: App, mut v: ui.View<Msg>) { view(.Main, s, mut v) }
-priv fn hear_it(mut s: App, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> { turn(mut s, move m, mut c); c }
+fn draw_it(s: App, mut v: ui.View<Msg>) { view(.Main, s, mut v) }
+fn hear_it(mut s: App, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> { turn(mut s, move m, mut c); c }
 
 test "escape and the arrows work in whatever floats over the window" {
     provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
@@ -96,7 +96,7 @@ test "the keyboard alone reaches the method, the tabs, the panes and another req
 }
 
 /// What can be pressed but has no name, as VoiceOver would meet it.
-priv fn Sat.nameless(d: Sat) -> Vec<str> {
+fn Sat.nameless(d: Sat) -> Vec<str> {
     let out: Vec<str> = []
     let nodes: Vec<ui.engine.A11yNode> = []
     let gone: Vec<u64> = []

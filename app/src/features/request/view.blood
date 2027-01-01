@@ -129,7 +129,7 @@ priv fn body_form(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         .Json(text) => {
             let why = l.say(json_trouble(text))
             code(s, mut v, "text", l.say("JSON body"), "{ }", 0, "application/json", w, h - if why.is_empty() { 0.0 } else { 32.0 })
-            if !why.is_empty() { foot(s, mut v, why) }
+            if !why.is_empty() { foot(s, mut v, "foot", why, .Bad) }
         }
         .Text { mime, .. } => {
             v.row("type", ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
@@ -163,10 +163,10 @@ priv fn body_form(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     }
 }
 
-/// Why something cannot work, at the foot of its pane.
-priv fn foot(s: App, mut v: ui.View<Msg>, why: str) {
-    doe.parts.rule(mut v, s.look, "fr")
-    v.row("foot", ui.Box { h: .Fixed { pt: 31.0 }, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => doe.parts.text_line(mut v, s.look, "t", why, .Bad) }
+/// A word at the foot of a pane, such as why something cannot work.
+pub fn foot(s: App, mut v: ui.View<Msg>, key: str, why: str, as_: doe.parts.Words) {
+    doe.parts.rule(mut v, s.look, "$key line")
+    v.row(key, ui.Box { h: .Fixed { pt: 31.0 }, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => doe.parts.text_line(mut v, s.look, "t", why, as_) }
 }
 
 pub fn writing(s: App, mut v: ui.View<Msg>, key: str, label: str, which: u64, min_h: f32) {

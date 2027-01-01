@@ -84,6 +84,8 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
             let shown = try ui.desktop.reveal_file(at)
             if shown is .Err(_) { fail doe.core.problem("Finder could not show $at.") }
         }
+        .SaveBody(name) => save_body(mut s, name)?
+        .ShowPage => show_page(s)?
         .PickSpace => if pick(true, s.look.say("Open"))? is .Some(root) { open_space(mut s, root, p)? }
         .Import => import(mut s)?
         .Theme(name) => write_state(s, "theme", name)?
@@ -187,18 +189,6 @@ priv fn load_body(mut s: App, key: str) needs { std.sys.Fs } fails { doe.core.Pr
     }
 }
 
-priv fn show(mut s: App, run: doe.core.Run, move body: Vec<u8>) {
-    s.shown = .Some(Shown { run: run.clone(), lines: doe.core.lay_out(move body, run.mime) })
-    s.top = 0.0
-    s.left = 0.0
-    s.sel = .None
-    s.before = .None
-    s.notes = Map.new()
-    s.panels = []
-    s.plug_asks.push(.Shown)
-    search(mut s)
-}
-
 priv fn launch(mut s: App, r: doe.core.Request, sure: bool, p: Pipes)
     needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let reach = doe.core.wanted(s.w, r, s.env, [], s.state)?
@@ -220,6 +210,7 @@ priv fn hide_more(mut s: App, values: Vec<str>) {
 /// Called when a sending thread wrote to its pipe.
 pub fn landed(mut s: App) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let i: u64 = 0
+    grow(mut s)
     while i < s.flying.len() {
         if !s.flying[i].flight.done() { i += 1; continue }
         if (try s.flying.remove(i)).ok() is .Some(f) { arrived(mut s, move f) }
@@ -231,6 +222,7 @@ priv fn arrived(mut s: App, move f: Flying) needs { doe.wire.Sys, doe.script.Eng
     let Flying { flight, tab: id, before, .. } = move f
     let out = (move flight).finish()
     let run = out.run
+    keep_body(mut s, run.key, before.plan.ready)
     match try doe.script.settle(before, s.w, mut run, out.body, s.state) {
         .Ok(_) => {}
         .Err(why) => s.problem = why.message.clone()

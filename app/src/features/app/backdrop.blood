@@ -23,7 +23,8 @@ priv fn strip_w(s: App) -> f32 { std.num.max<f32>(STEP, std.f32.floor(s.w_pt / S
 /// Puts the pictures of the theme on the graphics card when they are others than before.
 pub fn hang(mut s: App, mut win: ui.Window) -> bool needs { doe.art.Shelf, ui.WindowHost, std.sys.Fs } {
     let (back, top) = (back_key(s), top_key(s))
-    if back == s.back_key && top == s.top_key { return false }
+    let new = hang_response(mut s, mut win)
+    if back == s.back_key && top == s.top_key { return new }
     if back != s.back_key {
         s.back_key = back
         let p = read_or_say(mut s, s.theme.picture.clone())
@@ -35,6 +36,17 @@ pub fn hang(mut s: App, mut win: ui.Window) -> bool needs { doe.art.Shelf, ui.Wi
         let p = read_or_say(mut s, s.theme.header.clone())
         s.top_back = put_up(mut win, s.top_back, p.strip(strip_w(s), s.theme.header_h.to_f32() + UNDER, FADE, s.theme.header_at))
     }
+    true
+}
+
+/// The picture that came as a response. Its pixels are not kept here once they are over there.
+priv fn hang_response(mut s: App, mut win: ui.Window) -> bool needs { ui.WindowHost } {
+    let (key, pixels) = if s.shown is .Some(x) && x.kind is .Picture { pixels, .. } { (x.run.key.clone(), pixels.w > 0) } else { ("", false) }
+    if key == s.picture_key && !pixels { return false }
+    let p = doe.core.Picture {}
+    with_shown(mut s) { mut x => if x.kind is .Picture { what, w, h, pixels } { p = doe.core.Picture { w: pixels.w, h: pixels.h, pixels: pixels.pixels.clone() }; x.kind = .Picture { what: what.clone(), w, h, pixels: doe.core.Picture {} } } }
+    s.picture = put_up(mut win, s.picture, p)
+    s.picture_key = key
     true
 }
 

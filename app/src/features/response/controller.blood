@@ -5,17 +5,31 @@ namespace doe.app
 /// Space between the tabs and the first line.
 pub const AIR: f32 = 8.0
 
-pub fn view_h(s: App) -> f32 { panes_h(s) - AIR - 2.0 * doe.tokens.BAR - 2.0 - (if s.shown is .Some(x) && !x.run.checks.is_empty() { 32.0 } else { 0.0 }) }
+pub fn view_h(s: App) -> f32 { panes_h(s) - AIR - 2.0 * doe.tokens.BAR - 2.0 - (if s.shown is .Some(x) { foot_h(s, x) } else { 0.0 }) }
 
-pub fn line_count(s: App) -> u64 {
+/// What stands under the text: why it broke off, a word about it, what the tests said.
+pub fn foot_h(s: App, x: Shown) -> f32 { (if broke_off(x) { 32.0 } else { 0.0 }) + (if s.mode == .Sent && !x.sent_note.is_empty() { 32.0 } else { 0.0 }) + (if x.run.checks.is_empty() { 0.0 } else { 32.0 }) }
+
+/// Something came, and then it went wrong.
+pub fn broke_off(x: Shown) -> bool { !x.live && x.run.status != 0 && !x.run.error.is_empty() }
+
+/// The text that is read in this mode.
+pub fn sheet(x: Shown, m: Mode) -> view doe.core.Lines { match m { .Headers => x.head, .Sent => x.sent, _ => x.lines } }
+
+pub fn is_sheet(s: App, x: Shown) -> bool { match s.mode { .Headers | .Sent => true, .Body => x.kind is .Text && x.run.status != 0, _ => false } }
+
+/// Rows to draw: lines without those that are folded away.
+pub fn row_count(s: App) -> u64 {
     let .Some(x) = s.shown else { return 0 }
     match s.mode {
         .Compare => if s.before is .Some(d) { d.len() } else { 0 }
-        .Headers => header_lines(x.run.response_head).len()
-        .Timing | .Tests | .Panel => 0
-        .Body => x.lines.len()
+        .Headers | .Sent => sheet(x, s.mode).len()
+        .Body => if x.kind is .Text { x.folds.rows(x.lines) } else { 0 }
+        _ => 0
     }
 }
+
+pub fn line_of(s: App, x: Shown, row: u64) -> u64 { if s.mode == .Body { x.folds.line_of(row) } else { row } }
 
 pub fn header_lines(head: str) -> Vec<str> {
     let out: Vec<str> = []
@@ -23,30 +37,107 @@ pub fn header_lines(head: str) -> Vec<str> {
     out
 }
 
-/// Keeps the scroll inside the text.
+/// What was sent: where to, the head, then the body when this window still has it.
+pub fn lay_sent(mut x: Shown, body: Option<str>) {
+    let run = x.run
+    let lines = header_lines(run.request_head)
+    let out = "${run.method} ${sent_url(run)}"
+    if lines.len() > 0 && std.bytes.rfind_byte(lines[0], ' ') is .Some(at) { out.push(lines[0][at..]) }
+    for i in 1..lines.len() { out.push("\n${lines[i]}") }
+    let n = std.num.max<u64>(lines.len(), 1)
+    let had = lines.any({ h => let t = std.text.ascii_lower_str(h); t.starts_with("transfer-encoding:") || (t.starts_with("content-length:") && t != "content-length: 0") || t.starts_with("content-type:") })
+    let note = if lines.is_empty() { "No connection was made, so nothing was sent." } else if had && body is .None { "The body is not here: it is kept only until Doe closes." } else { "" }
+    if body is .Some(b) && !b.is_empty() { out.push("\n\n$b"); n += 1 }
+    x.sent = doe.core.raw_lines(std.bytes.of_str(out))
+    x.sent_head = n
+    x.sent_note = note
+}
+
+/// The address the last head went to, which after a redirect is not the one that was asked for.
+pub fn sent_url(run: doe.core.Run) -> str {
+    let lines = header_lines(run.request_head)
+    if lines.is_empty() { return run.url.clone() }
+    let first = lines[0].split(" ")
+    let path = if first.len() > 1 { first[1].clone() } else { "/" }
+    if path.contains("://") { return path }
+    for h in lines { if std.text.ascii_lower_str(h).starts_with("host:") { return "${if run.timing.tls > 0 { "https" } else { "http" }}://${h[5..].trim()}$path" } }
+    run.url.clone()
+}
+
+/// A request's body in words, the way it went out. A file is named, not shown.
+pub fn body_words(b: doe.core.Body) -> str {
+    let out = ""
+    match b {
+        .Empty => {}
+        .Json(text) => out.push(text)
+        .Text { text, .. } => out.push(text)
+        .Form(rows) => for r in rows { if r.on { if !out.is_empty() { out.push("&") }; std.url.push_query(mut out, r.name, r.value) } }
+        .Multipart(rows) => for r in rows { if r.on { if !out.is_empty() { out.push("\n") }; out.push("${r.name}: ${if r.file { "@" } else { "" }}${r.value}") } }
+        .File { path, .. } => out.push("@$path")
+        .GraphQL { query, variables } => { out.push(query); if !variables.trim().is_empty() { out.push("\n\n$variables") } }
+    }
+    out
+}
+
+/// Keeps the scroll inside the text. In wrapped text that is done where the rows are measured.
 pub fn hold(mut s: App) {
-    let most = line_count(s).to_f32() * s.look.line_h() + 24.0 - view_h(s)
-    if s.top > most { s.top = most }
+    let most = most_top(s)
+    if !s.wrap && s.top > most { s.top = most }
     if s.top < 0.0 { s.top = 0.0 }
     if s.left < 0.0 { s.left = 0.0 }
     if s.left > 24_000.0 { s.left = 24_000.0 }
 }
 
-/// Scrolls so that a line is a third of the way down.
+priv fn most_top(s: App) -> f64 { std.num.max<f64>(0.0, row_count(s).to_f64() * s.look.line_h().to_f64() + 24.0 - view_h(s).to_f64()) }
+
+pub fn at_end(s: App) -> bool { s.top >= most_top(s) - 1.0 }
+
+/// Rows a line takes when `cols` characters fit on one.
+pub fn rows_for(chars: u64, cols: u64) -> u64 { if cols == 0 || chars <= cols { 1 } else { (chars + cols - 1) / cols } }
+
+/// Moves through wrapped text. `top` counts in rows, each as tall as an unwrapped line; how far it is
+/// into one says how far down the wrapped line the window starts. So nobody has to know how tall all
+/// the lines are.
+pub fn scroll_wrapped(mut s: App, dy: f32, cols: u64) {
+    let .Some(x) = s.shown else { return }
+    let n = row_count(s)
+    if n == 0 { return }
+    let h = s.look.line_h().to_f64()
+    let row = std.num.min<u64>(n - 1, (s.top / h).to_u64())
+    let now = tall_row(s, x, row, cols)
+    let off = (s.top / h - row.to_f64()) * now + dy.to_f64()
+    while off < 0.0 && row > 0 { row -= 1; now = tall_row(s, x, row, cols); off += now }
+    while off >= now && row + 1 < n { off -= now; row += 1; now = tall_row(s, x, row, cols) }
+    // The last rows stop at the foot of the pane.
+    let room = view_h(s).to_f64() - 24.0
+    let below = now - off
+    let at = row + 1
+    while below < room && at < n { below += tall_row(s, x, at, cols); at += 1 }
+    while below < room && (off > 0.0 || row > 0) {
+        let take = std.num.min<f64>(off, room - below)
+        off -= take
+        below += take
+        if below < room && row > 0 { row -= 1; now = tall_row(s, x, row, cols); off = now }
+    }
+    s.top = (row.to_f64() + std.num.min<f64>(0.999, std.num.max<f64>(0.0, off) / now)) * h
+}
+
+priv fn tall_row(s: App, x: Shown, row: u64, cols: u64) -> f64 { rows_for(chars_in(sheet(x, s.mode).at(line_of(s, x, row))), cols).to_f64() * s.look.line_h().to_f64() }
+
+pub fn chars_in(line: [u8]) -> u64 { chars_to(line, line.len()) }
+
+/// Scrolls so that a line is a third of the way down, opening what hides it.
 pub fn reach(mut s: App, line: u64) {
-    let y = line.to_f32() * s.look.line_h()
-    if y < s.top || y > s.top + view_h(s) - 40.0 { s.top = y - view_h(s) / 3.0 }
+    let row = line
+    if s.mode == .Body { with_shown(mut s) { mut x => { x.folds.show(x.lines, line); row = x.folds.row_of(line) } } }
+    let h = s.look.line_h().to_f64()
+    let y = row.to_f64() * h
+    if y < s.top || y > s.top + view_h(s).to_f64() - 40.0 || s.wrap { s.top = y - view_h(s).to_f64() / 3.0 }
     hold(mut s)
 }
 
-/// The view sends columns of characters; a line keeps bytes.
-pub fn place(s: App, x: f32, y: f32) -> (u64, u64) {
-    let .Some(r) = s.shown else { return (0, 0) }
-    let n = r.lines.len()
-    if n == 0 { return (0, 0) }
-    let at = if y < 0.0 { 0 } else { y.to_u64() }
-    let line = if at >= n { n - 1 } else { at }
-    (line, doe.blocks.char_at(r.lines.at(line), if x < 0.0 { 0 } else { std.f32.round(x).to_u64() }))
+pub fn with_shown(mut s: App, change: |mut Shown| -> ()) {
+    if std.mem.replace(mut s.shown, .None) is .Some(x) { let y = x; change(mut y); s.shown = .Some(move y) }
 }
 
 /// Characters before byte `to`.
@@ -56,18 +147,32 @@ pub fn chars_to(line: [u8], to: u64) -> u64 {
     n
 }
 
-pub fn line_len(s: App, line: u64) -> u64 { if s.shown is .Some(r) && line < r.lines.len() { r.lines.at(line).len() } else { 0 } }
-
 priv fn wordy(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-' || b == '.' || b == '@' || b >= 0x80 }
 
-pub fn word_at(s: App, line: u64, col: u64) -> (u64, u64) {
-    let .Some(r) = s.shown else { return (0, 0) }
-    let b = r.lines.at(line)
-    let from = col
-    let to = col
+/// What a double click takes: a whole value of JSON, else a word.
+priv fn taken_at(s: App, x: Shown, line: u64, col: u64) -> Selection {
+    let l = sheet(x, s.mode)
+    if s.mode == .Body && l.value_at(line, col) is .Some((a, b)) { return Selection { a_line: a.0, a_col: a.1, b_line: b.0, b_col: b.1 } }
+    let b = l.at(line)
+    let (from, to) = (col, col)
     while from > 0 && wordy(b[from - 1]) { from -= 1 }
     while to < b.len() && wordy(b[to]) { to += 1 }
-    (from, to)
+    Selection { a_line: line, a_col: from, b_line: line, b_col: to }
+}
+
+pub fn select_from(mut s: App, line: u64, col: u64, clicks: u64) {
+    let .Some(x) = s.shown else { return }
+    if line >= sheet(x, s.mode).len() { return }
+    s.sel = .Some(if clicks >= 3 { Selection { a_line: line, a_col: 0, b_line: line, b_col: sheet(x, s.mode).at(line).len() } }
+        else if clicks == 2 { taken_at(s, x, line, col) }
+        else { Selection { a_line: line, a_col: col, b_line: line, b_col: col } })
+    s.selecting = clicks < 2
+}
+
+pub fn select_all(mut s: App) {
+    let .Some(x) = s.shown else { return }
+    let l = sheet(x, s.mode)
+    if l.len() > 0 && is_sheet(s, x) { s.sel = .Some(Selection { a_line: 0, a_col: 0, b_line: l.len() - 1, b_col: l.at(l.len() - 1).len() }) }
 }
 
 /// The selection with its ends in reading order, or nothing when it is empty.
@@ -79,34 +184,38 @@ pub fn ordered(sel: Option<Selection>) -> Option<Selection> {
     } else { .Some(x) }
 }
 
-/// Copies what is selected, or the whole response as it came.
+/// The selected text. A line that was only cut for being long goes on without a break.
+pub fn selected(s: App) -> str {
+    let out = std.bytes.Bytes.new()
+    let .Some(r) = s.shown else { return "" }
+    let .Some(x) = ordered(s.sel) else { return "" }
+    let l = sheet(r, s.mode)
+    let walk = l.from(x.a_line)
+    let cut = true
+    for i in x.a_line..x.b_line + 1 {
+        if !walk.next(l) { break }
+        let b = walk.line.view_of()
+        if !cut { out.push_byte('\n') }
+        out.push_bytes(b[if i == x.a_line { x.a_col } else { 0 }..if i == x.b_line { x.b_col } else { b.len() }])
+        cut = walk.cut
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Copies what is selected, or the whole of what is read as it came.
 pub fn copy(mut s: App) {
     let .Some(r) = s.shown else { return }
-    if ordered(s.sel) is .Some(x) {
-        let out = ""
-        let walk = r.lines.from(x.a_line)
-        for i in x.a_line..x.b_line + 1 {
-            if !walk.next(r.lines) { break }
-            let b = walk.line.view_of()
-            let from = if i == x.a_line { x.a_col } else { 0 }
-            let to = if i == x.b_line { x.b_col } else { b.len() }
-            if i > x.a_line { out.push("\n") }
-            out.push(std.text.from_utf8_lossy(b[from..to]))
-        }
-        s.ask(.Clip { text: out })
-        return
-    }
-    s.ask(.Clip { text: std.text.from_utf8_lossy(r.lines.body) })
-    s.say("Copied the response", false)
+    if ordered(s.sel) is .Some(_) { s.ask(.Clip { text: selected(s) }); return }
+    s.ask(.Clip { text: std.text.from_utf8_lossy(sheet(r, s.mode).body) })
+    s.say(match s.mode { .Headers => "Copied the headers", .Sent => "Copied the request", _ => "Copied the response" }, false)
 }
 
 pub fn search(mut s: App) {
     s.hits = []
     s.hit = 0
-    if s.shown is .Some(r) && !s.find.is_empty() {
-        s.hits = doe.core.find_lines(r.lines, s.find, 10_000)
-        if s.hits.len() > 0 { reach(mut s, s.hits[0].0) }
-    }
+    if s.find.is_empty() { return }
+    if s.shown is .Some(r) && is_sheet(s, r) { s.hits = doe.core.find_lines(sheet(r, s.mode), s.find, 10_000) }
+    if s.hits.len() > 0 { reach(mut s, s.hits[0].0) }
 }
 
 /// Shows an earlier run. `ix` counts from the newest.
@@ -116,7 +225,59 @@ pub fn pick_run(mut s: App, ix: u64) {
     s.menu = .None
     s.sel = .None
     s.hits = []
+    for f in mut s.flying { if f.tab == s.open { f.live.away = true } }
     s.ask(.Body { key: s.runs[s.run].key.clone() })
+}
+
+pub fn read_act(mut s: App, act: ReadAct) {
+    s.menu = .None
+    let first = if s.shown is .Some(x) { line_of(s, x, (s.top / s.look.line_h().to_f64()).to_u64()) } else { 0 }
+    match act {
+        .Wrap => { s.wrap = !s.wrap; s.left = 0.0; hold(mut s) }
+        .Raw => {
+            with_shown(mut s) { mut x => {
+                x.raw = !x.raw
+                let body = std.mem.replace(mut x.lines, doe.core.raw_lines([])).into_body()
+                x.lines = if x.raw { doe.core.raw_lines(move body) } else { doe.core.lay_out(move body, x.run.mime) }
+                x.folds = doe.core.no_folds()
+            } }
+            s.top = 0.0
+            s.sel = .None
+            search(mut s)
+        }
+        .FoldAll => { with_shown(mut s) { mut x => x.folds.close_all(x.lines) }; s.top = 0.0; s.sel = .None }
+        .UnfoldAll => { with_shown(mut s) { mut x => x.folds.open_all() }; back_to(mut s, first) }
+        // The line pressed stays under the pointer.
+        .Fold(line) => { with_shown(mut s) { mut x => x.folds.flip(x.lines, line) }; hold(mut s) }
+        .Save => s.ask(.SaveBody { name: file_name(s) })
+        .Browser => s.ask(.ShowPage)
+    }
+}
+
+priv fn back_to(mut s: App, line: u64) {
+    if s.shown is .Some(x) { s.top = x.folds.row_of(line).to_f64() * s.look.line_h().to_f64() }
+    hold(mut s)
+}
+
+/// What a saved response is called: as the server says, else from the address.
+priv fn file_name(s: App) -> str {
+    let .Some(x) = s.shown else { return "response" }
+    for h in header_lines(x.run.response_head) {
+        if !std.text.ascii_lower_str(h).starts_with("content-disposition:") { continue }
+        if (try h.find("filename=")).ok() is .Some(at) { return clean_name(h[at + 9..].clone()) }
+    }
+    let path = x.run.url[0..x.run.url.find("?") ?? x.run.url.len()].clone()
+    let last = if (try path.find("://")).ok() is .Some(at) && path[at + 3..].contains("/") { leaf(path) } else { "" }
+    let name = clean_name(last)
+    let end = doe.core.file_ending(x.lines.body, x.run.mime)
+    if name.is_empty() { "response$end" } else if name.contains(".") { name } else { "$name$end" }
+}
+
+priv fn clean_name(t: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for b in std.bytes.of_str(t) { if b == ';' { break }; if b >= ' ' && b != '"' && b != '/' && b != ':' && b != '\\' { out.push_byte(b) } }
+    let name = std.text.from_utf8_lossy(out.view_of())
+    if name.starts_with(".") { "response$name" } else { name }
 }
 
 pub const WORDS: [(u64, str); 24] = [

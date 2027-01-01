@@ -18,13 +18,16 @@ pub fn act_msg(s: App, id: str) -> Option<Msg> {
         "edit-environment" => !s.env.is_empty()
         "reopen-tab" => s.shut.len() > 0
         "find-next" | "find-previous" => s.hits.len() > 0
+        "save-response" | "wrap" => answer
+        "raw" => answer && s.mode == .Body
+        "fold-all" | "unfold-all" => s.mode == .Body && s.shown is .Some(x) && x.lines.is_json()
         "find" | "copy-response" | "copy-story" | "only-response" => answer
         "older" => here_now && s.run + 1 < s.runs.len()
         "newer" => here_now && s.run > 0
         "runs" | "compare" => here_now && s.runs.len() > 0
         "tab-1" | "tab-2" | "tab-3" | "tab-4" | "tab-5" | "tab-6" | "tab-7" | "tab-8" => tab_number(id) < s.tabs.len()
         "address" | "method" | "copy-curl" | "body" | "params" | "headers" | "auth" | "settings" => here_now
-        "response-body" | "response-headers" | "tests" | "timing" => here_now
+        "response-body" | "response-headers" | "response-sent" | "tests" | "timing" => here_now
         "desk" | "only-request" | "edge-left" | "edge-right" | "edge-up" | "edge-down" => here_now
         _ => !s.w.root.is_empty()
     }
@@ -56,6 +59,12 @@ pub fn act_msg(s: App, id: str) -> Option<Msg> {
         "runs" => .Some(.Show { menu: .Runs })
         "response-body" => .Some(.Mode { mode: .Body })
         "response-headers" => .Some(.Mode { mode: .Headers })
+        "response-sent" => .Some(.Mode { mode: .Sent })
+        "save-response" => .Some(.Read { act: .Save })
+        "wrap" => .Some(.Read { act: .Wrap })
+        "raw" => .Some(.Read { act: .Raw })
+        "fold-all" => .Some(.Read { act: .FoldAll })
+        "unfold-all" => .Some(.Read { act: .UnfoldAll })
         "tests" => .Some(.Mode { mode: .Tests })
         "timing" => .Some(.Mode { mode: .Timing })
         "compare" => .Some(.Mode { mode: .Compare })

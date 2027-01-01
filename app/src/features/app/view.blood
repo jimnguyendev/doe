@@ -142,7 +142,7 @@ priv fn floats(s: App, mut v: ui.View<Msg>) {
     if s.sheet { sheet_view(s, mut v) }
     if !(s.menu is .None) {
         let items = menu_items(s)
-        let w: f32 = match s.menu { .Methods => 148.0, .Spaces => 260.0, .Row { .. } | .More => 212.0, .Runs => 322.0, .Snippets => 220.0, _ => 190.0 }
+        let w: f32 = match s.menu { .Methods => 148.0, .Spaces => 260.0, .Row { .. } | .More => 212.0, .Runs => 322.0, .Reading => 242.0, .Snippets => 220.0, _ => 190.0 }
         let h = items.len().to_f32() * 28.0 + 30.0
         let x = std.num.min<f32>(s.menu_x, s.w_pt - w - 8.0)
         let y = std.num.max<f32>(8.0, std.num.min<f32>(s.menu_y, s.h_pt - h - 8.0))
@@ -224,6 +224,8 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
             let who = match r.source { .App => l.say("you"), .Cli => l.say("terminal"), .Agent => if r.who.is_empty() { l.say("agent") } else { r.who.clone() } }
             out.push(doe.parts.Item { label: "${l.say(status_words(r))}, ${ms_words(r.timing.total)}", note: "$who, ${l.say(ago_words(r.at_ms, s.now_ms))}", on: i == s.run, bad: run_bad(r), msg: .Pick { ix: i } })
         }
+        .Reading => out = reading_items(s)
+        .Modes => for m in MODES { if m.0 != .Panel || has_hook(s, "panel") { out.push(doe.parts.Item { label: l.say(m.1), on: s.mode == m.0, msg: .Mode { mode: m.0 } }) } }
         .Row { id, folder } => row_items(l, mut out, id, folder)
         .Languages => {
             out.push(doe.parts.Item { label: l.say("Same as the Mac"), on: s.language.is_empty(), msg: .UseLanguage { code: "" } })
