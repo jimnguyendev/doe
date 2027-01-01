@@ -347,7 +347,7 @@ pub fn hide_more(mut s: App, values: Vec<str>) {
     for x in values { if !x.is_empty() && !s.hide.contains(x) { s.hide.push(x.clone()) } }
 }
 
-priv fn cancel(mut s: App) needs { doe.wire.Sys, std.sys.Clock, std.sys.Random } {
+priv fn cancel(mut s: App) needs { doe.wire.Sys, std.sys.Clock, std.sys.Random, std.sys.Fs } {
     let tour = s.page is .Runner
     for f in s.flying { if f.touring == tour && (f.touring || f.tab == s.open) { f.flight.cancel() } }
     for i in 0..s.talks.len() { let t = s.talks[i].until is .Some(_); if t == tour && (t || s.talks[i].tab == s.open) { leave_talk(mut s, i, "You left") } }
@@ -373,7 +373,9 @@ priv fn arrived(mut s: App, move f: Flying) needs { doe.core.CredStore, doe.wire
     let Flying { flight, tab, before, touring, left, .. } = move f
     let out = (move flight).finish()
     if left { return }
-    let doe.wire.Outcome { run, body, .. } = move out
+    let doe.wire.Outcome { run, body, hides, .. } = move out
+    before.plan.hide(hides)
+    hide_more(mut s, hides)
     if touring { tour_landed(mut s, tab, move before, run, body) } else { landed(mut s, tab, move before, run, move body) }
 }
 

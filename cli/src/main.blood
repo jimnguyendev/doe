@@ -35,7 +35,8 @@ doe: send, check and keep HTTP requests. A workspace is a folder with doe.toml.
   env [show|set NAME VALUE|unset NAME|new NAME [--careful]|use NAME|careful NAME on/off|rm NAME]
   env forget NAME|--all            drop values captured from responses and scripts
   secret [ls|set NAME|rm NAME]     values go to PLACE, read from a prompt or stdin
-  allow [file PATH|env NAME|secret ENV/NAME HOST|rm …]
+  login ID      logout ID          sign in with a browser, for a request with an auth_url; only the user can
+  allow [file PATH|env NAME|secret ENV/NAME HOST|sign-in ENV/CLIENT FROM HOST|rm …]
                                    what requests may send, and where secrets may go
   import FILE|DIR|-|'curl …' [--into FOLDER] [--as ID]
                                    Postman, Insomnia, Bruno (its folder), OpenAPI, HAR, .http
@@ -69,7 +70,7 @@ Made new for each send: {{$$uuid}} {{$$timestamp}} {{$$isoTimestamp}} {{$$random
 Exit codes: 0 ok, 1 a check failed, 2 usage or setup, 3 nothing came back.
 """
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty, std.sys.Net } {
     provide { doe.wire.Sys, doe.core.CredStore, doe.script.Engine } {
         let argv = std.os.args()
         let name = if argv.len() == 0 { "help" } else { argv[0].clone() }
@@ -110,13 +111,13 @@ priv fn flags_of(name: str) -> (str, str) fails { doe.core.Problem } {
         "add" | "plugin" | "allow" => ("", "yes"),
         "share" => ("", ""),
         "mv" => ("before after", ""),
-        "ls" | "show" | "rm" | "cp" | "secret" | "export" => ("", ""),
+        "ls" | "show" | "rm" | "cp" | "secret" | "export" | "login" | "logout" => ("", ""),
         _ => fail doe.core.problem("There is no command `$name`. See: doe help"),
     }
 }
 
 priv fn command_line(name: str, rest: Vec<str>, mut r: Reply)
-    needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } fails { doe.core.Problem } {
+    needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty, std.sys.Net } fails { doe.core.Problem } {
     if name == "help" || name == "--help" || name == "-h" {
         r.out.push_str(HELP.replace("PLACE", doe.core.secret_place()))
         return
@@ -133,7 +134,12 @@ priv fn command_line(name: str, rest: Vec<str>, mut r: Reply)
     }
     let who = agent()
     let source: doe.core.Source = if who.is_empty() { .Cli } else { .Agent }
-    command(name, Ask { args: move args, source, who: move who }, mut r)?
+    let ask = Ask { args: move args, source, who: move who }
+    match name {
+        "login" => login(ask, mut r)?,
+        "logout" => logout(ask, mut r)?,
+        _ => command(name, ask, mut r)?,
+    }
 }
 
 fn agent() -> str needs { std.sys.Env } {

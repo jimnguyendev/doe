@@ -9,6 +9,7 @@ pub struct Flight {
     /// How many of `tokens` ask with the refresh token that was kept.
     priv renewals: u64
     priv refresh: str
+    priv signed: bool
     priv fd: i32
     priv hide: Vec<str>
     priv ready: doe.core.Ready
@@ -23,6 +24,8 @@ pub struct Outcome {
     pub body: Vec<u8>
     /// How many bytes of body the server sent, packed as they came.
     pub wire: u64
+    /// What nobody may read in `body`, where it still shows: the secrets of the request and the tokens it was sent with.
+    pub hides: Vec<str>
 }
 
 /// Sends and waits. `state` is the folder for the cookie jars and the tokens. Give each workspace its own,
@@ -52,8 +55,9 @@ priv fn prepare(ready: doe.core.Ready, source: doe.core.Source, state: str, fd: 
     let token_file = ""
     let renewals: u64 = 0
     let refresh = ""
+    let signed = ready.auth is .OAuth2 { auth_url, .. } && auth_url != ""
     if ready.auth is .OAuth2 { .. } {
-        token_file = token_path(ready.auth, state)?
+        token_file = token_path(ready, state)?
         let kept = kept_token(token_file, at_ms)
         if kept.token != "" {
             Sys.header(main, "Authorization: Bearer ${kept.token}", 1)
@@ -65,10 +69,10 @@ priv fn prepare(ready: doe.core.Ready, source: doe.core.Source, state: str, fd: 
                 tokens = refresh_asks(ready, refresh)?
                 renewals = tokens.len()
             }
-            for ask in token_asks(ready)? { tokens.push(ask) }
+            if !signed { for ask in token_asks(ready)? { tokens.push(ask) } } else if refresh == "" { fail doe.core.problem(doe.core.sign_in_first(ready.id, ready.env)) }
         }
     }
-    Flight { main: main, tokens: move tokens, token_file: move token_file, renewals: renewals, refresh: move refresh, fd: fd, hide: move hide, ready: ready.clone(), source: source.clone(), at_ms: at_ms }
+    Flight { main: main, tokens: move tokens, token_file: move token_file, renewals: renewals, refresh: move refresh, signed, fd: fd, hide: move hide, ready: ready.clone(), source: source.clone(), at_ms: at_ms }
 }
 
 priv fn launch(h: Handle, fd: i32, here: bool) needs { Sys } {
@@ -77,7 +81,7 @@ priv fn launch(h: Handle, fd: i32, here: bool) needs { Sys } {
 
 enum Login { Asking, Ready, Refused }
 
-fn Flight.login(f: Flight, here: bool) -> Login needs { Sys } {
+fn Flight.login(f: Flight, here: bool) -> Login needs { Sys, std.sys.Fs } {
     let over = false
     for i in 0..f.tokens.len() {
         if over && i < f.renewals { continue }
@@ -90,19 +94,28 @@ fn Flight.login(f: Flight, here: bool) -> Login needs { Sys } {
         let answered = Sys.stat(ask, ERR) == 0
         match answer_of(ask, f.ready.options) {
             .Got(grant) => {
-                keep_token(f.token_file, grant, if i < f.renewals { f.refresh } else { "" }, f.at_ms)
+                let _ = keep_token(f.token_file, grant, if i < f.renewals { f.refresh } else { "" }, f.at_ms, f.signed)
                 Sys.header(f.main, "Authorization: Bearer ${grant.token}", 1)
                 break
             },
             .TryNext(_) if i + 1 < f.tokens.len() => {},
-            .Refused(_) if answered && i < f.renewals => { over = true },
-            _ => { return .Refused },
+            .Refused(_) if answered && i < f.renewals && !f.signed => { over = true },
+            _ => { return if f.signed && is_turned_down(ask) && f.renewed_elsewhere() { .Ready } else { .Refused } },
         }
     }
     .Ready
 }
 
-fn Flight.step(f: Flight, here: bool) -> bool needs { Sys } {
+/// A refresh token is often good for one use, and another Doe may have been the first. Otherwise the sign-in is over.
+fn Flight.renewed_elsewhere(f: Flight) -> bool needs { Sys, std.sys.Fs } {
+    let kept = kept_token(f.token_file, f.at_ms)
+    if kept.refresh == f.refresh { forget_token(f.token_file); return false }
+    if kept.token == "" { return false }
+    Sys.header(f.main, "Authorization: Bearer ${kept.token}", 1)
+    true
+}
+
+fn Flight.step(f: Flight, here: bool) -> bool needs { Sys, std.sys.Fs } {
     if Sys.stat(f.main, STARTED) == 1 { return Sys.stat(f.main, DONE) == 1 }
     match f.login(here) {
         .Asking => { return false },
@@ -113,7 +126,7 @@ fn Flight.step(f: Flight, here: bool) -> bool needs { Sys } {
     Sys.stat(f.main, DONE) == 1
 }
 
-pub fn Flight.done(f: Flight) -> bool needs { Sys } { f.step(false) }
+pub fn Flight.done(f: Flight) -> bool needs { Sys, std.sys.Fs } { f.step(false) }
 
 /// Bytes of body so far, unpacked.
 pub fn Flight.bytes(f: Flight) -> u64 needs { Sys } { stat(f.main, BYTES) }
@@ -133,20 +146,25 @@ pub fn Flight.cancel(f: Flight) needs { Sys } {
 }
 
 /// The result. A flight that is not done is cancelled first.
-pub fn Flight.finish(move f: Flight) -> Outcome needs { Sys, std.sys.Random } {
+pub fn Flight.finish(move f: Flight) -> Outcome needs { Sys, std.sys.Fs, std.sys.Random } {
     f.halt()
     f.land()
 }
 
-fn Flight.halt(f: Flight) needs { Sys } {
+fn Flight.halt(f: Flight) needs { Sys, std.sys.Fs } {
     if f.done() { return }
     f.cancel()
     for t in f.tokens { Sys.wait(t) }
     Sys.wait(f.main)
 }
 
-fn Flight.hides(f: Flight) -> Vec<str> needs { Sys } {
+/// What nobody may read in the answer: the secrets of the request and the tokens it was sent with.
+pub fn Flight.hides(f: Flight) -> Vec<str> needs { Sys, std.sys.Fs } {
     let hide = f.hide.clone()
+    if f.signed {
+        let kept = kept_token(f.token_file, f.at_ms)
+        for x in [kept.token, kept.refresh] { if x != "" { hide.push(x.clone()) } }
+    }
     for t in f.tokens {
         if Sys.stat(t, DONE) == 1 && answer_of(t, f.ready.options) is .Got(grant) {
             hide.push(grant.token.clone())
@@ -156,7 +174,7 @@ fn Flight.hides(f: Flight) -> Vec<str> needs { Sys } {
     hide
 }
 
-fn Flight.land(move f: Flight) -> Outcome needs { Sys, std.sys.Random } {
+fn Flight.land(move f: Flight) -> Outcome needs { Sys, std.sys.Fs, std.sys.Random } {
     let out = f.outcome()
     f.close()
     out
@@ -167,7 +185,7 @@ fn Flight.close(move f: Flight) needs { Sys } {
     Sys.close(f.main)
 }
 
-fn Flight.outcome(f: Flight) -> Outcome needs { Sys, std.sys.Random } {
+fn Flight.outcome(f: Flight) -> Outcome needs { Sys, std.sys.Fs, std.sys.Random } {
     let run = doe.core.Run {
         key: doe.core.new_key(f.at_ms)
         request: f.ready.id.clone()
@@ -180,7 +198,7 @@ fn Flight.outcome(f: Flight) -> Outcome needs { Sys, std.sys.Random } {
     run.url = doe.core.mask(f.ready.url, hide)
     if Sys.stat(f.main, STARTED) == 0 {
         run.error = doe.core.mask(token_error(f), hide)
-        return Outcome { run: move run, body: [], wire: 0 }
+        return Outcome { run: move run, body: [], wire: 0, hides: move hide }
     }
     let h = f.main
     let code = stat(h, ERR)
@@ -195,10 +213,10 @@ fn Flight.outcome(f: Flight) -> Outcome needs { Sys, std.sys.Random } {
     let head = text(h, R_HEAD, LEN_HEAD)
     run.mime = header_value(head, "content-type")
     run.response_head = doe.core.mask(head, hide)
-    if status == 401 && f.token_file != "" { forget_token(f.token_file) }
+    if status == 401 { f.drop_token() }
     let body = take_body(h)
     run.size = body.len()
-    Outcome { run: move run, body: move body, wire: stat(h, WIRE) }
+    Outcome { run: move run, body: move body, wire: stat(h, WIRE), hides: move hide }
 }
 
 /// libcurl's times are each since the start, but a phase that was skipped can be behind the one before it.

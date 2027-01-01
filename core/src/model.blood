@@ -18,7 +18,8 @@ pub enum Auth {
     Digest { user: str, password: str }
     Ntlm { user: str, password: str }
     ApiKey { name: str, value: str, in_query: bool }
-    OAuth2 { token_url: str, client_id: str, client_secret: str, scope: str, user: str, password: str }
+    /// With an `auth_url` a person signs in there with a browser, which comes back to `redirect`; `user` and `password` are not used then.
+    OAuth2 { token_url: str, client_id: str, client_secret: str, scope: str, user: str, password: str, auth_url: str = "", redirect: str = "" }
     AwsSigV4 { access_key: str, secret_key: str, session_token: str, aws_region: str, service: str }
 }
 

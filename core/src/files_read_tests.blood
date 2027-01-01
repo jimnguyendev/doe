@@ -109,7 +109,7 @@ priv fn some_auth(mut rng: std.rand.Rng) -> Auth {
         4 => .Digest { user: a, password: b },
         5 => .Ntlm { user: a, password: b },
         6 => .ApiKey { name: a, value: b, in_query: rng.below(2) == 0 },
-        7 => .OAuth2 { token_url: a, client_id: b, client_secret: some_text(mut rng), scope: "", user: some_text(mut rng), password: "" },
+        7 => .OAuth2 { token_url: a, client_id: b.clone(), client_secret: some_text(mut rng), scope: "", user: some_text(mut rng), password: "", auth_url: some_text(mut rng), redirect: b },
         _ => .AwsSigV4 { access_key: a, secret_key: b, session_token: some_text(mut rng), aws_region: "eu-1", service: "" },
     }
 }

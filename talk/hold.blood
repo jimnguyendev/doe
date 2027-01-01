@@ -55,7 +55,8 @@ fn Learning.all_of(mut l: Learning, ms: u64) -> doe.proto.Types
 }
 
 /// A whole conversation with nobody at it. `each` gets every line as it may be shown; false from it ends the conversation.
-pub fn hold(ready: doe.core.Ready, root: str, until: Until, source: doe.core.Source, state: str, each: (Line, str) -> bool) -> (doe.core.Run, Vec<u8>)
+/// The last of what it answers is what has to be hidden in the body.
+pub fn hold(ready: doe.core.Ready, root: str, until: Until, source: doe.core.Source, state: str, each: (Line, str) -> bool) -> (doe.core.Run, Vec<u8>, Vec<str>)
     needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
     let c = open(ready, types_of(ready, root, state)?, false, source, state, -1)?
     let told: u64 = 0
@@ -67,14 +68,17 @@ pub fn hold(ready: doe.core.Ready, root: str, until: Until, source: doe.core.Sou
             give_up = .Some(std.sys.Clock.now() + GOODBYE_MS * 1_000_000)
         }
         let all = c.dropped + c.lines.len()
+        let stopped = false
         while told < all {
             let at = std.num.max(told, c.dropped) - c.dropped
             told = c.dropped + at + 1
-            if !each(c.lines[at], c.shown(at)) { c.hang_up(); return (move c).finish() }
+            if !each(c.lines[at], c.shown(at)) { c.hang_up(); stopped = true; break }
         }
-        if c.over { break }
+        if stopped || c.over { break }
         if give_up is .Some(at) && std.sys.Clock.now() > at { break }
         let _ = c.wait(TURN_MS)
     }
-    (move c).finish()
+    let hides = c.hides()
+    let (run, body) = (move c).finish()
+    (run, body, hides)
 }

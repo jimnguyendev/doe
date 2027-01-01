@@ -157,6 +157,7 @@ fn bru_auth(mut p: Intake, blocks: Vec<BruBlock>, label: str, mode: str) -> Auth
             "accessKey" => "accessKeyId",
             "secretKey" => "secretAccessKey",
             "accessTokenUrl" => "access_token_url",
+            "authUrl" => "authorization_url",
             "clientId" => "client_id",
             "clientSecret" => "client_secret",
             _ => name.clone(),

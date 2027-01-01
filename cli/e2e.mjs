@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import net from 'node:net'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
@@ -914,6 +915,237 @@ const onWindows = async () => {
   }
 }
 
+const freePort = () => new Promise(done => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)) }) })
+
+const rawly = (port, text, { host = '127.0.0.1', ms = 7000 } = {}) => new Promise(done => {
+  let got = ''
+  const socket = net.connect(port, host, () => socket.write(text))
+  const late = setTimeout(() => { socket.destroy(); done(`${got}[no end]`) }, ms)
+  socket.on('data', part => { got += part }).on('error', () => {}).on('close', () => { clearTimeout(late); done(got) })
+})
+
+const signIn = async (args, code, act, more = {}) => {
+  const child = spawn(binary, ['login', ...args], { cwd: ws, env: { ...env, DOE_BROWSER: windows ? env.DOE_OPEN : '/usr/bin/true', ...more }, stdio: ['ignore', 'pipe', 'pipe'] })
+  let out = '', err = ''
+  const ended = new Promise(done => child.on('close', (status, signal) => done(status ?? signal)))
+  child.stdout.on('data', part => { out += part })
+  const address = new Promise(done => {
+    child.stderr.on('data', part => { err += part; const at = /^http\S+$/m.exec(err); if (at && err.includes(`${at[0]}\n`)) done(at[0]) })
+    ended.then(() => done(''))
+  })
+  const from = Date.now()
+  const late = setTimeout(() => child.kill('SIGKILL'), 40000)
+  if (act) await act(await address, child)
+  const status = await ended
+  clearTimeout(late)
+  const shown = `  $ doe login ${args.join(' ')}\n  exit ${status}\n  stdout: ${out}\n  stderr: ${err}`
+  ok(`exit ${code}: doe login ${args.join(' ')}`, status === code, shown)
+  return { out, err, shown, ms: Date.now() - from, address: await address }
+}
+
+const signingIn = async () => {
+  const port = await freePort(), callback = `http://127.0.0.1:${port}/callback`
+  const register = (id, redirect = callback, hidden = '') => fetch(`${base}/app?${new URLSearchParams({ id, redirect, secret: hidden })}`)
+  const visit = address => fetch(address, { redirect: 'manual', headers: { connection: 'close' } })
+  const back = async address => (await visit(address)).headers.get('location')
+  const browse = async address => { const page = await fetch(await back(address), { headers: { connection: 'close' } }); return { status: page.status, headers: page.headers, text: await page.text() } }
+  const free = async (at = port) => new Promise(done => { const s = net.createServer().once('error', () => done(false)).listen(at, '127.0.0.1', () => s.close(() => done(true))) })
+  const secrets = []
+  const remember = at => { const q = new URL(at).searchParams; for (const name of ['code', 'state']) if (q.get(name)) secrets.push(q.get(name)); return at }
+  const tokenFiles = () => everyFile(state).filter(path => path.includes('/tokens/') || path.includes('\\tokens\\'))
+  const kept = () => tokenFiles().map(path => readFileSync(path, 'utf8')).filter(text => text).map(text => JSON.parse(text))
+  const request = (id, { at = '/bearer', redirect = callback, client = 'shop-app', ask = '', give = '', more = '' } = {}) => {
+    mkdirSync(dirname(join(ws, `${id}.toml`)), { recursive: true })
+    writeFileSync(join(ws, `${id}.toml`), `url = "{{base}}${at}"\n\n[auth]\ntype = "oauth2"\nauth_url = "{{base}}/authorize${ask}"\ntoken_url = "{{base}}/grant${give}"\nredirect = "${redirect}"\nclient_id = "${client}"\nscope = "read write"\n${more}`)
+  }
+  await register('shop-app')
+  request('sso/me')
+  request('sso/echo', { at: '/leak' })
+
+  has(doe(['send', 'sso/me'], 2), 'Sign in first: doe login sso/me -e dev', 'err')
+  has(doe(['run', 'sso'], 2), 'Sign in first: doe login sso/me -e dev')
+  has(doe(['login', 'users/get'], 2), 'does not sign in with a browser', 'err')
+
+  const ran = join(top, 'browsed.json'), fake = join(top, 'browser.mjs')
+  writeFileSync(fake, `#!${process.execPath}\nimport { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(ran)}, JSON.stringify(process.argv.slice(2)))\n`, { mode: 0o755 })
+  let page, first
+  const good = await signIn(['sso/me'], 0, async address => { first = address; page = await browse(address) }, windows ? {} : { DOE_BROWSER: fake })
+  has(good, 'Signed in. Now run: doe send sso/me', 'err')
+  has(good, 'You sign in at 127.0.0.1. What comes of it goes to 127.0.0.1.', 'err')
+  for (let i = 0; i < 100 && !windows && !existsSync(ran); i++) await new Promise(done => setTimeout(done, 50))
+  ok('the browser gets the address, and only that', windows || readFileSync(ran, 'utf8') === JSON.stringify([first]), good.shown)
+  ok('the page says it can be closed and holds nothing else', page.status === 200 && page.text.includes('You can close this page') && !/script|code|state|http/i.test(page.text) && page.headers.get('content-security-policy').startsWith("default-src 'none'") && page.headers.get('cache-control') === 'no-store' && page.headers.get('referrer-policy') === 'no-referrer', page.text)
+  ok('the port is free again', await free(), '')
+  has(doe(['send', 'sso/me']), '"good":true')
+  has(doe(['send', 'sso/me'], 0, night), '"good":true')
+  has(doe(['run', 'sso/me']), '1 sent')
+  ok('two sign-ins have nothing in common', (() => { const q = new URL(first).searchParams; secrets.push(q.get('state')); return q.get('state').length === 43 && q.get('code_challenge').length === 43 && q.get('state') !== q.get('code_challenge') })(), first)
+  const own = tokenFiles()
+  ok('only the person can read the token', windows || (own.length > 0 && own.every(path => (statSync(path).mode & 0o077) === 0) && (statSync(dirname(own[0])).mode & 0o077) === 0), own.join(' '))
+
+  const given = kept().find(x => x.token).token
+  for (const args of [['send', 'sso/echo'], ['send', 'sso/echo', '--full', '--sent', '--json'], ['send', 'sso/echo', '--stream'], ['last', 'sso/echo', '--full', '--sent'], ['history', '--json']]) {
+    const said = doe(args)
+    ok(`a token that is echoed stays hidden: ${args.join(' ')}`, !said.out.includes(given) && !said.err.includes(given), said.shown)
+  }
+  has(doe(['send', 'sso/echo']), '••••')
+  request('sso/talk')
+  writeFileSync(join(ws, 'sso/talk.toml'), readFileSync(join(ws, 'sso/talk.toml'), 'utf8').replace('url = "{{base}}/bearer"', `method = "WS"\nurl = "ws://127.0.0.1:${ports.http}/ws/about"`))
+  for (const more of [[], ['--stream']]) {
+    const said = doe(['send', 'sso/talk', '--count', '1', ...more])
+    ok(`a conversation does not say the token: ${more}`, said.out.includes('Bearer ••••') && !said.out.includes(given), said.shown)
+  }
+  doe(['rm', 'sso/talk'])
+
+  const evil = await signIn(['sso/me'], 0, async address => {
+    const landed = new URL(remember(await back(address))), q = landed.searchParams
+    const get = path => `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`
+    const silent = net.connect(port, '127.0.0.1').on('error', () => {})
+    const half = rawly(port, `GET /callback?code=${q.get('code')}`)
+    for (const [what, text, status] of [
+      ['a wrong state', get(`/callback?code=x&state=${q.get('state').slice(0, -1)}A`), 400], ['no state', get('/callback?code=x'), 400], ['two states', get(`/callback?code=x&state=no&state=${q.get('state')}`), 400],
+      ['an error without the state', get('/callback?error=access_denied'), 400], ['an error with a wrong state', get('/callback?error=access_denied&state=x'), 400], ['the state alone', get(`/callback?state=${q.get('state')}`), 400],
+      ['another path', get(`/callback/${landed.search}`), 404], ['a path that leads there', get(`/x/../callback${landed.search}`), 404], ['the icon', get('/favicon.ico'), 404],
+      ['POST', `POST /callback${landed.search} HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n`, 405], ['HEAD', get(`/callback${landed.search}`).replace('GET', 'HEAD'), 405],
+      ['not HTTP', 'hello\r\n\r\n', 400], ['a huge request', `GET /callback${landed.search} HTTP/1.1\r\nX: ${'a'.repeat(40000)}\r\n\r\n`, 431]
+    ]) {
+      const got = await rawly(port, text)
+      ok(`${what} is answered ${status}`, got.startsWith(`HTTP/1.1 ${status} `) && !got.includes(q.get('state')) && !got.includes(q.get('code')), got.slice(0, 300))
+    }
+    ok('half a request ends by itself', (await half).startsWith('HTTP/1.1 408 '), await half)
+    ok('the sign-in gets through beside a silent one', (await rawly(port, get(`/callback${landed.search}`))).startsWith('HTTP/1.1 200 '), '')
+    ok('a second callback finds nobody', (await rawly(port, get(`/callback${landed.search}`))) === '', '')
+    silent.destroy()
+  })
+  has(evil, 'Signed in', 'err')
+  ok('another address of this computer is not listened on', await (async () => {
+    const other = Object.values(networkInterfaces()).flat().find(x => x.family === 'IPv4' && !x.internal)?.address
+    if (!other) return true
+    let got
+    await signIn(['sso/me'], 1 + 1, async (address, child) => { got = await rawly(port, 'GET / HTTP/1.1\r\n\r\n', { host: other, ms: 1500 }); child.kill('SIGINT') })
+    return got === ''
+  })())
+
+  const before = (await stats()).signed
+  const no = await signIn(['sso/me', '--var', 'x=1'], 2, async (address, child) => child.kill('SIGINT'))
+  if (!windows) { has(no, 'Cancelled. Nobody was signed in.', 'err'); ok('a cancel is quick and frees the port', no.ms < 3000 && await free(), no.shown) }
+  request('sso/denied', { ask: '?answer=denied' })
+  const denied = await signIn(['sso/denied'], 2, async address => { page = await browse(address) })
+  has(denied, 'The sign-in did not go through: access_denied, "The person said no[2J Really"', 'err')
+  ok('the page repeats nothing of a refusal', page.status === 200 && !page.text.includes('denied') && !page.text.includes('person said'), page.text)
+  ok('the port is free after a refusal', await free(), '')
+  request('sso/late', { ask: '?code_ms=-1' })
+  has(await signIn(['sso/late'], 2, browse), 'No token from the token server: it answered 400 invalid_grant', 'err')
+  request('sso/blames', { give: '?blames' })
+  const blamed = await signIn(['sso/blames'], 2, async address => { remember(await back(address)); await browse(address) })
+  has(blamed, '"Not •••• with •••• of ', 'err')
+  ok('nobody was signed in by those', (await stats()).signed === before, '')
+
+  const holder = net.createServer().listen(port, '127.0.0.1')
+  await new Promise(done => holder.on('listening', done))
+  has(await signIn(['sso/me'], 2), `Another program listens on port ${port}`, 'err')
+  await new Promise(done => holder.close(done))
+  const everywhere = net.createServer(socket => socket.destroy()).listen(port, '0.0.0.0')
+  await new Promise(done => everywhere.on('listening', done))
+  has(await signIn(['sso/me'], 2), `Another program listens on port ${port}`, 'err')
+  await new Promise(done => everywhere.close(done))
+  for (const [n, bad] of ['https://127.0.0.1/callback', 'http://0.0.0.0:4977/callback', 'http://example.com:4977/callback', `http://127.0.0.1:${port}/callback?a=b`].entries()) {
+    request(`sso/bad${n}`, { redirect: bad })
+    has(await signIn([`sso/bad${n}`], 2), 'The callback address has to be on this computer', 'err')
+    doe(['rm', `sso/bad${n}`])
+  }
+  request('sso/file', {})
+  writeFileSync(join(ws, 'sso/file.toml'), readFileSync(join(ws, 'sso/file.toml'), 'utf8').replace('{{base}}/authorize', 'file:///etc/hosts'))
+  has(await signIn(['sso/file'], 2), 'The auth_url has to be a web address', 'err')
+  request('sso/elsewhere', { redirect: 'http://127.0.0.1:1/other' })
+  doe(['rm', 'sso/file', 'sso/elsewhere', 'sso/late', 'sso/blames', 'sso/denied'])
+
+  const named = await freePort()
+  await register('by-name', `http://localhost:${named}/back`)
+  request('sso/name', { client: 'by-name', redirect: `http://localhost:${named}/back` })
+  await signIn(['sso/name'], 0, async address => {
+    const both = await Promise.all(['127.0.0.1', '::1'].map(host => rawly(named, 'GET / HTTP/1.1\r\n\r\n', { host })))
+    ok('localhost is listened on under both its addresses', both.every(got => got.startsWith('HTTP/1.1 404 ')), both.join('\n'))
+    await browse(address)
+  })
+  has(doe(['send', 'sso/name']), '"good":true')
+
+  await register('closed', callback, 'made-up-client-secret')
+  secrets.push('made-up-client-secret')
+  request('sso/closed', { client: 'closed', more: 'client_secret = "made-up-client-secret"\n' })
+  await signIn(['sso/closed', '--json'], 0, browse).then(ran => ok('json', JSON.parse(ran.out).signed_in === true, ran.shown))
+  has(doe(['send', 'sso/closed']), '"good":true')
+  ok('the client secret is not in what is opened', !(await signIn(['sso/closed'], 0, browse)).address.includes('made-up-client'), '')
+
+  await register('short')
+  request('sso/short', { client: 'short', give: '?life=2' })
+  await signIn(['sso/short'], 0, browse)
+  const renewed = (await stats()).renewed
+  await new Promise(done => setTimeout(done, 2100))
+  has(doe(['send', 'sso/short']), '"good":true')
+  await new Promise(done => setTimeout(done, 2100))
+  has(doe(['send', 'sso/short'], 0, night), '"good":true')
+  ok('an old token is renewed, each time with the newest refresh token', (await stats()).renewed === renewed + 2, '')
+  await new Promise(done => setTimeout(done, 2100))
+  const wrote = tokenFiles().find(path => readFileSync(path, 'utf8').includes(kept().sort((a, b) => a.until_ms - b.until_ms)[0].refresh)), whole = readFileSync(wrote, 'utf8')
+  const sso = readFileSync(join(ws, 'sso/short.toml'), 'utf8')
+  await fetch(`${base}/forget-refreshes`)
+  const over = doe(['send', 'sso/short'], 3)
+  has(over, 'Sign in again: doe login sso/short -e dev')
+  ok('a refusal says what the server said', over.out.includes('invalid_grant'), over.shown)
+  ok('the refused refresh token is forgotten', readFileSync(wrote, 'utf8') !== whole, '')
+  has(doe(['send', 'sso/short'], 2), 'Sign in first: doe login sso/short -e dev', 'err')
+
+  await register('once')
+  request('sso/once', { client: 'once', give: '?life=0&once' })
+  await signIn(['sso/once'], 0, browse)
+  has(doe(['send', 'sso/once']), '"good":true')
+  await fetch(`${base}/forget-tokens`)
+  has(doe(['send', 'sso/once']), '401')
+  has(doe(['send', 'sso/once'], 2), 'Sign in first', 'err')
+  has(doe(['send', 'sso/me']), '401')
+  await signIn(['sso/me'], 0, browse)
+
+  request('sso/stray', {})
+  writeFileSync(join(ws, 'sso/stray.toml'), readFileSync(join(ws, 'sso/stray.toml'), 'utf8').replace('{{base}}/bearer', `http://localhost:${ports.http}/leak`))
+  const count = (await stats()).requests
+  has(doe(['send', 'sso/stray'], 2, night), "where it has not been before. If that is right, the user runs: doe allow sign-in 'dev/shop-app' '127.0.0.1' 'localhost'", 'err')
+  has(doe(['send', 'sso/stray'], 2), 'doe allow sign-in', 'err')
+  has(doe(['login', 'sso/stray'], 2), 'doe allow sign-in', 'err')
+  ok('nothing left for the other host', (await stats()).requests === count, '')
+  doe(['allow', 'sign-in', 'dev/shop-app', '127.0.0.1', 'localhost', '--yes'], 2, night)
+  doe(['allow', 'sign-in', 'dev/shop-app', '127.0.0.1', 'localhost', '--yes'])
+  has(doe(['allow']), 'sign-in  dev/shop-app at 127.0.0.1 to localhost')
+  has(doe(['send', 'sso/stray']), '••••')
+  doe(['allow', 'rm', 'sign-in', 'dev/shop-app', '127.0.0.1', 'localhost'])
+  doe(['send', 'sso/stray'], 2)
+  const other = ['-e', 'prod', '--var', `base=${base}`]
+  has(doe(['send', 'sso/me', ...other], 2), 'Sign in first: doe login sso/me -e prod', 'err')
+
+  const say = (id, method, params) => JSON.stringify({ jsonrpc: '2.0', id, method, params })
+  const told = doe(['mcp'], 0, { input: [say(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '0' } }), say(2, 'tools/list', {}), ...[['send', { id: 'sso/echo', full: true, sent: true }], ['run', { folder: 'sso/echo' }], ['history', { id: 'sso/echo', limit: 5 }], ['login', { id: 'sso/me' }], ['send', { id: 'sso/stray' }]].map(([name, args], i) => say(i + 3, 'tools/call', { name, arguments: args }))].join('\n') + '\n' })
+  const answers = told.out.trim().split('\n').map(line => JSON.parse(line)), by = id => JSON.stringify(answers.find(x => x.id === id))
+  ok('no tool signs in', !/"name":"(login|logout)"/.test(by(2)) && /error/i.test(by(6)), by(6))
+  ok('an agent over MCP uses the sign-in and never sees it', by(3).includes('••••') && by(5).includes('sso/echo') && !kept().some(x => x.token && told.out.includes(x.token)), [3, 4, 5].map(by).join('\n').slice(0, 1500))
+  ok('an agent over MCP does not take it elsewhere', by(7).includes('doe allow sign-in'), by(7))
+
+  has(doe(['login', 'sso/me'], 2, night), 'Only the user can sign in. Ask them to run it in their own terminal: doe login sso/me', 'err')
+  has(doe(['logout', 'sso/me'], 2, night), 'Only the user can sign out', 'err')
+  has(doe(['load', 'sso/me', '--users', '2', '--for', '1s', '--yes']), '0% failed')
+  has(doe(['logout', 'sso/me']), 'Signed out', 'err')
+  ok('logout says what was done', JSON.parse(doe(['logout', 'sso/me', '--json']).out).signed_out === false, '')
+  has(doe(['send', 'sso/me'], 2), 'Sign in first', 'err')
+  has(doe(['load', 'sso/me', '--users', '1', '--for', '1s', '--yes'], 1), 'Sign in first')
+
+  secrets.push(given, ...kept().flatMap(x => [x.token, x.refresh]).filter(Boolean))
+  for (const path of [...everyFile(ws), ...everyFile(state)]) {
+    if (tokenFiles().includes(path)) continue
+    const text = readFileSync(path, 'latin1')
+    for (const one of secrets) if (!(one === 'made-up-client-secret' && path.endsWith('closed.toml'))) ok(`nothing of a sign-in in ${path.slice(top.length)}`, !text.includes(one), one.slice(0, 4))
+  }
+  rmSync(join(ws, 'sso'), { recursive: true })
+}
+
 const accounts = () => [ws, join(realpathSync(top), 'shop')].map(root => `${createHash('sha256').update(root.replaceAll('\\', '/')).digest('hex').slice(0, 16)}/dev/api_token`)
 
 try {
@@ -924,6 +1156,7 @@ try {
   await walls()
   await scripts()
   await crowds()
+  await signingIn()
   await mcp()
   await sharing()
 } finally {

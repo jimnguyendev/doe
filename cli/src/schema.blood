@@ -37,7 +37,7 @@ pub fn schema(ask: Ask, mut r: Reply)
     }
     let out = doe.wire.send(ready, ask.source.clone(), jar)?
     if out.run.status == 0 { fail doe.core.problem("The schema did not come: ${out.run.error}") }
-    let text = std.text.from_utf8_lossy(out.body)
+    let text = doe.core.mask(std.text.from_utf8_lossy(out.body), out.hides)
     let found = doe.graph.read_schema(text) catch { p => fail doe.core.problem("The server answered ${out.run.status} and no schema: ${p.message}") }
     tell_graph(ask, mut r, found)?
 }

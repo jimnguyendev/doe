@@ -2,6 +2,7 @@ namespace doe.wire
 
 priv struct Grant {
     token: str
+    /// 0 when the server did not say.
     life_ms: u64
     refresh: str
 }
@@ -13,6 +14,7 @@ priv enum Answer {
 }
 
 priv const UNKNOWN_LIFE_MS: u64 = 300_000
+priv const LONGEST_LIFE_MS: u64 = 31_536_000_000
 
 priv fn token_asks(r: doe.core.Ready) -> Vec<Handle> needs { Sys, std.sys.Fs } fails { doe.core.Problem } {
     if r.auth is .OAuth2 { token_url, scope, user, password, .. } {
@@ -72,12 +74,12 @@ priv fn answer_of(h: Handle, o: doe.core.Options) -> Answer needs { Sys } {
     let body = read(h, R_BODY, 0, stat(h, BYTES))
     let c = std.json.Cursor.new(body)
     let token = word(c, "access_token")
+    let error = doe.core.plain(word(c, "error"))
     if status / 100 == 2 {
-        if token == "" { return .Refused("it answered ${status} without an access_token.") }
+        if token == "" { return .Refused("it answered ${status} without an access_token${if error == "" { "" } else { ": ${error}" }}.") }
         return .Got(Grant { token: move token, life_ms: life_ms(c), refresh: word(c, "refresh_token") })
     }
-    let error = word(c, "error")
-    let why = word(c, "error_description")
+    let why = doe.core.plain(word(c, "error_description"))
     let said = "it answered ${status}"
     if error != "" { said.push(" ${error}") }
     if why != "" { said.push(", \"${why}\"") }
@@ -94,7 +96,14 @@ priv fn word(c: std.json.Cursor, key: str) -> str { c.str_or(key, "") ?? "" }
 /// Seconds as a number, or as text from the servers that write it so.
 priv fn life_ms(c: std.json.Cursor) -> u64 {
     let seconds = c.u64_or("expires_in", 0) ?? (std.num.parse_u64(word(c, "expires_in")) ?? 0)
-    if seconds == 0 { UNKNOWN_LIFE_MS } else { std.num.min(seconds, 31_536_000) * 1000 }
+    std.num.min(seconds, LONGEST_LIFE_MS / 1000) * 1000
+}
+
+priv fn is_turned_down(ask: Handle) -> bool needs { Sys } {
+    let status = stat(ask, STATUS)
+    if Sys.stat(ask, ERR) != 0 || (status != 400 && status != 401 && status != 403) { return false }
+    let error = word(std.json.Cursor.new(read(ask, R_BODY, 0, stat(ask, BYTES))), "error")
+    error != "invalid_client" && error != "unauthorized_client"
 }
 
 priv fn token_error(f: Flight) -> str needs { Sys } {
@@ -107,13 +116,17 @@ priv fn token_error(f: Flight) -> str needs { Sys } {
             .Got(_) => {},
         }
     }
+    if f.signed && f.tokens.any({ t => Sys.stat(t, DONE) == 1 && is_turned_down(t) }) {
+        return "Sign in again: ${doe.core.login_command(f.ready.id, f.ready.env)}. The token server did not renew the last sign-in: ${said}"
+    }
     "No token from the token server: ${said}"
 }
 
-priv fn token_path(auth: doe.core.Auth, state: str) -> str needs { std.sys.Fs } fails { doe.core.Problem } {
+priv fn token_path(r: doe.core.Ready, state: str) -> str needs { std.sys.Fs } fails { doe.core.Problem } {
     let all = ""
-    if auth is .OAuth2 { token_url, client_id, client_secret, scope, user, password } {
-        all = std.text.join([token_url.clone(), client_id.clone(), client_secret.clone(), scope.clone(), user.clone(), password.clone()], "\0")
+    if r.auth is .OAuth2 { token_url, client_id, client_secret, scope, user, password, auth_url, .. } {
+        let parts: Vec<str> = if auth_url == "" { [token_url.clone(), client_id.clone(), client_secret.clone(), scope.clone(), user.clone(), password.clone()] } else { ["code", r.env.clone(), auth_url.clone(), token_url.clone(), client_id.clone(), scope.clone()] }
+        all = std.text.join(parts, "\0")
     }
     let dir = std.path.join(state, "tokens")
     private_dir(dir)?
@@ -128,15 +141,25 @@ priv fn kept_token(path: str, now_ms: u64) -> Grant needs { std.sys.Fs } {
     Grant { token: if until <= now_ms { "" } else { word(c, "token") }, life_ms: until - std.num.min(until, now_ms), refresh: word(c, "refresh") }
 }
 
-/// A server that gives no new refresh token leaves the `old` one in force.
-priv fn keep_token(path: str, grant: Grant, old: str, now_ms: u64) needs { Sys } {
+/// A server that gives no new refresh token leaves the `old` one in force. Nobody can be asked to sign in every five
+/// minutes, so the token of a person whose life is not known is good until the API refuses it.
+priv fn keep_token(path: str, grant: Grant, old: str, now_ms: u64, signed: bool) -> bool needs { Sys } {
+    let life_ms = if grant.life_ms > 0 { grant.life_ms } else if signed { LONGEST_LIFE_MS } else { UNKNOWN_LIFE_MS }
     let out = std.bytes.Bytes.new()
-    out.push_str("{\"until_ms\":${now_ms + grant.life_ms / 10 * 9},\"token\":")
+    out.push_str("{\"until_ms\":${now_ms + life_ms / 10 * 9},\"token\":")
     std.json.push_str(mut out, grant.token)
     out.push_str(",\"refresh\":")
     std.json.push_str(mut out, if grant.refresh == "" { old } else { grant.refresh })
     out.push_str("}")
-    let _ = Sys.keep(path, out)
+    Sys.keep(path, out) == 0
 }
 
 priv fn forget_token(path: str) needs { Sys } { let _ = Sys.keep(path, "") }
+
+fn Flight.drop_token(f: Flight) needs { Sys, std.sys.Fs } {
+    if f.token_file == "" { return }
+    if !f.signed { forget_token(f.token_file); return }
+    let kept = kept_token(f.token_file, f.at_ms)
+    if kept.token == "" || !f.hides().contains(kept.token) { return }
+    if kept.refresh == "" { forget_token(f.token_file) } else { let _ = keep_token(f.token_file, Grant { token: "", life_ms: 1, refresh: kept.refresh.clone() }, "", 0, true) }
+}

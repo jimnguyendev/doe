@@ -55,7 +55,7 @@ priv fn until_asked(a: Args, ready: doe.core.Ready) -> doe.talk.Until fails { do
     until
 }
 
-priv fn talk(ready: doe.core.Ready, root: str, ask: Ask, streamed: bool, state: str) -> (doe.core.Run, Vec<u8>)
+priv fn talk(ready: doe.core.Ready, root: str, ask: Ask, streamed: bool, state: str) -> (doe.core.Run, Vec<u8>, Vec<str>)
     needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { doe.core.Problem } {
     let terminal = std.sys.Stdio.is_tty(1)
     let until = until_asked(ask.args, ready)?

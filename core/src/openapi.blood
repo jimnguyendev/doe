@@ -614,7 +614,8 @@ fn scheme_auth(mut a: Api, label: str, scheme: std.json.Value) -> Auth {
         return .ApiKey { name: text_of(scheme, "name"), value: "{{api_key}}", in_query: text_of(scheme, "in") == "query" }
     }
     if kind == "oauth2" && oauth_flow(scheme) is .Some(flow) {
-        let (password_flow, token_url, scope) = flow
+        let password_flow = flow.password
+        if !flow.auth_url.is_empty() { a.skip("$label: $ADD_CALLBACK") }
         a.plain.insert("client_id")
         a.secrets.insert("client_secret")
         if password_flow {
@@ -622,10 +623,11 @@ fn scheme_auth(mut a: Api, label: str, scheme: std.json.Value) -> Auth {
             a.secrets.insert("password")
         }
         return .OAuth2 {
-            token_url: token_url,
+            auth_url: flow.auth_url,
+            token_url: flow.token_url,
             client_id: "{{client_id}}",
             client_secret: "{{client_secret}}",
-            scope: scope,
+            scope: flow.scope,
             user: if password_flow { "{{username}}" } else { "" },
             password: if password_flow { "{{password}}" } else { "" },
         }
@@ -639,18 +641,17 @@ fn scheme_auth(mut a: Api, label: str, scheme: std.json.Value) -> Auth {
     .None
 }
 
-fn oauth_flow(scheme: std.json.Value) -> Option<(bool, str, str)> {
+struct OauthFlow { password: bool, auth_url: str, token_url: str, scope: str }
+
+fn oauth_flow(scheme: std.json.Value) -> Option<OauthFlow> {
     let swagger = text_of(scheme, "flow")
-    if swagger == "application" || swagger == "password" {
-        let scope = std.text.join(keys_of(child_of(scheme, "scopes")), " ")
-        return .Some((swagger == "password", text_of(scheme, "tokenUrl"), scope))
-    }
+    if swagger == "application" || swagger == "password" || swagger == "accessCode" { return .Some(flow_of(scheme, swagger)) }
     let flows = child_of(scheme, "flows")
-    for name in ["clientCredentials", "password"] {
-        if flows.get_view(name) is .Some(flow) {
-            let scope = std.text.join(keys_of(child_of(flow, "scopes")), " ")
-            return .Some((name == "password", text_of(flow, "tokenUrl"), scope))
-        }
-    }
+    for name in ["clientCredentials", "password", "authorizationCode"] { if flows.get_view(name) is .Some(flow) { return .Some(flow_of(flow, name)) } }
     .None
+}
+
+fn flow_of(flow: std.json.Value, name: str) -> OauthFlow {
+    let browser = name == "accessCode" || name == "authorizationCode"
+    OauthFlow { password: name == "password", auth_url: if browser { text_of(flow, "authorizationUrl") } else { "" }, token_url: text_of(flow, "tokenUrl"), scope: std.text.join(keys_of(child_of(flow, "scopes")), " ") }
 }

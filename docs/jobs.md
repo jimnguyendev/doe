@@ -55,7 +55,7 @@ Doe answers worry with an import that reports what it could not bring, a secret 
 | 5 | The window follows a file that changed on disk, and keeps unsaved edits | Window |
 | 6 | Turn a pasted curl into a request | Address, `doe import` |
 | 7 | Query, headers, and a body: JSON, text, form, multipart, file, GraphQL | Window, files |
-| 8 | Auth: bearer, basic, digest, API key, OAuth2 client credentials, AWS SigV4, or the folder's | Window, files |
+| 8 | Auth: bearer, basic, digest, API key, OAuth2 client credentials or a sign-in with a browser, AWS SigV4, or the folder's | Window, files |
 | 9 | Variables of the workspace, a folder or an environment, and made-up values | Window, files |
 | 10 | Keep secrets out of files, logs and history | Keychain, Secret Service, Credential Manager |
 | 11 | Send nothing while a variable has no value | Everywhere |

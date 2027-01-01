@@ -131,9 +131,9 @@ fn Learning.take(mut l: Learning, bytes: [u8]) needs { doe.wire.Sys } fails { do
 }
 
 /// Waits this long for an answer. False when none came.
-pub fn Learning.wait(l: Learning, ms: u64) -> bool needs { doe.wire.Sys, std.sys.Clock } { l.talk.wait(ms) }
+pub fn Learning.wait(l: Learning, ms: u64) -> bool needs { doe.wire.Sys, std.sys.Clock, std.sys.Fs } { l.talk.wait(ms) }
 
-pub fn Learning.stop(move l: Learning) needs { doe.wire.Sys, std.sys.Random } {
+pub fn Learning.stop(move l: Learning) needs { doe.wire.Sys, std.sys.Random, std.sys.Fs } {
     let Learning { talk, .. } = move l
     let _ = (move talk).finish()
 }

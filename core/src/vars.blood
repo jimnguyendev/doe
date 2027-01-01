@@ -287,9 +287,9 @@ fn rewrite_auth(a: Auth, f: str -> str fails E) -> Auth fails E {
         .Digest { user, password } => .Digest { user: f(user)?, password: f(password)? },
         .Ntlm { user, password } => .Ntlm { user: f(user)?, password: f(password)? },
         .ApiKey { name, value, in_query } => .ApiKey { name: f(name)?, value: f(value)?, in_query },
-        .OAuth2 { token_url, client_id, client_secret, scope, user, password } => .OAuth2 {
+        .OAuth2 { token_url, client_id, client_secret, scope, user, password, auth_url, redirect } => .OAuth2 {
             token_url: f(token_url)?, client_id: f(client_id)?, client_secret: f(client_secret)?,
-            scope: f(scope)?, user: f(user)?, password: f(password)?,
+            scope: f(scope)?, user: f(user)?, password: f(password)?, auth_url: f(auth_url)?, redirect: f(redirect)?,
         },
         .AwsSigV4 { access_key, secret_key, session_token, aws_region, service } => .AwsSigV4 {
             access_key: f(access_key)?, secret_key: f(secret_key)?, session_token: f(session_token)?,
@@ -359,7 +359,7 @@ fn resolve_at(w: Workspace, r: Request, env: str, scope: Scope, now: std.time.Ti
     sent.url = fill_path(sent, scope, now, mut secrets) catch { Problem { message } => fail problem(mask(message, secrets)) }
     let full = rewrite_texts(sent) { t => fill_names(t, scope, now)? }?
     let asked = beyond(w, full, seen.used, scope)
-    if !asked.is_empty() { fail problem(mask(ask_sentence(asked), secrets)) }
+    if !asked.is_empty() { fail problem(mask(ask_sentence(asked, r.id, scope), secrets)) }
     let rows: Vec<str> = []
     for p in sent.query {
         rows.push("${fill_encoded(p.name, scope, now)?}=${fill_encoded(p.value, scope, now)?}")

@@ -33,7 +33,7 @@ English · [简体中文](README.zh-CN.md)
 
 Your collections, environments and `pm` scripts come along: `doe import shop.postman_collection.json`.
 
-Stay with Postman for what Doe does not have: mock servers, monitors, published documentation, roles in a team, and a sign-in page for OAuth2.
+Stay with Postman for what Doe does not have: mock servers, monitors, published documentation, and roles in a team.
 
 Measured on 1 January 2027 with Postman 12.42.3, and prices from [their page](https://www.postman.com/pricing/) that day. [How, and where Doe is not the smallest](docs/performance.md#beside-other-clients)
 
@@ -170,7 +170,7 @@ Plugins travel the same way. A plugin is any program that reads and writes lines
 
 ## What is missing
 
-No OAuth2 sign-in page, no page to look at cookies. On Windows, no plugins yet. [limits.md](docs/limits.md) has the whole list and [roadmap.md](docs/roadmap.md) what comes next. If one of them keeps you from moving, [open an issue](https://github.com/jimnguyendev/doe/issues) and say what you need it for.
+Signing in with a browser (OAuth2) starts in the terminal, not yet in the window. No page to look at cookies. On Windows, no plugins yet. [limits.md](docs/limits.md) has the whole list and [roadmap.md](docs/roadmap.md) what comes next. If one of them keeps you from moving, [open an issue](https://github.com/jimnguyendev/doe/issues) and say what you need it for.
 
 ## Build it
 
