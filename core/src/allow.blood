@@ -120,7 +120,7 @@ pub fn ask_person(state: str, root: str, wanted: Vec<Reach>) -> Vec<Reach> needs
     out
 }
 
-pub fn refuse_kept(scope: Scope, kept: Vec<Pair>) fails { Problem } {
+pub fn refuse_secret_copies(scope: Scope, kept: Vec<Pair>) fails { Problem } {
     for name in scope.sealed {
         let .Some(value) = value_of(scope, name) else { continue }
         if value.len() < 4 { continue }

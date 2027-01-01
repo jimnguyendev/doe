@@ -453,7 +453,7 @@ static char *expired(const char *line) {
   return s;
 }
 
-static void save_cookies(job *j, struct curl_slist *before) {
+static void merge_cookies_into_jar(job *j, struct curl_slist *before) {
   char lock[1100];
   snprintf(lock, sizeof lock, "%s.lock", j->jar);
   int l = open(lock, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
@@ -535,7 +535,7 @@ static int work(job *j) {
   j->oserr = lng(c, CURLINFO_OS_ERRNO);
   if (!curl_easy_getinfo(c, CURLINFO_PRIMARY_IP, &s) && s) buf_add(&j->addr, s, strlen(s));
   if (!curl_easy_getinfo(c, CURLINFO_EFFECTIVE_URL, &s) && s) buf_add(&j->url, s, strlen(s));
-  if (j->jar && j->set_cookie) save_cookies(j, before);
+  if (j->jar && j->set_cookie) merge_cookies_into_jar(j, before);
   curl_slist_free_all(before);
 
   if (!code && j->unpacking && !j->whole) {

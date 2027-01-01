@@ -225,7 +225,7 @@ pub fn install_pack(home: str, found: Vec<Found>) needs { std.sys.Fs } fails { P
     let now: Vec<Installed> = []
     for k in known { if !found.any({ f => home_place(f) == k.path }) { now.push(Installed { path: k.path.clone(), hash: k.hash.clone() }) } }
     for f in found { if !(f.kind is .Look) { now.push(Installed { path: home_place(f), hash: f.hash.clone() }) } }
-    write(inside(home, "installed.json")?, std.json.encode(now))?
+    write_atomic(inside(home, "installed.json")?, std.json.encode(now))?
 }
 
 priv fn installed_in(home: str) -> Vec<Installed> needs { std.sys.Fs } fails { Problem } {
@@ -275,8 +275,8 @@ priv fn install_one(home: str, f: Found, files: Vec<KeptFile>) needs { std.sys.F
         return
     }
     if !(f.kind is .Plugin) {
-        if f.kind is .Look && kind_at(place)? is .Some(_) { write(inside(home, "look.before.toml")?, std.text.from_utf8_lossy(one_file(place)?.bytes))? }
-        write(place, std.text.from_utf8_lossy(files[0].bytes))?
+        if f.kind is .Look && kind_at(place)? is .Some(_) { write_atomic(inside(home, "look.before.toml")?, std.text.from_utf8_lossy(one_file(place)?.bytes))? }
+        write_atomic(place, std.text.from_utf8_lossy(files[0].bytes))?
         return
     }
     let fresh = "$home/plugins/.new-${f.name}"
@@ -317,8 +317,8 @@ pub fn make_pack(home: str, into: str) -> Vec<str> needs { std.sys.Fs } fails { 
         put_files("$into/plugins/$id", files_below(folder, true, mut hidden)?)?
         for h in hidden { left_out.push("plugins/$id/$h") }
     }
-    write("$into/look.toml", format_look(look))?
-    write("$into/README.md", "# A look for Doe\n\nInstall it with:\n\n    doe add OWNER/REPO\n\nDoe shows what the plugins would run, and asks before anything does.\n")?
+    write_atomic("$into/look.toml", format_look(look))?
+    write_atomic("$into/README.md", "# A look for Doe\n\nInstall it with:\n\n    doe add OWNER/REPO\n\nDoe shows what the plugins would run, and asks before anything does.\n")?
     left_out
 }
 

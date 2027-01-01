@@ -22,8 +22,8 @@ pub fn init_workspace(root: str, name: str) needs { std.sys.Fs } fails { Problem
     for path in [settings.clone(), env.clone()] {
         if kind_at(path)? is .Some(_) { fail problem("${path} already exists, so nothing was changed.") }
     }
-    write(env, format_env(Env { name: "dev" }))?
-    write(settings, format_settings(name, "dev", []))?
+    write_atomic(env, format_env(Env { name: "dev" }))?
+    write_atomic(settings, format_settings(name, "dev", []))?
 }
 
 /// Files that cannot be read are listed in `broken`; the rest is still returned.
@@ -54,23 +54,23 @@ pub fn open_workspace(root: str) -> Workspace needs { std.sys.Fs } fails { Probl
 
 pub fn save_request(root: str, r: Request) needs { std.sys.Fs } fails { Problem } {
     safe_id(r.id)?
-    write(inside(root, "${r.id}.toml")?, format_request(r))?
+    write_atomic(inside(root, "${r.id}.toml")?, format_request(r))?
 }
 
 pub fn save_folder(root: str, f: Folder) needs { std.sys.Fs } fails { Problem } {
     if f.id == "" {
-        write(inside(root, "folder.toml")?, format_folder(f))?
+        write_atomic(inside(root, "folder.toml")?, format_folder(f))?
         return
     }
     safe_id(f.id)?
-    write(inside(root, "${f.id}/folder.toml")?, format_folder(f))?
+    write_atomic(inside(root, "${f.id}/folder.toml")?, format_folder(f))?
 }
 
 pub fn save_env(root: str, e: Env) needs { std.sys.Fs } fails { Problem } {
     if e.name == "" || e.name.starts_with(".") || e.name.contains("/") {
         fail problem("`${e.name}` cannot name an environment. Use a plain name such as dev or prod.")
     }
-    write(inside(root, "env/${e.name}.toml")?, format_env(e))?
+    write_atomic(inside(root, "env/${e.name}.toml")?, format_env(e))?
 }
 
 /// Only the file. The secrets stay until `secret_remove` is called for each.
@@ -82,7 +82,7 @@ pub fn remove_env(root: str, name: str) needs { std.sys.Fs } fails { Problem } {
 }
 
 pub fn save_settings(root: str, name: str, default_env: str, vars: Vec<Pair>) needs { std.sys.Fs } fails { Problem } {
-    write(inside(root, "doe.toml")?, format_settings(name, default_env, vars))?
+    write_atomic(inside(root, "doe.toml")?, format_settings(name, default_env, vars))?
 }
 
 /// Removes a request, or a folder with all below it.
@@ -231,7 +231,7 @@ priv fn make_parent(path: str) needs { std.sys.Fs } fails { Problem } {
     if done is .Err(e) { fail problem("Could not make the folder ${parent}: ${e}") }
 }
 
-priv fn write(path: str, text: str) needs { std.sys.Fs } fails { Problem } {
+priv fn write_atomic(path: str, text: str) needs { std.sys.Fs } fails { Problem } {
     make_parent(path)?
     let done = try std.sys.Fs.write_atomic(path, text)
     if done is .Err(e) { fail problem("Could not write ${path}: ${e}") }

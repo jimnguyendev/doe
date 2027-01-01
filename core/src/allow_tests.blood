@@ -87,6 +87,6 @@ test "a secret goes only where the person sent it or said it may go" {
 
 test "a script does not put a secret away under another name" {
     let scope = Scope { names: [named("key", "made-up-key")], sealed: ["key"] }
-    assert (try refuse_kept(scope, [named("user", "42")])) is .Ok(_)
-    assert (try refuse_kept(scope, [named("x", "id:made-up-key")])) is .Err(why) && why.message.contains("keep the secret key as x")
+    assert (try refuse_secret_copies(scope, [named("user", "42")])) is .Ok(_)
+    assert (try refuse_secret_copies(scope, [named("x", "id:made-up-key")])) is .Err(why) && why.message.contains("keep the secret key as x")
 }

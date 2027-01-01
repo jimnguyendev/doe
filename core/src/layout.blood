@@ -144,7 +144,7 @@ pub fn load_look(home: str) -> LookFile needs { std.sys.Fs } fails { Broken } {
 pub fn save_look(home: str, l: LookFile) needs { std.sys.Fs } fails { Problem } {
     let text = format_look(l)
     parse_look(text) catch { Broken { why, .. } => fail problem(why) }
-    write(inside(home, "look.toml")?, text)?
+    write_atomic(inside(home, "look.toml")?, text)?
 }
 
 /// A layout by the name `look.toml` uses. A file in `layouts` wins over one that comes with Doe.
@@ -179,5 +179,5 @@ priv fn home_text(home: str, path: str) -> Option<str> needs { std.sys.Fs } fail
 pub fn write_home_guide(home: str) needs { std.sys.Fs } fails { Problem } {
     let path = inside(home, "AGENTS.md")?
     let .Ok(now) = try home_text(home, "AGENTS.md") else { fail problem("$path is not a text file. Remove it, so that Doe can write its guide for agents there.") }
-    if now != .Some(HOME_GUIDE.clone()) { write(path, HOME_GUIDE)? }
+    if now != .Some(HOME_GUIDE.clone()) { write_atomic(path, HOME_GUIDE)? }
 }

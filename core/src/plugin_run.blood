@@ -159,7 +159,8 @@ pub fn Running.ask(mut r: Running, c: Call, secrets: Vec<str>) -> u64 needs { st
     id
 }
 
-/// The answers that have come, or that will not come any more. Never waits.
+/// The answers that have come, or that will not come any more. Never waits: call it when `fd` can be
+/// read, and about every 50 ms while `waiting` is true.
 pub fn Running.poll(mut r: Running) -> Vec<Answer> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     if (try r.child.pop_linear()) is .Ok(c) {
         match try r.exchange(mut c) {
