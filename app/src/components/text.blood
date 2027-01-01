@@ -9,7 +9,7 @@ pub fn text<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, words: str, 
     v.text(key, words, v.style(ui.Style { font, color: .Some(ink) }))
 }
 
-priv fn Words.dressed(w: Words, l: doe.tokens.Look) -> (ui.Font, ui.Color) {
+pub fn Words.dressed(w: Words, l: doe.tokens.Look) -> (ui.Font, ui.Color) {
     match w {
         .Body => (l.body(), l.ink)
         .Quiet => (l.body(), l.quiet)
@@ -63,4 +63,22 @@ pub fn rule_v<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str) {
 
 pub fn symbol<Msg>(mut v: ui.View<Msg>, key: str, name: str, ink: ui.Color) {
     icon(mut v, key, name, 16.0, 11.0, ui.FACE_SEMIBOLD, ink)
+}
+
+/// `most` counts characters.
+pub fn middle_cut(name: str, most: u64) -> str {
+    let n = std.text.char_count(name)
+    if n <= most { return name.clone() }
+    let head = char_at(name, most / 2)
+    let tail = char_at(name, n - (most - most / 2 - 1))
+    "${name[0..head]}…${name[tail..]}"
+}
+
+/// Byte where character `n` of a line starts, or its end.
+pub fn char_at(line: [u8], n: u64) -> u64 {
+    let seen: u64 = 0
+    for i in 0..line.len() {
+        if (line[i] & 0xC0) != 0x80 { if seen == n { return i }; seen += 1 }
+    }
+    line.len()
 }

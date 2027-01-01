@@ -175,7 +175,7 @@ fn pieces(s: App, x: Shown, cols: u64) -> Vec<Piece> {
         if !started { y = 0.0 - (part * many.to_f64() * h.to_f64()).to_f32(); started = true }
         let from: u64 = 0
         for k in 0..many {
-            let to = if k + 1 == many { text.len() } else { from + doe.blocks.char_at(text[from..], cols) }
+            let to = if k + 1 == many { text.len() } else { from + doe.parts.char_at(text[from..], cols) }
             if y > 0.0 - h && y < view_h(s) { out.push(Piece { line, text: text.clone(), from, to, skip: k * cols, y, opens: opens && k == 0, end: if k + 1 == many { end } else { .None } }) }
             from = to
             y += h
@@ -249,7 +249,7 @@ priv fn under(seen: Vec<Piece>, x: f32, y: f32, h: f32, adv: f32, skip: u64) -> 
     while k + 1 < seen.len() && y >= seen[k].y + h { k += 1 }
     let p = seen[k]
     let n = p.skip + skip + (if x < 0.0 { 0 } else { std.f32.round(x / adv).to_u64() })
-    (p.line, std.num.min<u64>(p.to, doe.blocks.char_at(p.text, n)))
+    (p.line, std.num.min<u64>(p.to, doe.parts.char_at(p.text, n)))
 }
 
 priv fn mark_hits(s: App, mut v: ui.View<Msg>, p: Piece, x0: f32, adv: f32) {

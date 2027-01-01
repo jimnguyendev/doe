@@ -27,6 +27,8 @@ fn window_shots(dir: str, args: Vec<str>) -> u8 needs { doe.wire.Sys, doe.script
             if args.contains("--yours") { doe.app.update(mut s, .Yours) }
             if args.contains("--guide") { doe.app.update(mut s, .Guide) }
             if args.contains("--tab-menu") { doe.app.update(mut s, .ShowAt { menu: .TabMenu { id: s.open.clone() }, x: 420.0, y: 96.0 }) }
+            if args.contains("--address-menu") { doe.app.update(mut s, .Type { slot: .Url, text: "{{base}}/orders?size=10&status=paid" }); doe.app.update(mut s, .ShowAt { menu: .Address, x: 560.0, y: 84.0 }) }
+            if args.contains("--names") { doe.app.update(mut s, .ShowAt { menu: .Names { into: .Address }, x: 560.0, y: 84.0 }) }
             if args.contains("--mark") { for x in word(args, "--mark").split(",") { doe.app.update(mut s, .Mark { id: x.clone(), through: false }) } }
             if args.contains("--folder") { doe.app.update(mut s, .FolderPage { id: word(args, "--folder") }) }
             if args.contains("--env") { doe.app.update(mut s, .EnvPage { name: word(args, "--env") }); doe.app.work(mut s, p, 0) }

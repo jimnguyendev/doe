@@ -63,6 +63,7 @@ pub fn text_items(s: App, which: u64) -> Vec<doe.parts.Item<Msg>> {
     }
     out.push(doe.parts.Item { label: l.say("Paste"), note: edit_sign("v"), msg: .Edit { which, act: .Paste } })
     out.push(doe.parts.Item { label: l.say("Select all"), note: edit_sign("a"), msg: .Edit { which, act: .All } })
+    if which < 3 && !names_known(s).is_empty() { out.push(names_item(s, .Editor { which })) }
     if can_tidy(s, which) { out.push(doe.parts.Item { label: l.say("Beautify"), note: s.sign("beautify"), rule_above: true, msg: .Edit { which, act: .Tidy } }) }
     out
 }
@@ -95,8 +96,64 @@ pub fn pair_items(s: App, t: Table, ix: u64) -> Vec<doe.parts.Item<Msg>> {
     if ix >= rows.len() { return out }
     if !rows[ix].value.is_empty() { out.push(doe.parts.Item { label: l.say("Copy the value"), msg: .RowDo { table: t, ix, act: .Value } }) }
     out.push(doe.parts.Item { label: l.say("Copy as name: value"), msg: .RowDo { table: t, ix, act: .Both } })
+    if !names_known(s).is_empty() && t != .Capture { out.push(names_item(s, .Row { table: t, ix })) }
     out.push(doe.parts.Item { label: l.say("Duplicate"), rule_above: true, msg: .RowDo { table: t, ix, act: .Twice } })
     out.push(doe.parts.Item { label: if rows[ix].on { l.say("Turn off") } else { l.say("Turn on") }, msg: .Pairs { table: t, edit: .Flip { ix } } })
     out.push(doe.parts.Item { label: l.say("Delete"), bad: true, rule_above: true, msg: .Pairs { table: t, edit: .Remove { ix } } })
+    out
+}
+
+pub fn address_items(s: App) -> Vec<doe.parts.Item<Msg>> {
+    let l = s.look
+    let out: Vec<doe.parts.Item<Msg>> = []
+    if !s.draft.url.is_empty() { out.push(doe.parts.Item { label: l.say("Copy the address"), msg: .CopyAddress { id: s.open.clone() } }) }
+    out.push(doe.parts.Item { label: l.say("Paste"), msg: .PasteAddress })
+    if !names_known(s).is_empty() { out.push(names_item(s, .Address)) }
+    if s.draft.url.contains("?") { out.push(doe.parts.Item { label: l.say("Move what follows ? to Params"), rule_above: true, msg: .TakeQuery }) }
+    out
+}
+
+priv fn names_item(s: App, into: NamePlace) -> doe.parts.Item<Msg> { doe.parts.Item { label: s.look.say("Insert a variable"), msg: .ShowAt { menu: .Names { into }, x: s.menu_x, y: s.menu_y } } }
+
+pub fn names_items(s: App, into: NamePlace) -> Vec<doe.parts.Item<Msg>> {
+    let out: Vec<doe.parts.Item<Msg>> = []
+    for n in names_known(s) { out.push(doe.parts.Item { label: n.0.clone(), note: n.1.clone(), msg: .Name { into, name: n.0.clone() } }) }
+    out
+}
+
+/// Every variable this request can use, nearest first, and where each comes from.
+pub fn names_known(s: App) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    if s.w.env(s.env) is .Some(e) {
+        for p in e.vars { add_name(mut out, p.name, e.name) }
+        for n in e.secrets { add_name(mut out, n, s.look.say("secret")) }
+    }
+    let at = parent(s.open)
+    loop {
+        for f in s.w.folders { if f.id == at { for p in f.vars { add_name(mut out, p.name, if at.is_empty() { s.w.name } else { folder_name(s.w, at) }) } } }
+        if at.is_empty() { break }
+        at = parent(at)
+    }
+    for p in s.w.vars { add_name(mut out, p.name, s.w.name) }
+    for r in s.w.requests { for p in r.capture { add_name(mut out, p.name, if r.name.is_empty() { leaf(r.id) } else { r.name }) } }
+    out
+}
+
+priv fn add_name(mut out: Vec<(str, str)>, name: str, from: str) { if !name.is_empty() && !out.any({ x => x.0 == name }) { out.push((name.clone(), from.clone())) } }
+
+pub fn put_name(mut s: App, into: NamePlace, name: str) {
+    s.menu = .None
+    let word = "{{$name}}"
+    match into {
+        .Address => s.draft.url.push(word)
+        .Editor(which) => put_in(mut s, which, word)
+        .Row { table, ix } => with_rows(mut s, table) { mut all => if ix < all.len() { all[ix].value.push(word) } }
+    }
+}
+
+/// The workspace keeps variables in doe.toml and may have some in its top folder.toml, which win.
+pub fn top_vars(w: doe.core.Workspace) -> Vec<doe.core.Pair> {
+    let out = w.vars.clone()
+    for f in w.folders { if f.id.is_empty() { for p in f.vars { out.retain() { x => x.name != p.name }; out.push(p.clone()) } } }
     out
 }

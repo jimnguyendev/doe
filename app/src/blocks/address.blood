@@ -13,7 +13,7 @@ pub struct Address {
     pub stop_sign: str = ""
 }
 
-pub enum AddressDo { Method, Send, Save, More, Url { text: str }, Held { on: bool } }
+pub enum AddressDo { Method, Send, Save, More, Url { text: str }, Held { on: bool }, Menu { x: f32, y: f32 } }
 
 pub fn address<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, a: Address, send: |move AddressDo| -> Msg) {
     let st = v.style(ui.Style { radius: l.corner_l(), bg: .Some(l.pane), border_w: 1.0, border: .Some(if a.held { l.live } else { l.line }), hover_border: .Some(if a.held { l.live } else { l.edge }), clip_children: true })
@@ -31,6 +31,7 @@ pub fn address<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, l: doe.tokens
             let (on, off) = (send(.Held { on: true }), send(.Held { on: false }))
             doe.parts.held_field(mut v, l, "f", l.say("Address"), a.url, doe.parts.Field { hint: l.say("Enter an address, or paste a curl command"), mono: true, bare: true, in_box: true, h: 36.0 }, { move text => send(.Url { text }) }, on, off)
         }
+        v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind { .Down { button: .Right, .. } => .Send(send(.Menu { x: e.rect.x + e.x, y: e.rect.y + e.y })), _ => .Pass } }
         if a.edited { doe.parts.button(mut v, l, "save", l.say("Save"), doe.parts.Button { hint: a.save_sign.clone() }, send(.Save)) }
         doe.parts.icon_button(mut v, l, "more", "ellipsis", l.say("More"), false, send(.More))
         doe.parts.button(mut v, l, "send", if a.sending { l.say("Cancel") } else { l.say("Send") }, doe.parts.Button {

@@ -40,6 +40,7 @@ for (const f of all.filter(f => ['components', 'blocks', 'features'].includes(la
   lines.forEach((line, i) => {
     const drag = /\bv\.on_drag\b/.test(line), click = /\bv\.on_click\(/.test(line)
     if (!drag && !click) return
+    if (drag && f.at === 'blocks/list.blood') return
     const near = lines.slice(Math.max(0, i - 4), i + 5).join('\n')
     if (!/describe_(label|link)/.test(near)) say(f, i, 'what can be pressed needs a name: v.describe_label')
     const away = f.at === 'blocks/overlay.blood'

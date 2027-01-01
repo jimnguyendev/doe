@@ -46,7 +46,7 @@ priv fn line_row<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u6
                 number_cell(mut v, l, line, if opens is .Folded { .. } { "chevron.right" } else { "chevron.down" })
             }
         } else { v.row("n", ui.Box { w: size, h: .Fill, align: .Center }) { mut v => number_cell(mut v, l, line, "") } }
-        let (from, to) = (char_at(line.text, line.skip), char_at(line.text, line.skip + line.room))
+        let (from, to) = (doe.parts.char_at(line.text, line.skip), doe.parts.char_at(line.text, line.skip + line.room))
         let wide = std.f32.ceil(v.measure_text(line.text[from..to], l.data())) + 8.0
         // As wide as its text, or the row would shrink the parts of a long line, each with its own "…".
         v.row("ink", ui.Box { w: .Fixed { pt: wide }, h: .Fill, align: .Center }) { mut v => inked(mut v, l, l.data(), line.text, doe.core.inks(line.text, line.mime), from, to) }
@@ -186,13 +186,4 @@ priv fn inked<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, font: ui.Font, text:
         let to = std.num.min<u64>(b, last)
         if to > from { v.text("s$i", text[from..to], v.style(ui.Style { font, color: .Some(ink_of(l, kind)) })) }
     }
-}
-
-/// Byte where character `n` of a line starts, or its end.
-pub fn char_at(line: [u8], n: u64) -> u64 {
-    let seen: u64 = 0
-    for i in 0..line.len() {
-        if (line[i] & 0xC0) != 0x80 { if seen == n { return i }; seen += 1 }
-    }
-    line.len()
 }

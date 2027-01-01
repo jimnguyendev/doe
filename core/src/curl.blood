@@ -628,6 +628,15 @@ fn copy_parts(rows: Vec<Part>) -> Vec<Part> {
     out
 }
 
+/// Moves what the address says after `?` to the rows of `query`.
+pub fn take_query(mut r: Request) {
+    let hash = r.url.find("#") ?? r.url.len()
+    let mark = r.url.find("?") ?? r.url.len()
+    if mark >= hash { return }
+    add_query(mut r.query, r.url[mark + 1..hash].clone())
+    r.url = "${r.url[0..mark]}${r.url[hash..]}"
+}
+
 fn add_query(mut rows: Vec<Pair>, query: str) {
     for piece in query.split("&") {
         if piece.is_empty() { continue }

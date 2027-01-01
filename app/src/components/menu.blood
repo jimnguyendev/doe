@@ -14,11 +14,14 @@ pub struct Item<Msg> {
     pub side: Option<Msg> = .None
 }
 
-pub fn menu<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, w: f32, items: Vec<Item<Msg>>, at: u64) {
+pub fn menu<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, w: f32, most_h: f32, items: Vec<Item<Msg>>, at: u64) {
     let ticks = false
     for it in items { if it.on { ticks = true } }
-    v.col(key, ui.Box { w: .Fixed { pt: w }, style: v.style(l.float_style()) }) { mut v =>
-        for i in 0..items.len() {
+    let fit = std.num.max<f32>((most_h - 30.0) / 28.0, 1.0).to_u64()
+    let long = items.len() > fit
+    let first = if long && at < items.len() && at >= fit { at + 1 - fit } else { 0 }
+    v.scroll(key, ui.Box { w: .Fixed { pt: w }, h: if long { .Fixed { pt: most_h } } else { .Hug }, style: v.style(l.float_style()) }) { mut v =>
+        for i in first..items.len() {
             let it = items[i]
             if it.rule_above { v.col_at("rule_above", i, ui.Box { pad: ui.Insets.xy(4.0, 5.0) }) { mut v => rule(mut v, l, "r") } }
             let ink = if it.bad { l.bad } else { l.ink }
@@ -35,7 +38,13 @@ pub fn menu<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, w
                 if !it.icon.is_empty() { icon(mut v, "i", it.icon, 16.0, 12.0, ui.FACE_REGULAR, if it.bad { l.bad } else { l.quiet }) }
                 v.text("t", it.label, v.style(ui.Style { font: l.body(), color: .Some(ink) }))
                 v.space()
-                if !it.note.is_empty() { text(mut v, l, "n", it.note, if is_sign(it.note) { .Sign } else { .Faint }) }
+                if !it.note.is_empty() {
+                    let as_: Words = if is_sign(it.note) { .Sign } else { .Faint }
+                    let taken = std.num.min<f32>(v.measure_text(it.label, l.body()), w * 0.7)
+                    let room = w - taken - 46.0 - if ticks { 19.0 } else { 0.0 } - if it.icon.is_empty() { 0.0 } else { 23.0 }
+                    let wide = v.measure_text(it.note, as_.dressed(l).0)
+                    text(mut v, l, "n", if wide <= room { it.note.clone() } else { middle_cut(it.note, std.num.max<f32>(std.text.char_count(it.note).to_f32() * room / wide, 3.0).to_u64()) }, as_)
+                }
             }
             if it.side is .Some(m) { v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind { .Down { button: .Right, .. } => .Send(m.clone()), _ => .Pass } } }
         }

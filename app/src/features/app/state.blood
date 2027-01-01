@@ -11,6 +11,10 @@ pub enum Desk { After, Before, Checks }
 @derive(std.Copy, std.Eq)
 pub enum Mode { Body, Headers, Sent, Tests, Timing, Compare, Panel }
 
+/// Where the name of a variable is put.
+@derive(Copy, Eq)
+pub enum NamePlace { Address, Row { table: Table, ix: u64 }, Editor { which: u64 } }
+
 @derive(std.Copy, std.Eq)
 pub enum Table { Query, Headers, Form, Parts, Capture, FolderHeaders, FolderVars, EnvVars }
 
@@ -24,7 +28,7 @@ pub enum Slot {
 }
 
 @derive(std.Eq)
-pub enum Menu { None, Methods, Envs, Spaces, BodyKinds, AuthKinds, FolderAuthKinds, More, Runs, Reading, Modes, Snippets, Languages, Row { id: str, folder: bool }, Marked, MoveTo, TabMenu { id: str }, ListMenu, Opened, Reply { line: u64 }, Pair { table: Table, ix: u64 }, Editor { which: u64 }, PastRun { ix: u64 }, Env { name: str } }
+pub enum Menu { None, Methods, Envs, Spaces, BodyKinds, AuthKinds, FolderAuthKinds, More, Runs, Reading, Modes, Snippets, Languages, Row { id: str, folder: bool }, Marked, MoveTo, TabMenu { id: str }, ListMenu, Opened, Reply { line: u64 }, Pair { table: Table, ix: u64 }, Editor { which: u64 }, Address, Names { into: NamePlace }, PastRun { ix: u64 }, Env { name: str } }
 
 @derive(std.Copy, std.Eq)
 pub enum Focus { None, Go, Find, Rename, Url, Answer }
@@ -61,7 +65,7 @@ pub enum Msg {
     Show { menu: Menu }
     ShowAt { menu: Menu, x: f32, y: f32 }
     Close, Dismiss, LeftOutSeen, CopyLeftOut
-    Send, Cancel, SendAnyway, AskJson
+    Send, Cancel, SendAnyway, AskJson, TakeQuery, PasteAddress, Name { into: NamePlace, name: str }, PickBody { part: Option<u64> }
     ReachAllow, ReachNo
     Save
     New { folder: str }, NewFolder { folder: str }, Duplicate { id: str }, Delete { id: str }, Undo
@@ -151,6 +155,10 @@ pub enum Job {
     Theme { name: str }
     SaveTheme { theme: doe.core.Theme }
     PickPicture { place: PicturePlace }
+    /// For the whole body, or for one part of a form.
+    PickBody { part: Option<u64> }
+    PasteAddress
+    SaveSpace { name: str, vars: Vec<doe.core.Pair>, folder: doe.core.Folder }
     KeepEdges
     Language { code: str }
     ChangeKeys

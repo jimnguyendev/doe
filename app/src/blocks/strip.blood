@@ -27,12 +27,3 @@ pub fn strip<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, tabs: Vec<Opened>, op
         } }
     }
 }
-
-/// `most` counts characters.
-pub fn middle_cut(name: str, most: u64) -> str {
-    let n = std.text.char_count(name)
-    if n <= most { return name.clone() }
-    let head = char_at(name, most / 2)
-    let tail = char_at(name, n - (most - most / 2 - 1))
-    "${name[0..head]}…${name[tail..]}"
-}

@@ -468,9 +468,9 @@ test "with more tabs than fit, the rest are counted and one press away" {
 }
 
 test "a long name keeps its start and its end" {
-    assert doe.blocks.middle_cut("local", 20) == "local"
-    assert doe.blocks.middle_cut("staging-ap-southeast-1-canary", 11) == "stagi…anary"
-    assert doe.blocks.middle_cut("môi trường kiểm thử", 7) == "môi…thử"
+    assert doe.parts.middle_cut("local", 20) == "local"
+    assert doe.parts.middle_cut("staging-ap-southeast-1-canary", 11) == "stagi…anary"
+    assert doe.parts.middle_cut("môi trường kiểm thử", 7) == "môi…thử"
 }
 
 test "a body is called wrong when typing pauses, not at every key" {
@@ -581,5 +581,32 @@ test "an environment is copied, renamed, deleted and brought back, and never wri
         d.say(.Undo)
         assert there("$root/env/ours.toml") && d.s.env == "ours" && d.s.w.default_env == "ours"
         assert doe.core.open_workspace(root)?.default_env == "ours"
+    }
+}
+
+test "the address gives its query to Params, and a variable is put where the menu was opened" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let root = d.own_space()?
+        d.say(.Type { slot: .Url, text: "https://x.io/a?size=10&q=a%20b#end" })
+        d.say(.TakeQuery)
+        assert d.s.draft.url == "https://x.io/a#end" && d.s.draft.query.len() == 2
+        assert d.s.draft.query[1].name == "q" && d.s.draft.query[1].value == "a b"
+        assert !address_items(d.s).any({ i => i.msg is .TakeQuery })
+
+        d.say(.FolderPage { id: "" })
+        d.s.folder.vars = [doe.core.Pair { name: "base", value: "https://x.io" }]
+        save(mut d.s, false)
+        d.say(.Tick)
+        assert d.s.problem == "" && d.s.w.vars.len() == 1 && d.s.w.vars[0].name == "base"
+        assert !there("$root/folder.toml")
+
+        d.say(.Open { id: "b" })
+        d.say(.Type { slot: .Url, text: "" })
+        d.say(.ShowAt { menu: .Names { into: .Address }, x: 200.0, y: 80.0 })
+        let items = names_items(d.s, .Address)
+        assert items.len() == 1 && items[0].label == "base"
+        d.say(items[0].msg.clone())
+        assert d.s.menu is .None && d.s.draft.url == "{{base}}"
     }
 }

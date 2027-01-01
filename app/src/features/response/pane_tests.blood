@@ -179,13 +179,13 @@ test "rows and editors have a menu of their own, and an edit from it can be undo
         speak(mut d.s)
         d.say(.BodyKind { ix: 1 })
         d.s.draft.headers = [doe.core.Pair { name: "a", value: "{{b}}" }]
-        assert labels(pair_items(d.s, .Headers, 0)) == "Copy the value, Copy as name: value, Duplicate, Turn off, Delete"
+        assert labels(pair_items(d.s, .Headers, 0)) == "Copy the value, Copy as name: value, Insert a variable, Duplicate, Turn off, Delete"
         update(mut d.s, .RowDo { table: .Headers, ix: 0, act: .Twice })
         update(mut d.s, .Pairs { table: .Headers, edit: .Flip { ix: 1 } })
         assert d.s.draft.headers.len() == 2 && d.s.draft.headers[0].on && !d.s.draft.headers[1].on
         update(mut d.s, .Edit { which: 0, act: .All })
         put_in(mut d.s, 0, "{\"n\":{{n}}}")
-        assert labels(text_items(d.s, 0)) == "Paste, Select all, Beautify"
+        assert labels(text_items(d.s, 0)) == "Paste, Select all, Insert a variable, Beautify"
         update(mut d.s, .Edit { which: 0, act: .Tidy })
         assert d.s.draft.body is .Json(text) && text == "{\n  \"n\": {{n}}\n}"
         write_in(mut d.s, 0, .Undo, ui.doc.Selection {}, "")

@@ -18,6 +18,9 @@ pub fn edit_pairs(mut rows: Vec<doe.core.Pair>, e: doe.blocks.PairEdit) {
 }
 
 pub const BODY_KINDS: [str; 7] = ["No body", "JSON", "Text", "Form", "Multipart", "File", "GraphQL"]
+/// Above the workspace is nothing to take the auth from.
+pub fn folder_auth_kind(s: App) -> u64 { let k = auth_kind(s.folder.auth); if k == 0 && s.folder.id.is_empty() { 1 } else { k } }
+
 pub const AUTH_KINDS: [str; 9] = ["From folder", "None", "Bearer token", "Basic", "Digest", "NTLM", "API key", "OAuth 2", "AWS signature"]
 
 pub fn body_kind(b: doe.core.Body) -> u64 {

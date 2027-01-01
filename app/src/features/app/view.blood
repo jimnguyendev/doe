@@ -46,7 +46,7 @@ priv fn strip_row(s: App, mut v: ui.View<Msg>) {
         }
         let careful = s.w.env(s.env) is .Some(e) && e.careful
         if !s.env.is_empty() { doe.parts.dot(mut v, "d", if careful { l.bad } else { l.good }) }
-        doe.parts.button(mut v, l, "env", if s.env.is_empty() { l.say("No environment") } else { doe.blocks.middle_cut(s.env, 20) }, doe.parts.Button { opens: true, says: s.env.clone() }, .Show { menu: .Envs })
+        doe.parts.button(mut v, l, "env", if s.env.is_empty() { l.say("No environment") } else { doe.parts.middle_cut(s.env, 20) }, doe.parts.Button { opens: true, says: s.env.clone() }, .Show { menu: .Envs })
         if !s.env.is_empty() {
             let name = s.env.clone()
             v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind { .Down { button: .Right, .. } => .Send(Msg.ShowAt { menu: .Env { name: name.clone() }, x: e.rect.x + e.x, y: e.rect.y + e.y }), _ => .Pass } }
@@ -77,7 +77,7 @@ priv fn work_view(s: App, mut v: ui.View<Msg>) {
     if s.page is .Request {
         let sending = is_flying(s, s.open)
         doe.blocks.address(mut v, l, doe.blocks.Address { held: s.held == .Address, method: s.draft.method.clone(), url: s.draft.url.clone(), sending, edited: dirty(s), save_sign: s.sign("save"), send_sign: s.sign("send"), stop_sign: s.sign("cancel") }) { move d => match d {
-            .Method => .Show { menu: .Methods }, .Send => if sending { Msg.Cancel } else { .Send }, .Save => .Save, .More => .Show { menu: .More }, .Url(text) => .Type { slot: .Url, text }, .Held(on) => .Held { by: .Address, on }
+            .Method => .Show { menu: .Methods }, .Send => if sending { Msg.Cancel } else { .Send }, .Save => .Save, .More => .Show { menu: .More }, .Url(text) => .Type { slot: .Url, text }, .Held(on) => .Held { by: .Address, on }, .Menu { x, y } => .ShowAt { menu: .Address, x, y }
         } }
     }
     match s.page {
@@ -159,13 +159,14 @@ priv fn floats(s: App, mut v: ui.View<Msg>) {
     if s.sheet { sheet_view(s, mut v) }
     if !(s.menu is .None) {
         let items = menu_items(s)
-        let w: f32 = match s.menu { .Methods => 148.0, .Spaces | .Opened => 260.0, .MoveTo => 240.0, .Row { .. } | .Marked | .ListMenu | .More => 212.0, .TabMenu { .. } => 232.0, .Runs => 322.0, .Reading | .PastRun { .. } => 242.0, .Reply { .. } => 272.0, .Pair { .. } => 212.0, .Snippets => 220.0, _ => 190.0 }
-        let h = items.len().to_f32() * 28.0 + 30.0
+        let w: f32 = match s.menu { .Methods => 148.0, .Spaces | .Opened => 260.0, .MoveTo => 240.0, .Row { .. } | .Marked | .ListMenu | .More => 212.0, .TabMenu { .. } => 232.0, .Runs => 322.0, .Reading | .PastRun { .. } => 242.0, .Reply { .. } | .Address => 272.0, .Names { .. } => 340.0, .Pair { .. } => 212.0, .Snippets => 220.0, _ => 190.0 }
+        let most = s.h_pt - 16.0
+        let h = std.num.min<f32>(items.len().to_f32() * 28.0 + 30.0, most)
         let x = std.num.min<f32>(s.menu_x, s.w_pt - w - 8.0)
         let y = std.num.max<f32>(8.0, std.num.min<f32>(s.menu_y, s.h_pt - h - 8.0))
         doe.blocks.overlay(mut v, l, "menu", x, y, true, .Close) { mut v =>
             float_keys(s, mut v, { n => Msg.MenuStep { by: n } }, .MenuPick)
-            doe.parts.menu(mut v, l, "menu", w, items, s.menu_at ?? 999)
+            doe.parts.menu(mut v, l, "menu", w, most, items, s.menu_at ?? 999)
         }
     }
 }
@@ -228,7 +229,7 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
         }
         .BodyKinds => for i in 0..BODY_KINDS.len() { out.push(doe.parts.Item { label: l.say(BODY_KINDS[i]), on: body_kind(s.draft.body) == i, msg: .BodyKind { ix: i } }) }
         .AuthKinds => for i in 0..AUTH_KINDS.len() { out.push(doe.parts.Item { label: l.say(AUTH_KINDS[i]), on: auth_kind(s.draft.auth) == i, msg: .AuthKind { ix: i, folder: false } }) }
-        .FolderAuthKinds => for i in 0..AUTH_KINDS.len() { out.push(doe.parts.Item { label: if i == 0 { l.say("From the folder above") } else { l.say(AUTH_KINDS[i]) }, on: auth_kind(s.folder.auth) == i, msg: .AuthKind { ix: i, folder: true } }) }
+        .FolderAuthKinds => for i in 0..AUTH_KINDS.len() { if i > 0 || !s.folder.id.is_empty() { out.push(doe.parts.Item { label: if i == 0 { l.say("From the folder above") } else { l.say(AUTH_KINDS[i]) }, on: folder_auth_kind(s) == i, msg: .AuthKind { ix: i, folder: true } }) } }
         .More => { if s.shown.is_some() { out.push(doe.parts.Item { label: l.say("Copy for an AI or a ticket"), note: s.sign("copy-story"), msg: .CopyStory }) }; if is_new(s.open) { out.push(item(l.say("Save"), .Save)); out.push(item(l.say("Copy as curl"), .CopyCurl { id: s.open.clone() })) } else { row_items(l, mut out, s.open, false) } }
         .Snippets => {
             let all = if s.desk == .Before { SNIPPETS_BEFORE.to_vec() } else { SNIPPETS.to_vec() }
@@ -255,6 +256,8 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
         }
         .Modes => for m in MODES { if m.0 != .Panel || has_hook(s, "panel") { out.push(doe.parts.Item { label: l.say(m.1), on: s.mode == m.0, msg: .Mode { mode: m.0 } }) } }
         .Row { id, folder } => row_items(l, mut out, id, folder)
+        .Address => out = address_items(s)
+        .Names(into) => out = names_items(s, into)
         .Opened => for id in s.tabs {
             let t = opened(s, id)
             out.push(doe.parts.Item { label: t.name.clone(), note: t.method.clone(), on: t.on, msg: .Open { id: id.clone() } })

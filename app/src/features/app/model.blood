@@ -24,7 +24,7 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
             reload(mut s)?
             if then_send { launch(mut s, request, false, p)? }
         }
-        .SaveFolder(folder) => { doe.core.save_folder(s.w.root, folder)?; reload(mut s)? }
+        .SaveFolder(folder) => { if s.w.folders.any({ f => f.id.is_empty() }) || doe.core.format_folder(folder) != doe.core.format_folder(doe.core.Folder {}) { doe.core.save_folder(s.w.root, folder)? }; reload(mut s)? }
         .SaveEnv { env, was } => {
             doe.core.save_env(s.w.root, env)?
             if !was.is_empty() && was != env.name {
@@ -128,6 +128,9 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         }
         .SaveBody(name) => save_body(mut s, name)?
         .ShowPage => show_page(mut s)?
+        .PasteAddress => if ui.engine.host_clipboard_read(window) is .Some(text) { update(mut s, .Type { slot: .Url, text: text.trim().clone() }) }
+        .PickBody(part) => if pick(mut s, .PickBody { part }, .File, s.look.say("Use"))? is .Some(path) { use_file(mut s, path, part) }
+        .SaveSpace { name, vars, folder } => { doe.core.save_settings(s.w.root, name, s.w.default_env, vars)?; if s.w.folders.any({ f => f.id.is_empty() }) || doe.core.format_folder(folder) != doe.core.format_folder(doe.core.Folder {}) { doe.core.save_folder(s.w.root, folder)? }; reload(mut s)? }
         .Paste(which) => if ui.engine.host_clipboard_read(window) is .Some(text) { put_in(mut s, which, text) }
         .PickSpace => if pick(mut s, .PickSpace, .Folder, s.look.say("Open"))? is .Some(root) { open_space(mut s, root, p)? }
         .Import => import(mut s, p)?
@@ -142,6 +145,20 @@ priv fn runs_follow(s: App, moves: Vec<(str, str)>) needs { std.sys.Fs } fails {
     let runs: Vec<(str, str)> = []
     for (from, to) in moves { if from == to { continue }; if s.w.request(to) is .Some(_) { runs.push((from.clone(), to.clone())) } else { runs.push(("$from/", "$to/")) } }
     doe.core.history_follow(s.state, s.w.root, runs)?
+}
+
+/// Written from the workspace when it is in it, so that it is found on another computer too.
+priv fn use_file(mut s: App, path: str, part: Option<u64>) {
+    let at = if path.starts_with("${s.w.root}/") { path[s.w.root.len() + 1..].clone() } else { path.clone() }
+    match part {
+        .None => update(mut s, .Type { slot: .BodyFile, text: at })
+        .Some(ix) => if s.draft.body is .Multipart(rows) && ix < rows.len() {
+            let all = rows.clone()
+            all[ix].value = at
+            all[ix].file = true
+            s.draft.body = .Multipart { rows: all }
+        }
+    }
 }
 
 pub fn open_space(mut s: App, root: str, p: Pipes) needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {

@@ -18,7 +18,16 @@ pub fn ask_view(s: App, mut v: ui.View<Msg>) {
         }
         match s.tab {
             .Body => body_form(s, mut v, w - 2.0, inner)
-            .Params => v.scroll("p", ui.Box { h: .Fill }) { mut v => rows_of_pairs(mut v, l, .Query, s.draft.query, l.say("Add a parameter"), true) }
+            .Params => v.scroll("p", ui.Box { h: .Fill }) { mut v =>
+                rows_of_pairs(mut v, l, .Query, s.draft.query, l.say("Add a parameter"), true)
+                let more = in_address(s.draft.url)
+                if more > 0 {
+                    v.row("more", ui.Box { h: .Fixed { pt: 36.0 }, align: .Center, gap: 8.0, pad: ui.Insets { left: 12.0, right: 6.0 } }) { mut v =>
+                        doe.parts.text_line(mut v, l, "t", l.say("The address has $more of its own."), .Quiet)
+                        doe.parts.button(mut v, l, "b", l.say("Move here"), doe.parts.Button { kind: .Framed }, .TakeQuery)
+                    }
+                }
+            }
             .Headers => v.scroll("h", ui.Box { h: .Fill }) { mut v => rows_of_pairs(mut v, l, .Headers, s.draft.headers, l.say("Add a header"), true) }
             .Auth => padded(mut v, "a") { mut v => auth_form(s, mut v, s.draft.auth, false) }
             .Settings => padded(mut v, "s") { mut v => settings_form(s, mut v) }
@@ -83,8 +92,14 @@ priv fn code(s: App, mut v: ui.View<Msg>, key: str, label: str, hint: str, which
     v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind { .Down { button: .Right, .. } => .Send(Msg.ShowAt { menu: .Editor { which }, x: e.rect.x + e.x, y: e.rect.y + e.y }), _ => .Pass } }
 }
 
-priv fn sent(rows: Vec<doe.core.Pair>) -> str {
-    let n: u64 = 0
+priv fn in_address(url: str) -> u64 {
+    let r = doe.core.Request { url: url.clone() }
+    doe.core.take_query(mut r)
+    r.query.len()
+}
+
+priv fn sent(rows: Vec<doe.core.Pair>, besides: u64) -> str {
+    let n = besides
     for r in rows { if r.on { n += 1 } }
     if n == 0 { "" } else { "$n" }
 }
@@ -92,7 +107,7 @@ priv fn sent(rows: Vec<doe.core.Pair>) -> str {
 priv fn ask_tabs(l: doe.tokens.Look, w: doe.core.Workspace, r: doe.core.Request) -> Vec<doe.parts.Tab> {
     let auth = match doe.core.effective(w, r).auth { .Inherit => "", .None => l.say("None"), .Bearer { .. } => l.say("Bearer"), .Basic { .. } => l.say("Basic"), .OAuth2 { .. } => l.say("OAuth"), .ApiKey { .. } => l.say("Key"), _ => l.say("On") }
     [
-        doe.parts.Tab { name: l.say("Body"), note: if r.body is .Empty { "" } else { "•" } }, doe.parts.Tab { name: l.say("Params"), note: sent(r.query) }, doe.parts.Tab { name: l.say("Headers"), note: sent(r.headers) }
+        doe.parts.Tab { name: l.say("Body"), note: if r.body is .Empty { "" } else { "•" } }, doe.parts.Tab { name: l.say("Params"), note: sent(r.query, in_address(r.url)) }, doe.parts.Tab { name: l.say("Headers"), note: sent(r.headers, 0) }
         doe.parts.Tab { name: l.say("Auth"), note: auth }, doe.parts.Tab { name: l.say("Settings") },
     ]
 }
@@ -115,7 +130,7 @@ priv fn form_field(mut v: ui.View<Msg>, l: doe.tokens.Look, label: str, hint: st
 pub fn auth_form(s: App, mut v: ui.View<Msg>, a: doe.core.Auth, folder: bool) {
     let l = s.look
     if folder {
-        v.row("kind", ui.Box { align: .Center }) { mut v => doe.parts.button(mut v, l, "k", l.say(AUTH_KINDS[auth_kind(a)]), doe.parts.Button { kind: .Framed, opens: true }, .Show { menu: .FolderAuthKinds }) }
+        v.row("kind", ui.Box { align: .Center }) { mut v => doe.parts.button(mut v, l, "k", l.say(AUTH_KINDS[folder_auth_kind(s)]), doe.parts.Button { kind: .Framed, opens: true }, .Show { menu: .FolderAuthKinds }) }
     }
     if a is .None && !folder { doe.parts.text(mut v, l, "none", l.say("Sent without signing in."), .Quiet) }
     if a is .Inherit && !folder { doe.parts.text(mut v, l, "from", inherited(s), .Quiet) }
@@ -157,14 +172,15 @@ priv fn body_form(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         .Multipart(rows) => v.scroll("parts", ui.Box { h: .Fill }) { mut v =>
             rows_of_pairs(mut v, l, .Parts, parts_as_pairs(rows), l.say("Add a part"), true)
             for i in 0..rows.len() { if !rows[i].name.is_empty() {
-                v.row_at("file", i, ui.Box { h: .Fixed { pt: 32.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+                v.row_at("file", i, ui.Box { h: .Fixed { pt: 32.0 }, align: .Center, gap: 8.0, pad: ui.Insets { left: 12.0, right: 6.0 } }) { mut v =>
                     doe.parts.switch(mut v, l, "s", l.say("${rows[i].name} is a file"), rows[i].file, .PartFile { ix: i })
                     doe.parts.para(mut v, l, "t", l.say("${rows[i].name} is a file. Its value is the path."), .Quiet)
+                    doe.parts.button(mut v, l, "b", l.say("Choose"), doe.parts.Button {}, .PickBody { part: .Some(i) })
                 }
             } }
         }
         .File { path, mime } => padded(mut v, "file") { mut v =>
-            form_row(mut v, l, 91, l.say("File")) { mut v => form_field(mut v, l, l.say("File"), l.say("path from the workspace"), path, .BodyFile) }
+            form_row(mut v, l, 91, l.say("File")) { mut v => form_field(mut v, l, l.say("File"), l.say("path from the workspace"), path, .BodyFile); doe.parts.button(mut v, l, "b", l.say("Choose"), doe.parts.Button { kind: .Framed }, .PickBody { part: .None }) }
             form_row(mut v, l, 92, l.say("Type")) { mut v => form_field(mut v, l, l.say("Type"), l.say("from the file's name"), mime, .BodyMime) }
         }
         .GraphQL { .. } => {
