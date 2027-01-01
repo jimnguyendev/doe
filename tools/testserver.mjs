@@ -308,6 +308,7 @@ function websocket(req, socket, head) {
       if (said.type !== 'subscribe') return
       const { id, payload } = said
       if (payload.query.includes('nothing')) return tell({ id, type: 'error', payload: [{ message: 'no such field' }] })
+      if (payload.query.includes('quiet')) { const beat = setInterval(() => tell({ type: 'ping' }), 50); return socket.on('close', () => clearInterval(beat)) }
       for (let i = 1; i <= payload.variables.times; i++) tell({ id, type: 'next', payload: { data: { tick: i } } })
       return tell({ id, type: 'complete' })
     }

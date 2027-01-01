@@ -28,7 +28,8 @@ What Doe does not do, or does not do well yet.
 ## WebSocket and gRPC
 
 - One message is 64 MB at most. When more than 64 MB wait to be read, the conversation ends and says so.
-- The window and the history keep the last 20,000 messages and count the rest.
+- The window and the history keep the last 20,000 messages, or the last 64 MB of them, and count the rest.
+- A conversation that nobody sits at ends after a minute, or after 5 seconds of silence. This holds for `doe send`, `doe run`, an agent and a folder run in the window. `--for`, `--quiet` and `--count` change it for `doe send`.
 - Digest, NTLM and AWS logins work for HTTP only.
 - A conversation that broke is not taken up again by itself.
 - gRPC speaks protobuf. There is no gRPC-Web and no compression of what is sent.

@@ -369,7 +369,12 @@ priv fn walk(root: str, dir: str, order: Vec<str>, mut w: Workspace) needs { std
         w.items.push(Item { id: id.clone(), folder: item.folder })
         if item.folder {
             let inner = read_folder(root, id, mut w)
+            let (items, broken) = (w.items.len(), w.broken.len())
             walk(root, id, inner, mut w)
+            if w.items.len() == items && w.broken.len() == broken && holds_other_files(std.path.join(root, id)) {
+                w.items.truncate(items - 1)
+                w.folders.retain({ f => f.id != id })
+            }
         } else {
             let shown = "${id}.toml"
             match try read_file(std.path.join(root, shown), id, shown) {
@@ -383,6 +388,12 @@ priv fn walk(root: str, dir: str, order: Vec<str>, mut w: Workspace) needs { std
             }
         }
     }
+}
+
+/// Such as the .proto files of a service, which are not for the list of requests.
+fn holds_other_files(dir: str) -> bool needs { std.sys.Fs } {
+    let .Ok(entries) = try std.sys.Fs.list(dir) else { return false }
+    entries.any({ e => !e.name.starts_with(".") }) && !entries.any({ e => e.name == "folder.toml" })
 }
 
 priv fn read_folder(root: str, id: str, mut w: Workspace) -> Vec<str> needs { std.sys.Fs } {

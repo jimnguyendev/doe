@@ -24,7 +24,7 @@ pub fn from_file(root: str, path: str) -> doe.proto.Types needs { std.sys.Fs } f
     let absent: Vec<str> = []
     let first = std.path.file_name(path) ?? path
     let from = std.path.parent(path) ?? root
-    if read_proto(path) is .None { fail doe.core.problem("There is no file $path. Set proto to the .proto file of this service, or leave it empty to ask the server.") }
+    if read_proto(path) is .None { fail doe.core.problem("There is no file $path. Choose another .proto file, or take it out to ask the server.") }
     let types = try doe.proto.read_files(first, { name =>
         let text = import_of(root, from, name)
         if name.starts_with("google/protobuf/") && text is .None { return .None }
@@ -96,7 +96,7 @@ pub fn Learning.hear(mut l: Learning) -> Option<doe.proto.Types> needs { doe.wir
     if l.waiting > 0 && !l.ended { return .None }
     for name in doe.proto.missing_files(l.found)? {
         if l.asked.contains(name) { continue }
-        if l.asked.len() > FILES_MOST { fail doe.core.problem("This server describes more than $FILES_MOST files. Set proto to the .proto file of the service.") }
+        if l.asked.len() > FILES_MOST { fail doe.core.problem("This server describes more than $FILES_MOST files. Give this request the .proto file of the service.") }
         l.asked.push(name.clone())
         l.ask(doe.proto.file_request(name))
     }
@@ -106,7 +106,7 @@ pub fn Learning.hear(mut l: Learning) -> Option<doe.proto.Types> needs { doe.wir
 }
 
 fn silent(code: u64, why: str) -> str {
-    if code == 12 { return "This server does not say what it can do: it has no reflection. Set proto to the .proto file of the service." }
+    if code == 12 { return "This server does not say what it can do: it has no reflection. Give this request the .proto file of the service." }
     "The server did not say what it can do: ${doe.wire.grpc_word(code)}${if why.is_empty() { "" } else { ", $why" }}."
 }
 

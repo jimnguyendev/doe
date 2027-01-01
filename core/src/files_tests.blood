@@ -240,3 +240,22 @@ test "a deleted folder comes back with every file in it, in its old place" {
         std.sys.Fs.remove_tree("$root-copy")?
     }
 }
+
+test "a folder that holds only other files is not in the list" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-others")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = slashed(std.r#test.TempDir.path(tmp))
+        init_workspace(root, "Own")?
+        for dir in ["protos/shop", "empty", "named", "mixed"] { std.sys.Fs.make_dir_all("$root/$dir")? }
+        std.sys.Fs.write_atomic("$root/protos/shop/a.proto", "")?
+        std.sys.Fs.write_atomic("$root/mixed/a.proto", "")?
+        save_request(root, Request { id: "mixed/r", url: "https://x.io" })?
+        save_folder(root, Folder { id: "named", name: "Named" })?
+        std.sys.Fs.write_atomic("$root/named/a.proto", "")?
+        let w = open_workspace(root)?
+        let ids: Vec<str> = []
+        for i in w.items { ids.push(i.id.clone()) }
+        assert std.text.join(ids, " ") == "empty mixed mixed/r named" && !w.folders.any({ f => f.id.starts_with("protos") })
+    }
+}

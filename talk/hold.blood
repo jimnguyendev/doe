@@ -49,7 +49,7 @@ fn Learning.all_of(mut l: Learning, ms: u64) -> doe.proto.Types
     let until = std.sys.Clock.now() + ms * 1_000_000
     loop {
         if l.hear()? is .Some(types) { return types }
-        if std.sys.Clock.now() > until { fail doe.core.problem("The server did not say what it can do within $ms ms. Set proto to the .proto file of the service.") }
+        if std.sys.Clock.now() > until { fail doe.core.problem("The server did not say what it can do within $ms ms. Give this request the .proto file of the service.") }
         let _ = l.wait(TURN_MS)
     }
 }

@@ -5,7 +5,7 @@
 # DOE_PREFIX is where it goes, %LOCALAPPDATA%\Programs\Doe when it is not set.
 param([switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
-$to = if ($env:DOE_PREFIX) { $env:DOE_PREFIX } else { Join-Path $env:LOCALAPPDATA 'Programs\Doe' }
+$to = if ($env:DOE_PREFIX) { $env:DOE_PREFIX } elseif ($Uninstall -and (Test-Path (Join-Path $PSScriptRoot 'bin\doe-app.exe'))) { $PSScriptRoot } else { Join-Path $env:LOCALAPPDATA 'Programs\Doe' }
 if (-not [IO.Path]::IsPathRooted($to)) { throw "DOE_PREFIX is $to, which is not a full path." }
 $bin = Join-Path $to 'bin'
 $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Doe.lnk'
@@ -38,15 +38,18 @@ $open = Get-Process doe, doe-app -ErrorAction SilentlyContinue | Where-Object { 
 if ($open) { throw 'Doe is open. Close it, then run this again.' }
 
 if ($Uninstall) {
+  if (-not (Test-Path (Join-Path $bin 'doe-app.exe'))) { throw "Doe is not in $to. Set DOE_PREFIX to the folder it was put in." }
   Remove-Files
   Remove-Item -Force -ErrorAction SilentlyContinue $link
   [void](Edit-Path { param($parts) $parts | Where-Object { $_ -ne $bin } })
+  if (Test-Path (Join-Path $bin 'doe-app.exe')) { throw "Doe could not be taken away from $to." }
   Write-Host "Doe is gone from $to."
   Write-Host "Your history is still in $env:LOCALAPPDATA\Doe, your settings in $env:APPDATA\Doe, and your secrets in the Credential Manager."
   return
 }
 
 if (-not (Test-Path (Join-Path $PSScriptRoot 'bin\doe-app.exe'))) { throw 'Run install.ps1 from the folder the zip made.' }
+if ([IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\') -eq [IO.Path]::GetFullPath($to).TrimEnd('\')) { throw "This is the Doe that is already in $to. Run install.ps1 from the folder the zip made, or with -Uninstall." }
 Remove-Files
 New-Item -ItemType Directory -Force $to | Out-Null
 foreach ($name in 'bin', 'share', 'install.ps1') { Copy-Item -Recurse -Force (Join-Path $PSScriptRoot $name) $to }

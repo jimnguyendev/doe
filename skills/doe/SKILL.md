@@ -98,7 +98,7 @@ doe run users --data users.csv --report result.xml    # once for each row
 
 ```sh
 doe new live/follow 'ws://localhost:4000/orders' --message '{"type":"follow","order":"{{order}}"}' --stop-after 3
-doe send live/follow --for 10s                 # leaves after 5 s of silence, or --count N, --for, --quiet
+doe send live/follow --for 10s                 # without --for it leaves after 5 s of silence, and after 60 s in any case; also --count N, --quiet
 doe send live/follow --say '{"type":"note"}'   # says this instead of what the file holds
 doe schema shop/orders --find order            # what a GraphQL or gRPC server can do; --type NAME for one type
 doe schema shop/orders --example orders        # a query, or a message, ready to send
