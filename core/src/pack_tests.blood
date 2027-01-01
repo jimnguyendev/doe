@@ -107,10 +107,10 @@ test "a pack that reaches outside, or is too much, is refused whole" {
             ("look/look.toml", "layout = \"../../evil\"\n"), ("bad/layouts/wide.toml", "split = 5\n"), ("nothing/README.md", "x"), ("twice/a/plugin.toml", READER_TOML),
             ("file/$plugin", READER_TOML), ("folder/layouts/.keep", ""), ("big/$plugin", READER_TOML), ("many/$plugin", READER_TOML), ("lay/layouts/a b.toml", "name = \"x\"\n"),
         ])?
-        std.sys.Fs.symlink("/etc/hosts", "$at/file/plugins/token-reader/main.js")?
+        linked(hosts(), "$at/file/plugins/token-reader/main.js")?
         std.sys.Fs.make_dir_all("$at/folder/plugins")?
-        std.sys.Fs.symlink("$at/secret", "$at/folder/plugins/token-reader")?
-        shell("mkdir $at/top && ln -s $at/file/plugins $at/top/plugins && mkdir -p $at/theme/themes && ln -s /etc/hosts $at/theme/themes/ink.toml && head -c 9437184 /dev/zero > $at/big/plugins/token-reader/model.bin && cd $at/many/plugins/token-reader && for i in $$(seq 2100); do : > f$$i; done && mkdir -p $at/pipe/plugins/token-reader && cp $at/secret/plugin.toml $at/pipe/plugins/token-reader && mkfifo $at/pipe/plugins/token-reader/p")?
+        linked("$at/secret", "$at/folder/plugins/token-reader")?
+        shell("mkdir $at/top && ln -s $at/file/plugins $at/top/plugins && mkdir -p $at/theme/themes && ln -s ${hosts()} $at/theme/themes/ink.toml && head -c 9437184 /dev/zero > $at/big/plugins/token-reader/model.bin && cd $at/many/plugins/token-reader && for i in $$(seq 2100); do : > f$$i; done && mkdir -p $at/pipe/plugins/token-reader && cp $at/secret/plugin.toml $at/pipe/plugins/token-reader && mkfifo $at/pipe/plugins/token-reader/p")?
         let n: u64 = 0
         for trial in [
             ("id", "`id` must be"), ("run", "cannot be started"), ("arg", "cannot be started"), ("look", "`layout` must be"), ("bad", "line 1: `split`"), ("nothing", "nothing for Doe"),
@@ -169,7 +169,7 @@ test "the pictures a theme names go with it, byte for byte, and are checked like
         assert said.contains("sky.jpg is yours or was changed by hand")
 
         std.sys.Fs.remove("$at/out/themes/sky.jpg")?
-        std.sys.Fs.symlink("/etc/hosts", "$at/out/themes/sky.jpg")?
+        linked(hosts(), "$at/out/themes/sky.jpg")?
         assert fetch_refusal("$at/out", "$at/in3").contains("is a link")
 
         pack_files("$at/odd", [("themes/ink.toml", "name = \"Ink\"\n[picture]\nfile = \"run.sh\"\n"), ("themes/run.sh", "x")])?

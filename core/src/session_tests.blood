@@ -18,7 +18,7 @@ test "a login is planned, judged, captured and stored without its secrets" {
     provide { CredStore, std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("session")?
         defer tmp.close_quiet()
-        let root = tmp.path().clone()
+        let root = slashed(tmp.path())
         let state = "$root/state"
         let service = trial_service()?
         defer forget_trial(service, "password")
@@ -74,7 +74,7 @@ test "a run without an answer is stored and captures nothing" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("session")?
         defer tmp.close_quiet()
-        let at = tmp.path().clone()
+        let at = slashed(tmp.path())
         let p = Plan { ready: Ready { id: "a", secrets: ["made-up-host"] }, request: login(), env: "" }
         let run = Run { key: new_key(1_767_225_600_000), request: "a", error: "Could not find host made-up-host." }
         settle(p, mut run, [], at, at)?
@@ -121,7 +121,7 @@ test "a secret in a check is asked for and never comes back readable" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("session")?
         defer tmp.close_quiet()
-        let root = tmp.path().clone()
+        let root = slashed(tmp.path())
         let long = ""
         for _ in 0..30 { long.push("made-up-") }
         for secret in [long, "q\"uo\\te-é"] {

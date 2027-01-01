@@ -14,7 +14,7 @@ const ws = join(top, 'shop')
 const state = join(top, 'state')
 const secret = `made-up-${randomBytes(8).toString('hex')}`
 
-const env = { ...process.env, DOE_STATE: state, DOE_HOME: join(top, 'home'), DOE_OPEN: windows ? join(process.env.SystemRoot, 'System32/whoami.exe') : '/usr/bin/true' }
+const env = { ...process.env, DOE_STATE: state, DOE_HOME: join(top, 'home'), DOE_OPEN: windows ? join(process.env.ProgramFiles, 'Git/usr/bin/true.exe') : '/usr/bin/true' }
 for (const name of ['DOE_AGENT', 'CLAUDECODE', 'CODEX_SANDBOX', 'CURSOR_AGENT', 'GEMINI_CLI', 'OPENCODE', 'AI_AGENT']) delete env[name]
 
 let checks = 0

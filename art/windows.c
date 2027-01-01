@@ -4,6 +4,7 @@
 #include <string.h>
 #include <windows.h>
 #include <shellapi.h>
+#include <wchar.h>
 
 static uint64_t put(const wchar_t *from, uint8_t *out, size_t room) {
     char text[4096];

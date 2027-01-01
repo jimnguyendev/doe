@@ -140,8 +140,9 @@ test "files are streamed, alone and in a form" {
         r.body = .File { path: "/nope/missing.bin", mime: "" }
         let gone = s.ask(r)?
         assert gone.run.status == 0 && gone.run.error == "Cannot read the file /nope/missing.bin: No such file or directory."
-        r.body = .Multipart { rows: [doe.core.Part { name: "photo", value: s.state.clone(), file: true }] }
-        assert s.ask(r)?.run.error == "Cannot read the file ${s.state}: Is a directory."
+        let folder = std.r#test.TempDir.path(s.tmp).clone()
+        r.body = .Multipart { rows: [doe.core.Part { name: "photo", value: folder.clone(), file: true }] }
+        assert s.ask(r)?.run.error == "Cannot read the file $folder: Is a directory."
         assert !s.get("/stats")?.contains("\"/upload\":2")
     }
 }
@@ -292,7 +293,7 @@ test "https: HTTP/2, the certificate, and a client certificate" {
         let r = get(s.tls("/echo"))
         let no = s.ask(r)?
         assert no.run.status == 0 && no.body.is_empty()
-        assert has_all(no.run.error, ["The certificate of localhost:${s.https} is not trusted: ", "signed certificate", "turn off verify for this request"])
+        assert has_all(no.run.error, ["The certificate of localhost:${s.https} is not trusted: ", if std.os.windows() { "SEC_E_UNTRUSTED_ROOT" } else { "signed certificate" }, "turn off verify for this request"])
         r.options.verify = false
         let o = s.ask(r)?
         assert o.run.status == 200 && o.run.http == 20 && said(o).contains("\"http\":\"2.0\"") && said(o).contains("\"cert\":\"\"")

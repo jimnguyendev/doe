@@ -218,7 +218,11 @@ process.on('exit', () => rmSync(folder, { recursive: true, force: true }))
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(0))
 const [keyFile, certFile, settings] = ['key.pem', 'cert.pem', 'openssl.cnf'].map(name => join(folder, name))
 writeFileSync(settings, '[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=localhost\n[ext]\nsubjectAltName=DNS:localhost,IP:127.0.0.1\n')
-execFileSync(process.platform === 'win32' ? 'openssl' : '/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-keyout', keyFile, '-out', certFile, '-config', settings], { stdio: 'ignore' })
+const windows = process.platform === 'win32', openssl = windows ? 'openssl' : '/usr/bin/openssl'
+execFileSync(openssl, ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-keyout', keyFile, '-out', certFile, '-config', settings], { stdio: 'ignore' })
+// The TLS of Windows reads a client certificate from a P12 file alone.
+const clientFile = windows ? join(folder, 'client.p12') : certFile
+if (windows) execFileSync(openssl, ['pkcs12', '-export', '-inkey', keyFile, '-in', certFile, '-passout', 'pass:', '-out', clientFile], { stdio: 'ignore' })
 
 const safe = (req, res) => answer(req, res).catch(error => { if (!res.headersSent) json(res, 500, { error: String(error) }); else res.destroy() })
 const plain = http.createServer({ maxHeaderSize: 1 << 20 }, safe)
@@ -235,5 +239,5 @@ secure.on('secureConnection', () => count.connections++)
 secure.on('sessionError', () => {})
 
 plain.listen(wanted, '127.0.0.1', () => secure.listen(wantedTls, '127.0.0.1', () => {
-  console.log(JSON.stringify({ http: plain.address().port, https: secure.address().port, cert: certFile, key: keyFile }))
+  console.log(JSON.stringify({ http: plain.address().port, https: secure.address().port, cert: clientFile, key: keyFile }))
 }))
