@@ -170,7 +170,7 @@ priv fn dress(mut s: App, mut r: ui.app.Runner<Win, Msg>) -> bool needs { doe.ar
 priv fn shell(s: App, mut sh: ui.app.Shell<Win, Msg>) {
     sh.window_with(.Main, if s.w.name.is_empty() || (!s.seen && !doe.tokens.on_mac()) { "Doe" } else { s.w.name }, ui.app.WindowSpec {
         kind: .Standard { initial_size: ui.Size { w: 1280.0, h: 800.0 }, min: .Some(ui.Size { w: 940.0, h: 560.0 }), toolbar: .Unified {} }
-        theme: if s.look.dark { .Dark } else { .Light }, capacity: 4096
+        theme: if s.look.dark { .Dark } else { .Light }, capacity: 1024
     })
     sh.on_change() { i => Msg.Sized { w: i.w, h: i.h } }
     listen(mut sh, s)
