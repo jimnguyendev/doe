@@ -55,11 +55,21 @@ doe new big http://127.0.0.1:4711/orders.json
 | Processor time in 20 s without input | 0.01 s |
 | Size of the app, with its fonts and the command line | 14 MB |
 
-The aim is 70 MB. Most of it is the GPU's, for the surface of the window.
+About half of it is the GPU's, for the surface of the window.
 
 ```sh
 footprint $(pgrep DoeApp)
 ```
+
+Beside two other clients that are partly or wholly written in Rust, each 30 seconds after it was opened behind other windows. All processes of an app are counted. Doe had a workspace of 10 requests open, the others showed what they show on a first start.
+
+| | Memory, three starts |
+| --- | --- |
+| GetCat 1.8.0 | 103, 49 and 50 MB |
+| Doe 0.1.0 | 77, 77 and 75 MB |
+| Yaak 2026.9.1 | 271 and 283 MB, the third start did not open |
+
+Doe is not the smallest one here. It has not been compared yet on large responses.
 
 ## Load tests
 
