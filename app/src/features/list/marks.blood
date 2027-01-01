@@ -48,6 +48,9 @@ pub fn delete(mut s: App, ids: Vec<str>) {
     s.undo_folders = []
     s.undo_moves = []
     s.dropped = []
+    s.undo_tabs = s.tabs.clone()
+    s.undo_open = s.open.clone()
+    if gone(s.w, ids, s.open) { keep(mut s) }
     for r in s.w.requests { if gone(s.w, ids, r.id) { s.undo.push(r.clone()) } }
     for f in s.w.folders { if gone(s.w, ids, f.id) { s.undo_folders.push(f.clone()) } }
     let name = label_of(s.rows, ids[0])
@@ -55,7 +58,7 @@ pub fn delete(mut s: App, ids: Vec<str>) {
     let left: Vec<str> = []
     for t in s.tabs { if !gone(s.w, ids, t) { left.push(t.clone()) } }
     let drafts: Vec<doe.core.Request> = []
-    for d in s.drafts { if !gone(s.w, ids, d.id) { drafts.push(d.clone()) } }
+    for d in s.drafts { if gone(s.w, ids, d.id) { s.dropped.push(d.clone()) } else { drafts.push(d.clone()) } }
     let here = gone(s.w, ids, s.open)
     s.tabs = left
     s.drafts = drafts
@@ -66,6 +69,21 @@ pub fn delete(mut s: App, ids: Vec<str>) {
         s.open = ""
         if s.tabs.is_empty() { update(mut s, .New { folder: "" }) } else { let next = s.tabs[s.tabs.len() - 1].clone(); open_request(mut s, next) }
     }
+}
+
+/// Brings back what `delete` took: files, tabs, and edits that were never saved.
+pub fn undelete(mut s: App) {
+    s.ask(.Restore { folders: s.undo_folders.clone(), requests: s.undo.clone() })
+    // Known again at once, so that the files coming back do not read as somebody else's change.
+    for f in s.undo_folders { s.w.folders.push(f.clone()) }
+    for r in s.undo { s.w.requests.push(r.clone()) }
+    for d in std.mem.replace(mut s.dropped, []) { s.drafts.push(d.clone()) }
+    let tabs = s.undo_tabs.clone()
+    for t in s.tabs { if !tabs.contains(t) && !(is_new(t) && !is_dirty(s, t)) { tabs.push(t.clone()) } }
+    let back = s.undo_open.clone()
+    keep(mut s)
+    s.tabs = tabs
+    if s.tabs.contains(back) { open_request(mut s, back) }
 }
 
 priv fn gone(w: doe.core.Workspace, ids: Vec<str>, x: str) -> bool { ids.any({ id => x == id || within_folder(w, x, id) }) }
@@ -106,6 +124,10 @@ pub fn move_all(mut s: App, moves: Vec<(str, str)>) {
     let last: Map<str, (u64, bool)> = Map.new()
     for (k, v) in s.last.entries() { let _ = last.insert(moved_id(s.w, moves, k), v) }
     let open = moved_id(s.w, moves, s.open)
+    // Known by its new name at once, so that it does not read as a request somebody else made.
+    let known: Vec<doe.core.Request> = []
+    for r in s.w.requests { known.push(doe.core.Request { id: moved_id(s.w, moves, r.id), ..r.clone() }) }
+    s.w.requests = known
     s.tabs = tabs
     s.drafts = drafts
     s.closed = closed

@@ -41,10 +41,11 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         .Remove(ids) => { for id in ids { doe.core.remove(s.w.root, id)? }; reload(mut s)? }
         .Move(moves) => {
             let runs: Vec<(str, str)> = []
-            for (from, to) in moves { if s.w.request(from) is .Some(_) { runs.push((from.clone(), to.clone())) } else { runs.push(("$from/", "$to/")) } }
-            for (from, to) in moves { doe.core.move_to(s.w.root, from, to)? }
-            doe.core.history_follow(s.state, s.w.root, runs)?
+            // The list already calls them by the new name.
+            for (from, to) in moves { if s.w.request(to) is .Some(_) { runs.push((from.clone(), to.clone())) } else { runs.push(("$from/", "$to/")) } }
+            let moved = try { for (from, to) in moves { doe.core.move_to(s.w.root, from, to)? }; doe.core.history_follow(s.state, s.w.root, runs)? }
             reload(mut s)?
+            if moved is .Err(why) { fail why }
         }
         .Restore { folders, requests } => {
             for f in folders { doe.core.save_folder(s.w.root, f)? }

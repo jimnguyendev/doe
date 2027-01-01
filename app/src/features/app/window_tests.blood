@@ -200,7 +200,44 @@ test "several requests are moved, deleted and brought back together" {
         assert ids(d.s) == "bb"
         d.say(.Undo)
         assert ids(d.s) == "a b bb box/d box/e" && there("$root/box/d.toml")
+        // An edit that was never saved comes back too, and nobody else is said to have made it.
+        d.say(.Open { id: "box/d" })
+        d.say(.Type { slot: .Url, text: "https://x.io/not-saved" })
+        d.say(.Delete { id: "box/d" })
+        assert d.s.open != "box/d"
+        d.say(.Undo)
+        assert d.s.open == "box/d" && d.s.draft.url == "https://x.io/not-saved" && is_dirty(d.s, "box/d")
+        assert !d.s.theirs && d.s.fresh.is_empty()
     }
+}
+
+/// Scrolled by half a line, the mark once lay half a line below its words.
+test "lines, marks and presses stand on the same place however far the response has moved" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let body = ""
+        for i in 0..200 { body.push("line $i\n") }
+        d.s.shown = .Some(Shown { run: doe.core.Run { status: 200, mime: "text/plain" }, lines: doe.core.lay_out(std.bytes.of_str(body), "text/plain") })
+        d.say(.Mode { mode: .Body })
+        let h = d.s.look.line_h()
+        d.say(.Scroll { dx: 0.0, dy: h * 3.5 })
+        let text = ui.key("window").child("cols").child("work").child("panes").child("answer").child("pane").child("text")
+        let .Some(room) = d.scene.rect_of(text) else { assert false; return }
+        let .Some(fifth) = d.scene.rect_of(text.child("lines").index(5)) else { assert false; return }
+        assert std.f32.abs(fifth.y - (room.y + 1.5 * h)) < 0.6
+        d.scene.input_with(mut d.s, .Down { x: room.x + 60.0, y: fifth.y + 1.0 }, draw_it, hear_it)
+        d.scene.input_with(mut d.s, .Up { x: room.x + 60.0, y: fifth.y + 1.0 }, draw_it, hear_it)
+        assert d.s.sel is .Some(z) && z.a_line == 5
+        d.scene.input_with(mut d.s, .Wheel { x: room.x + 60.0, y: fifth.y, dy: 10.0, dx: 0.0 }, draw_it, hear_it)
+        assert std.f32.abs(d.s.top - (h * 3.5 + 10.0)) < 0.1
+    }
+}
+
+test "every action is in the menu bar, or left to the palette on purpose" {
+    let palette: Vec<str> = ["edge-left", "edge-right", "edge-up", "edge-down", "list-narrower", "list-wider", "tab-1", "tab-2", "tab-3", "tab-4", "tab-5", "tab-6", "tab-7", "tab-8"]
+    let seen: Vec<str> = []
+    for (_name, acts) in bar_menus() { for a in acts { if a != "-" { assert !seen.contains(a); seen.push(a.clone()) } } }
+    for a in doe.core.acts() { assert seen.contains(a.id) != palette.contains(a.id) }
 }
 
 test "a request that is moved keeps its tab, its edits and its history" {

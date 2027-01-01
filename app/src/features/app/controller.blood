@@ -6,6 +6,7 @@ pub fn update(mut s: App, move m: Msg) {
     match m {
         .None => {}
         .Landed => s.landed = true
+        .Picked => s.picked = true
         .Changed => s.changed = true
         .Plugged => {}
         .PlugSwitch(ix) => plug_switch(mut s, ix)
@@ -115,11 +116,8 @@ pub fn update(mut s: App, move m: Msg) {
         }
         .Delete(id) => delete(mut s, [id.clone()])
         .Undo => {
+            if s.undo.len() > 0 || s.undo_folders.len() > 0 { undelete(mut s) }
             for r in std.mem.replace(mut s.dropped, []) { let id = r.id.clone(); s.drafts.push(r.clone()); open_request(mut s, id) }
-            if s.undo.len() > 0 || s.undo_folders.len() > 0 {
-                s.ask(.Restore { folders: s.undo_folders.clone(), requests: s.undo.clone() })
-                if s.undo.len() > 0 { let first = s.undo[0].id.clone(); s.drafts.push(s.undo[0].clone()); open_request(mut s, first) }
-            }
             if s.undo_moves.len() > 0 { let back = s.undo_moves.clone(); move_all(mut s, back) }
             s.undo = []
             s.undo_folders = []

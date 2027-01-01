@@ -98,6 +98,7 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
     // Sideways it moves by whole characters, so only what fits is ever laid out.
     let skip = (s.left / adv).to_u64()
     let room = (answer_w(s) / adv).to_u64() + 1
+    // Everything here stands on the same place: the lines, what is marked, and the point under a press.
     let (top, left) = (s.top, skip.to_f32() * adv)
     let seen: Vec<Vec<u8>> = []
     let walk = x.lines.from(first)
@@ -112,11 +113,10 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
             if sel is .Some(z) && i >= z.a_line && i <= z.b_line {
                 let a = if i == z.a_line { chars_to(bytes, z.a_col) } else { 0 }
                 let b = if i == z.b_line { chars_to(bytes, z.b_col) } else { chars_to(bytes, bytes.len()) + 1 }
-                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: doe.blocks.GUTTER + a.to_f32() * adv - left, y, w: (b - a).to_f32() * adv, h }, fill: l.thin(l.live, 0.28) })
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: doe.blocks.GUTTER + a.to_f32() * adv - left, y, w: (b - a).to_f32() * adv, h }, fill: l.taken() })
             }
         }
-        v.col("lines", ui.Box { pad: ui.Insets { top: 0.0 } }) { mut v =>
-            v.spacer("up", .Fill, .Fixed { pt: 0.0 })
+        v.list("lines", ui.Box { h: .Fill }, ui.ListAt { first, end: first + seen.len(), anchor: first, top: first.to_f32() * h - top, count: x.lines.len(), sticky: .None }) { mut v =>
             for k in 0..seen.len() {
                 let i = first + k
                 doe.blocks.line(mut v, l, i, doe.blocks.Line { no: i + 1, text: std.text.from_utf8_lossy(seen[k]), mime: x.run.mime.clone(), skip, room, note: s.notes.lookup(i) ?? "" })
