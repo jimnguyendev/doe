@@ -16,13 +16,13 @@ pub fn load(ask: Ask, mut r: Reply) needs { doe.wire.Sys, doe.script.Engine, std
         if !std.text.ascii_lower_str(report).ends_with(".html") { fail doe.core.problem("--report takes a file ending in .html, not `$report`.") }
         report_allowed(s, ask, report)?
     }
-    may_load(s, ask, plan, requests)?
+    let (hosts, writes) = may_load(s, ask, plan, requests, rows)?
     let key = ask.args.one("key")
     if key.is_empty() { key = doe.core.new_key((std.sys.Clock.wall().ns / 1_000_000).to_u64()) }
     let terminal = std.sys.Stdio.is_tty(2)
     doe.wire.listen_for_stop()
     doe.load.forget_old(s.state, s.root)
-    let job = doe.load.Job { w: s.w.clone(), requests: move requests, plan: move plan, rows: move rows, values: overrides(ask.args)?, source: ask.source.clone(), who: ask.who.clone(), state: s.state.clone() }
+    let job = doe.load.Job { w: s.w.clone(), requests: move requests, plan: move plan, rows: move rows, values: overrides(ask.args)?, source: ask.source.clone(), who: ask.who.clone(), state: s.state.clone(), sure: ask.args.has("yes"), hosts: move hosts, writes }
     let wrong = ""
     let done = doe.load.run(move job) { now =>
         let said = now.clone()
@@ -79,19 +79,21 @@ priv fn plan_of(s: Space, ask: Ask, requests: Vec<doe.core.Request>) -> doe.load
     p
 }
 
-/// A load test can hurt a server that others use, so anything but this machine is asked about.
-priv fn may_load(s: Space, ask: Ask, p: doe.load.Plan, requests: Vec<doe.core.Request>) needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio } fails { doe.core.Problem } {
+/// A load test can hurt a server that others use, so anything but this machine is asked about. The
+/// window asks by itself and says so with `--asked`.
+priv fn may_load(s: Space, ask: Ask, p: doe.load.Plan, requests: Vec<doe.core.Request>, rows: Vec<Vec<doe.core.Pair>>) -> (Vec<str>, bool) needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio } fails { doe.core.Problem } {
     let captured = doe.core.captured_load(s.state, s.root, p.env)?
     let hosts: Vec<str> = []
     for q in requests {
-        for h in doe.core.strangers(s.w, q, p.env, captured) { if !hosts.contains(h) { hosts.push(h.clone()) } }
+        for h in doe.load.hosts_for(s.w, q, p.env, overrides(ask.args)?, rows, captured) { if !hosts.contains(h) { hosts.push(h.clone()) } }
         if ask.source != .Agent { let _ = doe.core.ask_person(s.state, s.root, doe.core.wanted(s.w, q, p.env, overrides(ask.args)?, s.state)?)? }
     }
     let careful = s.w.env(p.env) is .Some(e) && e.careful && requests.any({ q => doe.core.is_write(q.method) })
-    if ask.args.has("yes") || (hosts.is_empty() && !careful) { return }
+    if ask.args.has("yes") || ask.args.has("asked") || (hosts.is_empty() && !careful) { return (hosts, careful) }
     let what = "${doe.load.plan_words(doe.core.english(), p)}, to ${if hosts.is_empty() { p.env.clone() } else { std.text.join(hosts, ", ") }}"
     if careful { what.push(", which is careful, and this writes") }
     yes_or_fail(ask, "This is a load test: $what.")?
+    (hosts, careful)
 }
 
 priv fn progress(r: doe.load.Report) -> str {

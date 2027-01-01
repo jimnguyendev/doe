@@ -16,7 +16,7 @@ pub fn act_msg(s: App, id: str) -> Option<Msg> {
         "beautify" => here_now && tidied(s) is .Some(_)
         "duplicate" | "rename" | "delete" => kept
         "move" => kept || !s.marked.is_empty()
-        "undo" => s.undo.len() > 0 || s.undo_moves.len() > 0 || s.dropped.len() > 0 || s.undo_env.is_some()
+        "undo" => s.undo.len() > 0 || s.undo_folders.len() > 0 || s.aside.len() > 0 || s.undo_moves.len() > 0 || s.dropped.len() > 0 || s.undo_env.is_some()
         "edit-environment" => !s.env.is_empty()
         "reopen-tab" => s.shut.len() > 0
         "find-next" | "find-previous" => s.hits.len() > 0

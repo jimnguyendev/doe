@@ -3,7 +3,7 @@ namespace doe.app
 priv const EVERY_MS: u64 = 2000
 
 @derive(std.Json)
-struct Kept { tabs: Vec<str> = [], open: str = "", env: str = "", closed: Vec<str> = [], made: u64 = 0, drafts: Vec<KeptDraft> = [] }
+struct Kept { tabs: Vec<str> = [], open: str = "", env: str = "", closed: Vec<str> = [], made: u64 = 0, drafts: Vec<KeptDraft> = [], folders: Vec<KeptDraft> = [], envs: Vec<KeptDraft> = [] }
 
 @derive(std.Json)
 struct KeptDraft { id: str, text: str, was: str = "" }
@@ -17,6 +17,8 @@ pub fn keep_session(mut s: App, now: bool) needs { std.sys.Fs } {
     let k = Kept { open: s.open.clone(), env: s.env.clone(), closed: s.closed.clone(), made: s.made }
     for d in s.drafts { k.drafts.push(kept_draft(s, d)) }
     if dirty(s) && !s.open.is_empty() { k.drafts.retain() { d => d.id != s.open }; k.drafts.push(kept_draft(s, s.draft)) }
+    for f in folders_edited(s) { k.folders.push(KeptDraft { id: f.id.clone(), text: doe.core.format_folder(f) }) }
+    for (was, e) in envs_edited(s) { k.envs.push(KeptDraft { id: e.name.clone(), text: doe.core.format_env(e), was: was.clone() }) }
     for t in s.tabs { if !is_new(t) || k.drafts.any({ d => d.id == t }) { k.tabs.push(t.clone()) } }
     let text = std.json.encode(k)
     if text == s.kept { return }
@@ -48,6 +50,8 @@ pub fn resume(mut s: App) -> bool needs { std.sys.Fs } {
             if (try doe.core.parse_request(d.id, d.was)) is .Ok(was) { let _ = s.based.insert(d.id.clone(), was) }
         }
     }
+    for f in k.folders { if (try doe.core.parse_folder(f.id, f.text)) is .Ok(x) { s.folders_left.push(x) } }
+    for e in k.envs { if (try doe.core.parse_env(e.id, e.text)) is .Ok(x) { s.env_left.push(EnvLeft { was: e.was.clone(), env: x }) } }
     for t in k.tabs { if s.w.request(t) is .Some(_) || s.drafts.any({ d => d.id == t }) { s.tabs.push(t.clone()) } }
     if s.tabs.is_empty() { return false }
     let open = if s.tabs.contains(k.open) { k.open.clone() } else { s.tabs[0].clone() }

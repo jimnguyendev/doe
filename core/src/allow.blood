@@ -108,15 +108,22 @@ fn hosts_of(r: Request) -> Vec<str> {
     out
 }
 
-/// The hosts a request goes to, this machine left out. A name without a value yet stays as it is written.
-pub fn strangers(w: Workspace, r: Request, env: str, captured: Vec<Pair>) -> Vec<str> needs { std.sys.Clock, std.sys.Random, std.sys.Env } {
+/// The hosts a request goes to with these values over the others, this machine left out. A name without a value yet stays as it is written.
+pub fn strangers(w: Workspace, r: Request, env: str, values: Vec<Pair>, captured: Vec<Pair>) -> Vec<str> needs { std.sys.Clock, std.sys.Random, std.sys.Env } {
     let chosen = env_or_default(w, env)
-    let scope = scope_for(w, r, chosen, [], captured, [])
+    let scope = scope_for(w, r, chosen, values, captured, [])
     let now = std.sys.Clock.wall()
     let sent = effective(w, r)
     sent.url = fill_names(sent.url, scope, now) ?? sent.url.clone()
     let out: Vec<str> = []
     for host in hosts_of(sent) { if !is_this_machine(host) { out.push(host.clone()) } }
+    out
+}
+
+/// The hosts of something ready to go out, this machine left out.
+pub fn strangers_of(r: Ready) -> Vec<str> {
+    let out: Vec<str> = []
+    for host in hosts_of(Request { url: r.url.clone(), auth: r.auth.clone(), options: r.options.clone() }) { if !is_this_machine(host) { out.push(host.clone()) } }
     out
 }
 

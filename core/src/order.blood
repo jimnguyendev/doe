@@ -58,6 +58,8 @@ fn folder_at(root: str, id: str) -> Folder needs { std.sys.Fs } fails { Problem 
     if w.folders.is_empty() { Folder { id: id.clone() } } else { w.folders[0].clone() }
 }
 
+fn order_kept(root: str, folder: str) -> Vec<str> needs { std.sys.Fs } { match try folder_at(root, folder) { .Ok(f) => f.order.clone(), .Err(_) => [] } }
+
 fn names_in_folder(root: str, f: Folder) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
     let w = Workspace {}
     let out: Vec<str> = []

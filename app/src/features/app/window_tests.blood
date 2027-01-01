@@ -163,8 +163,8 @@ fn Sat.own_space(mut d: Sat) -> str needs { doe.wire.Sys, doe.script.Engine, doe
     let root = "${d.s.state}-space"
     doe.core.init_workspace(root, "Own")?
     for id in ["a", "b", "bb", "box/d", "box/e"] { doe.core.save_request(root, doe.core.Request { id: id.clone(), name: id.clone(), url: "https://x.io/$id" })? }
-    d.say(.OpenSpace { root: root.clone() })
-    root
+    d.say(.OpenSpace { root })
+    d.s.w.root.clone()
 }
 
 fn Sat.say(mut d: Sat, move m: Msg) needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
@@ -438,7 +438,7 @@ test "a title bar drawn by Doe moves, sizes and closes the window and leaves the
     }
 }
 
-priv fn Sat.press(mut d: Sat, at: ui.Rect) {
+fn Sat.press(mut d: Sat, at: ui.Rect) {
     let (x, y) = (at.x + std.num.min<f32>(at.w / 2.0, 120.0), at.y + std.num.min<f32>(at.h / 2.0, 40.0))
     d.scene.input_with(mut d.s, .Down { x, y }, draw_it, hear_it)
     d.scene.input_with(mut d.s, .Up { x, y }, draw_it, hear_it)

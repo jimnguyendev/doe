@@ -20,15 +20,28 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         .OpenSpace(root) => open_space(mut s, root, p)?
         .Reload => reload(mut s)?
         .Save { request, then_send } => {
-            doe.core.save_request(s.w.root, request)?
+            match try doe.core.save_request(s.w.root, request) { .Ok(_) => {}, .Err(why) => { s.toast = ""; fail why } }
             reload(mut s)?
             if then_send { launch(mut s, request, false, p)? }
         }
+        .Adopt { tab, id } => {
+            let keys: Vec<str> = []
+            for (t, key) in s.tried { if t == tab { keys.push(key.clone()) } }
+            s.tried.retain() { x => x.0 != tab }
+            if !keys.is_empty() { doe.core.history_adopt(s.state, s.w.root, keys, id)? }
+            if s.open == id { load_runs(mut s, id)? }
+        }
         .SaveFolder(folder) => { if s.w.folders.any({ f => f.id.is_empty() }) || doe.core.format_folder(folder) != doe.core.format_folder(doe.core.Folder {}) { doe.core.save_folder(s.w.root, folder)? }; reload(mut s)? }
-        .SaveEnv { env, was } => {
+        .SaveEnv { env, was, typed } => {
+            let had = match s.w.env(was) { .Some(e) => e.secrets.clone(), .None => [] }
+            let renamed = !was.is_empty() && was != env.name
             doe.core.save_env(s.w.root, env)?
-            if !was.is_empty() && was != env.name {
-                for n in env.secrets { if doe.core.secret_get(s.w.root, was, n)? is .Some(v) { doe.core.secret_set(s.w.root, env.name, n, v)?; doe.core.secret_remove(s.w.root, was, n)? } }
+            for n in had {
+                if renamed && env.secrets.contains(n) { if doe.core.secret_get(s.w.root, was, n)? is .Some(v) { doe.core.secret_set(s.w.root, env.name, n, v)? } }
+                if renamed || !env.secrets.contains(n) { doe.core.secret_remove(s.w.root, was, n)? }
+            }
+            for (n, v) in typed { doe.core.secret_set(s.w.root, env.name, n, v)? }
+            if renamed {
                 doe.core.remove_env(s.w.root, was)?
                 if s.env == was { s.env = env.name.clone() }
                 if s.w.default_env == was { doe.core.save_settings(s.w.root, s.w.name, env.name, s.w.vars)? }
@@ -58,11 +71,33 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
             if gone.used { s.env = gone.env.name.clone() }
             reload(mut s)?
         }
-        .Remove(ids) => { for id in ids { doe.core.remove(s.w.root, id)? }; reload(mut s)? }
+        .Remove(ids) => {
+            let bin = doe.core.new_bin(s.state, s.now_ms)
+            s.aside = []
+            let done = try { for id in ids { let a = doe.core.set_aside(s.w.root, id, bin)?; s.aside.push(a) } }
+            reload(mut s)?
+            done?
+        }
+        .PutBack(all) => {
+            let i = all.len()
+            let done = try { while i > 0 { i -= 1; doe.core.put_back(s.w.root, all[i])? } }
+            reload(mut s)?
+            done?
+        }
         .Move(moves) => {
             let moved = try { for (from, to) in moves { doe.core.move_to(s.w.root, from, to)? }; runs_follow(s, moves)? }
             reload(mut s)?
             if moved is .Err(why) { fail why }
+        }
+        .Rename { requests, folders, moves } => {
+            let done = try {
+                for r in requests { doe.core.save_request(s.w.root, r)? }
+                for f in folders { doe.core.save_folder(s.w.root, f)? }
+                for (from, to) in moves { doe.core.move_to(s.w.root, from, to)? }
+                runs_follow(s, moves)?
+            }
+            reload(mut s)?
+            done?
         }
         .Place { ids, slot } => {
             let moves: Vec<(str, str)> = []
@@ -75,11 +110,7 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
             if placed is .Err(why) { fail why }
         }
         .Order(folders) => { for (id, order) in folders { doe.core.set_order(s.w.root, id, order)? }; reload(mut s)? }
-        .Restore { folders, requests } => {
-            for f in folders { doe.core.save_folder(s.w.root, f)? }
-            for r in requests { doe.core.save_request(s.w.root, r)? }
-            reload(mut s)?
-        }
+        .Make(requests) => { for r in requests { doe.core.save_request(s.w.root, r)? }; reload(mut s)? }
         .Sample => open_space(mut s, sample_space()?, p)?
         .AgentLine => { let _ = ui.WindowHost.clipboard_write(window, agent_line()); s.say("Copied", false) }
         .KeepPictures => write_state(s, "pictures", "${if s.no_top { "no-top" } else { "" }} ${if s.no_back { "no-back" } else { "" }}")?
@@ -106,11 +137,10 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
             let d = if s.shown is .Some(now) { doe.core.diff_lines(doe.core.lay_out(was, now.run.mime), now.lines, 3) } else { [] }
             s.before = .Some(d)
         }
-        .Secret { name, value } => { doe.core.secret_set(s.w.root, s.env_draft.name, name, value)?; if !s.secret_set.contains(name) { s.secret_set.push(name.clone()) } }
-        .SecretGone(name) => { doe.core.secret_remove(s.w.root, s.env_draft.name, name)?; s.secret_set.retain() { n => n != name } }
         .SecretsSet => {
             s.secret_set = []
-            for n in s.env_draft.secrets { if doe.core.secret_get(s.w.root, s.env_draft.name, n)? is .Some(_) { s.secret_set.push(n.clone()) } }
+            if s.env_was.is_empty() { return }
+            for n in s.env_draft.secrets { if doe.core.secret_get(s.w.root, s.env_was, n)? is .Some(_) { s.secret_set.push(n.clone()) } }
         }
         .Clip(text) => { let _ = ui.WindowHost.clipboard_write(window, text) }
         .Curl(request) => {
@@ -172,11 +202,15 @@ pub fn open_space(mut s: App, root: str, p: Pipes) needs { doe.wire.Sys, std.sys
     let at = match try doe.core.find_root(root) { .Ok(found) => found.clone(), .Err(_) => { doe.core.init_workspace(root, leaf(root))?; root.clone() } }
     let w = doe.core.open_workspace(at)?
     keep_session(mut s, true)
+    for i in 0..s.flying.len() { s.flying[i].flight.cancel(); s.flying[i].left = true }
+    s.tour = .None
     s.w = w
     s.env = s.w.default_env.clone()
     s.open = ""
     s.drafts = []
     s.based = Map.new()
+    s.env_left = []
+    s.folders_left = []
     unmark(mut s)
     forget_undo(mut s)
     s.closed = []
@@ -256,8 +290,9 @@ priv fn agent_did(mut s: App, move news: AgentNews) {
 }
 
 priv fn load_runs(mut s: App, id: str) needs { std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
-    if id != s.open || is_new(id) { return }
+    if id != s.open { return }
     s.runs = doe.core.history_list(s.state, s.w.root, id, 40)?
+    if is_new(id) { let tried = s.tried.clone(); s.runs.retain() { r => tried.any({ t => t.0 == id && t.1 == r.key }) } }
     s.run = 0
     if s.runs.len() > 0 { load_body(mut s, s.runs[0].key)? } else { s.shown = .None }
 }
@@ -299,10 +334,14 @@ pub fn on_pipe_ready(mut s: App) needs { doe.wire.Sys, doe.script.Engine, std.sy
 }
 
 priv fn arrived(mut s: App, move f: Flying) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    if f.left { let Flying { flight, .. } = move f; let _ = (move flight).finish(); return }
     if f.touring { tour_came(mut s, move f); return }
     let Flying { flight, tab: id, before, .. } = move f
     let out = (move flight).finish()
     let run = out.run
+    run.request = id.clone()
+    before.plan.ready.id = id.clone()
+    if is_new(id) { s.tried.push((id.clone(), run.key.clone())) }
     keep_body(mut s, run.key, before.plan.ready)
     match try doe.script.settle(before, s.w, mut run, out.body, s.state) {
         .Ok(_) => {}

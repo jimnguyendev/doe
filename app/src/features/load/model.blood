@@ -52,7 +52,7 @@ pub fn load_args(s: App, key: str) -> Vec<str> {
     let guessed = doe.load.logins(all)
     for r in all { if p.once.contains(r.id) != guessed.contains(r.id) { out.push(if p.once.contains(r.id) { "--once" } else { "--every" }); out.push(r.id.clone()) } }
     if s.tour is .Some(t) && !t.file.is_empty() { out.push("--data"); out.push(t.file.clone()) }
-    out.push("--yes")
+    out.push("--asked")
     out
 }
 
@@ -91,7 +91,8 @@ priv fn own_words(s: App) -> Vec<str> needs { std.sys.Env } {
 priv fn look_around(mut s: App) needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } fails { doe.core.Problem } {
     let captured = doe.core.captured_load(s.state, s.w.root, s.env)?
     let hosts: Vec<str> = []
-    for r in load_requests(s) { for h in doe.core.strangers(s.w, r, s.env, captured) { if !hosts.contains(h) { hosts.push(h.clone()) } } }
+    let rows = match s.tour { .Some(t) => t.rows.clone(), .None => [] }
+    for r in load_requests(s) { for h in doe.load.hosts_for(s.w, r, s.env, [], rows, captured) { if !hosts.contains(h) { hosts.push(h.clone()) } } }
     s.load.hosts = hosts
     s.load.first = doe.core.needed_first(s.w, load_requests(s), s.env, captured)
 }

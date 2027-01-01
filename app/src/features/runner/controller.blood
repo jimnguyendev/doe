@@ -24,6 +24,7 @@ pub fn with_tour(mut s: App, change: |mut Tour| -> ()) {
 pub fn tour_go(mut s: App, sure: bool) {
     let .Some(t) = s.tour else { return }
     let all = tour_requests(s, t)
+    let env = s.env.clone()
     if !sure && all.any({ r => asks_first(s, r.method) }) { with_tour(mut s) { mut t => t.asking = true }; return }
     with_tour(mut s) { mut t => {
         t.walk = doe.script.Walk.new(all, t.rows.clone(), .Some(t.times), t.bail)
@@ -31,6 +32,7 @@ pub fn tour_go(mut s: App, sure: bool) {
         t.took = 0
         t.asking = false
         t.sure = sure
+        t.env = env.clone()
         t.going = true
     } }
 }

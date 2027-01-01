@@ -1,0 +1,124 @@
+namespace doe.app
+
+/// The page of an environment that was left before it was saved. Secrets typed in it are never written to a file.
+pub struct EnvLeft { pub was: str, pub env: doe.core.Env, pub texts: Vec<str> = [] }
+
+pub fn folder_page(mut s: App, id: str) {
+    keep(mut s)
+    s.folder = folder_kept(s, id)
+    for f in s.folders_left { if f.id == id { s.folder = f.clone() } }
+    s.page = .Folder
+    s.menu = .None
+}
+
+priv fn folder_kept(s: App, id: str) -> doe.core.Folder {
+    let out = doe.core.Folder { id: id.clone() }
+    for f in s.w.folders { if f.id == id { out = f.clone() } }
+    if id.is_empty() { out.name = s.w.name.clone(); out.vars = top_vars(s.w) }
+    out
+}
+
+pub fn folder_save(mut s: App) {
+    let f = s.folder.clone()
+    s.folders_left.retain() { x => x.id != f.id }
+    if f.id.is_empty() {
+        s.ask(.SaveSpace { name: f.name.clone(), vars: f.vars.clone(), folder: doe.core.Folder { name: "", vars: [], ..f } })
+        s.say("Saved", false)
+        return
+    }
+    s.say("Saved ${leaf(f.id)}", false)
+    s.ask(.SaveFolder { folder: f })
+}
+
+/// `name` is "" for one that is made now.
+pub fn env_page(mut s: App, name: str) {
+    keep(mut s)
+    let env = s.w.env(name) ?? doe.core.Env {}
+    let texts: Vec<str> = []
+    for x in s.env_left { if x.was == name { env = x.env.clone(); texts = x.texts.clone() } }
+    show_env(mut s, name, env, texts)
+}
+
+pub fn show_env(mut s: App, was: str, env: doe.core.Env, texts: Vec<str>) {
+    s.env_draft = env.clone()
+    s.env_was = was.clone()
+    s.secret_texts = texts.clone()
+    while s.secret_texts.len() < env.secrets.len() { s.secret_texts.push("") }
+    s.secret_name = ""
+    s.page = .Env
+    s.menu = .None
+    s.ask(.SecretsSet)
+}
+
+pub fn secret_add(mut s: App) {
+    let name = s.secret_name.trim().clone()
+    if !name.is_empty() && !s.env_draft.secrets.contains(name) {
+        s.env_draft.secrets.push(name)
+        s.secret_texts.push("")
+    }
+    s.secret_name = ""
+}
+
+pub fn env_save(mut s: App) {
+    s.problem = ""
+    if s.env_draft.name.trim().is_empty() { s.problem = "Give the environment a name first."; return }
+    if s.env_draft.name != s.env_was && s.w.env(s.env_draft.name).is_some() { s.problem = "There is already an environment named ${s.env_draft.name}."; return }
+    secret_add(mut s)
+    let typed: Vec<(str, str)> = []
+    for i in 0..s.env_draft.secrets.len() { if !s.secret_texts[i].is_empty() { typed.push((s.env_draft.secrets[i].clone(), s.secret_texts[i].clone())); s.secret_texts[i] = "" } }
+    s.ask(.SaveEnv { env: s.env_draft.clone(), was: s.env_was.clone(), typed })
+    s.ask(.SecretsSet)
+    let was = s.env_was.clone()
+    s.env_left.retain() { x => x.was != was }
+    s.env_was = s.env_draft.name.clone()
+    s.say("Saved ${s.env_draft.name}", false)
+}
+
+/// Whether the page that is open holds something that is not saved.
+pub fn page_edited(s: App) -> bool {
+    match s.page {
+        .Folder => s.folder != folder_kept(s, s.folder.id)
+        .Env => s.env_draft != (s.w.env(s.env_was) ?? doe.core.Env {}) || s.secret_texts.any({ t => !t.is_empty() })
+        _ => false
+    }
+}
+
+/// Keeps what was typed on a page that is left, and says so.
+pub fn keep_page(mut s: App) {
+    let edited = page_edited(s)
+    match s.page {
+        .Folder => {
+            let id = s.folder.id.clone()
+            s.folders_left.retain() { f => f.id != id }
+            if edited { s.folders_left.push(s.folder.clone()); s.say("${if s.folder.name.is_empty() { leaf(id) } else { s.folder.name.clone() }} is not saved yet. What you typed is still on its page.", false) }
+        }
+        .Env => {
+            let was = s.env_was.clone()
+            s.env_left.retain() { x => x.was != was }
+            if edited { s.env_left.push(EnvLeft { was, env: s.env_draft.clone(), texts: s.secret_texts.clone() }); s.say("${if s.env_draft.name.is_empty() { s.look.say("The new environment") } else { s.env_draft.name.clone() }} is not saved yet. What you typed is still on its page.", false) }
+        }
+        _ => {}
+    }
+}
+
+pub fn folders_edited(s: App) -> Vec<doe.core.Folder> {
+    let out = s.folders_left.clone()
+    if s.page is .Folder { out.retain() { f => f.id != s.folder.id }; if page_edited(s) { out.push(s.folder.clone()) } }
+    out
+}
+
+/// Each with the name it was opened by.
+pub fn envs_edited(s: App) -> Vec<(str, doe.core.Env)> {
+    let out: Vec<(str, doe.core.Env)> = []
+    for x in s.env_left { if !(s.page is .Env) || x.was != s.env_was { out.push((x.was.clone(), x.env.clone())) } }
+    if s.page is .Env && page_edited(s) { out.push((s.env_was.clone(), s.env_draft.clone())) }
+    out
+}
+
+pub fn discard(mut s: App) {
+    match s.page {
+        .Folder => { let id = s.folder.id.clone(); s.folders_left.retain() { f => f.id != id }; s.folder = folder_kept(s, id) }
+        .Env => { let was = s.env_was.clone(); s.env_left.retain() { x => x.was != was }; let env = s.w.env(was) ?? doe.core.Env {}; show_env(mut s, was, env, []) }
+        _ => {}
+    }
+}

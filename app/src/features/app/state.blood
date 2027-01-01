@@ -35,7 +35,7 @@ pub enum LoadField { Users, Length, Pause, P95, Errors }
 pub enum Menu { None, Methods, Envs, Spaces, BodyKinds, AuthKinds, FolderAuthKinds, More, Runs, Reading, Modes, Snippets, Languages, Row { id: str, folder: bool }, Marked, MoveTo, TabMenu { id: str }, ListMenu, Opened, Reply { line: u64 }, Pair { table: Table, ix: u64 }, Editor { which: u64 }, Address, Names { into: NamePlace }, Typed, PastRun { ix: u64 }, Env { name: str } }
 
 @derive(std.Copy, std.Eq)
-pub enum Focus { None, Go, Find, Rename, Url, Answer }
+pub enum Focus { None, Go, Find, Rename, Url, Answer, Upper, Lower }
 
 @derive(Copy, Eq)
 pub enum Holder { Nothing, Address, Upper, Lower, Answer }
@@ -102,7 +102,7 @@ pub enum Msg {
     FindOpen, FindStep { by: i64 }, FindClose
     GoOpen { within: Seek }, GoStep { by: i64 }, GoPick, GoTo { ix: u64 }, Zoom { by: i64 }, ZoomUsual, Shape { lines: bool, by: i64 }, MenuStep { by: i64 }, MenuPick
     Verify, Cookies, Careful
-    SecretSave { ix: u64 }, SecretAdd, SecretGone { ix: u64 }
+    Discard, SecretAdd, SecretGone { ix: u64 }
     SaveEnv, NewEnv, CopyEnv { name: str }, DeleteEnv { name: str }, DefaultEnv { name: str }
     Yours
     UseTheme { ix: u64 }, CopyTheme, ThemeSize { by: i64, mono: bool }, RevealTheme
@@ -140,16 +140,21 @@ pub enum Job {
     ListFonts
     KeepFonts
     Save { request: doe.core.Request, then_send: bool }
+    /// The runs of a tab go to the request it was saved as.
+    Adopt { tab: str, id: str }
     SaveFolder { folder: doe.core.Folder }
-    SaveEnv { env: doe.core.Env, was: str }
+    /// `typed` holds the new values of secrets.
+    SaveEnv { env: doe.core.Env, was: str, typed: Vec<(str, str)> }
     DefaultEnv { name: str }
     Remove { ids: Vec<str> }
+    PutBack { all: Vec<doe.core.Aside> }
     RemoveEnv { name: str }, RestoreEnv { gone: GoneEnv }
     Move { moves: Vec<(str, str)> }
+    Rename { requests: Vec<doe.core.Request>, folders: Vec<doe.core.Folder>, moves: Vec<(str, str)> }
     /// Each after the one before it, the first at `slot`.
     Place { ids: Vec<str>, slot: doe.core.Slot }
     Order { folders: Vec<(str, Vec<str>)> }
-    Restore { folders: Vec<doe.core.Folder>, requests: Vec<doe.core.Request> }
+    Make { requests: Vec<doe.core.Request> }
     Sample
     AgentLine
     KeepPictures
@@ -159,8 +164,6 @@ pub enum Job {
     Runs { id: str }
     Body { key: str }
     Before { key: str }
-    Secret { name: str, value: str }
-    SecretGone { name: str }
     SecretsSet
     Clip { text: str }
     Curl { request: doe.core.Request }
@@ -212,6 +215,8 @@ pub struct Flying {
     pub before: doe.script.Before
     pub since_ns: u64
     pub touring: bool = false
+    /// Its workspace was closed, so nothing of it is kept.
+    pub left: bool = false
     pub live: Live = Live {}
 }
 
@@ -228,6 +233,8 @@ pub struct Tour {
     pub going: bool = false
     pub asking: bool = false
     pub sure: bool = false
+    /// Chosen when it began, and the same for every request of it.
+    pub env: str = ""
     pub took: u64 = 0
 }
 
@@ -329,6 +336,8 @@ pub struct App {
     pub env_was: str = ""
     pub secret_texts: Vec<str> = []
     pub secret_set: Vec<str> = []
+    pub env_left: Vec<EnvLeft> = []
+    pub folders_left: Vec<doe.core.Folder> = []
     pub secret_name: str = ""
     pub rows: Vec<Row> = []
     pub closed: Vec<str> = []
@@ -357,6 +366,8 @@ pub struct App {
     pub hit: u64 = 0
     pub sel: Option<Selection> = .None
     pub held: Holder = .Nothing
+    /// The last one of them that the keys went to.
+    pub holder: Holder = .Nothing
     pub json_error_quiet_until_ms: u64 = 0
     pub selecting: bool = false
     pub flying: Vec<Flying> = []
@@ -406,6 +417,9 @@ pub struct App {
     pub undo_folders: Vec<doe.core.Folder> = []
     pub undo_moves: Vec<(str, str)> = []
     pub undo_order: Vec<(str, Vec<str>)> = []
+    pub aside: Vec<doe.core.Aside> = []
+    /// What was sent from tabs that are not saved yet: the tab and the key of the run.
+    pub tried: Vec<(str, str)> = []
     pub carry: Option<Carry> = .None
     pub undo_tabs: Vec<str> = []
     pub undo_open: str = ""

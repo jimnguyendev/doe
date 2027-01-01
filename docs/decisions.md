@@ -38,6 +38,8 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | `:id` takes its value from `[path]`, and nothing is sent without one | Using the variable `id` by itself | The same as Postman. `id = "{{id}}"` uses a variable, and an import writes that line |
 | `.` and `..` are refused as a path value | Encoding them as `%2E` | libcurl and servers still read `%2E%2E` as one level up |
 | Made-up emails, phone numbers and addresses come from ranges kept for examples | Any value | They can never belong to a real person |
+| Deleting in the window moves the files to Doe's state folder for a week | Deleting them at once, the system's Trash | Undo brings back every file that was in the folder, also the ones Doe does not know. `doe rm` has no undo and deletes at once |
+| A request file that cannot be read is never written over | Writing the version in memory | Somebody is halfway through an edit, or Git left its marks there. Saving would lose both sides |
 
 ## What was sent (`--sent`)
 
@@ -77,6 +79,7 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | A bar offers the login when a folder needs a token from outside | A test that fails at once | This is the first thing that goes wrong |
 | Asks before it loads a server that is not this computer | Starting at once | It can take a shared server down |
 | One test at a time | Several | They would spoil each other's numbers |
+| `--var`, a CSV file and a script can change where a request goes, so those places are asked about too | Looking at the saved request only | A careful environment would otherwise be as safe as its least careful CSV row |
 
 ## The window
 
@@ -89,6 +92,12 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | Messages float above the page | A row that pushes it down | Nothing may move under the pointer |
 | Every pair of colours in every theme is tested for contrast | Checking by eye | All ten themes failed somewhere |
 | Beautify is a button that can be seen | A shortcut only | A feature nobody sees does not exist |
+| A tab says what it is with a sign: a pencil for edits, an arrow for a request on its way | A coloured dot | Nobody could tell what the dot meant |
+| An edited folder or environment stays in its tab until Save or Discard, also over a restart | Saving while you type | The same as a request. A secret that was typed and not saved is not kept, because that would put it on disk |
+| A secret changes only on Save, together with the rest of the environment | At once, as its box loses the keys | One button saves one page, and Discard takes everything back |
+| `dd()` and `dump()` of Laravel are drawn as a tree that folds | Showing their HTML | The page is 90% script and style, and the value is what was asked for |
+| An offer to ask for JSON when a page of HTML comes back | Always sending `Accept: application/json` | Some servers answer differently, and then the request on screen is not what was sent |
+| Any font of the computer, for text and for code apart | A list of fonts in the app | People have chosen theirs already |
 
 ## Systems
 

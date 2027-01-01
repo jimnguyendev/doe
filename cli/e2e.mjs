@@ -414,12 +414,26 @@ const crowds = async () => {
   has(doe(['load', 'crowd', '--users', '3', '--shape', 'limit', '--for', '9s', '--pause', '50ms', '--data', 'people.csv']), 'Holds 3 users, the most it was asked to try.')
   doe(['new', 'far', 'https://example.invalid/'])
   has(doe(['load', 'far'], 2), 'example.invalid. Add --yes', 'err')
+  doe(['new', 'sly', '{{base}}/echo', '--before', "pm.request.method = 'DELETE'"])
+  doe(['env', 'new', 'guarded', '--careful'])
+  doe(['env', 'set', 'base', base, '-e', 'guarded'])
+  const quick = ['--users', '1', '--for', '1s', '--pause', '100ms']
+  const seen = (await stats()).requests
+  has(doe(['load', 'sly', ...quick, '-e', 'guarded'], 1), 'made it a DELETE, and guarded asks before that')
+  ok('a script cannot turn a load test into writes', (await stats()).requests === seen)
+  doe(['load', 'sly', ...quick, '-e', 'guarded', '--yes'])
+  has(doe(['load', 'crowd/1-login', ...quick, '--var', 'base=http://elsewhere.invalid'], 2), 'elsewhere.invalid. Add --yes', 'err')
+  writeFileSync(join(ws, 'hosts.csv'), 'who,base\nAn,http://row.invalid\n')
+  has(doe(['load', 'crowd/1-login', ...quick, '--data', 'hosts.csv'], 2), 'row.invalid. Add --yes', 'err')
+  doe(['new', 'stray', '{{base}}/echo', '--before', "pm.request.url = 'http://script.invalid/'"])
+  has(doe(['load', 'stray', ...quick], 1), 'it would go to script.invalid')
   doe(['load', 'crowd/1-login', '--users', '1', '--for', '1s', '--var', 'who=An'])
   doe(['load', 'crowd', '--once', 'crowd/2-me', '--once', 'crowd/3-again'], 2)
   doe(['load', 'crowd', '--users', '0'], 2)
   doe(['load', 'crowd', '--shape', 'wild'], 2)
   doe(['rm', 'crowd'])
-  doe(['rm', 'far', 'broken'])
+  doe(['rm', 'far', 'broken', 'sly', 'stray'])
+  doe(['env', 'rm', 'guarded'])
 }
 
 const sharing = async () => {

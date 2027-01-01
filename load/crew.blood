@@ -10,6 +10,12 @@ pub struct Job {
     pub source: doe.core.Source
     pub who: str = ""
     pub state: str
+    /// Everything was agreed to, also where a script takes a request while the test runs.
+    pub sure: bool = false
+    /// Hosts other than this machine that were agreed to.
+    pub hosts: Vec<str> = []
+    /// That it writes to a careful environment was agreed to.
+    pub writes: bool = false
 }
 
 priv struct User {
@@ -130,7 +136,7 @@ priv fn Crew.send(mut c: Crew, who: u64) needs { doe.wire.Sys, doe.script.Engine
         for v in c.job.values { values.push(v.clone()) }
         let went = try {
             let b = doe.script.plan_known(c.job.w, r, c.job.plan.env, values, mut c.users[who].known, step.pass)?
-            if !b.skip { c.crowd.send(who, b.plan.ready, c.job.source, doe.core.history_dir(c.job.state, c.job.w.root))? }
+            if !b.skip { c.stay_within(b.plan.ready)?; c.crowd.send(who, b.plan.ready, c.job.source, doe.core.history_dir(c.job.state, c.job.w.root))? }
             b
         }
         match went {
@@ -144,6 +150,16 @@ priv fn Crew.send(mut c: Crew, who: u64) needs { doe.wire.Sys, doe.script.Engine
         }
     }
     c.users[who].due_ms = c.ms() + std.num.max(c.job.plan.pause_ms, 1000)
+}
+
+/// A script or a row of data can make a request into something nobody was asked about.
+priv fn Crew.stay_within(c: Crew, r: doe.core.Ready) fails { doe.core.Problem } {
+    if c.job.sure { return }
+    let env = c.job.plan.env
+    if !c.job.writes && doe.core.is_write(r.method) && c.job.w.env(env) is .Some(e) && e.careful {
+        fail doe.core.problem("Not sent: its script made it a ${r.method}, and $env asks before that. To allow it: doe load --yes")
+    }
+    for h in doe.core.strangers_of(r) { if !c.job.hosts.contains(h) { fail doe.core.problem("Not sent: it would go to $h, which this test was not allowed to load. To allow it: doe load --yes") } }
 }
 
 priv fn Crew.request(c: Crew, id: str) -> Option<doe.core.Request> {

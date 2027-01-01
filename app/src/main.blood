@@ -183,6 +183,8 @@ fn turn(mut s: App, move m: Msg, mut c: ui.Cmds<Msg>) {
         .Go => c.focus(win.child("go").child("down").child("across").child("go").child("f").child("f"))
         .Url => c.focus(win.child("cols").child("work").child("address").child("url").child("f").child("f"))
         .Answer => c.focus(win.child("cols").child("work").child("panes").child("answer").child("pane").child("text"))
+        .Upper => c.focus(win.child("cols").child("work").child("panes").child("ask").child("upper").child("text").child("in").child("text").child("doc"))
+        .Lower => c.focus(win.child("cols").child("work").child("panes").child("ask").child("lower").child("code").child("in").child("text").child("doc"))
         .Find => c.focus(win.child("cols").child("work").child("panes").child("answer").child("pane").child("head").child("fb").child("f").child("f"))
         .Rename => for i in 0..s.rows.len() { if s.rows[i].id == s.renaming { c.focus(list_rows(win).index(i).child("f").child("f")) } }
     }

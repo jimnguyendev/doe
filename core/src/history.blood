@@ -238,14 +238,26 @@ pub fn history_body(state: str, root: str, key: str) -> Vec<u8> needs { std.sys.
 
 /// Runs follow their request to its new id. A folder's old and new id end in a slash.
 pub fn history_follow(state: str, root: str, moves: Vec<(str, str)>) needs { std.sys.Fs } fails { Problem } {
+    rewrite_index(state, root) { x =>
+        for (from, to) in moves { if x.request == from || (from.ends_with("/") && x.request.starts_with(from)) { return .Some("$to${x.request[from.len()..]}") } }
+        .None
+    }?
+}
+
+/// Gives these runs to another request.
+pub fn history_adopt(state: str, root: str, keys: Vec<str>, to: str) needs { std.sys.Fs } fails { Problem } {
+    rewrite_index(state, root) { x => if keys.contains(x.key) { .Some(to.clone()) } else { .None } }?
+}
+
+fn rewrite_index(state: str, root: str, whose: |IndexLine| -> Option<str>) needs { std.sys.Fs } fails { Problem } {
     let dir = history_dir(state, root)
     try {
         if !std.sys.Fs.exists("$dir/index.jsonl")? { return }
-        std.sys.Fs.with_lock("$dir/lock", .Exclusive) { => rename_runs(dir, moves)? }?
+        std.sys.Fs.with_lock("$dir/lock", .Exclusive) { => rename_runs(dir, whose)? }?
     } catch { e => fail disk_problem("keep the history of what was moved", dir, e) }
 }
 
-fn rename_runs(dir: str, moves: Vec<(str, str)>) needs { std.sys.Fs } fails { std.sys.IoError } {
+fn rename_runs(dir: str, whose: |IndexLine| -> Option<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
     let bytes = std.sys.Fs.read("$dir/index.jsonl")?
     let lines: Vec<str> = []
     let changed = false
@@ -253,13 +265,7 @@ fn rename_runs(dir: str, moves: Vec<(str, str)>) needs { std.sys.Fs } fails { st
     while line_before(bytes, mut end) is .Some(line) {
         let text = std.text.from_utf8_lossy(line)
         if (try std.json.decode<IndexLine>(text)) is .Ok(x) {
-            for (from, to) in moves {
-                if x.request == from || (from.ends_with("/") && x.request.starts_with(from)) {
-                    text = std.json.encode(IndexLine { request: "$to${x.request[from.len()..]}", ..x })
-                    changed = true
-                    break
-                }
-            }
+            if whose(x) is .Some(to) { text = std.json.encode(IndexLine { request: to, ..x }); changed = true }
         }
         lines.push(text)
     }

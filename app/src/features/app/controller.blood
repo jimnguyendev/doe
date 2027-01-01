@@ -34,32 +34,16 @@ pub fn update(mut s: App, move m: Msg) {
             if s.closed.contains(id) { s.closed.retain() { c => c != id } } else { s.closed.push(id.clone()) }
             s.rows = rows_of(s.w, s.closed)
         }
-        .FolderPage(id) => {
-            keep(mut s)
-            s.folder = doe.core.Folder { id: id.clone() }
-            for f in s.w.folders { if f.id == id { s.folder = f.clone() } }
-            if id.is_empty() { s.folder.name = s.w.name.clone(); s.folder.vars = top_vars(s.w) }
-            s.page = .Folder
-            s.menu = .None
-        }
-        .EnvPage(name) => {
-            keep(mut s)
-            s.env_draft = s.w.env(name) ?? doe.core.Env {}
-            s.env_was = name.clone()
-            s.secret_texts = []
-            for x in s.env_draft.secrets { s.secret_texts.push("") }
-            s.secret_name = ""
-            s.page = .Env
-            s.menu = .None
-            s.ask(.SecretsSet)
-        }
-        .Back => s.page = .Request
+        .FolderPage(id) => folder_page(mut s, id)
+        .EnvPage(name) => env_page(mut s, name)
+        .Discard => discard(mut s)
+        .Back => { keep(mut s); s.page = .Request }
         .Tab(tab) => { s.tab = tab; s.menu = .None }
         .Desk(desk) => { s.desk = desk; s.menu = .None }
         .Snippet(ix) => snippet(mut s, ix)
         .CloseTab(ix) => { s.dropped = []; close_tab(mut s, ix) }
         .CloseTabs { which, id } => close_tabs(mut s, which, id)
-        .CloseThis => if s.page is .Request { s.dropped = []; for i in 0..s.tabs.len() { if s.tabs[i] == s.open { close_tab(mut s, i); break } } } else { s.page = .Request }
+        .CloseThis => if s.page is .Request { s.dropped = []; for i in 0..s.tabs.len() { if s.tabs[i] == s.open { close_tab(mut s, i); break } } } else { keep(mut s); s.page = .Request }
         .NextTab(by) => for i in 0..s.tabs.len() { if s.tabs[i] == s.open { let to = s.tabs[wrap(i, by, s.tabs.len())].clone(); open_request(mut s, to); break } }
         .SideBar => s.side_hidden = !s.side_hidden
         .Split { edge, to, done } => { split(mut s, edge, to); if done { s.ask(.KeepEdges) } }
@@ -114,7 +98,7 @@ pub fn update(mut s: App, move m: Msg) {
         }
         .Duplicate(id) => {
             let r = if id == s.open { s.draft.clone() } else { saved(s, id) }
-            r.id = free_id(s.w, "$id-copy")
+            r.id = free_id(s, "$id-copy")
             r.name = "${shown_name(r, id)} copy"
             s.ask(.Save { request: r.clone(), then_send: false })
             keep(mut s)
@@ -126,7 +110,7 @@ pub fn update(mut s: App, move m: Msg) {
         }
         .Delete(id) => delete(mut s, [id.clone()])
         .Undo => {
-            if s.undo.len() > 0 || s.undo_folders.len() > 0 { undelete(mut s) }
+            if s.undo.len() > 0 || s.undo_folders.len() > 0 || s.aside.len() > 0 { undelete(mut s) }
             for r in std.mem.replace(mut s.dropped, []) { let id = r.id.clone(); s.drafts.push(r.clone()); open_request(mut s, id) }
             if s.undo_moves.len() > 0 { let back = s.undo_moves.clone(); move_all(mut s, back) }
             if s.undo_order.len() > 0 { s.ask(.Order { folders: s.undo_order.clone() }) }
@@ -146,10 +130,10 @@ pub fn update(mut s: App, move m: Msg) {
         .MarkedDelete => { let ids = marked_tops(s); delete(mut s, ids) }
         .MarkedDuplicate => {
             let made: Vec<doe.core.Request> = []
-            for id in marked_requests(s) { let r = saved(s, id); made.push(doe.core.Request { id: free_id(s.w, "$id-copy"), name: "${shown_name(r, id)} copy", ..r }) }
+            for id in marked_requests(s) { let r = saved(s, id); made.push(doe.core.Request { id: free_id(s, "$id-copy"), name: "${shown_name(r, id)} copy", ..r }) }
             s.menu = .None
             s.say("Made ${made.len()} copies", false)
-            s.ask(.Restore { folders: [], requests: made })
+            s.ask(.Make { requests: made })
             unmark(mut s)
         }
         .MarkedRun => {
@@ -223,7 +207,7 @@ pub fn update(mut s: App, move m: Msg) {
         }
         .CopyAddress(id) => { s.menu = .None; s.ask(.Clip { text: if id == s.open { s.draft.url.clone() } else { edited(s, id).url.clone() } }); s.say("Copied", false) }
         .Pick(ix) => pick_run(mut s, ix)
-        .Held { by, on } => if on { s.held = by } else if s.held == by { s.held = .Nothing }
+        .Held { by, on } => if on { s.held = by; s.holder = by } else if s.held == by { s.held = .Nothing }
         .Scroll { dx, dy, cols } => if cols > 0 { scroll_wrapped(mut s, dy, cols) } else { s.left += dx; s.top += dy.to_f64(); hold(mut s) }
         .SelectFrom { line, col, clicks } => select_from(mut s, line, col, clicks)
         .SelectTo { line, col } => if s.selecting && s.sel is .Some(from) { s.sel = .Some(Selection { b_line: line, b_col: col, ..from }) }
@@ -265,51 +249,22 @@ pub fn update(mut s: App, move m: Msg) {
         .Verify => s.draft.options.verify = !s.draft.options.verify
         .Cookies => s.draft.options.cookies = !s.draft.options.cookies
         .Careful => s.env_draft.careful = !s.env_draft.careful
-        .SecretSave(ix) => if ix < s.secret_texts.len() && !s.secret_texts[ix].is_empty() {
-            s.ask(.Secret { name: s.env_draft.secrets[ix].clone(), value: s.secret_texts[ix].clone() })
-            s.secret_texts[ix] = ""
-        }
-        .SecretAdd => {
-            let name = s.secret_name.trim().clone()
-            if !name.is_empty() && !s.env_draft.secrets.contains(name) {
-                s.env_draft.secrets.push(name)
-                s.secret_texts.push("")
-            }
-            s.secret_name = ""
-        }
+        .SecretAdd => secret_add(mut s)
         .SecretGone(ix) => if ix < s.env_draft.secrets.len() {
-            s.ask(.SecretGone { name: s.env_draft.secrets[ix].clone() })
             let _ = try s.env_draft.secrets.remove(ix)
             if ix < s.secret_texts.len() { let _ = try s.secret_texts.remove(ix) }
         }
-        .SaveEnv => {
-            s.problem = ""
-            if s.env_draft.name.trim().is_empty() { s.problem = "Give the environment a name first."; return }
-            if s.env_draft.name != s.env_was && s.w.env(s.env_draft.name).is_some() { s.problem = "There is already an environment named ${s.env_draft.name}."; return }
-            s.ask(.SaveEnv { env: s.env_draft.clone(), was: s.env_was.clone() })
-            for i in 0..s.secret_texts.len() {
-                if !s.secret_texts[i].is_empty() { s.ask(.Secret { name: s.env_draft.secrets[i].clone(), value: s.secret_texts[i].clone() }); s.secret_texts[i] = "" }
-            }
-            s.env_was = s.env_draft.name.clone()
-            s.say("Saved ${s.env_draft.name}", false)
-        }
-        .NewEnv => {
-            keep(mut s)
-            s.env_draft = doe.core.Env {}
-            s.env_was = ""
-            s.secret_texts = []
-            s.page = .Env
-            s.menu = .None
-        }
+        .SaveEnv => env_save(mut s)
+        .NewEnv => env_page(mut s, "")
         .CopyEnv(name) => {
-            update(mut s, .EnvPage { name: name.clone() })
-            s.env_was = ""
-            s.secret_set = []
+            keep(mut s)
+            show_env(mut s, "", s.w.env(name) ?? doe.core.Env {}, [])
             s.env_draft.name = free_env(s.w, "$name-copy")
         }
         .DeleteEnv(name) => {
             s.menu = .None
             if s.page is .Env { s.page = .Request }
+            s.env_left.retain() { x => x.was != name }
             s.ask(.RemoveEnv { name: name.clone() })
         }
         .DefaultEnv(name) => { s.menu = .None; s.w.default_env = name.clone(); s.ask(.DefaultEnv { name: name.clone() }) }
@@ -461,8 +416,10 @@ pub fn free_theme(s: App, name: str) -> str {
 }
 
 pub fn keep(mut s: App) {
-    if s.page is .Request && !s.open.is_empty() && dirty(s) {
-        s.drafts.retain() { d => d.id != s.open }
+    keep_page(mut s)
+    if !(s.page is .Request) || s.open.is_empty() { return }
+    s.drafts.retain() { d => d.id != s.open }
+    if dirty(s) {
         s.drafts.push(s.draft.clone())
         let _ = s.based.insert(s.open.clone(), if s.theirs { doe.core.Request {} } else { saved(s, s.open) })
     }
@@ -544,7 +501,9 @@ pub fn wrote(mut s: App, which: u64, change: ui.EditorChange) {
     }
 }
 
-pub fn asks_first(s: App, method: str) -> bool { s.w.env(s.env) is .Some(e) && e.careful && doe.core.is_write(method) }
+pub fn asks_first(s: App, method: str) -> bool { asks_in(s, s.env, method) }
+
+pub fn asks_in(s: App, env: str, method: str) -> bool { s.w.env(env) is .Some(e) && e.careful && doe.core.is_write(method) }
 
 pub fn send(mut s: App, sure: bool) {
     if is_flying(s, s.open) { return }
@@ -557,27 +516,26 @@ pub fn send(mut s: App, sure: bool) {
 }
 
 pub fn save(mut s: App, then_send: bool) {
-    if s.page is .Folder && s.folder.id.is_empty() {
-        s.ask(.SaveSpace { name: s.folder.name.clone(), vars: s.folder.vars.clone(), folder: doe.core.Folder { name: "", vars: [], ..s.folder.clone() } })
-        s.say("Saved", false)
-        return
-    }
-    if s.page is .Folder { s.ask(.SaveFolder { folder: s.folder.clone() }); s.say("Saved ${leaf(s.folder.id)}", false); return }
+    if s.page is .Env { env_save(mut s); return }
+    if s.page is .Folder { folder_save(mut s); return }
     if s.w.root.is_empty() { s.ask(.PickSpace); return }
     let was = s.open.clone()
     if is_new(was) {
         let name = if s.draft.name.trim().is_empty() { name_from(s.draft.url) } else { s.draft.name.clone() }
         let base = try { doe.core.clean_id(name)? } catch { doe.core.Problem { .. } => "request" }
         let folder = parent(was)
-        s.draft.id = free_id(s.w, if folder.is_empty() { base } else { "$folder/$base" })
+        s.draft.id = free_id(s, if folder.is_empty() { base } else { "$folder/$base" })
         s.draft.name = name
         s.open = s.draft.id.clone()
+        for i in 0..s.flying.len() { if s.flying[i].tab == was { s.flying[i].tab = s.open.clone() } }
         for i in 0..s.tabs.len() { if s.tabs[i] == was { s.tabs[i] = s.open.clone() } }
         s.renaming = s.open.clone()
         s.rename_text = s.draft.name.clone()
         s.focus = .Rename
     }
+    s.drafts.retain() { d => d.id != was }
     s.ask(.Save { request: s.draft.clone(), then_send })
+    if is_new(was) { s.ask(.Adopt { tab: was, id: s.open.clone() }) }
     s.theirs = false
     s.say("Saved", false)
 }
@@ -595,10 +553,10 @@ priv fn free_env(w: doe.core.Workspace, base: str) -> str {
     name
 }
 
-pub fn free_id(w: doe.core.Workspace, base: str) -> str {
-    if w.request(base) is .None { return base.clone() }
+pub fn free_id(s: App, base: str) -> str {
+    if !taken(s, base) { return base.clone() }
     let n: u64 = 2
-    while w.request("$base-$n") is .Some(_) { n += 1 }
+    while taken(s, "$base-$n") { n += 1 }
     "$base-$n"
 }
 
@@ -686,30 +644,37 @@ priv fn end_rename(mut s: App) {
         let to = r.clone()
         to.name = name.clone()
         if s.open == id { s.draft.name = name.clone() }
-        s.ask(.Save { request: to, then_send: false })
-        follow_name(mut s, id, old, name)
+        for i in 0..s.drafts.len() { if s.drafts[i].id == id { s.drafts[i].name = name.clone() } }
+        if s.based.lookup(id) is .Some(b) { let was = b.clone(); was.name = name.clone(); let _ = s.based.insert(id.clone(), was) }
+        for i in 0..s.w.requests.len() { if s.w.requests[i].id == id { s.w.requests[i].name = name.clone() } }
+        let moves = name_moves(s, id, old, name)
+        s.ask(.Rename { requests: [to], folders: [], moves: moves.clone() })
+        follow(mut s, moves)
         return
     }
     let folder = doe.core.Folder { id: id.clone() }
     for f in s.w.folders { if f.id == id { folder = f.clone() } }
     let old = folder_name(s.w, id)
     folder.name = name.clone()
-    s.ask(.SaveFolder { folder })
-    follow_name(mut s, id, old, name)
+    if s.folder.id == id { s.folder.name = name.clone() }
+    for i in 0..s.folders_left.len() { if s.folders_left[i].id == id { s.folders_left[i].name = name.clone() } }
+    let moves = name_moves(s, id, old, name)
+    s.ask(.Rename { requests: [], folders: [folder], moves: moves.clone() })
+    follow(mut s, moves)
 }
 
-priv fn follow_name(mut s: App, id: str, old: str, name: str) {
+/// The file takes the new name too, when it had the old one and the new one is free.
+priv fn name_moves(s: App, id: str, old: str, name: str) -> Vec<(str, str)> {
     let (was, to) = ((try doe.core.clean_id(old)).ok() ?? "", (try doe.core.clean_id(name)).ok() ?? "")
     let own = leaf(id)
-    if to.is_empty() || to == own || to.contains("/") || !(own == was || own.starts_with("$was-")) { return }
+    if to.is_empty() || to == own || to.contains("/") || !(own == was || own.starts_with("$was-")) { return [] }
     let up = parent(id)
     let free = if up.is_empty() { to.clone() } else { "$up/$to" }
-    if taken(s, free) { return }
-    move_all(mut s, [(id.clone(), free)])
+    if taken(s, free) { [] } else { [(id.clone(), free)] }
 }
 
 priv fn close(mut s: App) {
-    if !(s.menu is .None) { s.menu = .None }
+    if !(s.menu is .None) { s.menu = .None; hand_back(mut s) }
     else if s.sheet { s.sheet = false }
     else if s.going { go_close(mut s) }
     else if s.yours { s.yours = false }

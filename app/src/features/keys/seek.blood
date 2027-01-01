@@ -79,8 +79,15 @@ pub fn at_current(mut s: App) {
     }
 }
 
+/// Gives the keys to where they went before something floated over the window.
+pub fn hand_back(mut s: App) {
+    if !(s.page is .Request) { return }
+    s.focus = match s.holder { .Nothing => .None, .Address => .Url, .Answer => .Answer, .Upper => .Upper, .Lower => .Lower }
+}
+
 /// What was only tried on goes back.
 pub fn go_close(mut s: App) {
+    if s.going { hand_back(mut s) }
     s.going = false
     if std.mem.replace(mut s.go_was, .None) is .Some(was) { s.theme = was.theme.clone(); s.font = was.font.clone(); s.code_font = was.code_font.clone(); relook(mut s) }
 }

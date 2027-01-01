@@ -6,6 +6,8 @@ priv fn put(root: str, path: str, text: str) needs { std.sys.Fs } fails { std.sy
     std.sys.write_text(full, text)?
 }
 
+priv fn held_in(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { std.text.from_utf8_lossy(std.sys.Fs.read(path)?) }
+
 priv fn ids(rs: Vec<Request>) -> str {
     let out: Vec<str> = []
     for r in rs { out.push(r.id.clone()) }
@@ -194,5 +196,47 @@ test "a folder keeps the order people chose, and moves keep it right" {
         put(root, "f/folder.toml", "ordr = []\n")?
         assert (try place(root, "y", .First { folder: "f" })) is .Err(_)
         assert ids(open_workspace(root)?.requests) == "f/a f/b f/c f/w c y"
+    }
+}
+
+test "a file that cannot be read is never written over" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-files")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = std.r#test.TempDir.path(tmp)
+        init_workspace(root, "Demo")?
+        put(root, "a.toml", "<<<<<<< ours\nurl = \"x\"\n=======\n")?
+        let done = try save_request(root, Request { id: "a", url: "https://x.io" })
+        assert done is .Err(why) && why.message.contains("was not written")
+        assert held_in("$root/a.toml")?.starts_with("<<<<<<<")
+    }
+}
+
+test "a deleted folder comes back with every file in it, in its old place" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-files")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = std.r#test.TempDir.path(tmp)
+        init_workspace(root, "Demo")?
+        for id in ["a", "box/in", "z"] { save_request(root, Request { id: id.clone(), url: "https://x.io" })? }
+        put(root, "box/body.json", "{}")?
+        put(root, "box/deep/broken.toml", "<<<")?
+        set_order(root, "", ["z", "box", "a"])?
+        let bin = new_bin("$root-state", 1000)
+        let gone = set_aside(root, "box", bin)?
+        let single = set_aside(root, "z", bin)?
+        assert ids(open_workspace(root)?.requests) == "a" && !present("$root/box")?
+        put_back(root, single)?
+        put_back(root, gone)?
+        assert ids(open_workspace(root)?.requests) == "z box/in a"
+        assert held_in("$root/box/body.json")? == "{}" && present("$root/box/deep/broken.toml")?
+        copy_tree("$root/box", "$root-copy")?
+        assert held_in("$root-copy/deep/broken.toml")? == "<<<"
+        let _ = set_aside(root, "a", bin)?
+        assert (try put_back(root, Aside { id: "z", kept: "$bin/0", folder: false })) is .Err(_)
+        let _ = new_bin("$root-state", 1000 + WEEK_MS + 1)
+        assert !present(bin)?
+        std.sys.Fs.remove_tree("$root-state")?
+        std.sys.Fs.remove_tree("$root-copy")?
     }
 }

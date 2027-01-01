@@ -9,13 +9,13 @@ pub fn tour_step(mut s: App, p: Pipes)
         tour_note(mut s, doe.script.Entry { iteration: now.pass.at, id: now.request_id.clone(), error: "It is not in the folder any more." }, .None)
         return
     }
-    let sure = s.tour is .Some(t) && t.sure
+    let (sure, env) = match s.tour { .Some(t) => (t.sure, t.env.clone()), .None => (false, s.env.clone()) }
     let e = doe.script.Entry { iteration: now.pass.at, id: r.id.clone(), method: r.method.clone(), url: r.url.clone() }
     let sent = try {
-        let _ = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, s.env, now.pass.row, s.state)?)?
-        let before = doe.script.plan(s.w, r, s.env, now.pass.row, s.state, now.pass)?
+        let _ = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, env, now.pass.row, s.state)?)?
+        let before = doe.script.plan(s.w, r, env, now.pass.row, s.state, now.pass)?
         if before.skip { e.skipped = true; e.logs = before.said.logs.clone(); (before.next.clone(), false) }
-        else if !sure && asks_first(s, before.plan.ready.method) { fail doe.core.problem("Its script made it change data, and ${s.env} asks before that. Send it on its own.") }
+        else if !sure && asks_in(s, env, before.plan.ready.method) { fail doe.core.problem("Its script made it change data, and $env asks before that. Send it on its own.") }
         else {
             before.plan.ready = past_plugins(s, before.plan.ready)?
             let flight = doe.wire.start(before.plan.ready, .App, doe.core.history_dir(s.state, s.w.root), p.into)?

@@ -52,9 +52,18 @@ pub fn open_workspace(root: str) -> Workspace needs { std.sys.Fs } fails { Probl
     w
 }
 
+/// Never over a file that cannot be read: what is in it would be lost unseen.
 pub fn save_request(root: str, r: Request) needs { std.sys.Fs } fails { Problem } {
     safe_id(r.id)?
-    write_atomic(inside(root, "${r.id}.toml")?, format_request(r))?
+    let path = inside(root, "${r.id}.toml")?
+    if kind_at(path)? is .Some(_) {
+        let was = try { let _ = parse_request(r.id, read_file(path, r.id, "${r.id}.toml")?)? }
+        if was is .Err(b) {
+            let at = if b.line > 0 { "Line ${b.line}: " } else { "" }
+            fail problem("${r.id}.toml was not written. What is in it now cannot be read, and saving would lose it. $at${b.why}")
+        }
+    }
+    write_atomic(path, format_request(r))?
 }
 
 pub fn save_folder(root: str, f: Folder) needs { std.sys.Fs } fails { Problem } {
@@ -91,6 +100,66 @@ pub fn remove(root: str, id: str) needs { std.sys.Fs } fails { Problem } {
     let done = if folder { try std.sys.Fs.remove_tree(path) } else { try std.sys.Fs.remove(path) }
     if done is .Err(e) { fail problem("Could not remove ${path}: ${e}") }
     reorder(root, id, "")?
+}
+
+/// Something deleted in the window, kept aside so that it can come back whole.
+pub struct Aside {
+    pub id: str
+    pub kept: str
+    pub folder: bool
+    /// How its folder was sorted, when it had a list.
+    pub order: Vec<str> = []
+}
+
+priv const WEEK_MS: u64 = 604_800_000
+
+/// A new place for what is deleted now. What was there for over a week goes.
+pub fn new_bin(state: str, now_ms: u64) -> str needs { std.sys.Fs } {
+    let all = "$state/deleted"
+    if (try std.sys.Fs.list(all)) is .Ok(old) {
+        for e in old { let at: Option<u64> = try std.num.parse_u64(e.name); if at is .Some(ms) && ms + WEEK_MS < now_ms { let _ = try std.sys.Fs.remove_tree("$all/${e.name}") } }
+    }
+    "$all/$now_ms"
+}
+
+/// Takes a request, or a folder with every file in it, out of the workspace and into `bin`.
+pub fn set_aside(root: str, id: str, bin: str) -> Aside needs { std.sys.Fs } fails { Problem } {
+    let (path, folder) = existing(root, id)?
+    let order = order_kept(root, parent_of(id))
+    let n: u64 = 0
+    while present("$bin/$n")? { n += 1 }
+    let kept = "$bin/$n"
+    let done = try { std.sys.Fs.make_dir_all(bin)?; relocate(path, kept, folder)? }
+    if done is .Err(e) { fail problem("Could not remove ${path}: ${e}") }
+    reorder(root, id, "")?
+    Aside { id: id.clone(), kept, folder, order }
+}
+
+pub fn put_back(root: str, a: Aside) needs { std.sys.Fs } fails { Problem } {
+    let path = inside(root, if a.folder { a.id.clone() } else { "${a.id}.toml" })?
+    if kind_at(path)? is .Some(_) { fail problem("`${a.id}` is there again, so the deleted one was not put back. It is in ${a.kept}.") }
+    make_parent(path)?
+    let done = try relocate(a.kept, path, a.folder)
+    if done is .Err(e) { fail problem("Could not put back ${a.id}: ${e}. It is in ${a.kept}.") }
+    if !a.order.is_empty() { set_order(root, parent_of(a.id), a.order)? }
+}
+
+/// The state folder can be on another disk than the workspace, where a rename does not reach.
+priv fn relocate(from: str, to: str, folder: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if (try std.sys.Fs.rename(from, to)) is .Ok(_) { return }
+    if folder { copy_tree(from, to)?; std.sys.Fs.remove_tree(from)? } else { let _ = std.sys.Fs.copy_file(from, to)?; std.sys.Fs.remove(from)? }
+}
+
+priv fn copy_tree(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(to)?
+    for e in std.sys.Fs.list(from)? {
+        let (a, b) = (std.path.join(from, e.name), std.path.join(to, e.name))
+        match std.sys.Fs.lstat(a)?.kind {
+            .Dir => copy_tree(a, b)?
+            .Symlink => std.sys.Fs.symlink(std.sys.Fs.read_link(a)?, b)?
+            _ => { let _ = std.sys.Fs.copy_file(a, b)? }
+        }
+    }
 }
 
 /// Renames a request or a folder; never over something that is there.

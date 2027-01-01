@@ -22,6 +22,7 @@ What Doe does not do, or does not do well yet.
 - No NTLM, JWT helper or OAuth 1.
 - No GraphQL explorer, WebSocket or gRPC.
 - Stopping `doe send --stream` with Ctrl-C leaves no run in the history.
+- `doe rm` deletes at once and has no undo. What the window deletes stays in Doe's state folder for a week.
 - `doe set` drops the comments of the TOML file it changes.
 
 ## Scripts

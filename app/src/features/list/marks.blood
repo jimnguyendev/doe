@@ -42,6 +42,7 @@ pub fn forget_undo(mut s: App) {
     s.undo_order = []
     s.dropped = []
     s.undo_env = .None
+    s.aside = []
 }
 
 pub fn delete(mut s: App, ids: Vec<str>) {
@@ -72,7 +73,7 @@ pub fn delete(mut s: App, ids: Vec<str>) {
 }
 
 pub fn undelete(mut s: App) {
-    s.ask(.Restore { folders: s.undo_folders.clone(), requests: s.undo.clone() })
+    s.ask(.PutBack { all: s.aside.clone() })
     for f in s.undo_folders { s.w.folders.push(f.clone()) }
     for r in s.undo { s.w.requests.push(r.clone()) }
     for d in std.mem.replace(mut s.dropped, []) { s.drafts.push(d.clone()) }
@@ -113,25 +114,27 @@ pub fn move_all(mut s: App, moves: Vec<(str, str)>) {
     follow(mut s, moves)
 }
 
-priv fn follow(mut s: App, moves: Vec<(str, str)>) {
-    let tabs: Vec<str> = []
-    for t in s.tabs { tabs.push(moved_id(s.w, moves, t)) }
-    let drafts: Vec<doe.core.Request> = []
-    for d in s.drafts { drafts.push(doe.core.Request { id: moved_id(s.w, moves, d.id), ..d.clone() }) }
-    let closed: Vec<str> = []
-    for c in s.closed { closed.push(moved_id(s.w, moves, c)) }
+pub fn follow(mut s: App, moves: Vec<(str, str)>) {
+    let w = s.w
+    for i in 0..s.tabs.len() { s.tabs[i] = moved_id(w, moves, s.tabs[i]) }
+    for i in 0..s.shut.len() { s.shut[i] = moved_id(w, moves, s.shut[i]) }
+    for i in 0..s.closed.len() { s.closed[i] = moved_id(w, moves, s.closed[i]) }
+    for i in 0..s.drafts.len() { s.drafts[i].id = moved_id(w, moves, s.drafts[i].id) }
+    for i in 0..s.folders_left.len() { s.folders_left[i].id = moved_id(w, moves, s.folders_left[i].id) }
+    for i in 0..s.flying.len() { s.flying[i].tab = moved_id(w, moves, s.flying[i].tab) }
+    for i in 0..s.tried.len() { s.tried[i].0 = moved_id(w, moves, s.tried[i].0) }
     let last: Map<str, (u64, bool)> = Map.new()
-    for (k, v) in s.last.entries() { let _ = last.insert(moved_id(s.w, moves, k), v) }
-    let open = moved_id(s.w, moves, s.open)
-    let known: Vec<doe.core.Request> = []
-    for r in s.w.requests { known.push(doe.core.Request { id: moved_id(s.w, moves, r.id), ..r.clone() }) }
-    s.w.requests = known
-    s.tabs = tabs
-    s.drafts = drafts
-    s.closed = closed
+    for (k, v) in s.last.entries() { let _ = last.insert(moved_id(w, moves, k), v) }
     s.last = last
-    s.open = open.clone()
-    s.draft.id = open
+    let based: Map<str, doe.core.Request> = Map.new()
+    for (k, v) in s.based.entries() { let _ = based.insert(moved_id(w, moves, k), if v.id.is_empty() { v.clone() } else { doe.core.Request { id: moved_id(w, moves, v.id), ..v.clone() } }) }
+    s.based = based
+    s.open = moved_id(w, moves, s.open)
+    s.draft.id = s.open.clone()
+    s.folder.id = moved_id(w, moves, s.folder.id)
+    let known: Vec<doe.core.Request> = []
+    for r in w.requests { known.push(doe.core.Request { id: moved_id(w, moves, r.id), ..r.clone() }) }
+    s.w.requests = known
 }
 
 priv fn moved_id(w: doe.core.Workspace, moves: Vec<(str, str)>, x: str) -> str {
@@ -142,7 +145,7 @@ priv fn moved_id(w: doe.core.Workspace, moves: Vec<(str, str)>, x: str) -> str {
     x.clone()
 }
 
-pub fn taken(s: App, id: str) -> bool { s.w.request(id) is .Some(_) || s.w.folders.any({ f => f.id == id }) || !s.w.below(id).is_empty() }
+pub fn taken(s: App, id: str) -> bool { s.w.request(id) is .Some(_) || s.w.folders.any({ f => f.id == id }) || !s.w.below(id).is_empty() || s.w.broken.any({ b => b.id == id }) }
 
 pub fn folders_of(w: doe.core.Workspace) -> Vec<Row> {
     let out: Vec<Row> = []

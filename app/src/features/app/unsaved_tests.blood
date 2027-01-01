@@ -1,0 +1,247 @@
+namespace doe.app
+
+/// Lets what was sent come to its end.
+fn Sat.land(mut d: Sat) needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    for _ in 0..400u64 {
+        if d.s.flying.is_empty() && !touring(d.s) { break }
+        on_pipe_ready(mut d.s)
+        work(mut d.s, d.p, 0)
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    d.rest()
+}
+
+/// As when the news of a changed file comes.
+fn Sat.reread(mut d: Sat) needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    d.s.ask(.Reload)
+    work(mut d.s, d.p, 0)
+}
+
+fn in_file(path: str) -> str needs { std.sys.Fs } { match try std.sys.Fs.read(path) { .Ok(b) => std.text.from_utf8_lossy(b), .Err(_) => "" } }
+fn url_to(text: str) -> Msg { .Type { slot: .Url, text: text.clone() } }
+
+test "what was saved last is what the tab shows, whatever was typed before it" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let root = d.own_space()?
+        d.say(.Open { id: "a" })
+        d.say(url_to("https://x.io/first"))
+        d.say(.FolderPage { id: "box" })
+        d.say(.Back)
+        d.say(url_to("https://x.io/second"))
+        d.say(.Save)
+        d.say(.Open { id: "b" })
+        d.say(.Open { id: "a" })
+        assert d.s.draft.url == "https://x.io/second" && !dirty(d.s) && !d.s.theirs
+        d.say(url_to("https://x.io/third"))
+        d.say(.FolderPage { id: "box" })
+        d.say(.Back)
+        d.say(url_to("https://x.io/second"))
+        d.say(.Open { id: "b" })
+        assert !is_dirty(d.s, "a")
+    }
+}
+
+test "a file that cannot be read is not written over from the window" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let root = d.own_space()?
+        std.sys.Fs.write_atomic("$root/bad.toml", "<<<<<<< ours\n")?
+        d.reread()
+        d.say(.New { folder: "" })
+        d.say(url_to("https://x.io/bad"))
+        d.say(.Save)
+        assert d.s.open == "bad-2" && in_file("$root/bad.toml").starts_with("<<<")
+        d.say(.New { folder: "" })
+        d.say(url_to("https://x.io/box"))
+        d.say(.Save)
+        assert d.s.open == "box-2"
+        d.say(.Open { id: "a" })
+        d.say(url_to("https://x.io/mine"))
+        std.sys.Fs.write_atomic("$root/a.toml", "<<<<<<< ours\n")?
+        d.say(.Save)
+        assert in_file("$root/a.toml").starts_with("<<<") && d.s.problem.contains("was not written")
+        assert d.s.toast.is_empty() && d.s.draft.url == "https://x.io/mine"
+    }
+}
+
+test "a request on its way is given up when its workspace is closed" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let root = d.own_space()?
+        d.say(.Open { id: "a" })
+        d.say(url_to("http://127.0.0.1:9/a"))
+        d.say(.Send)
+        assert d.s.flying.len() == 1
+        d.say(.OpenSpace { root: "examples/shop" })
+        d.land()
+        assert d.s.flying.is_empty()
+        for at in [root.clone(), d.s.w.root.clone()] { assert doe.core.history_list(d.s.state, at, "", 10)?.is_empty() }
+    }
+}
+
+test "a folder runs to its end in the environment it began in" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let root = d.own_space()?
+        for (name, port) in [("one", "9"), ("two", "19")] { doe.core.save_env(root, doe.core.Env { name: name.clone(), careful: true, vars: [doe.core.Pair { name: "base", value: "http://127.0.0.1:$port" }] })? }
+        for id in ["box/d", "box/e"] { doe.core.save_request(root, doe.core.Request { id: id.clone(), method: "POST", url: "{{base}}/$id" })? }
+        d.reread()
+        d.say(.UseEnv { name: "one" })
+        d.say(.RunFolder { id: "box" })
+        d.say(.TourGo { sure: true })
+        d.say(.UseEnv { name: "two" })
+        d.land()
+        let .Some(t) = d.s.tour else { assert false; return }
+        assert t.entries.len() == 2 && t.entries.all({ e => e.url.starts_with("http://127.0.0.1:9/") })
+    }
+}
+
+test "a deleted folder comes back with all its files, and an empty one by the key too" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let root = d.own_space()?
+        std.sys.Fs.write_atomic("$root/box/people.csv", "who\nAn\n")?
+        d.say(.Delete { id: "box" })
+        assert !there("$root/box") && d.s.w.request("box/d") is .None
+        d.say(.Undo)
+        assert in_file("$root/box/people.csv") == "who\nAn\n" && d.s.w.request("box/d") is .Some(_)
+        doe.core.save_folder(root, doe.core.Folder { id: "bare", name: "Bare" })?
+        d.reread()
+        d.say(.Delete { id: "bare" })
+        assert act_msg(d.s, "undo") is .Some(_)
+        d.say(.Undo)
+        assert there("$root/bare/folder.toml")
+    }
+}
+
+test "a new name for an edited request is no change by somebody else" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let root = d.own_space()?
+        d.say(.Open { id: "a" })
+        d.say(url_to("https://x.io/mine"))
+        d.say(.StartRename { id: "a" })
+        d.say(.Type { slot: .Rename, text: "Alpha" })
+        d.say(.EndRename)
+        assert d.s.open == "alpha" && !d.s.theirs && d.s.draft.url == "https://x.io/mine" && d.s.draft.name == "Alpha"
+        d.say(.Open { id: "b" })
+        d.say(.StartRename { id: "alpha" })
+        d.say(.Type { slot: .Rename, text: "Beta" })
+        d.say(.EndRename)
+        d.say(.Open { id: "beta" })
+        assert !d.s.theirs && d.s.draft.name == "Beta" && d.s.draft.url == "https://x.io/mine"
+    }
+}
+
+test "a request that is saved keeps the responses it got before" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let root = d.own_space()?
+        d.say(.New { folder: "" })
+        d.say(url_to("http://127.0.0.1:9/fresh"))
+        d.say(.Send)
+        d.land()
+        assert d.s.runs.len() == 1
+        let tab = d.s.open.clone()
+        d.say(.Open { id: "b" })
+        d.say(.Open { id: tab })
+        assert d.s.runs.len() == 1
+        d.say(.Save)
+        assert d.s.open == "fresh" && d.s.runs.len() == 1 && doe.core.history_list(d.s.state, root, "fresh", 9)?.len() == 1
+        d.say(.New { folder: "" })
+        d.say(url_to("http://127.0.0.1:9/later"))
+        d.say(.Send)
+        d.say(.Save)
+        d.land()
+        assert d.s.open == "later" && d.s.runs.len() == 1 && doe.core.history_list(d.s.state, root, "later", 9)?.len() == 1
+    }
+}
+
+test "what was typed on the page of a folder or an environment waits there until it is saved or discarded" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let root = d.own_space()?
+        d.say(.NewEnv)
+        d.say(.Type { slot: .EnvName, text: "qa" })
+        d.say(.Pairs { table: .EnvVars, edit: .Name { ix: 0, text: "base" } })
+        d.say(.Open { id: "b" })
+        assert d.s.toast.contains("not saved yet")
+        d.say(.FolderPage { id: "box" })
+        d.say(.Type { slot: .FolderName, text: "Crate" })
+        d.say(.OpenSpace { root: "examples/shop" })
+        d.say(.OpenSpace { root: root.clone() })
+        d.say(.NewEnv)
+        assert d.s.env_draft.name == "qa" && d.s.env_draft.vars.len() == 1
+        d.say(.SaveEnv)
+        d.say(.NewEnv)
+        assert d.s.env_draft == doe.core.Env {} && d.s.w.env("qa") is .Some(_)
+        d.say(.FolderPage { id: "box" })
+        assert d.s.folder.name == "Crate"
+        d.say(.Discard)
+        assert d.s.folder.name != "Crate" && !page_edited(d.s)
+    }
+}
+
+test "the page of a folder goes along when the folder is renamed" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let root = d.own_space()?
+        d.say(.FolderPage { id: "box" })
+        d.say(.Pairs { table: .FolderVars, edit: .Name { ix: 0, text: "size" } })
+        d.say(.StartRename { id: "box" })
+        d.say(.Type { slot: .Rename, text: "Crate" })
+        d.say(.EndRename)
+        d.say(.Save)
+        assert !there("$root/box") && d.s.folder.id == "crate"
+        assert d.s.w.folders.any({ f => f.id == "crate" && f.name == "Crate" && f.vars.len() == 1 })
+    }
+}
+
+test "the keys go back to where they were when something that floated closes" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let panes = ui.key("window").child("cols").child("work").child("panes").child("ask")
+        d.say(.UrlFocus)
+        d.key("cmd+k")
+        d.key("escape")
+        assert d.s.held == .Address
+        d.s.draft.body = .Json { text: "{}" }
+        d.say(.Tab { tab: .Body })
+        d.press(d.scene.rect_of(panes.child("upper").child("text").child("in").child("text").child("doc")) ?? ui.Rect.zero())
+        assert d.s.held == .Upper
+        d.key("cmd+shift+l")
+        d.key("escape")
+        assert d.s.held == .Upper
+        d.say(.Desk { desk: .After })
+        d.press(d.scene.rect_of(panes.child("lower").child("code").child("in").child("text").child("doc")) ?? ui.Rect.zero())
+        assert d.s.held == .Lower
+        d.key("cmd+k")
+        d.key("escape")
+        assert d.s.held == .Lower
+    }
+}
+
+test "the newest value of a secret is the one that is kept, and none is removed before saving" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let root = d.own_space()?
+        if (try doe.core.secret_set(root, "old", "probe", "made-up-0")) is .Err(_) { return }
+        defer { for (e, n) in [("old", "probe"), ("new", "probe"), ("new", "other"), ("", "other")] { let _ = try doe.core.secret_remove(root, e, n) } }
+        doe.core.save_env(root, doe.core.Env { name: "old", secrets: ["probe"] })?
+        d.reread()
+        d.say(.EnvPage { name: "old" })
+        d.say(.Type { slot: .EnvName, text: "new" })
+        d.say(.Type { slot: .Secret { ix: 0 }, text: "made-up-1" })
+        d.say(.Type { slot: .SecretName, text: "other" })
+        d.say(.SecretAdd)
+        d.say(.Type { slot: .Secret { ix: 1 }, text: "made-up-2" })
+        d.say(.SaveEnv)
+        assert doe.core.secret_get(root, "new", "probe")? == .Some("made-up-1") && doe.core.secret_get(root, "new", "other")? == .Some("made-up-2")
+        assert doe.core.secret_get(root, "old", "probe")? is .None
+        d.say(.SecretGone { ix: 1 })
+        assert doe.core.secret_get(root, "new", "other")? is .Some(_)
+        d.say(.SaveEnv)
+        assert doe.core.secret_get(root, "new", "other")? is .None && d.s.secret_set == ["probe"]
+    }
+}

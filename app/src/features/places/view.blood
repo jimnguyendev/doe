@@ -6,9 +6,10 @@ priv fn page(mut v: ui.View<Msg>, l: doe.tokens.Look, kind: str, body: |mut ui.V
     }
 }
 
-priv fn title(mut v: ui.View<Msg>, l: doe.tokens.Look, label: str, value: str, hint: str, move slot: Slot, extra: |mut ui.View<Msg>| -> ()) {
+priv fn title(mut v: ui.View<Msg>, l: doe.tokens.Look, label: str, value: str, hint: str, move slot: Slot, edited: bool, extra: |mut ui.View<Msg>| -> ()) {
     v.row("title", ui.Box { h: .Fixed { pt: 32.0 }, align: .Center, gap: 6.0 }) { mut v =>
         doe.parts.field(mut v, l, "n", label, value, doe.parts.Field { hint: hint.clone(), heading: true, h: 32.0 }) { move text => Msg.Type { slot: slot.clone(), text } }
+        if edited { doe.parts.button(mut v, l, "drop", l.say("Discard"), doe.parts.Button {}, .Discard) }
         extra(mut v)
         doe.parts.button(mut v, l, "back", l.say("Close"), doe.parts.Button {}, .Back)
     }
@@ -25,7 +26,7 @@ priv fn part(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, name: str, why: 
 pub fn folder_view(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     page(mut v, l, "folder") { mut v =>
-        title(mut v, l, l.say("Folder name"), s.folder.name, leaf(s.folder.id), .FolderName) { mut v =>
+        title(mut v, l, l.say("Folder name"), s.folder.name, leaf(s.folder.id), .FolderName, page_edited(s)) { mut v =>
             doe.parts.button(mut v, l, "run", l.say("Run ${s.w.below(s.folder.id).len()} requests"), doe.parts.Button { kind: .Framed }, .RunFolder { id: s.folder.id.clone() })
             doe.parts.button(mut v, l, "save", l.say("Save"), doe.parts.Button { kind: .Primary, hint: s.sign("save") }, .Save)
         }
@@ -39,7 +40,7 @@ pub fn env_view(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     let e = s.env_draft
     page(mut v, l, "env") { mut v =>
-        title(mut v, l, l.say("Environment name"), e.name, l.say("dev, staging, prod"), .EnvName) { mut v => doe.parts.button(mut v, l, "save", l.say("Save"), doe.parts.Button { kind: .Primary, hint: s.sign("save") }, .SaveEnv)
+        title(mut v, l, l.say("Environment name"), e.name, l.say("dev, staging, prod"), .EnvName, page_edited(s)) { mut v => doe.parts.button(mut v, l, "save", l.say("Save"), doe.parts.Button { kind: .Primary, hint: s.sign("save") }, .SaveEnv)
             if !s.env_was.is_empty() { doe.parts.icon_button(mut v, l, "more", "ellipsis", l.say("More"), s.menu is .Env { .. }, .Show { menu: .Env { name: s.env_was.clone() } }) }
         }
         v.row("careful", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 9.0 }) { mut v =>
@@ -60,7 +61,6 @@ pub fn env_view(s: App, mut v: ui.View<Msg>) {
                         doe.parts.rule_v(mut v, l, "a")
                         let typed = if i < s.secret_texts.len() { s.secret_texts[i].clone() } else { "" }
                         doe.parts.field(mut v, l, "v", l.say("New value of ${e.secrets[i]}"), typed, doe.parts.Field { hint: if set { l.say("Set. Type to replace it") } else { if doe.tokens.on_mac() { l.say("Not set on this Mac") } else { l.say("Not set on this computer") } }, mono: !typed.is_empty(), bare: true, h: 34.0 }) { move text => Msg.Type { slot: .Secret { ix: i }, text } }
-                        if !typed.is_empty() { doe.parts.button(mut v, l, "s", l.say("Keep"), doe.parts.Button {}, .SecretSave { ix: i }) }
                         doe.parts.icon_button(mut v, l, "x", "xmark", l.say("Remove ${e.secrets[i]}"), false, .SecretGone { ix: i })
                     }
                 }

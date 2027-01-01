@@ -33,6 +33,8 @@ An agent that has a shell can run `curl`, or the system's own tool for secrets. 
 | --- | --- |
 | A `careful` environment sends no write without `--yes`, or a confirmation in the window | `cli/e2e.mjs`: "a careful environment sends no write without --yes" |
 | A script cannot turn a read into a write there | `cli/e2e.mjs`: "a script cannot turn a read into a write in prod" |
+| A load test sends no write to a careful environment, and nothing to a host that was not agreed to, also when a script or a CSV row asks for it | `cli/e2e.mjs`, the load checks |
+| A request file that cannot be read is never written over | `files_tests` |
 | An agent writes no report outside the workspace, or over a file that is not a report | `cli/e2e.mjs`: "an agent writes no report outside" |
 | A link inside a workspace is not entered, written through or removed through | `files_tests` |
 | A missing variable stops the request before a connection is made | `cli/e2e.mjs` |
