@@ -53,7 +53,7 @@ fn shelves(mut v: ui.View<Ev>, l: doe.tokens.Look) {
         doe.blocks.strip(mut v, l, [
             doe.blocks.Opened { name: "Create order", method: "POST", on: true }, doe.blocks.Opened { name: "List orders", method: "GET", edited: true }
             doe.blocks.Opened { name: "A name that is much too long for it", method: "DELETE", bad: true },
-        ], { _i => Ev.Nothing }, { _i => Ev.Nothing })
+        ], { _i => Ev.Nothing }, { _i => Ev.Nothing }, { _i, _x, _y => Ev.Nothing })
     }
     shelf(mut v, l, "Pairs") { mut v =>
         doe.blocks.pairs(mut v, l, "p", [pair("page", "2", true), pair("role", "admin", true), pair("debug", "1", false)], "Add a parameter", false) { move _e => Ev.Nothing }
@@ -93,16 +93,17 @@ fn more(mut v: ui.View<Ev>, s: Shot) {
         ], 99)
         v.col("rows", ui.Box { w: .Fixed { pt: 236.0 } }) { mut v =>
             doe.blocks.section(mut v, l, "sec", "Requests") { mut v => doe.parts.icon_button(mut v, l, "n", "plus", "New", false, .Nothing) }
-            doe.blocks.entry(mut v, l, 0, doe.blocks.Entry { name: "orders", folder: true, open: true, failed: 2 }, .Nothing) { _x, _y => Ev.Nothing }
-            doe.blocks.entry(mut v, l, 1, doe.blocks.Entry { name: "List orders", method: "GET", depth: 1, on: true }, .Nothing) { _x, _y => Ev.Nothing }
-            doe.blocks.entry(mut v, l, 2, doe.blocks.Entry { name: "Create order with a long name", method: "POST", depth: 1, fresh: true, last: "201" }, .Nothing) { _x, _y => Ev.Nothing }
-            doe.blocks.entry(mut v, l, 3, doe.blocks.Entry { name: "Pay order", method: "POST", depth: 1, last: "504", bad: true, edited: true }, .Nothing) { _x, _y => Ev.Nothing }
+            doe.blocks.entry(mut v, l, 0, doe.blocks.Entry { name: "orders", folder: true, open: true, failed: 2 }, .Nothing, { _x, _y => Ev.Nothing }, { _t => Ev.Nothing })
+            doe.blocks.entry(mut v, l, 1, doe.blocks.Entry { name: "List orders", method: "GET", depth: 1, on: true }, .Nothing, { _x, _y => Ev.Nothing }, { _t => Ev.Nothing })
+            doe.blocks.entry(mut v, l, 2, doe.blocks.Entry { name: "Create order with a long name", method: "POST", depth: 1, fresh: true, last: "201" }, .Nothing, { _x, _y => Ev.Nothing }, { _t => Ev.Nothing })
+            doe.blocks.entry(mut v, l, 3, doe.blocks.Entry { name: "Pay order", method: "POST", depth: 1, last: "504", bad: true, edited: true }, .Nothing, { _x, _y => Ev.Nothing }, { _t => Ev.Nothing })
             doe.blocks.agent_row(mut v, l, 0, "Claude Code", "2 min ago", "ran Pay order", .Nothing)
             doe.blocks.broken_row(mut v, l, 0, "orders/refund", "Line 3: a value is missing.", .Nothing)
         }
     }
     shelf(mut v, l, "Theme") { mut v =>
         v.col("t", ui.Box { w: .Fixed { pt: 280.0 } }) { mut v => for i in 0..s.themes.len() { doe.blocks.theme_row(mut v, l, i, s.themes[i], i == 0, .Nothing) } }
+        v.col("k", ui.Box { w: .Fixed { pt: 110.0 } }) { mut v => for i in 0..4u64 { doe.blocks.theme_card(mut v, l, i, s.themes[i], i == 0, .Nothing) } }
         v.col("c", ui.Box { w: .Fixed { pt: 280.0 } }) { mut v =>
             doe.blocks.color_row(mut v, l, 0, "Send", s.themes[0].go, "#1f6f54", false) { move _t => Ev.Nothing }
             doe.blocks.color_row(mut v, l, 1, "Failures and DELETE", s.themes[0].bad, "#b326", true) { move _t => Ev.Nothing }

@@ -8,6 +8,8 @@ pub struct Entry {
     pub open: bool = false
     pub depth: u64 = 0
     pub on: bool = false
+    /// Taken together with others.
+    pub marked: bool = false
     pub edited: bool = false
     /// New since it was last looked at.
     pub fresh: bool = false
@@ -33,16 +35,12 @@ pub fn section<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, name: str
     }
 }
 
-pub fn entry<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, e: Entry, move on_click: Msg, on_menu: |f32, f32| -> Msg) {
+pub fn entry<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, e: Entry, move on_click: Msg, on_menu: |f32, f32| -> Msg, on_mark: |bool| -> Msg) {
     let st = v.style(ui.Style {
-        radius: l.corner(), bg: .Some(if e.on { l.chosen() } else { ui.Color.clear() }), hover_bg: .Some(if e.on { l.chosen() } else { l.hover }), pressed_bg: .Some(l.press)
+        radius: l.corner(), bg: .Some(if e.marked { l.thin(l.live, 0.2) } else if e.on { l.chosen() } else { ui.Color.clear() }), hover_bg: .Some(if e.marked { l.thin(l.live, 0.26) } else if e.on { l.chosen() } else { l.hover }), pressed_bg: .Some(l.press)
     })
     let left = 8.0 + e.depth.to_f32() * 12.0
     v.row_ix(ix, ui.Box { h: .Fixed { pt: doe.tokens.ROW }, align: .Center, gap: 8.0, pad: ui.Insets { left, right: 8.0 }, style: st }) { mut v =>
-        v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind {
-            .Down { button: .Right, .. } => .Send(on_menu(e.rect.x + e.x, e.rect.y + e.y))
-            _ => .Pass
-        } }
         v.on_click(move on_click)
         v.cursor(.Pointer)
         v.describe_label(e.name)
@@ -53,7 +51,7 @@ pub fn entry<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, e: Entry, mo
             v.system_symbol("c", if e.open { "chevron.down" } else { "chevron.right" }, 10.0, 8.0, ui.FACE_SEMIBOLD, .Color { color: l.faint })
         } else {
             if !e.act { doe.parts.method_tag(mut v, l, "m", e.method) }
-            doe.parts.text_line(mut v, l, "n", e.name, if e.on { .Body } else { .Quiet })
+            doe.parts.text_line(mut v, l, "n", e.name, if e.on || e.marked { .Body } else { .Quiet })
             if !e.place.is_empty() { doe.parts.text(mut v, l, "p", e.place, if e.act { .Sign } else { .Faint }) }
             if e.fresh { doe.parts.dot(mut v, "s", l.live) }
             if e.edited { doe.parts.dot(mut v, "d", l.warn) }
@@ -61,6 +59,11 @@ pub fn entry<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, e: Entry, mo
             else if !e.last.is_empty() { v.text("l", e.last, v.style(ui.Style { font: l.small(), color: .Some(if e.bad { l.bad } else { l.faint }) })) }
         }
     }
+    v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind {
+        .Down { button: .Right, .. } => .Send(on_menu(e.rect.x + e.x, e.rect.y + e.y))
+        .Down { button: .Left, .. } if e.mods.cmd || e.mods.shift => .Send(on_mark(e.mods.shift))
+        _ => .Pass
+    } }
 }
 
 /// The first letter of a name on one of six colours.

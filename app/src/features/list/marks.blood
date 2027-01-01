@@ -1,0 +1,154 @@
+/// Several rows of the list at once: which are marked, and moving, deleting or running all of them.
+namespace doe.app
+
+/// One more or one fewer, or all between the last one and this.
+pub fn mark(mut s: App, id: str, through: bool) {
+    s.menu = .None
+    let from = if s.mark_from.is_empty() { s.open.clone() } else { s.mark_from.clone() }
+    // As in Finder, the row already open counts as the first.
+    if s.marked.is_empty() && s.page is .Request && s.open != id && row_of(s, s.open) is .Some(_) { s.marked.push(s.open.clone()) }
+    if through && row_of(s, from) is .Some(a) && row_of(s, id) is .Some(b) {
+        s.marked = []
+        for i in std.num.min<u64>(a, b)..std.num.max<u64>(a, b) + 1 { s.marked.push(s.rows[i].id.clone()) }
+        return
+    }
+    if s.marked.contains(id) { s.marked.retain() { m => m != id } } else { s.marked.push(id.clone()) }
+    s.mark_from = id.clone()
+}
+
+pub fn unmark(mut s: App) { s.marked = []; s.mark_from = "" }
+
+priv fn row_of(s: App, id: str) -> Option<u64> {
+    for i in 0..s.rows.len() { if s.rows[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// The marked rows in the order of the list. What is inside a marked folder goes with the folder.
+pub fn marked_tops(s: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in s.rows { if s.marked.contains(r.id) && !out.any({ o => within_folder(s.w, r.id, o) }) { out.push(r.id.clone()) } }
+    out
+}
+
+pub fn within_folder(w: doe.core.Workspace, id: str, folder: str) -> bool { id.starts_with("$folder/") && w.request(folder) is .None }
+
+/// Every request the marks stand for.
+pub fn marked_requests(s: App) -> Vec<str> {
+    let tops = marked_tops(s)
+    let out: Vec<str> = []
+    for r in s.w.requests { if tops.any({ t => t == r.id || within_folder(s.w, r.id, t) }) { out.push(r.id.clone()) } }
+    out
+}
+
+/// Deletes requests and folders, keeping what it takes to bring them back.
+pub fn delete(mut s: App, ids: Vec<str>) {
+    s.menu = .None
+    if ids.is_empty() { return }
+    s.undo = []
+    s.undo_folders = []
+    s.undo_moves = []
+    s.dropped = []
+    s.undo_tabs = s.tabs.clone()
+    s.undo_open = s.open.clone()
+    if gone(s.w, ids, s.open) { keep(mut s) }
+    for r in s.w.requests { if gone(s.w, ids, r.id) { s.undo.push(r.clone()) } }
+    for f in s.w.folders { if gone(s.w, ids, f.id) { s.undo_folders.push(f.clone()) } }
+    let name = label_of(s.rows, ids[0])
+    let words = if ids.len() > 1 { "Deleted ${s.undo.len()} requests" } else if s.w.request(ids[0]) is .None { "Deleted $name and ${s.undo.len()} requests" } else { "Deleted $name" }
+    let left: Vec<str> = []
+    for t in s.tabs { if !gone(s.w, ids, t) { left.push(t.clone()) } }
+    let drafts: Vec<doe.core.Request> = []
+    for d in s.drafts { if gone(s.w, ids, d.id) { s.dropped.push(d.clone()) } else { drafts.push(d.clone()) } }
+    let here = gone(s.w, ids, s.open)
+    s.tabs = left
+    s.drafts = drafts
+    s.ask(.Remove { ids: ids.clone() })
+    s.say(words, true)
+    unmark(mut s)
+    if here {
+        s.open = ""
+        if s.tabs.is_empty() { update(mut s, .New { folder: "" }) } else { let next = s.tabs[s.tabs.len() - 1].clone(); open_request(mut s, next) }
+    }
+}
+
+/// Brings back what `delete` took: files, tabs, and edits that were never saved.
+pub fn undelete(mut s: App) {
+    s.ask(.Restore { folders: s.undo_folders.clone(), requests: s.undo.clone() })
+    // Known again at once, so that the files coming back do not read as somebody else's change.
+    for f in s.undo_folders { s.w.folders.push(f.clone()) }
+    for r in s.undo { s.w.requests.push(r.clone()) }
+    for d in std.mem.replace(mut s.dropped, []) { s.drafts.push(d.clone()) }
+    let tabs = s.undo_tabs.clone()
+    for t in s.tabs { if !tabs.contains(t) && !(is_new(t) && !is_dirty(s, t)) { tabs.push(t.clone()) } }
+    let back = s.undo_open.clone()
+    keep(mut s)
+    s.tabs = tabs
+    if s.tabs.contains(back) { open_request(mut s, back) }
+}
+
+priv fn gone(w: doe.core.Workspace, ids: Vec<str>, x: str) -> bool { ids.any({ id => x == id || within_folder(w, x, id) }) }
+
+/// Moves requests and folders into a folder, "" for the top. A name taken there gets a number.
+pub fn move_into(mut s: App, ids: Vec<str>, folder: str) {
+    s.menu = .None
+    let moves: Vec<(str, str)> = []
+    for id in ids {
+        if parent(id) == folder || id == folder || within_folder(s.w, folder, id) { continue }
+        let base = if folder.is_empty() { leaf(id) } else { "$folder/${leaf(id)}" }
+        let to = base.clone()
+        let n: u64 = 2
+        while taken(s, to) || moves.any({ m => m.1 == to }) { to = "$base-$n"; n += 1 }
+        moves.push((id.clone(), to))
+    }
+    if moves.is_empty() { return }
+    move_all(mut s, moves)
+    let back: Vec<(str, str)> = []
+    for m in moves { back.push((m.1.clone(), m.0.clone())) }
+    s.dropped = []
+    s.undo = []
+    s.undo_folders = []
+    s.undo_moves = back
+    s.say(if moves.len() == 1 { "Moved ${label_of(s.rows, moves[0].0)}" } else { "Moved ${moves.len()} things" }, true)
+    unmark(mut s)
+}
+
+/// Asks for the files to move, and lets everything on screen follow.
+pub fn move_all(mut s: App, moves: Vec<(str, str)>) {
+    s.ask(.Move { moves: moves.clone() })
+    let tabs: Vec<str> = []
+    for t in s.tabs { tabs.push(moved_id(s.w, moves, t)) }
+    let drafts: Vec<doe.core.Request> = []
+    for d in s.drafts { drafts.push(doe.core.Request { id: moved_id(s.w, moves, d.id), ..d.clone() }) }
+    let closed: Vec<str> = []
+    for c in s.closed { closed.push(moved_id(s.w, moves, c)) }
+    let last: Map<str, (u64, bool)> = Map.new()
+    for (k, v) in s.last.entries() { let _ = last.insert(moved_id(s.w, moves, k), v) }
+    let open = moved_id(s.w, moves, s.open)
+    // Known by its new name at once, so that it does not read as a request somebody else made.
+    let known: Vec<doe.core.Request> = []
+    for r in s.w.requests { known.push(doe.core.Request { id: moved_id(s.w, moves, r.id), ..r.clone() }) }
+    s.w.requests = known
+    s.tabs = tabs
+    s.drafts = drafts
+    s.closed = closed
+    s.last = last
+    s.open = open.clone()
+    s.draft.id = open
+}
+
+priv fn moved_id(w: doe.core.Workspace, moves: Vec<(str, str)>, x: str) -> str {
+    for m in moves {
+        if x == m.0 { return m.1.clone() }
+        if within_folder(w, x, m.0) { return "${m.1}${x[m.0.len()..]}" }
+    }
+    x.clone()
+}
+
+pub fn taken(s: App, id: str) -> bool { s.w.request(id) is .Some(_) || s.w.folders.any({ f => f.id == id }) || !s.w.below(id).is_empty() }
+
+/// Folders of the list, the ones only requests stand in too.
+pub fn folders_of(w: doe.core.Workspace) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for r in rows_of(w, []) { if r.folder { out.push(r.clone()) } }
+    out
+}
