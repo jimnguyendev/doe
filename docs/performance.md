@@ -51,13 +51,13 @@ doe new big http://127.0.0.1:4711/orders.json
 
 | | |
 | --- | --- |
-| Memory with a workspace of 10 requests open, in Silver Doe, which has pictures | 73 MB after 0.2.0, 93 MB in 0.2.0 |
+| Memory with a workspace of 10 requests open, in Silver Doe, which has pictures | 73 to 96 MB after 0.2.0 |
 | The same in the theme Night, in 0.1.0 | 78 MB |
 | 200,000 messages over a WebSocket | 3.2 s, 153 MB at most |
 | Processor time in 20 s without input | 0.01 s |
 | Size of the app, with its fonts and the command line | 17 MB |
 
-About half of the memory is the GPU's, for the surface of the window. It is 16 MB more when the system gives the window a third surface.
+About half of the memory is the GPU's, for the surface of the window. Each surface is 16 MB at this size. The window has two or three of them, depending on how closely its first pictures follow each other. Three is the most, so that scrolling stays smooth at 120 Hz.
 
 ```sh
 footprint $(pgrep DoeApp)
@@ -87,6 +87,15 @@ Just opened, 30 seconds later:
 | Doe 0.1.0 | 77, 77 and 75 MB |
 | Yaak 2026.9.1 | 271 and 283 MB, the third start did not open |
 | Postman 12.42.3, without an account | 450, 417 and 433 MB |
+
+The screen was locked for most of these. macOS then says that a window is covered, and GetCat draws it once and keeps one surface. Opened in front of a person, in turns, 20 seconds later:
+
+| | Memory, three starts |
+| --- | --- |
+| GetCat 1.8.0 | 74, 78 and 74 MB |
+| Doe after 0.2.0, in Silver Doe | 96, 77 and 93 MB |
+
+The difference is the third surface. GetCat says about 73 MB itself.
 
 Then one request for a file of orders, as JSON, and the body on the screen. The first number is the most that was seen, the second what was left 8 seconds later.
 
