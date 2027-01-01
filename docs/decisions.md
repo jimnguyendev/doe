@@ -94,13 +94,18 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | The gallery draws each part to a PNG with the real renderer | A web page of parts | It is what the app will draw |
 | A pane that has the keys gets a coloured frame | The toolkit's ring | The ring was heavy on the editor and missing on the response |
 | Messages float above the page | A row that pushes it down | Nothing may move under the pointer |
-| Every pair of colours in every theme is tested for contrast | Checking by eye | All ten themes failed somewhere |
+| Every pair of colours in every theme is tested for contrast | Checking by eye | All of the first ten themes failed somewhere |
 | Beautify is a button that can be seen | A shortcut only | A feature nobody sees does not exist |
 | A tab says what it is with a sign or a word: a pencil for changes that are not saved, "new" for what an agent made | A coloured dot | Nobody could tell what the dot meant |
 | An edited folder or environment stays in its tab until Save or Discard, also over a restart | Saving while you type | The same as a request. A secret that was typed and not saved is not kept, because that would put it on disk |
 | A secret changes only on Save, together with the rest of the environment | At once, as its box loses the keys | One button saves one page, and Discard takes everything back |
 | `dd()` and `dump()` of Laravel are drawn as a tree that folds | Showing their HTML | The page is 90% script and style, and the value is what was asked for |
 | An offer to ask for JSON when a page of HTML comes back | Always sending `Accept: application/json` | Some servers answer differently, and then the request on screen is not what was sent |
+| A new window wears Silver Doe, a white doe in a dark wood | A plain dark theme | It is the animal of the name, and people remember a window by how it looks. Every plain theme is one click away |
+| The picture behind a window is 1440 × 900 | 2560 × 1600 | The larger one took 47 MB more memory, and behind text nobody sees the difference |
+| A WebSocket and a gRPC call are requests in the same list, with a method named `WS` or `GRPC` | A place of their own | They belong to the same service, and an agent finds them with the same commands |
+| A schema opens beside the query and writes into it | A page of its own | The query is what is wanted, so it stays on the screen |
+| The newest message stays in view until somebody scrolls up, then a button counts the new ones | Always following | A line that is being read may not move |
 | Any font of the computer, for text and for code apart | A list of fonts in the app | People have chosen theirs already |
 
 ## Systems

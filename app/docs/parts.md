@@ -58,6 +58,8 @@ meter(mut v, l: doe.tokens.Look, key: str, w: f32, strong: bool)
 picture(mut v, l: doe.tokens.Look, key: str, p: Backdrop, size: ui.Size, room: ui.Size, label: str, about: str)
 ground(mut v, l: doe.tokens.Look, key: str, back: Option<Backdrop>, top: Option<Backdrop>, size: ui.Size, band: f32, body: |mut ui.View<Msg>| -> ())
 clipped(mut v, key: str, body: |mut ui.View<Msg>| -> ())
+clipped_to(mut v, key: str, h: f32, body: |mut ui.View<Msg>| -> ())
+in_corner(mut v, key: str, body: |mut ui.View<Msg>| -> ())
 splitter(mut v, key: str, label: str, across: bool, size: f32, moved: |f32, bool| -> Msg)
 tells_held(mut v, on: Msg, off: Msg)
 ```
@@ -255,6 +257,17 @@ The open requests, along the top. Closing one never loses what was typed in it.
 
 ```blood
 strip(mut v, l: doe.tokens.Look, tabs: Vec<Opened>, open: |u64| -> Msg, close: |u64| -> Msg, menu: |u64, f32, f32| -> Msg)
+```
+
+### blocks/talk.blood
+
+A conversation: one row for each message, the newest at the foot. An arrow up went out, an arrow
+down came in, and a row without one is a note of Doe's own.
+`branch` is a row of a schema, with a box to tick where the field can be chosen.
+
+```blood
+said_row(mut v, l: doe.tokens.Look, ix: u64, r: SaidRow, room: f32, move on_click: Msg, on_menu: |f32, f32| -> Msg)
+branch(mut v, l: doe.tokens.Look, ix: u64, r: BranchRow, send: |BranchDo| -> Msg)
 ```
 
 ### blocks/theme.blood

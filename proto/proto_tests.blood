@@ -414,3 +414,22 @@ test "a server that leaves imports out is asked for them, and built-in ones are 
         assert read_descriptors(own)?.message("google.protobuf.Any").is_some()
     }
 }
+
+test "a descriptor whose field names a oneof that is not a real one is refused" {
+    let message = std.bytes.Bytes.new()
+    put_chunk(mut message, 1, std.bytes.of_str("M").view_of())
+    for one in ["a", "b"] { let o = std.bytes.Bytes.new(); put_chunk(mut o, 1, std.bytes.of_str(one).view_of()); put_chunk(mut message, 8, o.view_of()) }
+    for (name, number, tail) in [("x", 1u8, [72u8, 1]), ("y", 2u8, [72u8, 0, ]), ] {
+        let f = std.bytes.Bytes.new()
+        put_chunk(mut f, 1, std.bytes.of_str(name).view_of())
+        f.push_bytes([24u8, number, 32, 1, 40, 5])
+        f.push_bytes(tail)
+        if name == "y" { f.push_bytes([136u8, 1, 1]) }
+        put_chunk(mut message, 2, f.view_of())
+    }
+    let file = std.bytes.Bytes.new()
+    put_chunk(mut file, 1, std.bytes.of_str("m.proto").view_of())
+    put_chunk(mut file, 4, message.view_of())
+    let files: Vec<Vec<u8>> = [file.view_of().to_vec()]
+    assert (try read_descriptors(files)) is .Err(p) && p.message.contains("names a oneof")
+}

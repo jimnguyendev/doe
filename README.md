@@ -12,7 +12,7 @@ One folder of text files. You open it in a native window, your agent uses it fro
 
 [Install](#install) · [Beside Postman](#beside-postman) · [For agents](#your-agent-works-in-the-same-place) · [Themes](#make-it-yours) · [What is missing](#what-is-missing)
 
-![Doe with an order that an agent created, in the theme Misty Peaks](docs/pictures/window.jpg)
+![Doe with an order that an agent created, in the theme Silver Doe](docs/pictures/window.jpg)
 
 </div>
 
@@ -31,7 +31,7 @@ One folder of text files. You open it in a native window, your agent uses it fro
 
 Your collections, environments and `pm` scripts come along: `doe import shop.postman_collection.json`.
 
-Stay with Postman for what Doe does not have: mock servers, monitors, published documentation, roles in a team, an app for Windows and, until 0.2.0, WebSocket, gRPC and a GraphQL explorer.
+Stay with Postman for what Doe does not have: mock servers, monitors, published documentation, roles in a team, and a sign-in page for OAuth2.
 
 Measured on 1 January 2027 with Postman 12.42.3, and prices from [their page](https://www.postman.com/pricing/) that day. [How, and where Doe is not the smallest](docs/performance.md#beside-other-clients)
 
@@ -115,6 +115,16 @@ pm.test('the voucher is taken off', () => {
 
 `doe run orders --data users.csv --report result.xml` runs a folder once for each row and writes JUnit for your CI.
 
+## WebSocket, gRPC and GraphQL too
+
+![A WebSocket in Doe: what was said, what came back, and the next message being typed](docs/pictures/talk.jpg)
+
+A conversation is a file like any other request, with its opening messages, its checks and its history. 200,000 messages in 3 seconds do not stop the window.
+
+For GraphQL and gRPC the window asks the server what it can do. Tick a field and it is in the query, pick a method and an example of its message is written for you. Without reflection, gRPC is read from your `.proto` files. In the terminal it is `doe schema ID`.
+
+![The schema of a GraphQL server as a tree, with the fields of the query ticked](docs/pictures/schema.jpg)
+
 ## Load tests, without another tool
 
 Right-click a folder, choose Load test. The requests and tests you already have are sent by many users at once, each with their own login.
@@ -133,9 +143,9 @@ It answers pass or fail, and Find the limit says how many users the server holds
 
 ## Make it yours
 
-![Six of the themes that come with Doe](docs/pictures/themes.jpg)
+![Six of the themes that come with Doe, Silver Doe first](docs/pictures/themes.jpg)
 
-Ten themes come with Doe. Another one is a picture away, and then it is in Settings with the rest:
+Eleven themes come with Doe. The first is Silver Doe, a white doe in a dark wood. Another one is a picture away, and then it is in Settings with the rest:
 
 ```sh
 doe theme new Sky --picture sky.jpg --top
@@ -152,7 +162,7 @@ Plugins travel the same way. A plugin is any program that reads and writes lines
 
 ## What is missing
 
-No OAuth2 sign-in page, no GraphQL explorer, no WebSocket or gRPC. [limits.md](docs/limits.md) has the whole list. If one of them keeps you from moving, [open an issue](https://github.com/jimnguyendev/doe/issues) and say what you need it for.
+No OAuth2 sign-in page, no page to look at cookies. On Windows, no plugins yet. [limits.md](docs/limits.md) has the whole list. If one of them keeps you from moving, [open an issue](https://github.com/jimnguyendev/doe/issues) and say what you need it for.
 
 ## Build it
 
@@ -160,7 +170,7 @@ With [Blood](https://github.com/anomalyco/blood) 0.0.30 and Node 18 or later:
 
 ```sh
 node tools/bundle.mjs      # build/Doe.app and build/doe
-blood test doe.core        # also doe.cli, doe.wire, doe.script, doe.load, doe.app
+blood test doe.core        # also doe.cli, doe.wire, doe.script, doe.load, doe.graph, doe.proto, doe.talk, doe.app
 node cli/e2e.mjs build/doe
 ```
 

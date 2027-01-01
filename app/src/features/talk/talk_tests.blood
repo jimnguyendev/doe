@@ -72,7 +72,78 @@ test "a WebSocket is connected, spoken to, left and read again in the window" {
         d.say(.PickSaid { ix: .Some(1) })
         assert shown_text(d.s) == "plain" && d.nameless().is_empty()
         d.say(.Type { slot: .Find, text: "see" })
-        assert log_now(d.s) is .Some(g) && log_rows(g) == 2
+        assert log_now(d.s) is .Some(g) && log_rows(g) == 2 && found_words(d.s) == "2 messages"
+        d.say(.FindStep { by: 1 })
+        assert shown_text(d.s) == "see you" && log_now(d.s) is .Some(g) && g.picked == .Some(4)
+    }
+}
+
+priv fn words_of(word: str) -> Vec<doe.core.Pair> { [doe.core.Pair { name: "word", value: word.clone() }, doe.core.Pair { name: "token", value: "sesame-$word" }].to_vec() }
+
+test "a message is filled in from where its conversation went, and what it hides stays hidden" {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let server = d.server()?
+        defer std.sys.IoChild.abort(move server)
+        let root = d.s.w.root.clone()
+        doe.core.save_env(root, doe.core.Env { name: "dev", vars: words_of("dev") })?
+        doe.core.save_env(root, doe.core.Env { name: "prod", vars: words_of("prod"), secrets: ["key"] })?
+        doe.core.allow(d.s.state, root, .Secret { env: "prod", name: "key", host: "pay.example.com" })?
+        d.reread()
+        d.s.env = "dev"
+        d.say(.Open { id: "echo" })
+        d.say(.Send)
+        assert d.until({ s => answers(s) == 2 })
+
+        d.s.env = "prod"
+        d.s.draft.url = "wss://pay.example.com/ws"
+        d.s.draft.body = .Messages { rows: [doe.core.Pair { name: "", value: "{{word}} {{token}}" }] }
+        d.s.message = 0
+        d.say(.Say)
+        assert d.until({ s => answers(s) == 3 })
+        assert shown_text(d.s) == "dev ••••" && d.s.talks[0].chat.lines[4].text == "dev sesame-dev"
+        d.s.draft.body = .Messages { rows: [doe.core.Pair { name: "", value: "{{key}}" }] }
+        d.say(.Say)
+        assert d.s.talks[0].chat.lines.len() == 6 && !d.s.problem.is_empty()
+
+        d.s.draft.body = .Messages { rows: [doe.core.Pair { name: "", value: "{{$$env.PATH}}" }] }
+        d.say(.Say)
+        assert d.s.reach is .Some(.Shell { .. }) && d.s.talks[0].chat.lines.len() == 6
+        d.s.draft.body = .Messages { rows: [doe.core.Pair { name: "", value: "written since" }] }
+        d.say(.ReachAllow)
+        assert d.until({ s => answers(s) == 4 })
+        assert d.s.talks[0].chat.lines[6].text == (std.sys.Env.var("PATH") ?? "-")
+
+        d.s.draft.body = .Messages { rows: [doe.core.Pair { name: "", value: "{\"q\":\"{{word}}\"}" }] }
+        d.say(.Say)
+        assert d.until({ s => answers(s) == 5 })
+        d.s.talks[0].chat.lines[8].text = "a {{word}} as it was"
+        d.say(.SayAgain { ix: 8 })
+        assert d.until({ s => answers(s) == 6 })
+        assert d.s.talks[0].chat.lines[10].text == "a {{word}} as it was"
+
+        end_talks(mut d.s)
+        let body = std.text.from_utf8_lossy(doe.core.history_body(d.s.state, root, d.s.runs[0].key)?)
+        assert body.contains("dev ••••") && !body.contains("sesame")
+    }
+}
+
+test "a body comes back with the method it was written for" {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let _ = d.own_space()?
+        let form: doe.core.Body = .Multipart { rows: [doe.core.Part { name: "a", value: "1" }] }
+        d.s.draft.body = form.clone()
+        d.say(.Method { name: "WS" })
+        assert d.s.draft.body is .Empty
+        d.say(.Method { name: "POST" })
+        assert d.s.draft.body == form
+        d.say(.Method { name: "GRPC" })
+        d.s.draft.body = .Messages { rows: [doe.core.Pair { name: "", value: "{}" }, doe.core.Pair { name: "", value: "2" }] }
+        d.say(.Method { name: "POST" })
+        assert d.s.draft.body == .Json { text: "{}" }
+        d.say(.Method { name: "GRPC" })
+        assert d.s.draft.body is .Messages { rows } && rows.len() == 2
     }
 }
 
@@ -124,6 +195,8 @@ test "a gRPC method is found, filled in and called in the window" {
         assert sends_many(d.s)
         d.say(.Send)
         assert d.until({ s => answers(s) == 1 && says_now(s) })
+        d.say(.Say)
+        assert d.until({ s => answers(s) == 2 })
         d.say(.DoneSaying)
         assert d.until({ s => s.talks.is_empty() })
         assert d.nameless().is_empty()

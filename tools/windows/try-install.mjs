@@ -27,13 +27,15 @@ const given = readFileSync(join(root, 'install.ps1'), 'utf8')
 const here = given.replace('https://github.com/jimnguyendev/doe\'', `http://127.0.0.1:${server.address().port}'`)
 if (here === given) throw new Error('install.ps1 no longer names the repository where this expects it')
 writeFileSync(script, here)
-const powershell = (...args) => new Promise(done => spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', ...args], { stdio: 'inherit', env: { ...process.env, DOE_PREFIX: to } }).on('exit', done))
+const run = (args, more = {}) => new Promise(done => spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', ...args], { stdio: 'inherit', env: { ...process.env, ...more } }).on('exit', done))
+const powershell = (...args) => run(args, { DOE_PREFIX: to })
 const check = (what, good) => { console.log(`${good ? 'ok' : 'FAILED'}: ${what}`); if (!good) process.exitCode = 1 }
 
 sum = '0'.repeat(64)
 check('a wrong sum is refused', await powershell('-Command', `Get-Content -Raw '${script}' | Invoke-Expression`) !== 0 && !existsSync(to))
 sum = right
 check('a release is installed', await powershell('-Command', `Get-Content -Raw '${script}' | Invoke-Expression`) === 0 && existsSync(join(to, 'bin/doe.exe')))
-check('it goes away again', await powershell('-File', join(to, 'install.ps1'), '-Uninstall') === 0 && !existsSync(to))
+check('the installed one does not install over itself', await powershell('-File', join(to, 'install.ps1')) !== 0 && existsSync(join(to, 'bin/doe.exe')))
+check('it goes away again, also when nobody says where it is', await run(['-File', join(to, 'install.ps1'), '-Uninstall']) === 0 && !existsSync(to))
 server.close()
 rmSync(work, { recursive: true, force: true })

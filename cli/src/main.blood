@@ -1,6 +1,6 @@
 namespace doe.cli
 
-const VERSION: str = "0.1.0"
+const VERSION: str = "0.2.0"
 
 const HELP: str = """
 doe: send, check and keep HTTP requests. A workspace is a folder with doe.toml.
@@ -12,7 +12,7 @@ doe: send, check and keep HTTP requests. A workspace is a folder with doe.toml.
       --sent                       also what went out: address, headers, body, secrets hidden
       --say TEXT|@FILE|-           for WS and GRPC: says this instead of what the file holds;
                                    again for one more, and `-` is one message on each line
-      --count N --for 30s --quiet 5s   when to leave; otherwise after 5 s of silence
+      --count N --for 30s --quiet 5s   when to leave; otherwise after 5 s of silence, or 60 s
   schema ID [--find WORDS] [--type NAME]
                                    what a GraphQL or gRPC server can do; --example METHOD
   run [FOLDER] [--yes]             send in order, captures flowing on

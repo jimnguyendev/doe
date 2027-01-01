@@ -202,7 +202,7 @@ fn bru_request(mut p: Intake, blocks: Vec<BruBlock>, parent: str, file: str, pre
     let verb = bru_method(blocks)
     if verb.is_empty() {
         let kind = bru_field(blocks, "meta", "type")
-        p.skip(label, "a ${if kind == "ws" { "WebSocket" } else if kind == "grpc" { "gRPC" } else { kind }} request, which Doe cannot send")
+        p.skip(label, "a ${if kind == "ws" { "WebSocket" } else if kind == "grpc" { "gRPC" } else { kind }} request, which Doe does not import yet")
         return
     }
     let url = bru_field(blocks, verb, "url")

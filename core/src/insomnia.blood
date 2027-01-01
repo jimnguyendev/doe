@@ -127,7 +127,7 @@ fn insomnia_request(mut p: Intake, x: std.json.Value, parent: str, prefix: str) 
     let kind = "${text_of(x, "_type")} ${text_of(child_of(x, "meta"), "id")}"
     for (mark, what) in [("grpc", "gRPC"), ("greq", "gRPC"), ("websocket", "WebSocket"), ("ws-req", "WebSocket"), ("socketio", "Socket.IO"), ("mcp", "MCP")] {
         if kind.contains(mark) {
-            p.skip(label, "a $what request, which Doe cannot send")
+            p.skip(label, "a $what request, which Doe does not import yet")
             return
         }
     }

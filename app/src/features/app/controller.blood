@@ -74,7 +74,7 @@ pub fn update(mut s: App, move m: Msg) {
         .StepSaid(by) => step_said(mut s, by)
         .LogScroll(dy) => scroll_log(mut s, dy)
         .CopySaid(ix) => { s.menu = .None; if log_now(s) is .Some(g) { let (text, _) = said_text(s, g, ix); s.ask(.Clip { text }); s.say("Copied", false) } }
-        .SayAgain(ix) => { s.menu = .None; if log_now(s) is .Some(g) { let (text, _) = said_text(s, g, ix); s.ask(.Say { text }) } }
+        .SayAgain(ix) => { s.menu = .None; s.ask(.SayAgain { ix }) }
         .Message(ix) => message_to(mut s, ix)
         .MessageAdd => message_add(mut s)
         .MessageGone(ix) => message_gone(mut s, ix)

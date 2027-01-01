@@ -1,6 +1,6 @@
 # Performance
 
-Measured on 1 January 2027 on a MacBook Pro with an M1 Max and macOS 27.3, with the release build of 0.1.0. Each number is the middle one of three runs. The servers ran on the same Mac.
+Measured on 1 January 2027 on a MacBook Pro with an M1 Max and macOS 27.3, with the release build of 0.1.0, and of 0.2.0 where messages and themes are named. Each number is the middle one of three runs. The servers ran on the same Mac.
 
 ## Large responses
 
@@ -51,7 +51,9 @@ doe new big http://127.0.0.1:4711/orders.json
 
 | | |
 | --- | --- |
-| Memory with a workspace of 10 requests open | 77 MB |
+| Memory with a workspace of 10 requests open, in the theme Night | 78 MB |
+| The same in Silver Doe, which has pictures | 93 MB |
+| 200,000 messages over a WebSocket | 3.2 s, 153 MB at most |
 | Processor time in 20 s without input | 0.01 s |
 | Size of the app, with its fonts and the command line | 14 MB |
 

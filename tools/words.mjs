@@ -38,13 +38,33 @@ function literals(src) {
   return out;
 }
 
+// What stays English: files only for the command line, Linux or Windows, then single sentences.
+const ENGLISH_FILES = /core\/src\/(pack|window|secrets_linux|secrets_windows|system_windows)\./;
+const ENGLISH = new Set([
+  '{} Install xdg-utils, which has the program xdg-open.',
+  '{} is {}, which is not a full path. Start it with a {}.',
+  'Doe cannot keep secrets on {} yet, so {} was neither read nor kept.',
+  'Doe has no sandbox for plugins on {} yet, so the plugin {} was not run.',
+  'This login has no user, and Windows would use your own account. Fill in the user.',
+  'Doe needs libcurl 7.87 or newer.',
+  'Client certificates do not work on Windows yet, so this request was not sent. Take the certificate out of its options to send it without one.',
+  'Takes the id of the first post, which the next request uses.',
+  '{} is not {}.',
+  'It gets {}.',
+  'Lorem ipsum {{${}}} dolor sit {{${}}} amet {{${}}}.',
+  'The plugin {} has no folder, so there is nothing to approve. Read it with plugins_in.',
+]);
+const shown = (file) => /^(app\/src|core\/src|graph|proto|script|talk|wire)\//.test(file) && !ENGLISH_FILES.test(file);
+const sentence = (t) => /^([A-Z]|\{\})[^]* [^]*[.?]$/.test(t) && !ENGLISH.has(t);
+
 const all = new Map();
-for (const file of ['app/src', 'core/src', 'load', 'script', 'talk', 'wire', 'art'].flatMap(blood)) {
+for (const file of ['app/src', 'core/src', 'graph', 'load', 'proto', 'script', 'talk', 'wire', 'art'].flatMap(blood)) {
   for (const l of literals(readFileSync(file, 'utf8'))) {
     if (file.endsWith('.c')) l.text = l.text.replace(/%[.\d]*(z|l)*[sdu]/g, '{}');
     if (!l.said) l.text = l.text.trimEnd();
     const old = all.get(l.text);
-    all.set(l.text, { said: l.said || old?.said, at: l.said || !old ? `${file.slice(ROOT.length)}:${l.line}` : old.at });
+    const needed = shown(file.slice(ROOT.length)) && sentence(l.text);
+    all.set(l.text, { said: l.said || old?.said, needed: needed || old?.needed, at: l.said || (needed && !old?.needed) || !old ? `${file.slice(ROOT.length)}:${l.line}` : old.at });
   }
 }
 
@@ -52,7 +72,8 @@ for (const m of readFileSync(join(ROOT, 'core/src/theme.blood'), 'utf8').matchAl
 
 const shapes = [...all.keys()].filter((t) => t.includes('{}') && t.replaceAll('{}', '').length >= 8)
   .map((t) => new RegExp(`^${t.split('{}').map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^]*')}$`));
-const isSaid = (t) => all.has(t) || shapes.some((s) => s.test(t)) || (/^(Tab|ran)\b/.test(t) && [...all.keys()].some((k) => k.startsWith(t.split('{}')[0].trim())));
+const isOne = (t) => all.has(t) || shapes.some((s) => s.test(t)) || (/^(Tab|ran)\b/.test(t) && [...all.keys()].some((k) => k.startsWith(t.split('{}')[0].trim())));
+const isSaid = (t) => isOne(t) || t.split(/(?<=\.) /).every(isOne);
 
 for (const [file, from] of [['core/src/theme.blood', 'const COLORS'], ['app/src/features/request/controller.blood', 'const SNIPPETS:'], ['app/src/features/request/controller.blood', 'const SNIPPETS_BEFORE']]) {
   const src = readFileSync(join(ROOT, file), 'utf8'), at = src.indexOf(from), table = src.slice(at, src.indexOf('\n]', at));
@@ -72,7 +93,7 @@ for (const file of readdirSync(join(ROOT, 'art/words')).filter((f) => f.endsWith
     if (m) words.set(JSON.parse(`"${m[1]}"`), { to: JSON.parse(`"${m[2]}"`), n: n + 1 });
   }
   const say = (what) => { bad++; console.log(`${file}: ${what}`); };
-  for (const [text, { said, at }] of all) if (said && /[A-Za-z]{2}|^[,.] $/.test(text) && !words.has(text) && !built(text, words)) say(`missing "${text}" (${at})`);
+  for (const [text, { said, needed, at }] of all) if ((needed || (said && /[A-Za-z]{2}|^[,.] $/.test(text))) && !words.has(text) && !built(text, words)) say(`missing "${text}" (${at})`);
   for (const [from, { to, n }] of words) {
     if (!n) continue;
     if (holes(from) !== holes(to)) say(`line ${n} has a different number of {}`);

@@ -117,10 +117,11 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         .Send { request, sure } => launch(mut s, request, sure, p)?
         .Allow { reach, request, sure } => {
             doe.core.allow(s.state, s.w.root, reach)?
-            match s.reach_for { .Send => launch(mut s, request, sure, p)?, .Learn => learn_now(mut s, request, p)?, .Say => say_now(mut s, message_now(s))? }
+            match s.reach_for.clone() { .Send => launch(mut s, request, sure, p)?, .Learn => learn_now(mut s, request, p)?, .Say { tab, text } => say_now(mut s, tab, text)? }
         }
         .Cancel => cancel(mut s)
-        .Say(text) => say_now(mut s, text)?
+        .Say(text) => { let tab = s.open.clone(); say_now(mut s, tab, text)? }
+        .SayAgain(ix) => say_again(mut s, ix)?
         .DoneSaying => if talking(s) is .Some(i) { s.talks[i].chat.done_saying() }
         .Learn(request) => learn_now(mut s, request, p)?
         .PickProto => pick_proto(mut s)?
@@ -329,7 +330,7 @@ priv fn launch(mut s: App, r: doe.core.Request, sure: bool, p: Pipes)
 pub fn plan_for(mut s: App, r: doe.core.Request, sure: bool, what: ReachFor) -> Option<doe.script.Before>
     needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let reach = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, s.env, [], s.state)?)?
-    if !reach.is_empty() { s.reach = .Some(reach[0].clone()); s.reach_sure = sure; s.reach_for = what; return .None }
+    if !reach.is_empty() { s.reach = .Some(reach[0].clone()); s.reach_sure = sure; s.reach_for = what.clone(); return .None }
     let before = match try doe.script.plan(s.w, r, s.env, [], s.state, doe.script.Pass {}) { .Ok(b) => move b, .Err(why) => { find_lacks(mut s, r)?; fail why } }
     if before.skip { s.say("Not sent: its script skipped it.", false); return .None }
     if !sure && asks_first(s, before.plan.ready.method) { s.confirm = true; return .None }

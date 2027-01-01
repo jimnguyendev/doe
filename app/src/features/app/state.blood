@@ -167,7 +167,7 @@ pub enum Job {
     Send { request: doe.core.Request, sure: bool }
     Allow { reach: doe.core.Reach, request: doe.core.Request, sure: bool }
     Cancel
-    Say { text: str }, DoneSaying
+    Say { text: str }, SayAgain { ix: u64 }, DoneSaying
     Learn { request: doe.core.Request }, PickProto
     Runs { id: str }
     Body { key: str }
@@ -229,8 +229,16 @@ pub struct Flying {
 }
 
 /// What was stopped to ask whether a file, a secret or a value of the shell may go out.
-@derive(Copy, Eq)
-pub enum ReachFor { Send, Learn, Say }
+@derive(Eq)
+pub enum ReachFor { Send, Learn, Say { tab: str, text: str } }
+
+/// The body a tab had before its method changed, to come back with that method when nothing was written since.
+pub struct Replaced {
+    pub tab: str
+    pub way: doe.core.Way
+    pub body: doe.core.Body
+    pub by: doe.core.Body
+}
 
 pub struct Tour {
     pub folder: str
@@ -403,6 +411,7 @@ pub struct App {
     pub reach: Option<doe.core.Reach> = .None
     pub reach_sure: bool = false
     pub reach_for: ReachFor = .Send
+    pub replaced: Vec<Replaced> = []
     pub menu: Menu = .None
     pub menu_x: f32 = 0.0
     pub framed: bool = false

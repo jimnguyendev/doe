@@ -81,6 +81,7 @@ priv fn run() -> u8 needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine,
         if dress(mut s, mut r) { r.invalidate_all() }
     }
     keep_session(mut s, true)
+    end_talks(mut s)
     dismiss(move crew)
     leave_errands(s, move errands)
     if nowhere { fail doe.core.problem(if std.os.windows() { doe.core.NO_WINDOW_HERE } else { doe.core.NO_WINDOW }) }

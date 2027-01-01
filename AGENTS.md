@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Doe is a native macOS API client for one developer and their agents, written in Blood 0.0.30.
+Doe is a native API client for one developer and their agents, on macOS, Linux and Windows, written in Blood 0.0.30.
 Everything in the repo is in English. Vietnamese is only in `art/words/vi.toml` and Chinese in `art/words/zh.toml`, the glossary in `docs/words.md`, and test data.
 
 ## Order of work
@@ -23,7 +23,10 @@ Jobs (`docs/jobs.md`), journeys (`docs/journeys.md`), `DESIGN.md`, then code.
 | `wire/` | The C shim over the system's libcurl, and news of changed files. What each system does its own way is in `mac.c`, `linux.c` and `windows.c`; `windows/` has the POSIX headers that Windows lacks | libcurl, CoreServices, zlib, brotli |
 | `script/` | The JavaScript of a request: `jsc.c` on a Mac, `quickjs.c` elsewhere | JavaScriptCore, QuickJS-ng |
 | `load/` | Many users at once: plan, sending, result, report | `core`, `wire`, `script` |
-| `cli/` | `doe`, with the MCP server | the four above |
+| `graph/` | GraphQL: queries, schemas, an example of each field | `core` |
+| `proto/` | protobuf: `.proto` files, descriptors, messages to and from JSON | `core` |
+| `talk/` | Conversations over WebSocket and gRPC, and asking a server for its schema | `core`, `wire`, `graph`, `proto` |
+| `cli/` | `doe`, with the MCP server | all of the above |
 | `art/` | Icons, pictures, words in other languages, the logo | |
 | `frame/` | The title bar where the system has none | Wayland |
 | `app/` | `Doe.app`. Read `app/AGENTS.md` first | all of these but `cli`, and `ui` |
@@ -36,7 +39,7 @@ Jobs (`docs/jobs.md`), journeys (`docs/journeys.md`), `DESIGN.md`, then code.
 ```sh
 export BLOOD_TOOLCHAIN=0.0.30
 blood check
-blood test doe.core                       # also doe.cli, doe.wire, doe.script, doe.load, doe.app
+blood test doe.core                       # also doe.cli, doe.wire, doe.script, doe.load, doe.graph, doe.proto, doe.talk, doe.app
 node tools/bundle.mjs                     # build/Doe.app and build/doe; --zip for a release
 node cli/e2e.mjs build/doe                # the command line against a real server
 node tools/words.mjs                      # every sentence of the window has its Vietnamese and its Chinese

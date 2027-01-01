@@ -75,14 +75,19 @@ pub fn save_folder(root: str, f: Folder) needs { std.sys.Fs } fails { Problem } 
 }
 
 pub fn save_env(root: str, e: Env) needs { std.sys.Fs } fails { Problem } {
-    if e.name == "" || e.name.starts_with(".") || e.name.contains("/") || (std.os.windows() && windows_reserves(std.text.lower(e.name))) {
-        fail problem("`${e.name}` cannot name an environment. Use a plain name such as dev or prod.")
-    }
+    env_name(e.name)?
     write_atomic(inside(root, "env/${e.name}.toml")?, format_env(e))?
+}
+
+fn env_name(name: str) fails { Problem } {
+    if name == "" || name.starts_with(".") || name.contains("/") || (std.os.windows() && windows_refuses(std.text.lower(name))) {
+        fail problem("`$name` cannot name an environment. Use a plain name such as dev or prod.")
+    }
 }
 
 /// Only the file. The secrets stay until `secret_remove` is called for each.
 pub fn remove_env(root: str, name: str) needs { std.sys.Fs } fails { Problem } {
+    env_name(name)?
     let path = inside(root, "env/$name.toml")?
     if kind_at(path)? is .None { fail problem("There is no environment named $name.") }
     let done = try std.sys.Fs.remove(path)
@@ -222,7 +227,7 @@ priv fn safe_id(id: str) fails { Problem } {
         if segment.starts_with(".") { fail problem("`${id}` has `..` or a hidden name in it. Use a name such as users/create.") }
         let reserved = (i == 0 && segment == "env") || segment == "node_modules" || (i + 1 == segments.len() && (segment == "folder" || segment == "doe"))
         if reserved { fail problem("`${segments[i]}` is a name Doe keeps for itself. Choose another.") }
-        if std.os.windows() && windows_reserves(segment) { fail problem("`${segments[i]}` is a name that Windows cannot give to a file. Choose another.") }
+        if std.os.windows() && windows_refuses(segment) { fail problem("`${segments[i]}` is a name that Windows cannot give to a file. Choose another.") }
     }
 }
 
@@ -272,6 +277,7 @@ priv fn same_file(a: str, b: str) -> bool needs { std.sys.Fs } {
 priv fn inside(root: str, relative: str) -> str needs { std.sys.Fs } fails { Problem } {
     let path = root.clone()
     for segment in relative.split("/") {
+        if segment == ".." || (std.os.windows() && windows_refuses(std.text.lower(segment))) { fail problem("`$relative` does not stay in its folder. Choose another name.") }
         path = std.path.join(path, segment)
         if kind_at(path)? is .Some(kind) {
             if kind is .Symlink { fail problem("${path} is a symlink. Doe does not change anything through a link.") }
@@ -363,7 +369,12 @@ priv fn walk(root: str, dir: str, order: Vec<str>, mut w: Workspace) needs { std
         w.items.push(Item { id: id.clone(), folder: item.folder })
         if item.folder {
             let inner = read_folder(root, id, mut w)
+            let (items, broken) = (w.items.len(), w.broken.len())
             walk(root, id, inner, mut w)
+            if w.items.len() == items && w.broken.len() == broken && holds_other_files(std.path.join(root, id)) {
+                w.items.truncate(items - 1)
+                w.folders.retain({ f => f.id != id })
+            }
         } else {
             let shown = "${id}.toml"
             match try read_file(std.path.join(root, shown), id, shown) {
@@ -377,6 +388,12 @@ priv fn walk(root: str, dir: str, order: Vec<str>, mut w: Workspace) needs { std
             }
         }
     }
+}
+
+/// Such as the .proto files of a service, which are not for the list of requests.
+fn holds_other_files(dir: str) -> bool needs { std.sys.Fs } {
+    let .Ok(entries) = try std.sys.Fs.list(dir) else { return false }
+    entries.any({ e => !e.name.starts_with(".") }) && !entries.any({ e => e.name == "folder.toml" })
 }
 
 priv fn read_folder(root: str, id: str, mut w: Workspace) -> Vec<str> needs { std.sys.Fs } {
