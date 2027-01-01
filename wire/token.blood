@@ -1,0 +1,131 @@
+/// OAuth2 tokens: asking for one, and keeping it until it ends.
+namespace doe.wire
+
+priv struct Grant {
+    token: str
+    life_ms: u64
+}
+
+priv enum Answer {
+    Got(Grant)
+    /// Refused in a way that the other place for the client's name can solve.
+    TryNext(str)
+    Refused(str)
+}
+
+/// How long a token is used when the server does not say when it ends.
+priv const UNKNOWN_LIFE_MS: u64 = 300_000
+
+/// The client goes in the Authorization header first, as RFC 6749 asks every server to accept, then in the
+/// form for the servers that do not. A client without a secret can only be in the form.
+priv fn token_asks(r: doe.core.Ready) -> Vec<Handle> needs { Sys, std.sys.Fs } fails { doe.core.Problem } {
+    let out: Vec<Handle> = []
+    if r.auth is .OAuth2 { token_url, client_id, client_secret, scope, user, password } {
+        if token_url == "" { fail doe.core.problem("This request uses OAuth2, but it has no token URL.") }
+        let rows: Vec<doe.core.Pair> = [doe.core.Pair { name: "grant_type", value: if user == "" { "client_credentials" } else { "password" } }]
+        if scope != "" { rows.push(doe.core.Pair { name: "scope", value: scope.clone() }) }
+        if user != "" {
+            rows.push(doe.core.Pair { name: "username", value: user.clone() })
+            rows.push(doe.core.Pair { name: "password", value: password.clone() })
+        }
+        let ask = doe.core.Ready { method: "POST", url: token_url.clone(), headers: [doe.core.Pair { name: "Accept", value: "application/json" }], options: r.options.clone() }
+        ask.options.follow = 0
+        ask.options.cookies = false
+        if client_secret != "" {
+            let pair = ""
+            std.url.encode_form(mut pair, client_id)
+            pair.push(":")
+            std.url.encode_form(mut pair, client_secret)
+            let login = doe.core.Pair { name: "Authorization", value: "Basic ${std.enc.base64_str(pair, .Standard)}" }
+            out.push(token_ask(ask, rows, .Some(login))?)
+        }
+        rows.push(doe.core.Pair { name: "client_id", value: client_id.clone() })
+        if client_secret != "" { rows.push(doe.core.Pair { name: "client_secret", value: client_secret.clone() }) }
+        out.push(token_ask(ask, rows, .None)?)
+    }
+    out
+}
+
+priv fn token_ask(ask: doe.core.Ready, rows: Vec<doe.core.Pair>, login: Option<doe.core.Pair>) -> Handle needs { Sys, std.sys.Fs } fails { doe.core.Problem } {
+    let r = ask.clone()
+    r.body = .Form { rows: rows.clone() }
+    if login is .Some(row) { r.headers.push(row.clone()) }
+    let h = Sys.open()
+    errdefer Sys.close(h)
+    fill(h, r, "")?
+    h
+}
+
+priv fn answer_of(h: Handle, o: doe.core.Options) -> Answer needs { Sys } {
+    if Sys.stat(h, ERR) != 0 { return .Refused(sentence(h, o)) }
+    let status = stat(h, STATUS)
+    let body = read(h, R_BODY, 0, stat(h, BYTES))
+    let c = std.json.Cursor.new(body)
+    let token = word(c, "access_token")
+    if status / 100 == 2 {
+        if token == "" { return .Refused("it answered ${status} without an access_token.") }
+        return .Got(Grant { token: move token, life_ms: life_ms(c) })
+    }
+    let error = word(c, "error")
+    let why = word(c, "error_description")
+    let said = "it answered ${status}"
+    if error != "" { said.push(" ${error}") }
+    if why != "" { said.push(", \"${why}\"") }
+    said.push(". Check the client, its secret and the scope.")
+    match error {
+        "invalid_grant" | "invalid_scope" | "unauthorized_client" | "unsupported_grant_type" => .Refused(said),
+        _ if status == 400 || status == 401 => .TryNext(said),
+        _ => .Refused(said),
+    }
+}
+
+priv fn word(c: std.json.Cursor, key: str) -> str { c.str_or(key, "") ?? "" }
+
+/// Seconds as a number, or as text from the servers that write it so.
+priv fn life_ms(c: std.json.Cursor) -> u64 {
+    let seconds = c.u64_or("expires_in", 0) ?? (std.num.parse_u64(word(c, "expires_in")) ?? 0)
+    if seconds == 0 { UNKNOWN_LIFE_MS } else { std.num.min(seconds, 31_536_000) * 1000 }
+}
+
+priv fn token_error(f: Flight) -> str needs { Sys } {
+    let said = "nothing was asked."
+    for t in f.tokens {
+        if Sys.stat(t, DONE) == 0 { continue }
+        if Sys.stat(t, ERR) == CANCELLED { return "Cancelled." }
+        match answer_of(t, f.ready.options) {
+            .TryNext(s) | .Refused(s) => { said = s.clone() },
+            .Got(_) => {},
+        }
+    }
+    "No token from the token server: ${said}"
+}
+
+/// A file per token, named by what was asked and with which secret, so a changed secret asks again.
+priv fn token_path(auth: doe.core.Auth, state: str) -> str needs { std.sys.Fs } fails { doe.core.Problem } {
+    let all = ""
+    if auth is .OAuth2 { token_url, client_id, client_secret, scope, user, password } {
+        all = std.text.join([token_url.clone(), client_id.clone(), client_secret.clone(), scope.clone(), user.clone(), password.clone()], "\0")
+    }
+    let dir = std.path.join(state, "tokens")
+    private_dir(dir)?
+    std.path.join(dir, std.enc.hex_32(std.crypto.sha256(all)))
+}
+
+/// "" when there is none, or it has ended.
+priv fn kept_token(path: str, now_ms: u64) -> str needs { std.sys.Fs } {
+    let kept = std.sys.Fs.read(path) ?? []
+    let c = std.json.Cursor.new(kept)
+    if (c.u64_or("until_ms", 0) ?? 0) <= now_ms { "" } else { word(c, "token") }
+}
+
+/// A tenth of its life early, so that it does not end on the way. When it cannot be written the next run
+/// asks for a new one.
+priv fn keep_token(path: str, grant: Grant, now_ms: u64) needs { Sys } {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"until_ms\":${now_ms + grant.life_ms / 10 * 9},\"token\":")
+    std.json.push_str(mut out, grant.token)
+    out.push_str("}")
+    let _ = Sys.keep(path, out)
+}
+
+priv fn forget_token(path: str) needs { Sys } { let _ = Sys.keep(path, "") }

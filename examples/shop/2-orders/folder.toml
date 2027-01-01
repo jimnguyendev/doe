@@ -1,0 +1,5 @@
+name = "Orders"
+
+[auth]
+type = "bearer"
+token = "{{token}}"

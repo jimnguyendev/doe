@@ -1,0 +1,13 @@
+/// `doe`, the command line and the MCP server.
+Package {
+    name: "doe.cli"
+    src: "src"
+    entry: "doe.cli.main"
+    deps: [
+        Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process] }
+        Dep { name: "doe.wire", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
+        Dep { name: "doe.script", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
+        Dep { name: "mcp", source: .Blood }
+        Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }
+    ]
+}

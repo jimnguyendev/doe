@@ -1,0 +1,43 @@
+/// The page a plugin draws for a response, and the list of plugins in "Make it yours".
+namespace doe.app
+
+pub fn panels_view(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    v.scroll("panels", ui.Box { h: .Fill, pad: ui.Insets { left: 14.0, right: 14.0, top: 12.0, bottom: 20.0 }, gap: 18.0 }) { mut v =>
+        if s.panels.is_empty() { doe.parts.text(mut v, l, "wait", l.say("Waiting for the plugin"), .Faint) }
+        for i in 0..s.panels.len() {
+            let d = s.panels[i]
+            v.col_at("panel", i, ui.Box { gap: 8.0 }) { mut v =>
+                doe.parts.text(mut v, l, "n", d.name, .Label)
+                if !d.why.is_empty() { doe.parts.para(mut v, l, "w", d.why, .Bad) }
+                if d.panel is .Some(node) { doe.blocks.panel_node(mut v, l, 0, node, { name, value => Msg.PanelEvent { plugin: d.id.clone(), name: name.clone(), value: value.clone() } }) }
+            }
+        }
+    }
+}
+
+pub fn plugins_list(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    v.col("plugins", ui.Box { pad: ui.Insets { left: 9.0, right: 9.0, top: 14.0 }, gap: 6.0 }) { mut v =>
+        doe.parts.text(mut v, l, "h", l.say("Plugins"), .Label)
+        if s.plugs.is_empty() { doe.parts.para(mut v, l, "none", l.say("Plugins add notes, pages and actions. Add one in the terminal: doe add owner/repo"), .Faint) }
+        for i in 0..s.plugs.len() {
+            let p = s.plugs[i]
+            v.col_at("plug", i, ui.Box { gap: 6.0 }) { mut v =>
+                v.row("r", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 8.0 }) { mut v =>
+                    doe.parts.text_line(mut v, l, "n", p.plugin.name, .Body)
+                    if !p.agreed { doe.parts.text(mut v, l, "new", l.say("not allowed yet"), .Faint) }
+                    doe.parts.switch(mut v, l, "on", p.plugin.name, in_use(p), .PlugSwitch { ix: i })
+                }
+                if s.agree == p.plugin.id {
+                    let lines = doe.core.what_it_runs(p.plugin).trim().split("\n")
+                    for k in 0..lines.len() { v.row_ix(k, ui.Box {}) { mut v => doe.parts.para(mut v, l, "t", l.say(lines[k]), .Quiet) } }
+                    v.row("ask", ui.Box { gap: 6.0 }) { mut v =>
+                        doe.parts.button(mut v, l, "y", l.say("Allow"), doe.parts.Button { kind: .Framed }, .PlugAllow { id: p.plugin.id.clone() })
+                        doe.parts.button(mut v, l, "n", l.say("Not now"), doe.parts.Button {}, .PlugSwitch { ix: i })
+                    }
+                } else if !p.plugin.about.is_empty() { doe.parts.para(mut v, l, "a", p.plugin.about, .Faint) }
+            }
+        }
+    }
+}

@@ -1,0 +1,12 @@
+/// The C shim over the system's libcurl and FSEvents, and the one function that sends a request.
+Package {
+    name: "doe.wire"
+    src: "."
+    caps: [.Fs, .Clock, .Random, .Env, .Process]
+    deps: [Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process] }]
+    ffi: Ffi {
+        symbols: ["sd_*"]
+        common: Link { c_sources: ["wire.c"], include_dirs: ["."], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
+        macos: Link { libs: ["curl"], frameworks: ["CoreServices"] }
+    }
+}

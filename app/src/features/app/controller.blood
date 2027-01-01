@@ -1,0 +1,631 @@
+/// What each message does. Pure: it changes the state and asks for work, and never touches a file,
+/// the network or the screen, so a test can play a whole session without a window.
+namespace doe.app
+
+pub fn update(mut s: App, move m: Msg) {
+    match m {
+        .None => {}
+        .Landed => s.landed = true
+        .Changed => s.changed = true
+        .Plugged => {}
+        .PlugSwitch(ix) => plug_switch(mut s, ix)
+        .PlugAllow(id) => { s.agree = ""; s.ask(.AllowPlugin { id: id.clone() }) }
+        .PlugCommand { plugin, command } => { s.going = false; s.plug_asks.push(.Command { plugin: plugin.clone(), command: command.clone() }) }
+        .PanelEvent { plugin, name, value } => {
+            for i in 0..s.panels.len() { if s.panels[i].id == plugin { if s.panels[i].panel is .Some(n) { s.panels[i].panel = .Some(typed_in(n, name, value)) } } }
+            s.plug_asks.push(.Event { plugin: plugin.clone(), name: name.clone(), value: value.clone() })
+        }
+        .LinkOpen => { s.ask(.OpenLink { url: s.link.clone() }); s.link = "" }
+        .LinkNo => s.link = ""
+        .Tick => if !s.toast.is_empty() && s.now_ms >= s.toast_until { s.toast = "" }
+        .Sized { w, h } => { s.w_pt = w; s.h_pt = h }
+        .Type { slot, text } => typed(mut s, slot, text)
+        .Pairs { table, edit } => with_rows(mut s, table) { mut rows => edit_pairs(mut rows, edit) }
+        .PartFile(ix) => if s.draft.body is .Multipart(rows) {
+            let r = rows.clone()
+            if ix < r.len() { r[ix].file = !r[ix].file }
+            s.draft.body = .Multipart { rows: r }
+        }
+        .CheckGone(ix) => if ix < s.draft.expect.len() { let _ = try s.draft.expect.remove(ix) }
+        .Doc { which, change } => wrote(mut s, which, change)
+        .Open(id) => open_request(mut s, id)
+        .Fold(id) => {
+            if s.closed.contains(id) { s.closed.retain() { c => c != id } } else { s.closed.push(id.clone()) }
+            s.rows = rows_of(s.w, s.closed)
+        }
+        .FolderPage(id) => {
+            keep(mut s)
+            s.folder = doe.core.Folder { id: id.clone() }
+            for f in s.w.folders { if f.id == id { s.folder = f.clone() } }
+            s.page = .Folder
+            s.menu = .None
+        }
+        .EnvPage(name) => {
+            keep(mut s)
+            s.env_draft = s.w.env(name) ?? doe.core.Env {}
+            s.env_was = name.clone()
+            s.secret_texts = []
+            for x in s.env_draft.secrets { s.secret_texts.push("") }
+            s.secret_name = ""
+            s.page = .Env
+            s.menu = .None
+            s.ask(.SecretsSet)
+        }
+        .Back => s.page = .Request
+        .Tab(tab) => { s.tab = tab; s.menu = .None }
+        .Desk(desk) => { s.desk = desk; s.menu = .None }
+        .Snippet(ix) => snippet(mut s, ix)
+        .CloseTab(ix) => close_tab(mut s, ix)
+        .CloseThis => if s.page is .Request { for i in 0..s.tabs.len() { if s.tabs[i] == s.open { close_tab(mut s, i); break } } } else { s.page = .Request }
+        .NextTab(by) => for i in 0..s.tabs.len() { if s.tabs[i] == s.open { let to = s.tabs[wrap(i, by, s.tabs.len())].clone(); open_request(mut s, to); break } }
+        .SideBar => s.side_hidden = !s.side_hidden
+        .Split { edge, to, done } => { split(mut s, edge, to); if done { s.ask(.KeepEdges) } }
+        .SplitStep { edge, by } => { let to = edge_at(s, edge) + by; split(mut s, edge, to); s.ask(.KeepEdges) }
+        .SplitReset => { s.side = SIDE_W; s.across = 0.46; s.down = 0.62; s.ask(.KeepEdges) }
+        .Mode(mode) => {
+            s.mode = mode
+            s.top = 0.0
+            s.sel = .None
+            if mode == .Compare && s.run + 1 < s.runs.len() { s.ask(.Before { key: s.runs[s.run + 1].key.clone() }) }
+        }
+        .Method(name) => { s.draft.method = name.clone(); s.menu = .None }
+        .UseEnv(name) => { s.env = name.clone(); s.menu = .None; s.confirm = false; s.reach = .None }
+        .BodyKind(ix) => { s.draft.body = body_as(s.draft.body, ix); s.menu = .None; lay_texts(mut s) }
+        .AuthKind { ix, folder } => { if folder { s.folder.auth = auth_as(ix) } else { s.draft.auth = auth_as(ix) }; s.menu = .None }
+        .Show(menu) => { s.menu_at = .None; let (x, y) = spot(s, menu); s.menu_x = x; s.menu_y = y; s.menu = if s.menu == menu { .None } else { menu.clone() } }
+        .ShowAt { menu, x, y } => { s.menu_at = .None; s.menu = menu.clone(); s.menu_x = x; s.menu_y = y }
+        .Close => close(mut s)
+        .Dismiss => s.problem = ""
+        .Send => send(mut s, false)
+        .ReachNo => s.reach = .None
+        .ReachAllow => {
+            if std.mem.replace(mut s.reach, .None) is .Some(x) { s.ask(.Allow { reach: move x, request: s.draft.clone(), sure: s.reach_sure }) }
+        }
+        .SendAnyway => { s.confirm = false; send(mut s, true) }
+        .Cancel => s.ask(.Cancel)
+        .Save => save(mut s, false)
+        .New(folder) => {
+            s.made += 1
+            let id = if folder.is_empty() { "~${s.made}" } else { "$folder/~${s.made}" }
+            open_request(mut s, id)
+            s.focus = .Url
+        }
+        .NewFolder(folder) => {
+            let base = if folder.is_empty() { "new-folder" } else { "$folder/new-folder" }
+            let id = free_folder(s.w, base)
+            s.ask(.SaveFolder { folder: doe.core.Folder { id: id.clone(), name: "New folder" } })
+            s.renaming = id
+            s.rename_text = "New folder"
+            s.menu = .None
+        }
+        .Duplicate(id) => {
+            let r = if id == s.open { s.draft.clone() } else { saved(s, id) }
+            r.id = free_id(s.w, "$id-copy")
+            r.name = "${shown_name(r, id)} copy"
+            s.ask(.Save { request: r.clone(), then_send: false })
+            keep(mut s)
+            s.open = r.id.clone()
+            s.tabs.push(r.id.clone())
+            s.draft = r
+            show_draft(mut s)
+            s.menu = .None
+        }
+        .Delete(id) => delete(mut s, id)
+        .Undo => {
+            if std.mem.replace(mut s.dropped, .None) is .Some(r) { let id = r.id.clone(); s.drafts.push(r); open_request(mut s, id) }
+            for r in s.undo { s.ask(.Save { request: r.clone(), then_send: false }) }
+            if s.undo.len() > 0 { let first = s.undo[0].id.clone(); s.drafts.push(s.undo[0].clone()); s.undo = []; open_request(mut s, first) }
+            s.toast = ""
+        }
+        .StartRename(id) => {
+            s.renaming = id.clone()
+            s.rename_text = label_of(s.rows, id)
+            s.focus = .Rename
+            s.menu = .None
+        }
+        .EndRename => end_rename(mut s)
+        .RunFolder(id) => {
+            s.menu = .None
+            if s.w.below(id).is_empty() { s.say("Nothing to run in this folder.", false); return }
+            keep(mut s)
+            if !touring(s) { s.tour = .Some(tour_of(s, id)) }
+            s.page = .Runner
+        }
+        .TourGo(sure) => tour_go(mut s, sure)
+        .TourStop => { s.ask(.Cancel); if std.mem.replace(mut s.tour, .None) is .Some(t) { t.going = false; t.asking = false; s.tour = .Some(t) } }
+        .TourTimes(by) => with_tour(mut s) { mut t => t.times = std.num.max<i64>(1, std.num.min<i64>(999, t.times.to_i64() + by)).to_u64() }
+        .TourBail => with_tour(mut s) { mut t => t.bail = !t.bail }
+        .TourData => s.ask(.TourData)
+        .TourNoData => with_tour(mut s) { mut t => { t.data = ""; t.rows = []; t.times = 1 } }
+        .TourReport => s.ask(.TourReport)
+        .CopyStory => {
+            s.menu = .None
+            if s.shown is .Some(x) { let run = x.run.clone(); s.ask(.Story { run: move run, request: s.draft.clone() }) }
+        }
+        .CopyCurl(id) => { s.ask(.Curl { request: if id == s.open { s.draft.clone() } else { saved(s, id) } }); s.menu = .None }
+        .Reveal(id) => { s.ask(.Reveal { path: "${s.w.root}/$id" }); s.menu = .None }
+        .Pick(ix) => pick_run(mut s, ix)
+        .Scroll { dx, dy } => { s.left += dx; s.top += dy; hold(mut s) }
+        .SelectFrom { x, y, clicks } => {
+            let (line, col) = place(s, x, y)
+            if clicks >= 3 { s.sel = .Some(Selection { a_line: line, a_col: 0, b_line: line, b_col: line_len(s, line) }) }
+            else if clicks == 2 { let (a, b) = word_at(s, line, col); s.sel = .Some(Selection { a_line: line, a_col: a, b_line: line, b_col: b }) }
+            else { s.sel = .Some(Selection { a_line: line, a_col: col, b_line: line, b_col: col }); s.selecting = true }
+        }
+        .SelectTo { x, y } => if s.selecting && s.sel is .Some(x0) {
+            let (line, col) = place(s, x, y)
+            s.sel = .Some(Selection { b_line: line, b_col: col, ..x0 })
+        }
+        .SelectEnd => s.selecting = false
+        .SelectAll => if s.shown is .Some(x) && x.lines.len() > 0 {
+            let last = x.lines.len() - 1
+            s.sel = .Some(Selection { a_line: 0, a_col: 0, b_line: last, b_col: x.lines.at(last).len() })
+        }
+        .Copy => copy(mut s)
+        .FindOpen => if s.shown is .Some(_) { s.finding = true; s.focus = .Find }
+        .FindStep(by) => if s.hits.len() > 0 {
+            s.hit = wrap(s.hit, by, s.hits.len())
+            reach(mut s, s.hits[s.hit].0)
+        }
+        .FindClose => { s.finding = false; s.find = ""; s.hits = [] }
+        .GoOpen(acts) => if s.going && s.go_acts == acts { s.going = false } else { s.going = true; s.sheet = false; s.go_acts = acts; s.go_text = ""; s.go_at = 0; s.menu = .None; s.focus = .Go }
+        .MenuStep(by) => {
+            let n = menu_items(s).len()
+            if n > 0 { s.menu_at = .Some(if s.menu_at is .Some(at) { wrap(at, by, n) } else if by > 0 { 0 } else { n - 1 }) }
+        }
+        .MenuPick => {
+            let items = menu_items(s)
+            if s.menu_at is .Some(at) && at < items.len() { let to = items[at].msg.clone(); s.menu = .None; update(mut s, to) }
+        }
+        .GoStep(by) => { let n = found(s).len(); if n > 0 { s.go_at = wrap(s.go_at, by, n) } }
+        .GoPick => {
+            let all = found(s)
+            s.going = false
+            if s.go_at < all.len() { match all[s.go_at] { .Request(id) => open_request(mut s, id), .Command { plugin, command, .. } => update(mut s, .PlugCommand { plugin: plugin.clone(), command: command.clone() }), .Act { id, .. } => if act_msg(s, id) is .Some(to) { update(mut s, to) } } }
+        }
+        .Verify => s.draft.options.verify = !s.draft.options.verify
+        .Cookies => s.draft.options.cookies = !s.draft.options.cookies
+        .Careful => s.env_draft.careful = !s.env_draft.careful
+        .SecretSave(ix) => if ix < s.secret_texts.len() && !s.secret_texts[ix].is_empty() {
+            s.ask(.Secret { name: s.env_draft.secrets[ix].clone(), value: s.secret_texts[ix].clone() })
+            s.secret_texts[ix] = ""
+        }
+        .SecretAdd => {
+            let name = s.secret_name.trim().clone()
+            if !name.is_empty() && !s.env_draft.secrets.contains(name) {
+                s.env_draft.secrets.push(name)
+                s.secret_texts.push("")
+            }
+            s.secret_name = ""
+        }
+        .SecretGone(ix) => if ix < s.env_draft.secrets.len() {
+            s.ask(.SecretGone { name: s.env_draft.secrets[ix].clone() })
+            let _ = try s.env_draft.secrets.remove(ix)
+            if ix < s.secret_texts.len() { let _ = try s.secret_texts.remove(ix) }
+        }
+        .SaveEnv => {
+            if s.env_draft.name.trim().is_empty() { s.problem = "Give the environment a name first."; return }
+            s.ask(.SaveEnv { env: s.env_draft.clone(), was: s.env_was.clone() })
+            for i in 0..s.secret_texts.len() {
+                if !s.secret_texts[i].is_empty() { s.ask(.Secret { name: s.env_draft.secrets[i].clone(), value: s.secret_texts[i].clone() }); s.secret_texts[i] = "" }
+            }
+            s.env_was = s.env_draft.name.clone()
+            s.say("Saved ${s.env_draft.name}", false)
+        }
+        .NewEnv => {
+            keep(mut s)
+            s.env_draft = doe.core.Env {}
+            s.env_was = ""
+            s.secret_texts = []
+            s.page = .Env
+            s.menu = .None
+        }
+        .DefaultEnv => { s.w.default_env = s.env_draft.name.clone(); s.ask(.DefaultEnv { name: s.env_draft.name.clone() }) }
+        .Yours => { s.yours = !s.yours; s.menu = .None }
+        .UseTheme(ix) => if ix < s.themes.len() {
+            s.theme = s.themes[ix].clone()
+            s.half_color = ("", "")
+            relook(mut s)
+            s.ask(.Theme { name: s.theme.name.clone() })
+        }
+        .CopyTheme => {
+            s.theme.name = free_theme(s, s.theme.name)
+            s.ask(.SaveTheme { theme: s.theme.clone() })
+        }
+        .ThemeSize { by, mono } => {
+            let n = if mono { s.theme.mono_size } else { s.theme.size }
+            let to = std.num.max<i64>(10, std.num.min<i64>(20, n.to_i64() + by)).to_u64()
+            if mono { s.theme.mono_size = to } else { s.theme.size = to }
+            themed(mut s)
+        }
+        .PicturePick(place) => s.ask(.PickPicture { place })
+        .PictureGone(place) => {
+            if !theme_is_mine(s) { s.theme.name = free_theme(s, s.theme.name) }
+            if place == .Header { s.theme.header = "" } else { s.theme.picture = "" }
+            own_theme(mut s)
+        }
+        .PictureStep { what, by } => {
+            if !theme_is_mine(s) { s.theme.name = free_theme(s, s.theme.name) }
+            match what {
+                .Strength => s.theme.strength = stepped(s.theme.strength, by * 10, 10, 100)
+                .Panes => s.theme.panes = stepped(s.theme.panes, by * 5, 30, 100)
+                .Height => s.theme.header_h = stepped(s.theme.header_h, by * 8, 24, 240)
+                .Show => s.theme.header_at = stepped(s.theme.header_at, by * 5, 0, 100)
+            }
+            own_theme(mut s)
+        }
+        .RevealTheme => for i in 0..s.themes.len() { if s.themes[i].name == s.theme.name && i < s.theme_files.len() { s.ask(.Reveal { path: s.theme_files[i].clone() }) } }
+        .PickSpace => { s.menu = .None; s.ask(.PickSpace) }
+        .OpenSpace(root) => { keep(mut s); s.menu = .None; s.ask(.OpenSpace { root: root.clone() }) }
+        .Import => { s.menu = .None; s.ask(.Import) }
+        .KeepMine => s.theirs = false
+        .LoadTheirs => { s.theirs = false; s.draft = saved(s, s.open); show_draft(mut s) }
+        .Agent(ix) => if ix < s.agents.len() { let id = s.agents[ix].request.clone(); if s.w.request(id) is .Some(_) { open_request(mut s, id) } }
+        .UseLanguage(code) => { s.language = code.clone(); s.menu = .None; s.ask(.Language { code: code.clone() }) }
+        .Act(id) => { s.going = false; if act_msg(s, id) is .Some(to) { update(mut s, to) } }
+        .KeySheet => { s.sheet = !s.sheet; s.going = false; s.menu = .None }
+        .ChangeKeys => { s.sheet = false; s.ask(.ChangeKeys) }
+        .UrlFocus => { s.page = .Request; s.focus = .Url }
+        .CopyAll => { s.sel = .None; copy(mut s) }
+        .NextRequest(by) => next_request(mut s, by)
+        .TabAt(ix) => if ix < s.tabs.len() { let to = s.tabs[ix].clone(); open_request(mut s, to) }
+        .Reopen => while (try s.shut.pop()).ok() is .Some(id) { if s.w.request(id) is .Some(_) { open_request(mut s, id); break } }
+        .DeskBar => { s.desk_hidden = !s.desk_hidden; if s.desk_hidden { hidden(mut s, "desk", "The tests are hidden") } }
+        .Wide(wide) => {
+            s.wide = if s.wide == wide { .Both } else { wide }
+            match s.wide { .Answer => hidden(mut s, "only-response", "The request is hidden"), .Ask => hidden(mut s, "only-request", "The response is hidden"), .Both => {} }
+        }
+    }
+}
+
+/// Says how to get back what a key just took away.
+priv fn hidden(mut s: App, act: str, words: str) {
+    let sign = s.keymap.sign(act)
+    s.say(if sign.is_empty() { words.clone() } else { "$words. $sign brings it back." }, false)
+}
+
+priv fn typed(mut s: App, slot: Slot, text: str) {
+    let t = text.clone()
+    match slot {
+        .Url => {
+            // Pasted, not typed: a command being written letter by letter is not ready to be read.
+            let pasted = t.len() > s.draft.url.len() + 6 && doe.core.looks_like_curl(t)
+            s.draft.url = t
+            if pasted { s.problem = ""; s.ask(.Import) }
+        }
+        .Name => s.draft.name = t
+        .Find => { s.find = t; search(mut s) }
+        .Go => { s.go_text = t; s.go_at = 0 }
+        .Rename => s.rename_text = t
+        .Auth(ix) => s.draft.auth = auth_set(s.draft.auth, ix, t)
+        .FolderAuth(ix) => s.folder.auth = auth_set(s.folder.auth, ix, t)
+        .Check(ix) => if ix < s.draft.expect.len() { if t.is_empty() { let _ = try s.draft.expect.remove(ix) } else { s.draft.expect[ix] = t } } else if !t.is_empty() { s.draft.expect.push(t) }
+        .Timeout => if digits(t) is .Some(n) { s.draft.options.timeout_ms = n }
+        .Follow => if digits(t) is .Some(n) { s.draft.options.follow = n }
+        .Proxy => s.draft.options.proxy = t
+        .Cert => s.draft.options.cert = t
+        .Key => s.draft.options.key = t
+        .BodyFile => if s.draft.body is .File { mime, .. } { s.draft.body = .File { path: t, mime: mime.clone() } }
+        .BodyMime => match s.draft.body {
+            .File { path, .. } => s.draft.body = .File { path: path.clone(), mime: t }
+            .Text { text: old, .. } => s.draft.body = .Text { text: old.clone(), mime: t }
+            _ => {}
+        }
+        .FolderName => s.folder.name = t
+        .EnvName => s.env_draft.name = t
+        .SecretName => s.secret_name = t
+        .Secret(ix) => if ix < s.secret_texts.len() { s.secret_texts[ix] = t }
+        .Color(name) => match doe.core.parse_hex(t) {
+            .Some(rgb) => { s.half_color = ("", ""); s.theme.set_color(name, rgb); themed(mut s) }
+            .None => s.half_color = (name.clone(), t)
+        }
+        .ThemeName => if !t.trim().is_empty() { s.theme.name = t; themed(mut s) }
+    }
+}
+
+priv fn digits(t: str) -> Option<u64> {
+    if t.is_empty() { return .Some(0) }
+    (try std.text.parse_u64(t)).ok()
+}
+
+priv fn stepped(n: u64, by: i64, lo: i64, hi: i64) -> u64 { std.num.max<i64>(lo, std.num.min<i64>(hi, n.to_i64() + by)).to_u64() }
+
+priv fn own_theme(mut s: App) {
+    relook(mut s)
+    s.ask(.SaveTheme { theme: s.theme.clone() })
+}
+
+priv fn themed(mut s: App) {
+    relook(mut s)
+    if theme_is_mine(s) { s.ask(.SaveTheme { theme: s.theme.clone() }) }
+}
+
+pub fn theme_is_mine(s: App) -> bool {
+    for i in 0..s.themes.len() { if s.themes[i].name == s.theme.name { return i < s.theme_files.len() && !s.theme_files[i].is_empty() } }
+    false
+}
+
+pub fn free_theme(s: App, name: str) -> str {
+    let n: u64 = 1
+    loop {
+        let to = if n == 1 { "My $name" } else { "My $name $n" }
+        let taken = false
+        for t in s.themes { if t.name == to { taken = true } }
+        if !taken { return to }
+        n += 1
+    }
+}
+
+/// Keeps an edited request aside before another takes the screen.
+pub fn keep(mut s: App) {
+    if s.page is .Request && !s.open.is_empty() && dirty(s) {
+        s.drafts.retain() { d => d.id != s.open }
+        s.drafts.push(s.draft.clone())
+    }
+}
+
+pub fn open_request(mut s: App, id: str) {
+    keep(mut s)
+    let new = s.open != id
+    s.page = .Request
+    s.menu = .None
+    s.confirm = false
+    s.reach = .None
+    s.theirs = false
+    s.fresh.retain() { f => f != id }
+    if !s.tabs.contains(id) { s.tabs.push(id.clone()) }
+    if !new { return }
+    s.open = id.clone()
+    s.draft = saved(s, id)
+    for d in s.drafts { if d.id == id { s.draft = d.clone() } }
+    s.drafts.retain() { d => d.id != id }
+    // Show a part that has something in it, unless the one already open does.
+    let held = match s.tab { .Body => !(s.draft.body is .Empty), .Params => !s.draft.query.is_empty(), .Headers => !s.draft.headers.is_empty(), _ => false }
+    if !held { s.tab = if !(s.draft.body is .Empty) { .Body } else { .Params } }
+    s.desk = if s.draft.script.after.is_empty() && !(s.draft.expect.is_empty() && s.draft.capture.is_empty()) { .Checks } else { .After }
+    show_draft(mut s)
+    s.ask(.Runs { id: id.clone() })
+}
+
+/// Puts the draft on screen: fresh editors, nothing left of the last response.
+pub fn show_draft(mut s: App) {
+    s.page = .Request
+    s.runs = []
+    s.run = 0
+    s.shown = .None
+    s.before = .None
+    s.sel = .None
+    s.hits = []
+    s.top = 0.0
+    s.left = 0.0
+    s.confirm = false
+    s.reach = .None
+    lay_texts(mut s)
+}
+
+/// Editors own their text, so each request gets new ones: body or query, variables, notes.
+pub fn lay_texts(mut s: App) {
+    let (a, b) = match s.draft.body {
+        .Json(text) => (text.clone(), "")
+        .Text { text, .. } => (text.clone(), "")
+        .GraphQL { query, variables } => (query.clone(), variables.clone())
+        _ => ("", "")
+    }
+    s.texts = []
+    for t in [a, b, s.draft.notes.clone(), s.draft.script.after.clone(), s.draft.script.before.clone()] {
+        s.texts_made += 1
+        let id = ui.key("text${s.texts_made}")
+        let limit = ui.doc.HistoryLimit { edits: 400 }
+        if ui.SharedDocument.new(id, t.clone(), limit, 1) is .Some(doc) {
+            let d = doc
+            if d.mount(ui.key("pane${s.texts_made}"), 1) is .Some(pane) { s.texts.push(Text { doc: move d, pane }) }
+        }
+    }
+}
+
+priv fn wrote(mut s: App, which: u64, change: ui.EditorChange) {
+    if which >= s.texts.len() { return }
+    let _ = s.texts[which].doc.apply_change(change)
+    let text = s.texts[which].doc.text().to_owned()
+    match which { 2 => { s.draft.notes = text; return }, 3 => { s.draft.script.after = text; return }, 4 => { s.draft.script.before = text; return }, _ => {} }
+    match s.draft.body {
+        .Json { .. } => s.draft.body = .Json { text }
+        .Text { mime, .. } => s.draft.body = .Text { text, mime: mime.clone() }
+        .GraphQL { query, variables } => s.draft.body = if which == 0 { .GraphQL { query: text, variables: variables.clone() } } else { .GraphQL { query: query.clone(), variables: text } }
+        _ => {}
+    }
+}
+
+/// This method changes data, and the environment in use asks before that.
+pub fn asks_first(s: App, method: str) -> bool { s.w.env(s.env) is .Some(e) && e.careful && doe.core.is_write(method) }
+
+pub fn send(mut s: App, sure: bool) {
+    if is_flying(s, s.open) { return }
+    if s.draft.url.trim().is_empty() { s.problem = "Enter an address first."; return }
+    if doe.core.looks_like_curl(s.draft.url) { s.ask(.Import); return }
+    if !sure && asks_first(s, s.draft.method) { s.confirm = true; return }
+    s.reach = .None
+    s.problem = ""
+    s.ask(.Send { request: s.draft.clone(), sure })
+}
+
+pub fn save(mut s: App, then_send: bool) {
+    if s.page is .Folder { s.ask(.SaveFolder { folder: s.folder.clone() }); s.say("Saved ${leaf(s.folder.id)}", false); return }
+    if s.w.root.is_empty() { s.ask(.PickSpace); return }
+    let was = s.open.clone()
+    if is_new(was) {
+        let name = if s.draft.name.trim().is_empty() { name_from(s.draft.url) } else { s.draft.name.clone() }
+        let base = try { doe.core.clean_id(name)? } catch { doe.core.Problem { .. } => "request" }
+        let folder = parent(was)
+        s.draft.id = free_id(s.w, if folder.is_empty() { base } else { "$folder/$base" })
+        s.draft.name = name
+        s.open = s.draft.id.clone()
+        for i in 0..s.tabs.len() { if s.tabs[i] == was { s.tabs[i] = s.open.clone() } }
+        // The name is a guess from the address, so it can be typed over at once.
+        s.renaming = s.open.clone()
+        s.rename_text = s.draft.name.clone()
+        s.focus = .Rename
+    }
+    s.ask(.Save { request: s.draft.clone(), then_send })
+    s.theirs = false
+    s.say("Saved", false)
+}
+
+/// "users" from `{{base}}/users?page=2`.
+priv fn name_from(url: str) -> str {
+    let path = match (try url.find_from("?", 0)).ok() { .Some(at) => url[0..at], .None => url }
+    let last = leaf(path.trim())
+    if last.is_empty() || last.contains("{{") || last.contains(":") { "New request" } else { last }
+}
+
+pub fn free_id(w: doe.core.Workspace, base: str) -> str {
+    if w.request(base) is .None { return base.clone() }
+    let n: u64 = 2
+    while w.request("$base-$n") is .Some(_) { n += 1 }
+    "$base-$n"
+}
+
+priv fn free_folder(w: doe.core.Workspace, base: str) -> str {
+    let n: u64 = 1
+    loop {
+        let to = if n == 1 { base.clone() } else { "$base-$n" }
+        let taken = false
+        for f in w.folders { if f.id == to { taken = true } }
+        if !taken && w.below(to).is_empty() { return to }
+        n += 1
+    }
+}
+
+priv fn shown_name(r: doe.core.Request, id: str) -> str { if r.name.is_empty() { leaf(id) } else { r.name.clone() } }
+
+priv fn label_of(rows: Vec<Row>, id: str) -> str {
+    for r in rows { if r.id == id { return r.label.clone() } }
+    leaf(id)
+}
+
+priv fn delete(mut s: App, id: str) {
+    s.menu = .None
+    let folder = s.w.request(id) is .None
+    s.undo = if folder { s.w.below(id) } else { [saved(s, id)] }
+    let name = label_of(s.rows, id)
+    s.ask(.Remove { id: id.clone() })
+    s.drafts.retain() { d => d.id != id }
+    let here = s.open == id || (folder && s.open.starts_with("$id/"))
+    s.tabs.retain() { t => t != id && !(folder && t.starts_with("$id/")) }
+    s.dropped = .None
+    s.say(if folder { "Deleted $name and ${s.undo.len()} requests" } else { "Deleted $name" }, true)
+    if here {
+        s.open = ""
+        if s.tabs.is_empty() { update(mut s, .New { folder: "" }) } else { let next = s.tabs[s.tabs.len() - 1].clone(); open_request(mut s, next) }
+    }
+}
+
+/// Edits to a saved request are kept aside and the list marks it; one that has no file yet can be
+/// brought back from the notice.
+priv fn close_tab(mut s: App, ix: u64) {
+    if ix >= s.tabs.len() { return }
+    let id = s.tabs[ix].clone()
+    keep(mut s)
+    let _ = try s.tabs.remove(ix)
+    if !is_new(id) { s.shut.push(id.clone()); if s.shut.len() > 20 { let _ = try s.shut.remove(0) } }
+    if is_new(id) {
+        for d in s.drafts { if d.id == id { s.dropped = .Some(d.clone()); s.undo = []; s.say("Closed a request that was not saved", true) } }
+        s.drafts.retain() { d => d.id != id }
+    }
+    if s.open != id { return }
+    s.open = ""
+    if s.tabs.is_empty() { update(mut s, .New { folder: "" }); return }
+    let next = s.tabs[if ix < s.tabs.len() { ix } else { s.tabs.len() - 1 }].clone()
+    open_request(mut s, next)
+}
+
+pub fn is_flying(s: App, id: str) -> bool {
+    for f in s.flying { if f.tab == id { return true } }
+    false
+}
+
+priv fn clamp(x: f32, lo: f32, hi: f32) -> f32 { std.num.max<f32>(lo, std.num.min<f32>(hi, x)) }
+
+/// Adds a ready piece after what is there.
+priv fn snippet(mut s: App, ix: u64) {
+    s.menu = .None
+    let before = s.desk == .Before
+    let text = if before { if ix < SNIPPETS_BEFORE.len() { SNIPPETS_BEFORE[ix].1.clone() } else { "" } } else if ix < SNIPPETS.len() { SNIPPETS[ix].1.clone() } else { "" }
+    if text.is_empty() { return }
+    let had = if before { s.draft.script.before.trim_end().clone() } else { s.draft.script.after.trim_end().clone() }
+    let all = if had.is_empty() { "$text\n" } else { "$had\n\n$text\n" }
+    if before { s.draft.script.before = all } else { s.draft.script.after = all; s.desk = .After }
+    lay_texts(mut s)
+}
+
+priv fn end_rename(mut s: App) {
+    let id = s.renaming.clone()
+    let name = s.rename_text.trim().clone()
+    s.renaming = ""
+    if id.is_empty() || name.is_empty() { return }
+    if s.w.request(id) is .Some(r) {
+        let to = r
+        to.name = name.clone()
+        if s.open == id { s.draft.name = name }
+        s.ask(.Save { request: to, then_send: false })
+        return
+    }
+    let folder = doe.core.Folder { id: id.clone() }
+    for f in s.w.folders { if f.id == id { folder = f.clone() } }
+    folder.name = name
+    s.ask(.SaveFolder { folder })
+}
+
+priv fn close(mut s: App) {
+    if !(s.menu is .None) { s.menu = .None }
+    else if s.sheet { s.sheet = false }
+    else if s.going { s.going = false }
+    else if s.yours { s.yours = false }
+    else if s.confirm { s.confirm = false }
+    else if s.reach.is_some() { s.reach = .None }
+    else if !s.renaming.is_empty() { s.renaming = "" }
+    else if s.finding { s.finding = false; s.find = ""; s.hits = [] }
+    else if !s.problem.is_empty() { s.problem = "" }
+    else { s.sel = .None }
+}
+
+/// Requests whose name, path or address holds every word typed, best first.
+pub fn go_list(s: App) -> Vec<str> {
+    let words: Vec<str> = []
+    for x in std.text.ascii_lower_str(s.go_text).split(" ") { if !x.is_empty() { words.push(x.clone()) } }
+    let first: Vec<str> = []
+    let rest: Vec<str> = []
+    for r in s.w.requests {
+        let name = std.text.ascii_lower_str(shown_name(r, r.id))
+        let all = "$name ${std.text.ascii_lower_str("${r.id} ${r.url} ${r.method}")}"
+        let held = true
+        let near = true
+        for x in words { if !all.contains(x) { held = false }; if !name.contains(x) { near = false } }
+        if held { if near { first.push(r.id.clone()) } else { rest.push(r.id.clone()) } }
+    }
+    for x in rest { first.push(x.clone()) }
+    first
+}
+
+pub fn wrap(at: u64, by: i64, n: u64) -> u64 {
+    let to = at.to_i64() + by
+    if to < 0 { n - 1 } else if to >= n.to_i64() { 0 } else { to.to_u64() }
+}
+
+/// Under the control each menu belongs to.
+priv fn spot(s: App, m: Menu) -> (f32, f32) {
+    let left = work_x(s)
+    let panes = panes_y(s)
+    match m {
+        .Methods => (left, title_y(s) + doe.tokens.CONTROL_L + 2.0)
+        .Spaces => (78.0, title_y(s) - 8.0)
+        .Envs => (s.w_pt - 210.0, title_y(s) - 8.0)
+        .BodyKinds | .AuthKinds => (left + ask_w(s) - 190.0, panes + doe.tokens.BAR)
+        .Snippets => (left + ask_w(s) - 220.0, panes + upper_h(s) + GAP + doe.tokens.BAR)
+        .FolderAuthKinds => (left + 20.0, panes + 110.0)
+        .More => (s.w_pt - 340.0, title_y(s) + doe.tokens.CONTROL_L + 2.0)
+        .Languages => (s.w_pt - 206.0, title_y(s) + 64.0)
+        .Runs => (s.w_pt - 330.0, panes + doe.tokens.BAR)
+        _ => (left, title_y(s))
+    }
+}

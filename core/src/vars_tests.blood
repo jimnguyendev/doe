@@ -1,0 +1,258 @@
+namespace doe.core
+
+fn named(name: str, value: str) -> Pair { Pair { name: name.clone(), value: value.clone() } }
+
+fn shop_workspace() -> Workspace {
+    Workspace {
+        root: "/work/shop",
+        vars: [named("base", "https://api.example.com"), named("who", "workspace")],
+        folders: [
+            Folder { id: "", auth: .Bearer { token: "{{token}}" }, headers: [named("X-App", "doe"), named("X-Team", "root")] },
+            Folder { id: "users", headers: [named("x-team", "users")], vars: [named("who", "users folder"), named("deep", "1")] },
+            Folder { id: "users/admin", vars: [named("deep", "2")] },
+        ],
+        envs: [Env { name: "dev", vars: [named("who", "dev"), named("token", "{{raw}}-x"), named("raw", "r")], secrets: ["pw"] }, Env { name: "prod" }],
+    }
+}
+
+fn resolved_in(r: Request, env: str) -> Ready needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } fails { Problem } {
+    let w = shop_workspace()
+    let scope = scope_for(w, r, env, [], [], [])
+    scope.allowed = [.Shell { name: "HOME" }]
+    resolve(w, r, env, scope)?
+}
+
+fn refusal_of(r: Request, env: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } {
+    match try resolved_in(r, env) { .Ok(_) => "it was sent", .Err(p) => p.message.clone() }
+}
+
+fn header_in(r: Ready, name: str) -> str {
+    for h in r.headers { if h.name == name { return h.value.clone() } }
+    "none"
+}
+
+fn url_from(url: str, query: Vec<Pair>) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } fails { Problem } {
+    resolved_in(Request { url: url.clone(), query: query.clone(), auth: .None }, "dev")?.url
+}
+
+test "the nearest value of a name wins" {
+    let w = shop_workspace()
+    let r = Request { id: "users/admin/list" }
+    let all = scope_for(w, r, "dev", [named("who", "typed")], [named("who", "captured")], [])
+    assert (value_of(all, "who") ?? "") == "typed"
+    assert (value_of(scope_for(w, r, "dev", [], [named("who", "captured")], []), "who") ?? "") == "captured"
+    assert (value_of(scope_for(w, r, "dev", [], [], []), "who") ?? "") == "dev"
+    assert (value_of(scope_for(w, r, "prod", [], [], []), "who") ?? "") == "users folder"
+    assert (value_of(scope_for(w, r, "prod", [], [], []), "deep") ?? "") == "2"
+    assert (value_of(scope_for(w, Request { id: "list" }, "prod", [], [], []), "who") ?? "") == "workspace"
+}
+
+test "values are filled everywhere and through each other" {
+    provide { std.sys.Host } {
+        let got = resolved_in(Request {
+            url: "{{ base }}/u/{{who}}", headers: [named("X-{{deep}}", "{{who}}"), Pair { name: "Off", value: "{{nowhere}}", on: false }],
+            id: "users/a", body: .Json { text: "{\"a\":{\"who\":\"{{who}}\"}}" },
+            options: Options { proxy: "http://{{who}}:1", cert: "c/{{who}}.pem" },
+        }, "dev")?
+        assert got.url == "https://api.example.com/u/dev"
+        assert header_in(got, "X-1") == "dev"
+        assert header_in(got, "Off") == "none"
+        assert header_in(got, "Authorization") == "Bearer r-x"
+        assert got.body == Body.Json { text: "{\"a\":{\"who\":\"dev\"}}" }
+        assert got.options.proxy == "http://dev:1" && got.options.cert == "/work/shop/c/dev.pem"
+        assert got.auth is .None
+    }
+}
+
+test "names without a value stop the request in one sentence" {
+    provide { std.sys.Host } {
+        assert refusal_of(Request { url: "{{base}}/{{id}}", auth: .None }, "prod") == "id has no value in prod. Add it with: doe env set id VALUE -e prod"
+        assert refusal_of(Request { url: "{{base}}/{{id}}/{{id}}" }, "prod") == "id and token have no value in prod. Add them with: doe env set NAME VALUE -e prod"
+        assert refusal_of(Request { url: "{{base}}/{{$$env.DOE_NOT_SET}}", auth: .None }, "") == "DOE_NOT_SET is not set in the shell that started Doe"
+        assert refusal_of(Request { url: "{{$$guid}}", auth: .None }, "").starts_with("$$guid is not built in; use $$uuid")
+    }
+    let w = shop_workspace()
+    let r = Request { url: "{{base}}/{{id}}", query: [named("q", "{{page}}")], headers: [named("X-Team", "{{team}}")] }
+    assert missing(w, r, scope_for(w, r, "prod", [], [], [])) == ["page", "id", "team", "token"]
+}
+
+test "values that use each other in a circle are named" {
+    provide { std.sys.Host } {
+        let w = Workspace { vars: [named("a", "{{b}}"), named("b", "x{{c}}"), named("c", "{{a}}")] }
+        let r = Request { url: "{{a}}" }
+        let said = match try resolve(w, r, "", scope_for(w, r, "", [], [], [])) { .Ok(_) => "", .Err(p) => p.message.clone() }
+        assert said == "These variables use each other in a circle: a uses b uses c uses a. Give one of them a plain value."
+    }
+}
+
+test "a response cannot plant a name" {
+    provide { std.sys.Host } {
+        let w = shop_workspace()
+        let r = Request { url: "{{base}}", headers: [named("X", "{{next}}")], auth: .None }
+        let got = resolve(w, r, "dev", scope_for(w, r, "dev", [], [named("next", "{{$$env.HOME}}")], []))?
+        assert header_in(got, "X") == "{{$$env.HOME}}"
+    }
+}
+
+test "braces that hold no name stay as typed" {
+    provide { std.sys.Host } {
+        let text = "{{#if x}} {{}} {{ \"a\":1}} {{a\nb}} }} {{"
+        assert resolved_in(Request { url: "x.io", auth: .None, body: .Text { text: text.clone(), mime: "" } }, "dev")?.body == Body.Text { text, mime: "" }
+        assert resolved_in(Request { url: "x.io", auth: .None, body: .Text { text: "{{{who}}}", mime: "" } }, "dev")?.body == Body.Text { text: "{dev}", mime: "" }
+    }
+}
+
+test "built-in names" {
+    provide { std.sys.Host } {
+        let before = std.sys.Clock.wall().ns / 1_000_000
+        let got = resolved_in(Request { url: "x.io", auth: .None, body: .Text { text: "{{$$uuid}} {{$$uuid}} {{$$timestamp}} {{$$timestamp_ms}} {{$$iso}} {{$$random}} {{$$env.HOME}}", mime: "" } }, "dev")?
+        let .Text { text, .. } = got.body else { fail problem("no text") }
+        let p = text.split(" ")
+        assert p[0].len() == 36 && p[0].byte(14) == '4' && p[0] != p[1]
+        let ms = std.num.parse_i64(p[3])?
+        assert ms >= before && ms < before + 5000 && std.num.parse_i64(p[2])? == ms / 1000
+        assert std.time.parse_rfc3339(p[4])?.ns == ms * 1_000_000
+        assert std.num.parse_u64(p[5])? <= 1000
+        assert p[6] == (std.sys.Env.var("HOME") ?? "")
+    }
+}
+
+test "query rows are encoded and the typed query is kept" {
+    provide { std.sys.Host } {
+        assert url_from("x.io/a%20b?q=1%2B1", [named("r", "a b&c=d/é+"), Pair { name: "off", value: "1", on: false }, named("", "")])? == "https://x.io/a%20b?q=1%2B1&r=a%20b%26c%3Dd%2F%C3%A9%2B"
+        assert url_from("x.io/#part", [named("sig", "a%2Bb 100%")])? == "https://x.io/?sig=a%2Bb%20100%25"
+        assert url_from("x.io?", [named("a", "1")])? == "https://x.io?a=1"
+        assert url_from("x.io/tiếng việt", [])? == "https://x.io/ti%E1%BA%BFng%20vi%E1%BB%87t"
+        let w = shop_workspace()
+        let r = Request { url: "x.io", query: [named("cursor", "{{next}}")], auth: .None }
+        assert resolve(w, r, "dev", scope_for(w, r, "dev", [], [named("next", "a%3D")], []))?.url == "https://x.io?cursor=a%253D"
+    }
+}
+
+test "an address without a scheme gets one" {
+    provide { std.sys.Host } {
+        for local in ["localhost:3000/a", "LOCALHOST", "me:pw@127.0.0.1:80", "nas.local/x", "[::1]:8080/a", "10.0.0.7"] {
+            assert url_from(local, [])? == "http://$local"
+        }
+        for away in ["example.com", "1.2.3.4.5", "300.1.1.1", "localhost.example.com:1/http://x", "x.io?to=http://y.io"] {
+            assert url_from(away, [])? == "https://$away"
+        }
+        assert url_from("bücher.de", [])? == "https://xn--bcher-kva.de"
+        assert url_from("//x.io/a", [])? == "https://x.io/a"
+        assert url_from("HTTP://x.io", [])? == "HTTP://x.io"
+        assert url_from("https://bücher.de:81/ü", [])? == "https://xn--bcher-kva.de:81/%C3%BC"
+        assert refusal_of(Request { url: "file:///etc/passwd", auth: .None }, "dev").starts_with("Doe sends http and https")
+        assert refusal_of(Request { url: " ", auth: .None }, "dev").starts_with("This request has no address")
+        assert refusal_of(Request { url: "/users", auth: .None }, "dev").contains("has no host")
+    }
+}
+
+test "a refused address does not show a secret" {
+    provide { std.sys.Host } {
+        let w = shop_workspace()
+        let r = Request { url: "/a?key={{pw}}", auth: .None }
+        let said = match try resolve(w, r, "dev", scope_for(w, r, "dev", [], [], [named("pw", "hunter22")])) { .Ok(_) => "", .Err(p) => p.message.clone() }
+        assert said.contains("has no host") && !said.contains("hunter22")
+    }
+}
+
+test "headers and auth come from the nearest folder" {
+    provide { std.sys.Host } {
+        let got = resolved_in(Request { id: "users/a", url: "x.io", headers: [named("x-app", "mine")] }, "dev")?
+        assert header_in(got, "x-app") == "mine" && header_in(got, "X-App") == "none"
+        assert header_in(got, "x-team") == "users" && header_in(got, "X-Team") == "none"
+        assert header_in(resolved_in(Request { id: "users/a", url: "x.io", auth: .None }, "dev")?, "Authorization") == "none"
+        let own = resolved_in(Request { url: "x.io", headers: [named("authorization", "Mine")] }, "prod")?
+        assert header_in(own, "authorization") == "Mine" && header_in(own, "Authorization") == "none"
+    }
+}
+
+test "a nearer auth replaces a folder's Authorization header" {
+    provide { std.sys.Host } {
+        let w = Workspace { folders: [Folder { id: "", headers: [named("Authorization", "old {{gone}}")] }] }
+        let r = Request { id: "a", url: "x.io", auth: .Bearer { token: "new" } }
+        let got = resolve(w, r, "", scope_for(w, r, "", [], [], []))?
+        assert got.headers.len() == 1 && header_in(got, "Authorization") == "Bearer new"
+    }
+}
+
+test "an API key is a header or a query row" {
+    provide { std.sys.Host } {
+        let inside = resolved_in(Request { url: "x.io?a=1", auth: .ApiKey { name: "key", value: "k&1", in_query: true } }, "dev")?
+        assert inside.url == "https://x.io?a=1&key=k%261" && inside.auth is .None
+        let above = resolved_in(Request { url: "x.io", auth: .ApiKey { name: "X-Key", value: "abcd", in_query: false } }, "dev")?
+        assert header_in(above, "X-Key") == "abcd" && above.secrets.contains("abcd")
+    }
+}
+
+test "the content type follows the body unless it was set" {
+    provide { std.sys.Host } {
+        assert header_in(resolved_in(Request { url: "x.io", body: .Json { text: "{}" } }, "dev")?, "Content-Type") == "application/json"
+        assert header_in(resolved_in(Request { url: "x.io", body: .Form { rows: [] } }, "dev")?, "Content-Type") == "application/x-www-form-urlencoded"
+        let own = resolved_in(Request { url: "x.io", headers: [named("content-type", "a/b")], body: .Json { text: "{}" } }, "dev")?
+        assert header_in(own, "content-type") == "a/b" && header_in(own, "Content-Type") == "none"
+        assert header_in(resolved_in(Request { url: "x.io" }, "dev")?, "Content-Type") == "none"
+    }
+}
+
+test "GraphQL becomes JSON" {
+    provide { std.sys.Host } {
+        let got = resolved_in(Request { url: "x.io", body: .GraphQL { query: "query($$id: ID) {\n u(id: $$id) }", variables: " {\"id\": 12345678901234567890, \"w\": \"{{who}}\"} " } }, "dev")?
+        assert got.body == Body.Json { text: "{\"query\":\"query($$id: ID) {\\n u(id: $$id) }\",\"variables\":{\"id\": 12345678901234567890, \"w\": \"dev\"}}" }
+        assert resolved_in(Request { url: "x.io", body: .GraphQL { query: "{a}", variables: "" } }, "dev")?.body == Body.Json { text: "{\"query\":\"{a}\",\"variables\":{}}" }
+        for bad in ["{\"id\": }", "[1]", "{} x", "{\"a\":1"] {
+            assert refusal_of(Request { url: "x.io", body: .GraphQL { query: "{a}", variables: bad.clone() } }, "dev").starts_with("The GraphQL variables")
+        }
+    }
+}
+
+test "a line break cannot enter a header" {
+    provide { std.sys.Host } {
+        let w = shop_workspace()
+        let r = Request { url: "x.io", headers: [named("X-Id", "{{id}}")], auth: .None }
+        let said = match try resolve(w, r, "dev", scope_for(w, r, "dev", [], [named("id", "1\r\nX-Evil: 1")], [])) { .Ok(_) => "", .Err(p) => p.message.clone() }
+        assert said.starts_with("The header X-Id has a line break")
+        assert refusal_of(Request { url: "x.io", headers: [named("A\nB", "1")] }, "dev").starts_with("A header name has a line break")
+        assert refusal_of(Request { url: "x.io", auth: .Bearer { token: "a\nb" } }, "dev").starts_with("The header Authorization")
+        assert refusal_of(Request { url: "x.io", method: "GET /x" }, "dev").starts_with("The method")
+    }
+}
+
+test "what a request proves itself with is a secret" {
+    provide { std.sys.Host } {
+        let w = shop_workspace()
+        let r = Request { url: "x.io", query: [named("api_key", "query-key")], headers: [named("Cookie", "sid=1234")], auth: .Basic { user: "me", password: "{{pw}}" } }
+        let got = resolve(w, r, "dev", scope_for(w, r, "dev", [], [named("access_token", "captured-1")], [named("pw", "hunter22")]))?
+        for s in ["hunter22", "bWU6aHVudGVyMjI=", "query-key", "sid=1234", "captured-1"] { assert got.secrets.contains(s) }
+        assert got.auth == Auth.Basic { user: "me", password: "hunter22" }
+    }
+}
+
+test "names that sound like credentials" {
+    for yes in ["token", "ACCESS_TOKEN", "x-api-key", "clientSecret", "Set-Cookie", "session_id", "Authorization"] { assert looks_secret(yes) }
+    for no in ["user_id", "token_url", "expires_in", "token_type", "max_tokens", "page"] { assert !looks_secret(no) }
+}
+
+test "a secret is hidden in every form it travels in" {
+    let secret = "p@ss \"w/rd\"é"
+    let s: Vec<str> = [secret.clone()]
+    let form = ""
+    std.url.encode_form(mut form, secret)
+    for shape in [secret.clone(), percent(secret), form, std.json.encode(secret), "p@ss \\\"w\\/rd\\\"\\u00e9", std.text.ascii_lower_str(percent(secret))] {
+        let got = mask("a=$shape;", s)
+        assert got == "a=••••;" || got == "a=\"••••\";"
+    }
+    for user in ["u", "me", "bob", "long.user@example.com"] {
+        for alphabet in [std.enc.Base64.Standard, std.enc.Base64.UrlNoPad] {
+            assert mask("Basic ${std.enc.base64_str("$user:$secret", alphabet)}\r\n", s) == "Basic ••••\r\n"
+        }
+    }
+    assert mask("abcdef abcd abc", ["abcd", "abcdef", "abc"]) == "•••• •••• abc"
+    assert mask("xabcdefx", ["abcd", "cdef"]) == "x••••x"
+    assert mask("nothing", []) == "nothing"
+}
+
+test "only GET, HEAD and OPTIONS change nothing" {
+    assert !is_write("get") && !is_write("HEAD") && !is_write("OPTIONS")
+    assert is_write("POST") && is_write("DELETE") && is_write("PURGE")
+}

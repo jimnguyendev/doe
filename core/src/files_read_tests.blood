@@ -1,0 +1,184 @@
+namespace doe.core
+
+test "the documented request text is the canonical form" {
+    let text = "name = \"Create user\"\nmethod = \"POST\"\nurl = \"{{base}}/users\"\nnotes = '''\nAsk first.'''\nexpect = [\"status == 201\"]\n\n[query]\npage = \"1\"\ntag = [\"a\", \"b\"]\n\n[query_off]\ndebug = \"1\"\n\n[headers]\nAccept = \"application/json\"\n\n[auth]\ntype = \"bearer\"\ntoken = \"{{token}}\"\n\n[body]\ntype = \"json\"\ntext = '''\n{\"name\": \"An\"}\n'''\n\n[capture]\nuser_id = \"json.id\"\n\n[options]\ntimeout = \"5s\"\nfollow = 0\n"
+    let r = parse_request("users/create", text)?
+    assert r.query.len() == 4 && !r.query[3].on
+    assert r.body == Body.Json { text: "{\"name\": \"An\"}\n" }
+    assert format_request(r) == text
+}
+
+test "a request of only defaults is an empty file" {
+    let r = Request { id: "a" }
+    assert format_request(r) == ""
+    assert parse_request("a", "")? == r
+}
+
+test "numbers and booleans in rows are read as text" {
+    let r = parse_request("a", "[query]\npage = 1\nflag = true\nn = [2, \"3\"]\n")?
+    assert r.query == [Pair { name: "page", value: "1" }, Pair { name: "flag", value: "true" }, Pair { name: "n", value: "2" }, Pair { name: "n", value: "3" }]
+}
+
+test "rows that two tables cannot hold in order are written as a list" {
+    let r = Request { id: "a", query: [Pair { name: "a", value: "1", on: false }, Pair { name: "b", value: "2" }, Pair { name: "a", value: "3" }] }
+    let text = format_request(r)
+    assert text.contains("[[query]]")
+    assert parse_request("a", text)? == r
+}
+
+test "an unknown key is broken with its line" {
+    for case in [
+        ("name = \"x\"\nmetod = \"GET\"\n", 2u64),
+        ("[auth]\ntype = \"bearer\"\ntokn = \"x\"\n", 3),
+        ("url = \"u\"\n\n[option]\ntimeout = 1\n", 3),
+        ("[body]\ntype = \"form\"\ntext = \"x\"\n", 3),
+        ("[[query]]\nname = \"a\"\n\n[[query]]\nnmae = \"b\"\n", 5),
+    ] {
+        let (text, line) = case
+        match try parse_request("a", text) {
+            .Ok(_) => { assert false },
+            .Err(b) => {
+                assert b.line == line
+                assert b.path == "a.toml"
+                assert b.why.contains("Unknown")
+            },
+        }
+    }
+}
+
+test "a syntax error is broken with its line" {
+    match try parse_request("a", "name = \"x\"\nurl = \n") {
+        .Ok(_) => { assert false },
+        .Err(b) => { assert b.line == 2 && !b.why.is_empty() },
+    }
+}
+
+test "a wrong type is broken, not dropped" {
+    for text in ["url = [1]\n", "query = 3\n", "[options]\nverify = \"no\"\n", "[auth]\ntype = \"magic\"\n", "[body]\ntext = \"x\"\n", "[options]\ntimeout = \"soon\"\n", "expect = \"status == 200\"\n"] {
+        assert (try parse_request("a", text)) is .Err(_)
+    }
+}
+
+test "folder, env and default env round-trip" {
+    let f = Folder { id: "users", name: "Users", auth: .Basic { user: "u", password: "" }, headers: [Pair { name: "X-A", value: "1", on: false }], vars: [Pair { name: "base", value: "http://localhost:8787" }] }
+    assert parse_folder("users", format_folder(f))? == f
+    let e = Env { name: "prod", vars: [Pair { name: "a.b c", value: "é" }], secrets: ["token"], careful: true }
+    assert parse_env("prod", format_env(e))? == e
+    assert parse_env("dev", "")? == Env { name: "dev" }
+}
+
+priv fn some_text(mut rng: std.rand.Rng) -> str {
+    let bits = ["a", "B", "1", " ", ".", "-", "_", "\"", "'", "''", "'''", "\"\"\"", "\\", "\n", "\r\n", "\r", "\t", "é", "ự", "日本", "🙂", "\u{200B}", "\u{301}", "\u{7F}", "\u{1}", "\u{0}", "\u{85}", "\u{2028}", "\u{FEFF}", "{{x}}", "[", "]", "=", "#", "\\n", "\\u00", ":"]
+    let out = ""
+    let n = rng.below(8)
+    for _ in 0..n { out.push(bits[rng.below(bits.len())]) }
+    out
+}
+
+/// Names come from a small set, so that they repeat.
+priv fn some_name(mut rng: std.rand.Rng) -> str {
+    if rng.below(3) == 0 { return some_text(mut rng) }
+    let names = ["a", "b", "x.y", "with space", "", "Content-Type", "é"]
+    names[rng.below(names.len())].clone()
+}
+
+priv fn some_pairs(mut rng: std.rand.Rng) -> Vec<Pair> {
+    let out: Vec<Pair> = []
+    let n = rng.below(6)
+    for _ in 0..n { out.push(Pair { name: some_name(mut rng), value: some_text(mut rng), on: rng.below(4) != 0 }) }
+    out
+}
+
+priv fn some_parts(mut rng: std.rand.Rng) -> Vec<Part> {
+    let out: Vec<Part> = []
+    let n = rng.below(6)
+    for _ in 0..n {
+        out.push(Part { name: some_name(mut rng), value: some_text(mut rng), file: rng.below(3) == 0, on: rng.below(4) != 0 })
+    }
+    out
+}
+
+priv fn some_auth(mut rng: std.rand.Rng) -> Auth {
+    let kind = rng.below(9)
+    if kind == 0 { return .Inherit }
+    if kind == 1 { return .None }
+    let a = some_text(mut rng)
+    let b = some_text(mut rng)
+    match kind {
+        2 => .Bearer { token: a },
+        3 => .Basic { user: a, password: b },
+        4 => .Digest { user: a, password: b },
+        5 => .Ntlm { user: a, password: b },
+        6 => .ApiKey { name: a, value: b, in_query: rng.below(2) == 0 },
+        7 => .OAuth2 { token_url: a, client_id: b, client_secret: some_text(mut rng), scope: "", user: some_text(mut rng), password: "" },
+        _ => .AwsSigV4 { access_key: a, secret_key: b, session_token: some_text(mut rng), aws_region: "eu-1", service: "" },
+    }
+}
+
+priv fn some_body(mut rng: std.rand.Rng) -> Body {
+    let a = some_text(mut rng)
+    let b = some_text(mut rng)
+    match rng.below(7) {
+        0 => .Empty,
+        1 => .Json { text: a },
+        2 => .Text { text: a, mime: b },
+        3 => .Form { rows: some_pairs(mut rng) },
+        4 => .Multipart { rows: some_parts(mut rng) },
+        5 => .File { path: a, mime: b },
+        _ => .GraphQL { query: a, variables: b },
+    }
+}
+
+priv fn some_options(mut rng: std.rand.Rng) -> Options {
+    if rng.below(2) == 0 { return Options {} }
+    let times: Vec<u64> = [0, 1, 999, 1000, 30_000, 90_500]
+    Options {
+        timeout_ms: times[rng.below(times.len())],
+        follow: rng.below(20),
+        verify: rng.below(2) == 0,
+        proxy: some_text(mut rng),
+        cert: some_text(mut rng),
+        key: some_text(mut rng),
+        cookies: rng.below(2) == 0,
+    }
+}
+
+priv fn some_request(mut rng: std.rand.Rng) -> Request {
+    let expect: Vec<str> = []
+    let n = rng.below(3)
+    for _ in 0..n { expect.push(some_text(mut rng)) }
+    Request {
+        id: "f/r",
+        name: some_text(mut rng),
+        method: if rng.below(2) == 0 { "GET" } else { some_text(mut rng) },
+        url: some_text(mut rng),
+        notes: some_text(mut rng),
+        query: some_pairs(mut rng),
+        headers: some_pairs(mut rng),
+        auth: some_auth(mut rng),
+        body: some_body(mut rng),
+        expect,
+        capture: some_pairs(mut rng),
+        options: some_options(mut rng),
+    }
+}
+
+test "parse(format(r)) == r over many requests" {
+    let rng = std.rand.seeded(0x50DE)
+    for i in 0..4000 {
+        let r = some_request(mut rng)
+        let text = format_request(r)
+        match try parse_request("f/r", text) {
+            .Ok(back) => {
+                if back != r { dbg(i)
+                    dbg(text.clone()) }
+                assert back == r
+            },
+            .Err(b) => {
+                dbg(text.clone())
+                dbg(b.why.clone())
+                assert false
+            },
+        }
+    }
+}

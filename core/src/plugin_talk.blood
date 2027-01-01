@@ -1,0 +1,523 @@
+/// What Doe and a plugin say to each other: one JSON object on each line. Nothing here starts a
+/// program, and nothing a plugin answers is used before it was checked here.
+namespace doe.core
+
+pub enum Call {
+    /// `body` is the response as it is shown, so that line numbers mean the same on both sides.
+    Annotate { run: Run, body: str }
+    BeforeSend { ready: Ready }
+    Panel { run: Run, request: Request }
+    /// A button was pressed or a field was changed in the plugin's panel.
+    Event { name: str, value: str }
+    Command { command: str, run: Run, request: Request }
+}
+
+/// `line` counts from 1.
+@derive(std.Eq)
+pub struct Note { pub line: u64, pub text: str }
+
+pub enum Reply {
+    Notes { notes: Vec<Note> }
+    /// The request to send, with hidden values put back.
+    Send { ready: Ready }
+    /// The plugin does not want this request sent.
+    Stop { why: str }
+    Panel { panel: PanelNode }
+    Copy { text: str }
+    /// Show the whole address and ask before opening it: a plugin without network can still put
+    /// what it saw into an address.
+    Open { url: str }
+    Say { text: str }
+    /// The request as the plugin would have it. Show it in the editor; do not send it.
+    Edit { request: Request }
+    Nothing
+    /// The plugin failed. After `BeforeSend` this means the request must not be sent.
+    Failed { why: str }
+}
+
+@derive(Copy, std.Eq)
+pub enum Tone { Ink, Quiet, Good, Bad }
+
+/// What a plugin may draw.
+@derive(std.Eq)
+pub enum PanelNode {
+    Text { text: str, tone: Tone }
+    Row { items: Vec<PanelNode> }
+    Col { items: Vec<PanelNode> }
+    Button { label: str, event: str }
+    Field { label: str, value: str, event: str }
+    Bars { values: Vec<f64>, labels: Vec<str> }
+    Line { values: Vec<f64> }
+    Space
+}
+
+const PANEL_NODES: u64 = 500
+const PANEL_DEEP: u64 = 20
+const PANEL_BYTES: u64 = 65_536
+const NOTES_MOST: u64 = 5000
+
+pub fn Call.hook(c: Call) -> str {
+    match c { .Annotate { .. } => "annotate", .BeforeSend { .. } => "before_send", .Panel { .. } | .Event { .. } => "panel", .Command { .. } => "command" }
+}
+
+// ---- what the plugin gets
+
+priv fn json_add(mut out: str, key: str, raw: str) {
+    out.push(if out.len() > 1 { "," } else { "" })
+    out.push("\"$key\":$raw")
+}
+
+priv fn json_text_field(mut out: str, key: str, text: str) { json_add(mut out, key, std.json.encode(text)) }
+
+/// The call as its line, without the line break. `c` must be masked already.
+fn call_line(id: u64, c: Call) -> str {
+    let out = "{"
+    json_add(mut out, "id", "$id")
+    match c {
+        .Annotate { run, body } => {
+            json_text_field(mut out, "call", "annotate")
+            json_add(mut out, "run", run_json(run))
+            json_text_field(mut out, "body", body)
+        },
+        .BeforeSend { ready } => {
+            json_text_field(mut out, "call", "before_send")
+            json_add(mut out, "request", ready_json(ready))
+        },
+        .Panel { run, request } => {
+            json_text_field(mut out, "call", "panel")
+            json_add(mut out, "run", run_json(run))
+            json_add(mut out, "request", request_json(request))
+        },
+        .Event { name, value } => {
+            json_text_field(mut out, "call", "event")
+            json_text_field(mut out, "name", name)
+            json_text_field(mut out, "value", value)
+        },
+        .Command { command, run, request } => {
+            json_text_field(mut out, "call", "command")
+            json_text_field(mut out, "command", command)
+            json_add(mut out, "run", run_json(run))
+            json_add(mut out, "request", request_json(request))
+        },
+    }
+    out.push("}")
+    out
+}
+
+/// Times are in milliseconds from the start of the run.
+fn run_json(r: Run) -> str {
+    let out = "{"
+    for field in [("key", r.key.clone()), ("request", r.request.clone()), ("env", r.env.clone()), ("method", r.method.clone()), ("url", r.url.clone()), ("error", r.error.clone()), ("mime", r.mime.clone()), ("request_head", r.request_head.clone()), ("response_head", r.response_head.clone())] {
+        json_text_field(mut out, field.0, field.1)
+    }
+    json_add(mut out, "status", "${r.status}")
+    json_add(mut out, "at_ms", "${r.at_ms}")
+    json_add(mut out, "size", "${r.size}")
+    let t = "{"
+    for phase in [("dns", r.timing.dns), ("tcp", r.timing.tcp), ("tls", r.timing.tls), ("sent", r.timing.sent), ("first", r.timing.first), ("total", r.timing.total)] {
+        json_add(mut t, phase.0, "${phase.1 / 1000}.${thousandths(phase.1 % 1000)}")
+    }
+    json_add(mut out, "timing", "$t}")
+    let checks: Vec<str> = []
+    for c in r.checks { checks.push("{\"text\":${std.json.encode(c.text)},\"ok\":${c.ok},\"got\":${std.json.encode(c.got)}}") }
+    json_add(mut out, "checks", "[${std.text.join(checks, ",")}]")
+    out.push("}")
+    out
+}
+
+priv fn thousandths(n: u64) -> str { if n < 10 { "00$n" } else if n < 100 { "0$n" } else { "$n" } }
+
+fn ready_json(r: Ready) -> str {
+    let out = "{"
+    json_text_field(mut out, "id", r.id)
+    json_text_field(mut out, "env", r.env)
+    json_text_field(mut out, "method", r.method)
+    json_text_field(mut out, "url", r.url)
+    json_add(mut out, "headers", pairs_json(r.headers))
+    json_add(mut out, "body", body_json(r.body))
+    out.push("}")
+    out
+}
+
+fn request_json(r: Request) -> str {
+    let out = "{"
+    json_text_field(mut out, "id", r.id)
+    json_text_field(mut out, "name", r.name)
+    json_text_field(mut out, "method", r.method)
+    json_text_field(mut out, "url", r.url)
+    json_add(mut out, "query", pairs_json(r.query))
+    json_add(mut out, "headers", pairs_json(r.headers))
+    json_add(mut out, "body", body_json(r.body))
+    out.push("}")
+    out
+}
+
+fn pairs_json(rows: Vec<Pair>) -> str {
+    let out: Vec<str> = []
+    for p in rows { out.push("{\"name\":${std.json.encode(p.name)},\"value\":${std.json.encode(p.value)},\"on\":${p.on}}") }
+    "[${std.text.join(out, ",")}]"
+}
+
+fn body_json(b: Body) -> str {
+    let out = "{"
+    match b {
+        .Empty => json_text_field(mut out, "type", "none"),
+        .Json { text } => {
+            json_text_field(mut out, "type", "json")
+            json_text_field(mut out, "text", text)
+        },
+        .Text { text, mime } => {
+            json_text_field(mut out, "type", "text")
+            json_text_field(mut out, "text", text)
+            json_text_field(mut out, "mime", mime)
+        },
+        .Form { rows } => {
+            json_text_field(mut out, "type", "form")
+            json_add(mut out, "fields", pairs_json(rows))
+        },
+        .Multipart { rows } => {
+            let parts: Vec<str> = []
+            for p in rows { parts.push("{\"name\":${std.json.encode(p.name)},\"value\":${std.json.encode(p.value)},\"file\":${p.file},\"on\":${p.on}}") }
+            json_text_field(mut out, "type", "multipart")
+            json_add(mut out, "fields", "[${std.text.join(parts, ",")}]")
+        },
+        .File { path, mime } => {
+            json_text_field(mut out, "type", "file")
+            json_text_field(mut out, "path", path)
+            json_text_field(mut out, "mime", mime)
+        },
+        .GraphQL { query, variables } => {
+            json_text_field(mut out, "type", "graphql")
+            json_text_field(mut out, "query", query)
+            json_text_field(mut out, "variables", variables)
+        },
+    }
+    out.push("}")
+    out
+}
+
+// ---- hiding
+
+/// The call with every known secret hidden, for a plugin that may not see them.
+fn masked_call(c: Call, secrets: Vec<str>) -> Call {
+    match c {
+        .Annotate { run, body } => .Annotate { run: masked_run(run, secrets), body: mask(body, secrets) },
+        .BeforeSend { ready } => .BeforeSend { ready: masked_ready(ready, secrets) },
+        .Panel { run, request } => .Panel { run: masked_run(run, secrets), request: masked_request(request, secrets) },
+        .Event { name, value } => .Event { name: name.clone(), value: value.clone() },
+        .Command { command, run, request } => .Command { command: command.clone(), run: masked_run(run, secrets), request: masked_request(request, secrets) },
+    }
+}
+
+fn masked_run(r: Run, secrets: Vec<str>) -> Run {
+    let out = r.clone()
+    hide_in_run(mut out, secrets)
+    out.request_head = without_logins(out.request_head)
+    out.response_head = without_logins(out.response_head)
+    out
+}
+
+/// A head with the values of headers that carry a login hidden, also when nobody called them secret.
+fn without_logins(head: str) -> str {
+    let out: Vec<str> = []
+    for line in head.split("\n") {
+        let colon = line.find(":") ?? line.len()
+        let name = std.text.ascii_lower_str(line[..colon].trim().clone())
+        let login = colon < line.len() && (looks_secret(name) || name == "cookie" || name == "set-cookie")
+        out.push(if login { "${line[..colon]}: $HIDDEN${if line.ends_with("\r") { "\r" } else { "" }}" } else { line.clone() })
+    }
+    std.text.join(out, "\n")
+}
+
+fn masked_rows(rows: Vec<Pair>, secrets: Vec<str>) -> Vec<Pair> {
+    let out: Vec<Pair> = []
+    for p in rows {
+        let login = looks_secret(p.name) && !p.value.contains("{{") && !p.value.is_empty()
+        out.push(Pair { name: p.name.clone(), value: if login { HIDDEN.clone() } else { mask(p.value, secrets) }, on: p.on })
+    }
+    out
+}
+
+fn masked_ready(r: Ready, secrets: Vec<str>) -> Ready {
+    let all = secrets.clone()
+    for s in r.secrets { add_once(mut all, s) }
+    Ready {
+        url: mask(r.url, all), headers: masked_rows(r.headers, all), body: rewrite_body(r.body, { t => mask(t, all) }),
+        auth: .None, secrets: [], ..r.clone()
+    }
+}
+
+fn masked_request(r: Request, secrets: Vec<str>) -> Request {
+    Request {
+        url: mask(r.url, secrets), query: masked_rows(r.query, secrets), headers: masked_rows(r.headers, secrets),
+        body: rewrite_body(r.body, { t => mask(t, secrets) }), auth: .Inherit, ..r.clone()
+    }
+}
+
+// ---- what the plugin answers
+
+/// The answer on `line`, whose `id` the caller has read. `asked` is the call as it was made and
+/// `shown` as the plugin got it.
+fn read_reply(line: [u8], asked: Call, shown: Call) -> Reply fails { Problem } {
+    let c = std.json.Cursor.new(line)
+    try { read_reply_at(c, line.len, asked, shown)? } catch {
+        std.json.Bad { .. } => fail problem("answered with JSON that does not fit what was asked (${asked.hook()})"),
+        Problem { message } => fail problem(message),
+    }
+}
+
+priv fn read_reply_at(c: std.json.Cursor, size: u64, asked: Call, shown: Call) -> Reply fails { Problem, std.json.Bad } {
+    match asked {
+        .Annotate { .. } => .Notes { notes: read_notes(c)? },
+        .BeforeSend { ready } => {
+            if c.opt_str("stop")? is .Some(why) { return .Stop { why: clean_line(why, 300) } }
+            let .Some(given) = c.get_field("request")? else { fail problem("answered without `request` or `stop`") }
+            let .BeforeSend { ready: seen } = shown else { fail problem("was asked one thing and answered another") }
+            .Send { ready: changed_ready(ready, seen, given)? }
+        },
+        .Panel { .. } => read_panel_reply(c, size)?,
+        .Event { .. } => if c.get_field("panel")? is .None { .Nothing } else { read_panel_reply(c, size)? },
+        .Command { request, .. } => {
+            let .Command { request: seen, .. } = shown else { fail problem("was asked one thing and answered another") }
+            read_command_reply(c, request, seen)?
+        },
+    }
+}
+
+priv fn read_notes(c: std.json.Cursor) -> Vec<Note> fails { Problem, std.json.Bad } {
+    let out: Vec<Note> = []
+    let list = c.field("notes")?
+    while list.next_elem()? is .Some(n) {
+        if out.len() == NOTES_MOST { fail problem("answered with more than $NOTES_MOST notes") }
+        let note = Note { line: n.field("line")?.as_u64()?, text: clean_line(n.field("text")?.as_str()?, 200) }
+        if note.line > 0 && note.text != "" { out.push(note) }
+    }
+    out
+}
+
+priv fn read_panel_reply(c: std.json.Cursor, size: u64) -> Reply fails { Problem, std.json.Bad } {
+    if size > PANEL_BYTES { fail problem("answered with a panel larger than 64 KB") }
+    let left = PANEL_NODES
+    .Panel { panel: read_node(c.field("panel")?, 1, mut left)? }
+}
+
+priv fn read_command_reply(c: std.json.Cursor, request: Request, seen: Request) -> Reply fails { Problem, std.json.Bad } {
+    if c.opt_str("copy")? is .Some(text) { return .Copy { text } }
+    if c.opt_str("say")? is .Some(text) { return .Say { text: clean_line(text, 500) } }
+    if c.opt_str("open")? is .Some(url) {
+        let web = url.starts_with("https://") || url.starts_with("http://")
+        if !web || url.contains(" ") || !is_one_plain_line(url, 4000) { fail problem("asked to open something that is not an http or https address") }
+        return .Open { url }
+    }
+    if c.get_field("request")? is .Some(given) { return .Edit { request: changed_request(request, seen, given)? } }
+    .Nothing
+}
+
+pub fn parse_node(json: str) -> PanelNode fails { Problem } {
+    if json.len() > PANEL_BYTES { fail problem("The panel is larger than 64 KB.") }
+    let left = PANEL_NODES
+    try { read_node(std.json.Cursor.new(json), 1, mut left)? } catch {
+        std.json.Bad { .. } => fail problem("The panel is not JSON of the kind Doe draws."),
+        Problem { message } => fail problem(message),
+    }
+}
+
+priv fn read_node(c: std.json.Cursor, depth: u64, mut left: u64) -> PanelNode fails { Problem, std.json.Bad } {
+    if depth > PANEL_DEEP { fail problem("answered with a panel more than $PANEL_DEEP levels deep") }
+    if left == 0 { fail problem("answered with a panel of more than $PANEL_NODES parts") }
+    left -= 1
+    let kind = c.field("type")?.as_str()?
+    match kind {
+        "text" => .Text { text: clean_line(c.field("text")?.as_str()?, 2000), tone: read_tone(c.str_or("tone", "ink")?)? },
+        "row" => .Row { items: read_children(c, depth, mut left)? },
+        "col" => .Col { items: read_children(c, depth, mut left)? },
+        "button" => .Button { label: clean_line(c.field("label")?.as_str()?, 80), event: c.field("event")?.as_str()? },
+        "field" => .Field { label: clean_line(c.str_or("label", "")?, 80), value: clean_line(c.str_or("value", "")?, 2000), event: c.field("event")?.as_str()? },
+        "bars" => {
+            let values = read_numbers(c)?
+            let labels: Vec<str> = []
+            if c.get_field("labels")? is .Some(found) {
+                let list = found
+                while list.next_elem()? is .Some(l) { labels.push(clean_line(l.as_str()?, 80)) }
+            }
+            if !labels.is_empty() && labels.len() != values.len() { fail problem("answered with bars that have ${values.len()} values and ${labels.len()} labels") }
+            if values.any({ v => v < 0.0 }) { fail problem("answered with a bar below zero") }
+            .Bars { values, labels }
+        },
+        "line" => .Line { values: read_numbers(c)? },
+        "space" => .Space,
+        _ => fail problem("answered with a panel part called ${in_quotes(clean_line(kind, 40))}; the parts are text, row, col, button, field, bars, line and space"),
+    }
+}
+
+priv fn read_children(c: std.json.Cursor, depth: u64, mut left: u64) -> Vec<PanelNode> fails { Problem, std.json.Bad } {
+    let out: Vec<PanelNode> = []
+    let list = c.field("items")?
+    while list.next_elem()? is .Some(n) { out.push(read_node(n, depth + 1, mut left)?) }
+    out
+}
+
+priv fn read_numbers(c: std.json.Cursor) -> Vec<f64> fails { Problem, std.json.Bad } {
+    let out: Vec<f64> = []
+    let list = c.field("values")?
+    while list.next_elem()? is .Some(n) {
+        let v = n.as_f64()?
+        if !(v > -1.0e15 && v < 1.0e15) { fail problem("answered with a number that is too large to draw") }
+        out.push(v)
+    }
+    out
+}
+
+priv fn read_tone(name: str) -> Tone fails { Problem } {
+    match name { "ink" => .Ink, "quiet" => .Quiet, "good" => .Good, "bad" => .Bad, _ => fail problem("answered with the tone ${in_quotes(clean_line(name, 40))}; the tones are ink, quiet, good and bad") }
+}
+
+/// One line of at most `most` characters, with control characters as spaces.
+fn clean_line(text: str, most: u64) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in text.chars() {
+        if n == most { return "$out…" }
+        let one = ""
+        one.push_char(c)
+        out.push(if is_one_plain_line(one, 1) { one } else { " " })
+        n += 1
+    }
+    out
+}
+
+// ---- a request changed by a plugin
+
+/// What a plugin may change, the same for a request on its way and one in the editor.
+priv struct Draft { method: str, url: str, query: Vec<Pair>, headers: Vec<Pair>, body: Body }
+
+/// `asked` with the changes in `given`. `seen` is what the plugin was shown, where secrets are dots.
+///
+/// A plugin never chooses where a request goes: whoever gets it gets the credentials in it. The
+/// method stays too, since the person may have been asked about it.
+fn changed_ready(asked: Ready, seen: Ready, given: std.json.Cursor) -> Ready fails { Problem, std.json.Bad } {
+    let d = changed_draft(
+        Draft { method: asked.method.clone(), url: asked.url.clone(), query: [], headers: asked.headers.clone(), body: asked.body.clone() },
+        Draft { method: seen.method.clone(), url: seen.url.clone(), query: [], headers: seen.headers.clone(), body: seen.body.clone() },
+        given, ["url", "headers", "body"], ready_json(seen),
+    )?
+    Ready { url: d.url.clone(), headers: d.headers.clone(), body: d.body.clone(), ..asked.clone() }
+}
+
+fn changed_request(asked: Request, seen: Request, given: std.json.Cursor) -> Request fails { Problem, std.json.Bad } {
+    let d = changed_draft(
+        Draft { method: asked.method.clone(), url: asked.url.clone(), query: asked.query.clone(), headers: asked.headers.clone(), body: asked.body.clone() },
+        Draft { method: seen.method.clone(), url: seen.url.clone(), query: seen.query.clone(), headers: seen.headers.clone(), body: seen.body.clone() },
+        given, ["method", "url", "query", "headers", "body"], request_json(seen),
+    )?
+    Request { method: d.method.clone(), url: d.url.clone(), query: d.query.clone(), headers: d.headers.clone(), body: d.body.clone(), ..asked.clone() }
+}
+
+priv fn changed_draft(asked: Draft, seen: Draft, given: std.json.Cursor, free: Vec<str>, sent: str) -> Draft fails { Problem, std.json.Bad } {
+    let out = Draft { method: asked.method.clone(), url: asked.url.clone(), query: asked.query.clone(), headers: asked.headers.clone(), body: asked.body.clone() }
+    let fields = given
+    while fields.next_field()? is .Some(f) {
+        let key = f.key_str()?
+        if !free.contains(key) {
+            if !same_json(std.json.Cursor.new(sent).get_field(key)?, f.value)? { fail problem("changed ${in_quotes(clean_line(key, 40))}, which a plugin cannot change") }
+            continue
+        }
+        match key {
+            "method" => out.method = clean_method(f.value.as_str()?)?,
+            "url" => out.url = changed_url(asked.url, seen.url, f.value.as_str()?)?,
+            "query" => out.query = changed_rows(asked.query, seen.query, f.value, false)?,
+            "headers" => out.headers = changed_rows(asked.headers, seen.headers, f.value, true)?,
+            _ => out.body = changed_body(asked.body, seen.body, f.value)?,
+        }
+    }
+    out
+}
+
+priv fn same_json(a: Option<std.json.Cursor>, b: std.json.Cursor) -> bool fails { std.json.Bad } {
+    let .Some(x) = a else { return false }
+    std.json.encode(x.decode<std.json.Value>()?) == std.json.encode(b.decode<std.json.Value>()?)
+}
+
+/// Everything in front of the path: `https://user@host:1`, or `{{base_url}}`.
+fn origin_text(url: str) -> str {
+    let at = std.bytes.find_byte3(url, 0, url.len(), '/', '?', '#')
+    if at > 0 && url.byte(at - 1) == ':' && url[at..].starts_with("//") { at = std.bytes.find_byte3(url, at + 2, url.len(), '/', '?', '#') }
+    url[..at].clone()
+}
+
+priv fn changed_url(asked: str, seen: str, given: str) -> str fails { Problem } {
+    if given == seen { return asked.clone() }
+    if origin_text(given) != origin_text(seen) { fail problem("tried to send the request to another server, which no plugin may do") }
+    for b in std.bytes.of_str(given) { if b <= ' ' || b == 0x7f { fail problem("answered with a space or a line break in the address") } }
+    let whole = if given.starts_with(seen) { "$asked${given[seen.len()..]}" } else { given.clone() }
+    let added = if given.starts_with(seen) { given[seen.len()..].clone() } else { given.clone() }
+    if added.contains(HIDDEN) { fail problem("changed a hidden value in the address; only a plugin with secrets = true can do that") }
+    whole
+}
+
+priv fn changed_rows(asked: Vec<Pair>, seen: Vec<Pair>, given: std.json.Cursor, headers: bool) -> Vec<Pair> fails { Problem, std.json.Bad } {
+    let list = given
+    let out: Vec<Pair> = []
+    let used: Vec<bool> = Vec.filled(seen.len(), false)
+    while list.next_elem()? is .Some(row) {
+        let p = Pair { name: row.field("name")?.as_str()?, value: row.field("value")?.as_str()?, on: row.bool_or("on", true)? }
+        let kept: Option<Pair> = .None
+        for i in 0..seen.len() {
+            if used[i] || seen[i].name != p.name || seen[i].value != p.value { continue }
+            used[i] = true
+            kept = .Some(Pair { on: p.on, ..asked[i].clone() })
+            break
+        }
+        if kept is .Some(original) {
+            out.push(original.clone())
+            continue
+        }
+        if p.value.contains(HIDDEN) { fail problem("changed the hidden value of ${in_quotes(clean_line(p.name, 60))}; only a plugin with secrets = true can do that") }
+        if headers {
+            check_header(p)?
+            if steers_the_request(p.name) { fail problem("set the header ${p.name}, which decides where a request goes or ends, and no plugin may do that") }
+        }
+        out.push(p)
+    }
+    out
+}
+
+/// Headers that pick the server behind an address, the method, or where one request ends and the next begins.
+fn steers_the_request(name: str) -> bool {
+    let n = std.text.ascii_lower_str(name)
+    ["host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "x-forwarded-host", "forwarded", "x-http-method", "x-http-method-override", "x-method-override"].to_vec().contains(n) || n.starts_with("proxy-")
+}
+
+/// A plugin may rewrite text and form fields. It may not name a file, which Doe would then read and send.
+priv fn changed_body(asked: Body, seen: Body, given: std.json.Cursor) -> Body fails { Problem, std.json.Bad } {
+    if same_json(.Some(std.json.Cursor.new(body_json(seen))), given)? { return asked.clone() }
+    let kind = given.field("type")?.as_str()?
+    if asked is .File { .. } || asked is .Multipart { .. } { fail problem("changed a body that holds files, which no plugin may do") }
+    match kind {
+        "none" => .Empty,
+        "json" => .Json { text: changed_text(given, "text", body_texts(asked), body_texts(seen))? },
+        "text" => .Text { text: changed_text(given, "text", body_texts(asked), body_texts(seen))?, mime: given.str_or("mime", "text/plain")? },
+        "graphql" => .GraphQL {
+            query: changed_text(given, "query", body_texts(asked), body_texts(seen))?,
+            variables: changed_text(given, "variables", body_texts(asked), body_texts(seen))?,
+        },
+        "form" => {
+            let (old, old_seen): (Vec<Pair>, Vec<Pair>) = (fields_of_form(asked), fields_of_form(seen))
+            .Form { rows: changed_rows(old, old_seen, given.field("fields")?, false)? }
+        },
+        _ => fail problem("answered with a body of type ${in_quotes(clean_line(kind, 40))}; a plugin can write none, json, text, form or graphql"),
+    }
+}
+
+priv fn fields_of_form(b: Body) -> Vec<Pair> { if b is .Form { rows } { rows.clone() } else { [] } }
+
+priv fn body_texts(b: Body) -> Vec<str> {
+    match b { .Json { text } | .Text { text, .. } => [text.clone()], .GraphQL { query, variables } => [query.clone(), variables.clone()], _ => [] }
+}
+
+priv fn changed_text(given: std.json.Cursor, key: str, asked: Vec<str>, seen: Vec<str>) -> str fails { Problem, std.json.Bad } {
+    let text = given.str_or(key, "")?
+    for i in 0..seen.len() { if seen[i] == text { return asked[i].clone() } }
+    if text.contains(HIDDEN) { fail problem("changed a body with a hidden value in it; only a plugin with secrets = true can do that") }
+    text
+}

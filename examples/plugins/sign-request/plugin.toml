@@ -1,0 +1,7 @@
+id = "sign-request"
+name = "Sign request"
+version = "0.1.0"
+about = "Signs with the key in X-Signing-Key (HMAC SHA-256), and takes that header out"
+run = ["python3", "main.py"]
+hooks = ["before_send"]
+secrets = true

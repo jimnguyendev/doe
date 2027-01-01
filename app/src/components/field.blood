@@ -1,0 +1,53 @@
+/// Field. One line of text.
+/// - Framed when it stands alone. `bare` inside something that already has a frame, such as a table
+///   cell or the address box.
+/// - `hint` says what goes in, with an example when the format matters: "status == 200".
+/// - `wrong` marks a value that cannot work. Say why next to it.
+namespace doe.parts
+
+pub struct Field {
+    pub hint: str = ""
+    pub icon: str = ""
+    pub mono: bool = false
+    pub bare: bool = false
+    pub wrong: bool = false
+    pub off: bool = false
+    pub heading: bool = false
+    pub h: f32 = 28.0
+}
+
+pub fn field<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg) { field_with(mut v, l, key, label, value, f, send, { _v => }) }
+
+/// A field above a list: up and down move in the list, which a field would otherwise keep to itself.
+pub fn seek_field<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg, by: |i64| -> Msg) {
+    field_with(mut v, l, key, label, value, f, send, { mut v =>
+        v.on_key(.Down, ui.Mods {}, by(1))
+        v.on_key(.Up, ui.Mods {}, by(-1))
+        v.on_key(.Char { ch: 'n' }, ui.Mods { ctrl: true }, by(1))
+        v.on_key(.Char { ch: 'p' }, ui.Mods { ctrl: true }, by(-1))
+    })
+}
+
+priv fn field_with<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg, on_field: |mut ui.View<Msg>| -> ()) {
+    let font = if f.heading { l.heading() } else if f.mono { l.data() } else { l.body() }
+    let ink = if value.is_empty() || f.off { l.faint } else if f.wrong { l.bad } else { l.ink }
+    let left = if f.icon.is_empty() { doe.tokens.S8 } else { 28.0 }
+    let st = v.style(ui.Style {
+        radius: if f.bare { 0.0 } else { l.corner() }, pad: ui.Insets { left, right: doe.tokens.S8 }
+        bg: .Some(if f.bare { ui.Color.clear() } else { l.hover }), hover_bg: .Some(if f.bare { l.hover } else { l.press })
+        pressed_bg: .Some(l.hover)
+        border_w: if f.bare && !f.wrong { 0.0 } else { 1.0 }, border: .Some(if f.wrong { l.bad } else { ui.Color.clear() }), pressed_border: .Some(l.ink)
+        font, color: .Some(ink), caret_ink: .Some(l.ink)
+    })
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: f.h }, align: .Center }) { mut v =>
+        v.field("f", if f.hint.is_empty() { label } else { f.hint }, value, ui.FieldSpec { h: .Fixed { pt: f.h }, font: .Some(font), style: st }, send)
+        v.describe_label(label)
+        on_field(mut v)
+        if !f.icon.is_empty() {
+            v.row("i", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: f.h }, align: .Center, justify: .Center }) { mut v =>
+                v.decorative()
+                v.system_symbol("s", f.icon, 16.0, 11.5, ui.FACE_MEDIUM, .Color { color: l.faint })
+            }
+        }
+    }
+}

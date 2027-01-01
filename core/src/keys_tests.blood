@@ -1,0 +1,38 @@
+namespace doe.core
+
+test "every action has its own id and its own keys" {
+    let seen: Vec<str> = []
+    let held: Vec<str> = []
+    for a in acts() {
+        assert !seen.contains(a.id)
+        seen.push(a.id.clone())
+        for k in a.keys.split(" ") {
+            if k.is_empty() { continue }
+            let sign = chord_sign(chord(k)?)
+            assert !held.contains(sign)
+            held.push(sign)
+        }
+    }
+    assert keymap("").binds.len() == held.len() && keymap("").wrong.is_empty()
+}
+
+test "a person's own key wins over the one it had before" {
+    let m = keymap("send = [\"cmd+enter\", \"cmd+r\"]\nfind = \"cmd+b\"\nduplicate = \"\"")
+    assert m.wrong.is_empty()
+    assert m.sign("send") == "⌘↩" && m.sign("find") == "⌘B" && m.sign("list") == "" && m.sign("duplicate") == ""
+    assert m.sign("save") == "⌘S"
+}
+
+test "mistakes in the file are named and take nothing away" {
+    let m = keymap("sned = \"cmd+r\"\nsave = \"s\"\nfind = 3\ngo = \"cmd+shift+wat\"\nnew = \"cmd+y\"\nlist = \"cmd+y\"")
+    assert m.wrong.len() == 5
+    assert m.sign("send") == "⌘↩" && m.sign("new") == "⌘Y"
+    let broken = keymap("send = ")
+    assert broken.wrong.len() == 1 && broken.sign("send") == "⌘↩"
+}
+
+test "signs read as on the Mac, and the starting file is all comments" {
+    assert chord_sign(chord("SHIFT+cmd+/")?) == "⌘?" && chord_sign(chord("ctrl+opt+shift+cmd+left")?) == "⌃⌥⇧⌘←" && chord_sign(chord("f2")?) == "F2"
+    let m = keymap(keys_file())
+    assert m.wrong.is_empty() && m.binds.len() == keymap("").binds.len()
+}

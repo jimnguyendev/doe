@@ -1,0 +1,146 @@
+/// The walls around a plugin: which program really runs, and the Seatbelt profile it runs under.
+///
+/// The profile denies by default, so what is not written here is refused: the home folder, other
+/// programs' sockets, the Keychain, the clipboard, launchd, Apple events, the screen. It cannot start
+/// another program either, so there is no child to outlive it and no fork bomb.
+namespace doe.core
+
+/// The program behind a name such as `node`, and the paths outside the system it has to read.
+@derive(std.Eq)
+pub struct Interpreter { pub program: str, pub reads: Vec<str> = [] }
+
+/// Read by any program on macOS. None of these holds a person's files or settings. `/opt/homebrew/etc`
+/// and `/opt/homebrew/var` are left out, since databases and their passwords live there.
+const SYSTEM_READS: [str; 25] = [
+    "/System/Library", "/System/Cryptexes", "/System/Volumes/Preboot/Cryptexes", "/usr/lib", "/usr/bin", "/usr/sbin", "/usr/libexec", "/usr/share",
+    "/bin", "/sbin", "/Library/Apple", "/Library/Frameworks", "/Library/Developer/CommandLineTools", "/Applications/Xcode.app/Contents/Developer",
+    "/opt/homebrew/Cellar", "/opt/homebrew/opt", "/opt/homebrew/lib", "/opt/homebrew/bin", "/opt/homebrew/Frameworks",
+    "/usr/local/Cellar", "/usr/local/opt", "/usr/local/lib", "/usr/local/bin", "/usr/local/Frameworks",
+    "/private/var/db/timezone",
+]
+const SYSTEM_FILES: [str; 6] = ["/", "/private/var/select/sh", "/private/etc/localtime", "/dev/urandom", "/dev/random", "/dev/zero"]
+const NETWORK_READS: [str; 7] = [
+    "/private/etc/hosts", "/private/etc/resolv.conf", "/private/var/run/resolv.conf", "/private/etc/services", "/private/etc/ssl",
+    "/opt/homebrew/etc/openssl@3", "/opt/homebrew/etc/ca-certificates",
+]
+/// What `deny default` alone leaves open on macOS. `process-info*` shows what every other program of
+/// this person was started with, tokens in its environment included.
+const LEFT_OPEN: str = "process-info* file-map-executable iokit-get-properties nvram* mach-priv-host-port socket-ioctl darwin-notification-post"
+/// The name of the pipe beside the data folder that carries the answers.
+const STDOUT_PIPE: str = "out"
+/// Names and sizes of this machine.
+const SYSTEM_FACTS: [str; 8] = ["hw.*", "machdep.cpu.*", "kern.os*", "kern.version", "kern.hostname", "kern.maxfilesperproc", "kern.argmax", "vm.loadavg"]
+
+/// The rules for `sandbox-exec -p`. `data` is the one folder it may write, without links in the path.
+pub fn sandbox_profile(p: Plugin, data: str, i: Interpreter) -> str {
+    let own = i.reads.clone()
+    own.push(i.program.clone())
+    own.push(p.folder.clone())
+    let seen = folders_on_the_way(own, data)
+    // Node ends at once when it cannot ask what its stdout is.
+    seen.push("${std.path.parent(data) ?? ""}/$STDOUT_PIPE")
+    let out = "(version 1)\n(deny default)\n(deny $LEFT_OPEN)\n(allow signal process-info* (target same-sandbox))\n"
+    out.push("(allow sysctl-read${sysctl_names()})\n")
+    out.push("(allow file-read* file-test-existence${rule_paths("subpath", SYSTEM_READS.to_vec())}${rule_paths("literal", SYSTEM_FILES.to_vec())}${rule_paths("subpath", own)})\n")
+    out.push("(allow file-map-executable process-exec*${rule_paths("subpath", SYSTEM_READS.to_vec())}${rule_paths("subpath", own)})\n")
+    out.push("(allow file-read-metadata file-test-existence${rule_paths("literal", seen)})\n")
+    out.push("(allow file-read* file-write-data${rule_paths("literal", ["/dev/null"])})\n")
+    out.push("(allow file-read* file-write* file-test-existence${rule_paths("subpath", [data.clone()])})\n")
+    if p.network {
+        out.push("(allow network-outbound (remote ip) (literal \"/private/var/run/mDNSResponder\"))\n(allow system-socket)\n")
+        out.push("(allow file-read*${rule_paths("subpath", NETWORK_READS.to_vec())})\n")
+        out.push("(allow mach-lookup (global-name \"com.apple.trustd\") (global-name \"com.apple.trustd.agent\") (global-name \"com.apple.dnssd.service\") (global-name \"com.apple.SystemConfiguration.configd\"))\n")
+    }
+    out
+}
+
+fn sysctl_names() -> str {
+    let out = ""
+    for n in SYSTEM_FACTS { out.push(if n.ends_with("*") { " (sysctl-name-prefix \"${n[..n.len() - 1]}\")" } else { " (sysctl-name \"$n\")" }) }
+    out
+}
+
+fn rule_paths(kind: str, paths: Vec<str>) -> str {
+    let out = ""
+    for p in paths { out.push("\n    ($kind \"${p.replace("\\", "\\\\").replace("\"", "\\\"")}\")") }
+    out
+}
+
+/// The folders above these paths. A program may see that they exist, and nothing that is in them.
+fn folders_on_the_way(own: Vec<str>, data: str) -> Vec<str> {
+    let out: Vec<str> = ["/etc", "/var", "/tmp", "/private", "/private/etc", "/private/var", "/private/var/select"]
+    let all = own.clone()
+    all.push(data.clone())
+    for path in all {
+        loop (at: str = path.clone()) {
+            let up = std.path.parent(at) catch { _ => break }
+            if up == at || up == "" || up == "/" { break }
+            add_once(mut out, up)
+            continue(up)
+        }
+    }
+    out
+}
+
+/// Where programs are kept when `PATH` does not say, as in an app started from the Finder.
+const PROGRAM_FOLDERS: [str; 9] = ["/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin", "~/.vite-plus/bin", "~/.volta/bin", "~/.bun/bin", "~/.deno/bin", "/usr/bin", "/bin"]
+
+/// Finds the real program behind `p.run[0]`. `node` and `python3` are often small programs that
+/// choose a version, so they are asked where they live. That runs the person's own program, with
+/// nothing of the plugin in it.
+pub fn find_interpreter(p: Plugin) -> Interpreter needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
+    let name = p.run[0]
+    if name.starts_with("/") { return Interpreter { program: name.clone() } }
+    if name.starts_with("./") {
+        let program = "${p.folder}/${name[2..]}"
+        if !can_run(program) { fail problem("The plugin ${p.name} starts $name, which is not a program. Make it executable with: chmod +x $program") }
+        return Interpreter { program }
+    }
+    let .Some(found) = program_named(name) else {
+        fail problem("The plugin ${p.name} needs ${in_quotes(name)}, which Doe did not find. Install it, or put its folder in PATH.")
+    }
+    let i = if name == "node" {
+        let said = asked_where(name, found, ["-p", "process.execPath"])?
+        Interpreter { program: said[0].clone() }
+    } else if name == "python3" || name == "python" {
+        let said = asked_where(name, found, ["-I", "-c", "import os,sys,sysconfig as s\nfor p in (sys.executable, s.get_path('stdlib'), s.get_path('platstdlib'), os.path.join(sys.base_prefix, 'lib', s.get_config_var('LDLIBRARY') or '-')): print(os.path.realpath(p))"])?
+        if said.len() != 4 { fail problem("Python at $found did not say where it lives, so the plugin ${p.name} cannot run.") }
+        Interpreter { program: said[0].clone(), reads: said.slice(1, 4) }
+    } else {
+        Interpreter { program: std.path.resolve(found) catch { e => fail disk_problem("find this program", found, e) } }
+    }
+    check_reach(i, p.name)?
+    i
+}
+
+fn asked_where(name: str, program: str, args: Vec<str>) -> Vec<str> needs { std.sys.Process } fails { Problem } {
+    let cmd = std.sys.Command { args: args.clone(), cwd: "/", timeout_ns: 10_000_000_000, ..std.sys.command(program) }
+    let got = std.sys.run_bytes(cmd, 65_536) catch { e => fail problem("$program could not be started (${e.kind}), so Doe does not know where $name lives.") }
+    let said = std.text.from_utf8_lossy(got.stdout).trim().lines()
+    if got.status != std.sys.Exit.Code(0) || said.is_empty() || said.any({ l => !l.starts_with("/") }) {
+        fail problem("$program did not say where $name lives. Run it once in a terminal to see what is wrong: $name --version")
+    }
+    said
+}
+
+/// What an interpreter asks to read must be its own, never the home folder or a folder above it.
+fn check_reach(i: Interpreter, name: str) needs { std.sys.Env } fails { Problem } {
+    let home = std.sys.home_dir() ?? ""
+    for path in i.reads {
+        if path == "/" || home == path || home.starts_with("$path/") { fail problem("The program for $name lives in $path, which also holds your files, so the plugin was not run.") }
+    }
+}
+
+fn program_named(name: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    let folders: Vec<str> = []
+    for f in (std.sys.Env.var("PATH") ?? "").split(":") { if f.starts_with("/") { folders.push(f.clone()) } }
+    let home = std.sys.home_dir() ?? ""
+    for f in PROGRAM_FOLDERS { if !f.starts_with("~") { folders.push(f.clone()) } else if home != "" { folders.push("$home${f[1..]}") } }
+    for f in folders { if can_run("$f/$name") { return .Some("$f/$name") } }
+    .None
+}
+
+fn can_run(path: str) -> bool needs { std.sys.Fs } {
+    let .Ok(found) = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) else { return false }
+    found.kind is .File && found.mode & 0o111 != 0
+}

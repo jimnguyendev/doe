@@ -1,0 +1,88 @@
+/// `theme`: the bundled themes and those in `DOE_HOME/themes`, else `~/.config/doe/themes`.
+namespace doe.cli
+
+priv fn theme_folder() -> str needs { std.sys.Env } fails { doe.core.Problem } {
+    if std.sys.Env.var("DOE_HOME") is .Some(own) && !own.is_empty() { return std.path.join(own, "themes") }
+    let .Some(home) = std.sys.home_dir() else { fail doe.core.problem("HOME is not set. Set HOME or DOE_HOME.") }
+    std.path.join(home, ".config/doe/themes")
+}
+
+priv fn theme_text(folder: str, name: str) -> str needs { std.sys.Fs } fails { doe.core.Problem } {
+    for text in doe.core.bundled() {
+        if std.text.lower(doe.core.parse_theme(text)?.name) == std.text.lower(name) { return text.clone() }
+    }
+    let path = if name.contains("/") || name.ends_with(".toml") { name.clone() } else { std.path.join(folder, "$name.toml") }
+    let bytes = std.sys.Fs.read(path) catch { _ => fail doe.core.problem("There is no theme $name. doe theme lists them.") }
+    std.text.from_utf8(bytes) catch { _ => fail doe.core.problem("$path is not UTF-8 text.") }
+}
+
+pub fn theme(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
+    let folder = theme_folder()?
+    let what = ask.args.word(0)
+    let name = ask.args.word(1)
+    match what {
+        "" | "ls" => {
+            for text in doe.core.bundled() { r.say("${doe.core.parse_theme(text)?.name}  (built in)") }
+            if std.sys.Fs.exists(folder) ?? false {
+                let files = std.sys.Fs.list(folder) catch { e => fail doe.core.problem("Could not list $folder: ${e}") }
+                for f in files { if f.name.ends_with(".toml") { r.say("${f.name[..f.name.len() - 5]}  ${std.path.join(folder, f.name)}") } }
+            }
+        },
+        "show" => r.out.push_str(theme_text(folder, name)?),
+        "new" => {
+            if ask.args.has("picture") {
+                if ask.args.has("from") { fail doe.core.problem("A theme comes from a picture or from another theme. Leave out --from or --picture.") }
+                from_picture(ask, folder, name, mut r)?
+                return
+            }
+            if ask.args.has("top") { fail doe.core.problem("--top goes with --picture FILE.") }
+            let id = doe.core.clean_id(name)?
+            let path = std.path.join(folder, "$id.toml")
+            if std.sys.Fs.exists(path) ?? false { fail doe.core.problem("$path is already there.") }
+            let base = if ask.args.has("from") { ask.args.one("from") } else { doe.core.parse_theme(doe.core.bundled()[0])?.name.clone() }
+            let t = doe.core.parse_theme(theme_text(folder, base)?)?
+            t.name = name.clone()
+            try {
+                std.sys.Fs.make_dir_all(folder)?
+                std.sys.Fs.write_atomic(path, std.bytes.of_str(doe.core.format_theme(t)))?
+            } catch { e => fail doe.core.problem("Could not write $path: ${e}") }
+            r.say(if ask.args.has("json") { "{\"path\":${quoted(path)}}" } else { path.clone() })
+        },
+        "check" => {
+            let t = doe.core.parse_theme(theme_text(folder, name)?)?
+            let weak = doe.core.hard_to_read(t)
+            if weak.is_empty() { r.say("ok") }
+            for line in weak {
+                r.say(line)
+                r.failing(CODE_FAILED)
+            }
+        },
+        _ => fail doe.core.problem("theme takes ls, show, new or check, not `$what`."),
+    }
+}
+
+/// The colours of a picture, with the picture behind the window, or along its top with `--top`.
+priv fn from_picture(ask: Ask, folder: str, name: str, mut r: Reply) needs { std.sys.Fs } fails { doe.core.Problem } {
+    let id = doe.core.clean_id(name)?
+    let path = std.path.join(folder, "$id.toml")
+    if std.sys.Fs.exists(path) ?? false { fail doe.core.problem("$path is already there.") }
+    let source = ask.args.one("picture")
+    let kept = std.path.join(folder, doe.core.picture_file(source)?)
+    if std.sys.Fs.exists(kept) ?? false {
+        let same = (try std.sys.Fs.read(kept)).ok() == (try std.sys.Fs.read(source)).ok()
+        if !same { fail doe.core.problem("$kept is already there and is another picture. Rename yours, then try again.") }
+    }
+    let (file, p) = doe.core.keep_picture(folder, source)?
+    let t = doe.core.theme_from(p, name, file)?
+    if ask.args.has("top") {
+        t.picture = ""
+        t.header = file.clone()
+        t.header_at = 50
+    }
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(doe.core.format_theme(t))) catch { e => fail doe.core.problem("Could not write $path: ${e}") }
+    if ask.args.has("json") { r.say("{\"path\":${quoted(path)},\"picture\":${quoted(kept)}}") }
+    else {
+        r.say(path)
+        r.note("To use it, put theme = \"$id\" in look.toml.")
+    }
+}

@@ -1,0 +1,354 @@
+/// What the window knows, the messages that change it, and the work it hands to the models.
+namespace doe.app
+
+@derive(std.Copy, std.Eq)
+pub enum Win { Main }
+
+pub enum Page { Request, Folder, Env, Runner }
+@derive(std.Copy, std.Eq)
+pub enum Tab { Body, Params, Headers, Auth, Settings }
+/// The pane under the request: what runs around it.
+@derive(std.Copy, std.Eq)
+pub enum Desk { After, Before, Checks }
+@derive(std.Copy, std.Eq)
+pub enum Mode { Body, Headers, Tests, Timing, Compare, Panel }
+
+/// A name and value table, wherever its rows are kept.
+@derive(std.Copy, std.Eq)
+pub enum Table { Query, Headers, Form, Parts, Capture, FolderHeaders, FolderVars, EnvVars }
+
+/// A single line of text, wherever it is kept.
+@derive(std.Eq)
+pub enum Slot {
+    Url, Name, Find, Go, Rename
+    Auth { ix: u64 }, FolderAuth { ix: u64 }, Check { ix: u64 }
+    Timeout, Follow, Proxy, Cert, Key, BodyFile, BodyMime
+    FolderName, EnvName, SecretName, Secret { ix: u64 }
+    Color { name: str }, ThemeName
+}
+
+@derive(std.Eq)
+pub enum Menu { None, Methods, Envs, Spaces, BodyKinds, AuthKinds, FolderAuthKinds, More, Runs, Snippets, Languages, Row { id: str, folder: bool } }
+
+@derive(std.Copy, std.Eq)
+pub enum Focus { None, Go, Find, Rename, Url }
+
+pub enum Msg {
+    None
+    // From outside: a response moved, files changed on disk, a second passed.
+    Landed, Changed, Tick
+    Sized { w: f32, h: f32 }
+    Type { slot: Slot, text: str }
+    Pairs { table: Table, edit: doe.blocks.PairEdit }
+    PartFile { ix: u64 }
+    CheckGone { ix: u64 }
+    Doc { which: u64, change: ui.EditorChange }
+    Open { id: str }
+    Fold { id: str }
+    FolderPage { id: str }
+    EnvPage { name: str }
+    Back
+    Tab { tab: Tab }
+    Desk { desk: Desk }
+    Snippet { ix: u64 }
+    // The strip along the top, the list, and the edges between panes.
+    CloseTab { ix: u64 }, CloseThis, NextTab { by: i64 }
+    SideBar
+    /// A pane edge dragged to a place in the window, and a step from the keyboard.
+    Split { edge: Edge, to: f32, done: bool }, SplitStep { edge: Edge, by: f32 }, SplitReset
+    Mode { mode: Mode }
+    Method { name: str }
+    UseEnv { name: str }
+    BodyKind { ix: u64 }
+    AuthKind { ix: u64, folder: bool }
+    Show { menu: Menu }
+    ShowAt { menu: Menu, x: f32, y: f32 }
+    Close, Dismiss
+    Send, Cancel, SendAnyway
+    ReachAllow, ReachNo
+    Save
+    New { folder: str }, NewFolder { folder: str }, Duplicate { id: str }, Delete { id: str }, Undo
+    StartRename { id: str }, EndRename
+    RunFolder { id: str }
+    // The page that runs a folder.
+    TourGo { sure: bool }, TourStop, TourTimes { by: i64 }, TourBail, TourData, TourNoData, TourReport
+    CopyCurl { id: str }
+    CopyStory
+    Reveal { id: str }
+    Pick { ix: u64 }
+    Scroll { dx: f32, dy: f32 }
+    SelectFrom { x: f32, y: f32, clicks: u64 }
+    SelectTo { x: f32, y: f32 }
+    SelectEnd
+    SelectAll
+    Copy
+    FindOpen, FindStep { by: i64 }, FindClose
+    GoOpen { acts: bool }, GoStep { by: i64 }, GoPick, MenuStep { by: i64 }, MenuPick
+    Verify, Cookies, Careful
+    SecretSave { ix: u64 }, SecretAdd, SecretGone { ix: u64 }
+    SaveEnv, NewEnv, DefaultEnv
+    Yours
+    UseTheme { ix: u64 }, CopyTheme, ThemeSize { by: i64, mono: bool }, RevealTheme
+    PicturePick { place: PicturePlace }, PictureGone { place: PicturePlace }, PictureStep { what: PictureStep, by: i64 }
+    PickSpace, OpenSpace { root: str }, Import
+    KeepMine, LoadTheirs
+    Agent { ix: u64 }
+    // The keyboard, and what it reaches that had no button.
+    Act { id: str }, KeySheet, ChangeKeys
+    /// A plugin has something to read.
+    Plugged, PlugSwitch { ix: u64 }, PlugAllow { id: str }, PlugCommand { plugin: str, command: str }, PanelEvent { plugin: str, name: str, value: str }, LinkOpen, LinkNo
+    UrlFocus, CopyAll, NextRequest { by: i64 }, TabAt { ix: u64 }, Reopen
+    UseLanguage { code: str }
+    DeskBar, Wide { wide: Wide }
+}
+
+/// Which of the two sides has the room.
+@derive(std.Copy, std.Eq)
+pub enum Wide { Both, Ask, Answer }
+
+/// A line of the palette.
+pub enum Found { Request { id: str }, Act { id: str, title: str }, Command { plugin: str, command: str, title: str, from: str } }
+
+/// Work with files, the network or the Mac, done by a model after the message that asked for it.
+pub enum Job {
+    OpenSpace { root: str }
+    Reload
+    Save { request: doe.core.Request, then_send: bool }
+    SaveFolder { folder: doe.core.Folder }
+    SaveEnv { env: doe.core.Env, was: str }
+    DefaultEnv { name: str }
+    Remove { id: str }
+    Move { from: str, to: str }
+    Send { request: doe.core.Request, sure: bool }
+    Allow { reach: doe.core.Reach, request: doe.core.Request, sure: bool }
+    Cancel
+    Runs { id: str }
+    Body { key: str }
+    Before { key: str }
+    Secret { name: str, value: str }
+    SecretGone { name: str }
+    SecretsSet
+    Clip { text: str }
+    Curl { request: doe.core.Request }
+    Story { run: doe.core.Run, request: doe.core.Request }
+    Reveal { path: str }
+    PickSpace
+    Import
+    Theme { name: str }
+    SaveTheme { theme: doe.core.Theme }
+    /// Asks for a picture: a new theme made of its colours, or another picture for this one.
+    PickPicture { place: PicturePlace }
+    /// Remembers where the edges between the panes are.
+    KeepEdges
+    Language { code: str }
+    /// Opens the file with the keys, making it first.
+    ChangeKeys
+    KeepPlugins { ids: Vec<str> }
+    AllowPlugin { id: str }
+    OpenLink { url: str }
+    TourData, TourReport
+}
+
+/// The edges that can be dragged: of the list, and between the panes.
+@derive(std.Copy, std.Eq)
+pub enum Edge { Side, Across, Down }
+
+/// What a picture becomes: a theme in its colours, the ground behind the panes, or the strip along the top.
+@derive(std.Copy, std.Eq)
+pub enum PicturePlace { Theme, Window, Header }
+
+@derive(std.Copy, std.Eq)
+pub enum PictureStep { Strength, Panes, Height, Show }
+
+/// A response on screen, laid out once and drawn a windowful at a time.
+pub struct Shown {
+    pub run: doe.core.Run = doe.core.Run {}
+    /// The body, and where its lines are.
+    pub lines: doe.core.Lines
+}
+
+/// A text of several lines with its own undo.
+pub struct Text {
+    pub doc: ui.SharedDocument
+    pub pane: ui.authority.Owner
+}
+
+pub struct Flying {
+    pub flight: doe.wire.Flight
+    /// The request it was sent for, as the strip names it.
+    pub tab: str
+    pub before: doe.script.Before
+    pub since_ns: u64
+    /// It belongs to the folder being run rather than to an open request.
+    pub touring: bool = false
+}
+
+/// A folder being run, and all that came back so far.
+pub struct Tour {
+    pub folder: str
+    pub walk: doe.script.Walk
+    pub entries: Vec<doe.script.Entry> = []
+    pub data: str = ""
+    pub rows: Vec<Vec<doe.core.Pair>> = []
+    pub times: u64 = 1
+    pub bail: bool = false
+    pub going: bool = false
+    /// Waits for a yes before changing data in a careful environment.
+    pub asking: bool = false
+    pub sure: bool = false
+    pub took: u64 = 0
+}
+
+pub struct Row {
+    pub id: str
+    pub label: str
+    pub depth: u64
+    pub folder: bool
+    pub open: bool = false
+    pub method: str = ""
+}
+
+/// Two ends of a selection in the response: line, and column in bytes.
+@derive(std.Copy)
+pub struct Selection { pub a_line: u64, pub a_col: u64, pub b_line: u64, pub b_col: u64 }
+
+/// What one agent did last, read from the history.
+pub struct AgentNews { pub who: str, pub what: str, pub request: str, pub at_ms: u64, pub bad: bool }
+
+pub struct App {
+    pub look: doe.tokens.Look
+    pub theme: doe.core.Theme
+    pub themes: Vec<doe.core.Theme> = []
+    /// Where each theme came from, "" for a bundled one.
+    pub theme_files: Vec<str> = []
+    /// The theme's two pictures as they are on the graphics card, and what they were made from.
+    pub back: Option<doe.parts.Backdrop> = .None
+    pub back_key: str = ""
+    pub top_back: Option<doe.parts.Backdrop> = .None
+    pub top_key: str = ""
+    /// A colour being typed that is not one yet.
+    pub half_color: (str, str)
+    pub w_pt: f32 = 1280.0
+    pub h_pt: f32 = 800.0
+    pub state: str = ""
+    /// The folder with the person's own themes and plugins.
+    pub home: str = ""
+    /// The language chosen, "" for the one the Mac is set to, and the ones there are.
+    pub language: str = ""
+    pub languages: Vec<(str, str)> = []
+    pub w: doe.core.Workspace = doe.core.Workspace {}
+    pub recent: Vec<str> = []
+    pub page: Page = .Request
+    pub open: str = ""
+    pub draft: doe.core.Request = doe.core.Request {}
+    /// Edited requests that are not on screen, so switching never loses work.
+    pub drafts: Vec<doe.core.Request> = []
+    pub folder: doe.core.Folder = doe.core.Folder {}
+    pub tab: Tab = .Body
+    pub desk: Desk = .After
+    /// Open requests in the order of the strip. One not saved yet is called `~1`, or `users/~1`.
+    pub tabs: Vec<str> = []
+    pub made: u64 = 0
+    pub side_hidden: bool = false
+    /// Shares of the room: the request's of the width, and its upper pane's of the height.
+    pub side: f32 = SIDE_W
+    pub across: f32 = 0.46
+    pub down: f32 = 0.62
+    pub texts: Vec<Text> = []
+    pub texts_made: u64 = 0
+    pub env: str = ""
+    pub env_draft: doe.core.Env = doe.core.Env {}
+    pub env_was: str = ""
+    pub secret_texts: Vec<str> = []
+    pub secret_set: Vec<str> = []
+    pub secret_name: str = ""
+    pub rows: Vec<Row> = []
+    pub closed: Vec<str> = []
+    pub renaming: str = ""
+    pub rename_text: str = ""
+    /// Runs of the open request, newest first, as the history gives them.
+    pub runs: Vec<doe.core.Run> = []
+    pub run: u64 = 0
+    /// Last status of each request and whether it failed, for the list.
+    pub last: Map<str, (u64, bool)> = Map.new()
+    /// Requests an agent made or ran that were not looked at yet.
+    pub fresh: Vec<str> = []
+    /// Newest first, one for each name.
+    pub agents: Vec<AgentNews> = []
+    pub shown: Option<Shown> = .None
+    /// Against the run before, once it was asked for.
+    pub before: Option<Vec<doe.core.DiffLine>> = .None
+    pub mode: Mode = .Body
+    pub top: f32 = 0.0
+    pub left: f32 = 0.0
+    pub finding: bool = false
+    pub find: str = ""
+    pub hits: Vec<(u64, u64)> = []
+    pub hit: u64 = 0
+    pub sel: Option<Selection> = .None
+    pub selecting: bool = false
+    pub flying: Vec<Flying> = []
+    pub tour: Option<Tour> = .None
+    pub confirm: bool = false
+    /// What the request would send from outside the workspace, waiting for a yes.
+    pub reach: Option<doe.core.Reach> = .None
+    /// Whether the question of a careful environment was answered before `reach` came up.
+    pub reach_sure: bool = false
+    pub menu: Menu = .None
+    pub menu_x: f32 = 0.0
+    pub menu_y: f32 = 0.0
+    /// The row the arrow keys are on.
+    pub menu_at: Option<u64> = .None
+    pub yours: bool = false
+    pub going: bool = false
+    pub go_text: str = ""
+    pub go_at: u64 = 0
+    /// The palette shows actions only.
+    pub go_acts: bool = false
+    pub keymap: doe.core.Keymap = doe.core.Keymap {}
+    pub sheet: bool = false
+    pub wide: Wide = .Both
+    pub desk_hidden: bool = false
+    /// Saved requests whose tab was closed, the last one last.
+    pub shut: Vec<str> = []
+    /// One sentence about what went wrong, kept until dismissed or fixed.
+    pub problem: str = ""
+    pub toast: str = ""
+    pub toast_undo: bool = false
+    pub toast_until: u64 = 0
+    pub undo: Vec<doe.core.Request> = []
+    /// A tab closed with something in it that no file holds.
+    pub dropped: Option<doe.core.Request> = .None
+    pub theirs: bool = false
+    pub now_ns: u64 = 0
+    pub now_ms: u64 = 0
+    pub jobs: Vec<Job> = []
+    /// A pipe has something for the models: a response moved, or files changed.
+    pub landed: bool = false
+    pub flights_fd: i32 = -1
+    pub files_fd: i32 = -1
+    pub plugs: Vec<Plug> = []
+    pub plug_asks: Vec<PlugAsk> = []
+    pub plug_fds: Vec<i32> = []
+    pub plug_wait: bool = false
+    /// The plugin whose text about what it runs is shown, waiting for a yes.
+    pub agree: str = ""
+    /// Notes of plugins, by line of the response.
+    pub notes: Map<u64, str> = Map.new()
+    pub panels: Vec<Drawn> = []
+    /// An address a plugin wants to open. It may carry what the plugin saw, so it is shown first.
+    pub link: str = ""
+    /// Values hidden from plugins: every secret sent or taken since the app started.
+    pub hide: Vec<str> = []
+    pub changed: bool = false
+    /// The field to put the cursor in after this message.
+    pub focus: Focus = .None
+}
+
+pub fn App.ask(mut s: App, move j: Job) { s.jobs.push(move j) }
+
+pub fn App.say(mut s: App, words: str, undo: bool) {
+    s.toast = words.clone()
+    s.toast_undo = undo
+    s.toast_until = s.now_ms + if undo { 7000 } else { 2200 }
+}

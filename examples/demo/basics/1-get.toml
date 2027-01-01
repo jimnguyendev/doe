@@ -1,0 +1,13 @@
+name = "Get with a query"
+url = "{{base}}/get"
+expect = [
+  "status == 200",
+  "json.args.page == \"1\"",
+]
+
+[query]
+page = "1"
+tag = ["a", "b"]
+
+[query_off]
+debug = "1"

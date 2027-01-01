@@ -1,0 +1,154 @@
+/// Opens the window and keeps it fed: messages change the state, and the models do the work
+/// between two turns, never inside one.
+namespace doe.app
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    let code: u8 = 0
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        code = try { run()? } catch { doe.core.Problem { message } => { std.sys.Stdio.eprintln(message); 1 } }
+    }
+    code
+}
+
+priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let (out, into) = doe.wire.wake_pipe()?
+    let (saw, watch) = doe.wire.wake_pipe()?
+    let p = Pipes { out, into, saw, watch }
+    let args = std.os.args()
+    let s = begin(args)?
+    s.flights_fd = out
+    s.files_fd = saw
+    let asked = look_up(s)
+    let given = if args.is_empty() || args[0].starts_with("-") { "" } else { args[0].clone() }
+    let first = if !given.is_empty() { given.clone() } else if !asked.0.is_empty() { asked.0.clone() } else if s.recent.is_empty() { "" } else { s.recent[0].clone() }
+    if !first.is_empty() && there(first) { s.ask(.OpenSpace { root: first }) }
+    work(mut s, p, 0)
+    if s.w.request(asked.1) is .Some(_) { open_request(mut s, asked.1) }
+    work(mut s, p, 0)
+
+    let r = ui.app.Runner.open<Win, Msg>()
+    defer r.close()
+    fonts(mut r, s.theme)
+    let _ = dress(mut s, mut r)
+    let dressed = s.theme.clone()
+    s.now_ms = wall_ms()
+    let crew = no_crew()
+    while r.next(mut s, shell, view, turn) {
+        s.now_ms = wall_ms()
+        let busy = s.landed || s.changed || s.jobs.len() > 0 || touring(s)
+        if s.landed { s.landed = false; let _ = doe.wire.Sys.drain(out); landed(mut s) }
+        if s.changed {
+            s.changed = false
+            let _ = doe.wire.Sys.drain(saw)
+            changed(mut s)
+            let to = look_up(s)
+            if to != asked {
+                asked = to
+                if !asked.0.is_empty() && asked.0 != s.w.root { s.ask(.OpenSpace { root: asked.0.clone() }) }
+                if s.w.request(asked.1) is .Some(_) { open_request(mut s, asked.1) }
+            }
+        }
+        if busy { work(mut s, p, r.window_handle(.Main)); r.invalidate_all() }
+        if !s.plug_asks.is_empty() || !s.plug_fds.is_empty() {
+            if crew_turn(mut s, mut crew) { r.invalidate_all() }
+            if s.jobs.len() > 0 { work(mut s, p, r.window_handle(.Main)); r.invalidate_all() }
+        }
+        if dressed.font != s.theme.font || dressed.mono != s.theme.mono { dressed = s.theme.clone(); fonts(mut r, dressed) }
+        if dress(mut s, mut r) { r.invalidate_all() }
+    }
+    dismiss(move crew)
+    0
+}
+
+pub fn wall_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
+
+/// `Doe.app [folder] [--state folder] [--home folder]`. The two flags keep a trial run away from
+/// the person's own history, themes and recent workspaces.
+pub fn begin(args: Vec<str>) -> App needs { doe.art.Shelf, std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
+    let theme = doe.core.parse_theme(doe.core.NIGHT)?
+    let s = App { look: doe.tokens.look_of(theme), theme, half_color: ("", "") }
+    let user = std.sys.Env.var("HOME") ?? ""
+    s.state = flag(args, "--state") ?? std.sys.Env.var("DOE_STATE") ?? "$user/Library/Application Support/Doe"
+    s.home = flag(args, "--home") ?? std.sys.Env.var("DOE_HOME") ?? "$user/.config/doe"
+    let _ = try std.sys.Fs.make_dir_all("${s.home}/themes")
+    at_home(mut s)?
+    let want = read_state(s, "theme")
+    for t in s.themes { if t.name == want { s.theme = t.clone() } }
+    relook(mut s)
+    s.language = read_state(s, "language")
+    speak(mut s)
+    for l in read_state(s, "recent").split("\n") { if !l.is_empty() { s.recent.push(l.clone()) } }
+    let edges = read_state(s, "edges").split(" ")
+    if edges.len() == 3 {
+        s.side = within(part_of(edges[0], SIDE_W), 180.0, 460.0)
+        s.across = within(part_of(edges[1], 0.46), 0.1, 0.9)
+        s.down = within(part_of(edges[2], 0.62), 0.1, 0.9)
+    }
+    lay_texts(mut s)
+    s
+}
+
+priv fn part_of(text: str, usual: f32) -> f32 { let n = (try std.num.parse_f64(text)).ok() ?? usual.to_f64(); if std.f64.is_finite(n) { n.to_f32() } else { usual } }
+
+@derive(std.Json)
+struct Asked { root: str = "", id: str = "", run: str = "" }
+
+priv fn flag(args: Vec<str>, name: str) -> Option<str> {
+    for i in 0..args.len() { if args[i] == name && i + 1 < args.len() { return .Some(args[i + 1].clone()) } }
+    .None
+}
+
+/// The workspace and request that `doe open` asked for.
+priv fn look_up(s: App) -> (str, str) needs { std.sys.Fs } {
+    let text = read_state(s, "open.json")
+    if text.is_empty() { return ("", "") }
+    try {
+        let j = std.json.decode<Asked>(text)?
+        (j.root.clone(), j.id.clone())
+    } catch { _ => ("", "") }
+}
+
+priv fn fonts(mut r: ui.app.Runner<Win, Msg>, t: doe.core.Theme) needs { ui.WindowHost } {
+    if !t.font.is_empty() {
+        r.font(doe.tokens.SANS, t.font, 0)
+        r.font(doe.tokens.SANS_MEDIUM, t.font, 1)
+        r.font(doe.tokens.SANS_STRONG, t.font, 2)
+    }
+    if !t.mono.is_empty() {
+        r.font(doe.tokens.MONO, t.mono, 0)
+        r.font(doe.tokens.MONO_STRONG, t.mono, 2)
+    }
+}
+
+priv fn dress(mut s: App, mut r: ui.app.Runner<Win, Msg>) -> bool needs { doe.art.Shelf, ui.WindowHost, std.sys.Fs } {
+    let new = false
+    if r.window_handle(.Main) != 0 { let _ = r.with_window(.Main) { mut w => new = hang(mut s, mut w) } }
+    new
+}
+
+priv fn shell(s: App, mut sh: ui.app.Shell<Win, Msg>) {
+    sh.window_with(.Main, if s.w.name.is_empty() { "Doe" } else { s.w.name }, ui.app.WindowSpec {
+        kind: .Standard { initial_size: ui.Size { w: 1280.0, h: 800.0 }, min: .Some(ui.Size { w: 940.0, h: 560.0 }), toolbar: .Unified {} }
+        theme: if s.look.dark { .Dark } else { .Light }, capacity: 4096
+    })
+    sh.on_change() { i => Msg.Sized { w: i.w, h: i.h } }
+    sh.fd(s.flights_fd, .Landed)
+    sh.fd(s.files_fd, .Changed)
+    for fd in s.plug_fds { sh.fd(fd, .Plugged) }
+    if s.plug_wait { sh.every("plugins", std.time.millis(50), .Plugged) }
+    // Every tick draws the window again, so at rest it only comes often enough for "5 min ago".
+    if s.toast.is_empty() && s.flying.is_empty() { sh.every("rest", std.time.seconds(20), .Tick) } else { sh.every("tick", std.time.seconds(1), .Tick) }
+}
+
+fn turn(mut s: App, move m: Msg, mut c: ui.Cmds<Msg>) {
+    update(mut s, move m)
+    let win = ui.key("window")
+    match s.focus {
+        .None => {}
+        .Go => c.focus(win.child("go").child("down").child("across").child("go").child("f").child("f"))
+        .Url => c.focus(win.child("cols").child("work").child("address").child("url").child("f").child("f"))
+        .Find => c.focus(win.child("cols").child("work").child("panes").child("answer").child("pane").child("head").child("fb").child("f").child("f"))
+        .Rename => for i in 0..s.rows.len() { if s.rows[i].id == s.renaming { c.focus(win.child("cols").child("side").child("rows").index(i).child("f").child("f")) } }
+    }
+    s.focus = .None
+}

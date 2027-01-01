@@ -1,0 +1,48 @@
+/// What a plugin draws beside a response. It names parts, never colours or sizes, so it looks right
+/// in every theme and cannot pass itself off as the window.
+namespace doe.blocks
+
+pub fn panel_node<Msg: std.Clone + std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, node: doe.core.PanelNode, send: |str, str| -> Msg) {
+    match node {
+        .Text { text, tone } => v.row_ix(ix, ui.Box {}) { mut v => doe.parts.para(mut v, l, "t", text, match tone { .Ink => .Body, .Quiet => .Quiet, .Good => .Good, .Bad => .Bad }) }
+        .Row(items) => v.row_ix(ix, ui.Box { align: .Center, gap: 8.0 }) { mut v => for i in 0..items.len() { panel_node(mut v, l, i, items[i], send) } }
+        .Col(items) => v.col_at("col", ix, ui.Box { gap: 8.0 }) { mut v => for i in 0..items.len() { panel_node(mut v, l, i, items[i], send) } }
+        .Button { label, event } => v.row_ix(ix, ui.Box { w: .Hug }) { mut v => doe.parts.button(mut v, l, "b", label, doe.parts.Button { kind: .Framed }, send(event, "")) }
+        .Field { label, value, event } => v.col_at("field", ix, ui.Box { gap: 4.0 }) { mut v =>
+            doe.parts.text(mut v, l, "l", label, .Faint)
+            doe.parts.field(mut v, l, "f", label, value, doe.parts.Field {}) { move text => send(event, text) }
+        }
+        .Bars { values, labels } => bars(mut v, l, ix, values, labels)
+        .Line(values) => line_of(mut v, l, ix, values)
+        .Space => v.spacer("s$ix", .Fill, .Fixed { pt: 8.0 })
+    }
+}
+
+priv fn most(values: Vec<f64>) -> f64 { let m = 0.0; for x in values { if x > m { m = x } }; m }
+
+/// Lying bars, each with its words above: a name of any length fits.
+priv fn bars<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, values: Vec<f64>, labels: Vec<str>) {
+    let top = most(values)
+    v.col_at("bars", ix, ui.Box { gap: 7.0 }) { mut v =>
+        for i in 0..values.len() {
+            let share = if top > 0.0 && values[i] > 0.0 { (values[i] / top).to_f32() } else { 0.0 }
+            v.col_at("bar", i, ui.Box { gap: 3.0 }) { mut v =>
+                if i < labels.len() { doe.parts.text(mut v, l, "t", labels[i], .Quiet) }
+                doe.parts.meter(mut v, l, "m", 260.0 * share, i % 2 == 0)
+            }
+        }
+    }
+}
+
+priv const LINE_H: f32 = 64.0
+
+/// Standing columns side by side: how a number moved.
+priv fn line_of<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, values: Vec<f64>) {
+    let top = most(values)
+    v.row_at("line", ix, ui.Box { h: .Fixed { pt: LINE_H }, align: .End, gap: 2.0 }) { mut v =>
+        for i in 0..values.len() {
+            let share = if top > 0.0 && values[i] > 0.0 { (values[i] / top).to_f32() } else { 0.0 }
+            v.rect("v$i", ui.Box { w: .Fill, h: .Fixed { pt: std.num.max<f32>(1.0, LINE_H * share) }, style: v.style(ui.Style { radius: 1.0, bg: .Some(l.live) }) })
+        }
+    }
+}

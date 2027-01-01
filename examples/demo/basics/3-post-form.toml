@@ -1,0 +1,12 @@
+name = "Post a form"
+method = "POST"
+url = "{{base}}/post"
+
+[body]
+type = "form"
+
+[body.fields]
+city = "Hue"
+
+[options]
+timeout = "10s"

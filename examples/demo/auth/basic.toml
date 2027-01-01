@@ -1,0 +1,8 @@
+name = "Basic"
+url = "{{base}}/basic-auth/demo/demo-password"
+expect = ["status == 200"]
+
+[auth]
+type = "basic"
+user = "demo"
+password = "demo-password"

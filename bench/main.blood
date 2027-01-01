@@ -1,0 +1,26 @@
+/// `bench lay FILE`: a body laid out, then read at a few hundred places, then searched.
+namespace doe.bench
+
+fn since(t: u64) -> u64 needs { std.sys.Clock } { (tick() - t) / 1000 }
+fn tick() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() }
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Env } {
+    let args = std.os.args()
+    let body = std.sys.Fs.read(args[1]) catch { _ => { std.sys.Stdio.eprintln("cannot read it"); return 1 } }
+    if args[0] == "read" { std.sys.Stdio.eprintln("${body.len()}"); return 0 }
+    let t = tick()
+    let lines = doe.core.lay_out(body, "application/json")
+    let laid = since(t)
+    t = tick()
+    let sum: u64 = 0
+    for i in 0..1000u64 { sum += lines.at(i * (lines.len() / 1000)).len() }
+    let jumps = since(t)
+    t = tick()
+    let hits = doe.core.find_lines(lines, "zzz not there", 10_000)
+    let absent = since(t)
+    t = tick()
+    let common = doe.core.find_lines(lines, "name", 10_000)
+    let found = since(t)
+    std.sys.Stdio.eprintln("${lines.len()} lines, laid out in $laid us, 1000 jumps in $jumps us ($sum bytes), absent word searched in $absent us (${hits.len()}), common in $found us (${common.len()})")
+    0
+}

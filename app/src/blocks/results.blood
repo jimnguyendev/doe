@@ -1,0 +1,73 @@
+/// What the checks and tests said: in a line under the response, or each on its own row.
+namespace doe.blocks
+
+pub fn results_line<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, checks: Vec<doe.core.Check>, move msg: Msg) {
+    doe.parts.rule(mut v, l, "foot line")
+    v.row("foot", ui.Box { h: .Fixed { pt: 31.0 }, align: .Center, gap: 14.0, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { clip_children: true, bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover) }) }) { mut v =>
+        v.on_click(move msg)
+        v.cursor(.Pointer)
+        v.describe_label(l.say("Show what the tests said"))
+        // What failed first, since the line may be too short for all.
+        let n: u64 = 0
+        for bad in [true, false] { for c in checks { if c.ok != bad && n < 8 {
+            n += 1
+            v.row_at("c", n, ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                doe.parts.symbol(mut v, "i", if c.ok { "checkmark" } else { "xmark" }, if c.ok { l.good } else { l.bad })
+                doe.parts.text(mut v, l, "t", c.text, if c.ok { .Quiet } else { .Body })
+            }
+        } } }
+    }
+}
+
+pub fn result_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, c: doe.core.Check) {
+    v.row_at("check", ix, ui.Box { align: .Start, gap: 8.0, pad: ui.Insets.xy(12.0, 5.0) }) { mut v =>
+        v.row("i", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 19.0 }, align: .Center, justify: .Center }) { mut v => doe.parts.symbol(mut v, "s", if c.ok { "checkmark" } else { "xmark" }, if c.ok { l.good } else { l.bad }) }
+        v.col("t", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            doe.parts.text(mut v, l, "n", c.text, .Body)
+            if !c.ok && !c.got.is_empty() { doe.parts.text(mut v, l, "g", c.got, .Bad) }
+        }
+    }
+}
+
+pub enum RanState { Waiting, Passed, Failed, Skipped }
+
+/// One request of a folder run.
+pub struct Ran {
+    pub method: str
+    pub name: str
+    pub state: RanState = .Waiting
+    pub status: str = ""
+    pub time: str = ""
+    pub round: str = ""
+    pub why: Vec<doe.core.Check> = []
+    pub logs: Vec<str> = []
+}
+
+pub fn ran_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, r: Ran, move msg: Msg) {
+    let st = v.style(ui.Style { radius: l.corner(), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
+    v.col_at("ran", ix, ui.Box { style: st }) { mut v =>
+        v.on_click(move msg)
+        v.cursor(.Pointer)
+        v.describe_label(l.say("Open ${r.name}"))
+        v.row("h", ui.Box { h: .Fixed { pt: 30.0 }, align: .Center, gap: 10.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+            v.row("i", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v => match r.state {
+                .Passed => doe.parts.symbol(mut v, "s", "checkmark", l.good)
+                .Failed => doe.parts.symbol(mut v, "s", "xmark", l.bad)
+                .Skipped => doe.parts.symbol(mut v, "s", "minus", l.faint)
+                .Waiting => doe.parts.symbol(mut v, "s", "circle", l.faint)
+            } }
+            doe.parts.method_tag(mut v, l, "m", r.method)
+            doe.parts.text_line(mut v, l, "n", r.name, .Body)
+            if !r.round.is_empty() { doe.parts.text(mut v, l, "o", r.round, .Faint) }
+            v.row("t", ui.Box { w: .Fixed { pt: 76.0 }, h: .Fill, align: .Center, justify: .End }) { mut v => doe.parts.text(mut v, l, "t", r.time, .Faint) }
+            v.row("c", ui.Box { w: .Fixed { pt: 40.0 }, h: .Fill, align: .Center, justify: .End }) { mut v => doe.parts.text(mut v, l, "t", r.status, if r.state is .Failed { .Bad } else { .Quiet }) }
+        }
+        for i in 0..r.why.len() {
+            v.col_at("why", i, ui.Box { pad: ui.Insets { left: 75.0, right: 8.0, bottom: 6.0 }, gap: 1.0 }) { mut v =>
+                doe.parts.text(mut v, l, "t", r.why[i].text, .Quiet)
+                if !r.why[i].got.is_empty() { doe.parts.text(mut v, l, "g", r.why[i].got, .Bad) }
+            }
+        }
+        for i in 0..r.logs.len() { v.row_at("log", i, ui.Box { pad: ui.Insets { left: 75.0, right: 8.0, bottom: 4.0 } }) { mut v => doe.parts.text(mut v, l, "t", r.logs[i], .Faint) } }
+    }
+}

@@ -1,0 +1,393 @@
+/// A workspace folder on disk: finding it, reading it whole, and changing it without ever writing
+/// outside it or through a symlink.
+namespace doe.core
+
+/// Walks up from `from` to the folder with `doe.toml`.
+pub fn find_root(from: str) -> str needs { std.sys.Fs } fails { Problem } {
+    let resolved = try std.path.resolve(from)
+    let .Ok(start) = resolved else { fail problem("There is no folder ${from}.") }
+    loop (dir: str = start) {
+        if present(std.path.join(dir, "doe.toml"))? { return dir }
+        match try std.path.parent(dir) {
+            .Ok(up) => {
+                if up == dir || up == "" { break }
+                continue(up)
+            },
+            .Err(_) => { break },
+        }
+    }
+    fail problem("No doe.toml in ${from} or above it. Create a workspace with: doe init")
+}
+
+pub fn init_workspace(root: str, name: str) needs { std.sys.Fs } fails { Problem } {
+    let settings = inside(root, "doe.toml")?
+    let env = inside(root, "env/dev.toml")?
+    for path in [settings.clone(), env.clone()] {
+        if kind_at(path)? is .Some(_) { fail problem("${path} already exists, so nothing was changed.") }
+    }
+    write(env, format_env(Env { name: "dev" }))?
+    write(settings, format_settings(name, "dev", []))?
+}
+
+/// Files that cannot be read are listed in `broken`; the rest is still returned.
+pub fn open_workspace(root: str) -> Workspace needs { std.sys.Fs } fails { Problem } {
+    let settings = std.path.join(root, "doe.toml")
+    if !present(settings)? { fail problem("${root} is not a Doe workspace: it has no doe.toml. Create one with: doe init") }
+    let w = Workspace { root: root.clone() }
+    match try read_file(settings, "doe", "doe.toml") {
+        .Ok(text) => {
+            match try parse_settings(text) {
+                .Ok(found) => {
+                    let (name, default_env, vars) = found
+                    w.name = name
+                    w.default_env = default_env
+                    w.vars = vars
+                },
+                .Err(b) => w.broken.push(b),
+            }
+        },
+        .Err(b) => w.broken.push(b),
+    }
+    read_envs(root, mut w)
+    if present(std.path.join(root, "folder.toml"))? { read_folder(root, "", mut w) }
+    walk(root, "", mut w)
+    w
+}
+
+pub fn save_request(root: str, r: Request) needs { std.sys.Fs } fails { Problem } {
+    safe_id(r.id)?
+    write(inside(root, "${r.id}.toml")?, format_request(r))?
+}
+
+pub fn save_folder(root: str, f: Folder) needs { std.sys.Fs } fails { Problem } {
+    if f.id == "" {
+        write(inside(root, "folder.toml")?, format_folder(f))?
+        return
+    }
+    safe_id(f.id)?
+    write(inside(root, "${f.id}/folder.toml")?, format_folder(f))?
+}
+
+pub fn save_env(root: str, e: Env) needs { std.sys.Fs } fails { Problem } {
+    if e.name == "" || e.name.starts_with(".") || e.name.contains("/") {
+        fail problem("`${e.name}` cannot name an environment. Use a plain name such as dev or prod.")
+    }
+    write(inside(root, "env/${e.name}.toml")?, format_env(e))?
+}
+
+pub fn save_settings(root: str, name: str, default_env: str, vars: Vec<Pair>) needs { std.sys.Fs } fails { Problem } {
+    write(inside(root, "doe.toml")?, format_settings(name, default_env, vars))?
+}
+
+/// Removes a request, or a folder with all below it.
+pub fn remove(root: str, id: str) needs { std.sys.Fs } fails { Problem } {
+    let (path, folder) = existing(root, id)?
+    let done = if folder { try std.sys.Fs.remove_tree(path) } else { try std.sys.Fs.remove(path) }
+    if done is .Err(e) { fail problem("Could not remove ${path}: ${e}") }
+}
+
+/// Renames a request or a folder; never over something that is there.
+pub fn move_to(root: str, from: str, to: str) needs { std.sys.Fs } fails { Problem } {
+    safe_id(to)?
+    let (source, folder) = existing(root, from)?
+    if from == to { return }
+    if folder && to.starts_with("${from}/") { fail problem("`${from}` cannot be moved into itself.") }
+    let target = inside(root, if folder { to.clone() } else { "${to}.toml" })?
+    // On a case-insensitive disk the new name of a case-only rename already "exists".
+    if kind_at(target)? is .Some(_) && !(std.text.lower(from) == std.text.lower(to) && same_file(source, target)) {
+        fail problem("`${to}` already exists. Choose another name, or remove it first.")
+    }
+    make_parent(target)?
+    let done = try std.sys.Fs.rename(source, target)
+    if done is .Err(e) { fail problem("Could not move ${source} to ${target}: ${e}") }
+}
+
+/// A file name from free text: "Create user!" is `create-user`. `/` separates folders.
+pub fn clean_id(text: str) -> str fails { Problem } {
+    let trimmed = text.trim()
+    if trimmed.starts_with("/") || trimmed.starts_with("~") {
+        fail problem("`${text}` is a path. Give a name inside the workspace, such as users/create.")
+    }
+    let bare = if trimmed.ends_with(".toml") { trimmed[0..trimmed.len() - 5].clone() } else { trimmed.clone() }
+    let out: Vec<str> = []
+    for segment in bare.split("/") {
+        if segment.trim().starts_with(".") { fail problem("`${text}` has a part that starts with a dot. Leave the dot out.") }
+        out.push(slug(segment))
+    }
+    let id = std.text.join(out, "/")
+    safe_id(id)?
+    id
+}
+
+priv fn slug(segment: str) -> str {
+    let out = ""
+    let gap = false
+    let underscore: u32 = '_'
+    let dot: u32 = '.'
+    for c in std.text.lower(segment).chars() {
+        let n: u32 = c
+        let combining = n >= 0x300 && n <= 0x36F
+        if std.text.is_alphanumeric(c) || combining || n == underscore || n == dot {
+            if gap && !out.is_empty() { out.push("-") }
+            gap = false
+            std.text.push_char(mut out, c)
+        } else {
+            gap = true
+        }
+    }
+    out
+}
+
+/// Refuses an id that would leave the workspace or land on a reserved name. It may have spaces
+/// and capitals, as a file made by hand does.
+priv fn safe_id(id: str) fails { Problem } {
+    let segments = id.split("/")
+    for i in 0..segments.len() {
+        let segment = std.text.lower(segments[i])
+        if segment == "" { fail problem("`${id}` has an empty name in it. Use a name such as users/create.") }
+        if segment.starts_with(".") { fail problem("`${id}` has `..` or a hidden name in it. Use a name such as users/create.") }
+        let reserved = (i == 0 && segment == "env") || segment == "node_modules" || (i + 1 == segments.len() && (segment == "folder" || segment == "doe"))
+        if reserved { fail problem("`${segments[i]}` is a name Doe keeps for itself. Choose another.") }
+    }
+}
+
+pub fn Workspace.request(w: Workspace, id: str) -> Option<Request> {
+    for r in w.requests {
+        if r.id == id { return .Some(r.clone()) }
+    }
+    .None
+}
+
+pub fn Workspace.env(w: Workspace, name: str) -> Option<Env> {
+    for e in w.envs {
+        if e.name == name { return .Some(e.clone()) }
+    }
+    .None
+}
+
+/// The requests under a folder in display order; "" is all; an exact request id is that one.
+pub fn Workspace.below(w: Workspace, folder: str) -> Vec<Request> {
+    if w.request(folder) is .Some(r) { return [r.clone()] }
+    let prefix = if folder == "" { "" } else { "${folder}/" }
+    let out: Vec<Request> = []
+    for r in w.requests {
+        if r.id.starts_with(prefix) { out.push(r.clone()) }
+    }
+    out
+}
+
+/// What is at `path` itself, a symlink not followed.
+priv fn kind_at(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } fails { Problem } {
+    match try std.sys.Fs.lstat(path) {
+        .Ok(found) => .Some(found.kind),
+        .Err(e) => {
+            if e.kind is .NotFound || e.kind is .NotDir { return .None }
+            fail problem("Could not look at ${path}: ${e}")
+        },
+    }
+}
+
+priv fn present(path: str) -> bool needs { std.sys.Fs } fails { Problem } { kind_at(path)? is .Some(_) }
+
+priv fn same_file(a: str, b: str) -> bool needs { std.sys.Fs } {
+    let .Ok(x) = try std.sys.Fs.lstat(a) else { return false }
+    let .Ok(y) = try std.sys.Fs.lstat(b) else { return false }
+    x.inode == y.inode && x.dev == y.dev
+}
+
+/// `root/relative`, refused when any part of `relative` is a symlink.
+priv fn inside(root: str, relative: str) -> str needs { std.sys.Fs } fails { Problem } {
+    let path = root.clone()
+    for segment in relative.split("/") {
+        path = std.path.join(path, segment)
+        if kind_at(path)? is .Some(kind) {
+            if kind is .Symlink { fail problem("${path} is a symlink. Doe does not change anything through a link.") }
+        }
+    }
+    path
+}
+
+/// The path of the request or folder `id`, and whether it is a folder.
+priv fn existing(root: str, id: str) -> (str, bool) needs { std.sys.Fs } fails { Problem } {
+    safe_id(id)?
+    let file = inside(root, "${id}.toml")?
+    if kind_at(file)? is .Some(kind) {
+        if kind is .File { return (file, false) }
+    }
+    let dir = inside(root, id)?
+    if kind_at(dir)? is .Some(kind) {
+        if kind is .Dir { return (dir, true) }
+    }
+    fail problem("There is no request or folder `${id}`.")
+}
+
+priv fn make_parent(path: str) needs { std.sys.Fs } fails { Problem } {
+    let .Ok(parent) = try std.path.parent(path) else { return }
+    if parent == "" { return }
+    let done = try std.sys.Fs.make_dir_all(parent)
+    if done is .Err(e) { fail problem("Could not make the folder ${parent}: ${e}") }
+}
+
+/// Atomic: a reader sees the old file or the new one.
+priv fn write(path: str, text: str) needs { std.sys.Fs } fails { Problem } {
+    make_parent(path)?
+    let done = try std.sys.Fs.write_atomic(path, text)
+    if done is .Err(e) { fail problem("Could not write ${path}: ${e}") }
+}
+
+priv fn read_file(path: str, id: str, shown: str) -> str needs { std.sys.Fs } fails { Broken } {
+    match try std.sys.Fs.read(path) {
+        .Ok(bytes) => {
+            std.text.from_utf8_slice(bytes) catch {
+                _ => fail Broken { id: id.clone(), path: shown.clone(), why: "This file is not UTF-8 text. Save it as UTF-8." },
+            }
+        },
+        .Err(e) => fail Broken { id: id.clone(), path: shown.clone(), why: "Could not read this file: ${e}" },
+    }
+}
+
+priv struct Listed {
+    name: str
+    /// The name without `.toml`, which orders the entry.
+    stem: str
+    folder: bool
+}
+
+/// The folders and request files of one folder, in display order.
+priv fn list_folder(root: str, dir: str, mut w: Workspace) -> Vec<Listed> needs { std.sys.Fs } {
+    let path = if dir == "" { root.clone() } else { std.path.join(root, dir) }
+    let out: Vec<Listed> = []
+    match try std.sys.Fs.list(path) {
+        .Ok(entries) => {
+            for e in entries {
+                if e.name.starts_with(".") { continue }
+                if e.kind is .Dir {
+                    if e.name == "node_modules" || (dir == "" && std.text.lower(e.name) == "env") { continue }
+                    out.push(Listed { name: e.name.clone(), stem: e.name.clone(), folder: true })
+                } else if e.name.ends_with(".toml") && e.name != "folder.toml" && e.name != "doe.toml" {
+                    out.push(Listed { name: e.name.clone(), stem: e.name[0..e.name.len() - 5].clone(), folder: false })
+                }
+            }
+        },
+        .Err(e) => w.broken.push(Broken { id: dir.clone(), path: dir.clone(), why: "Could not list this folder: ${e}" }),
+    }
+    out.sort_by { a, b => in_order(a, b) }
+    out
+}
+
+/// A folder comes before a request of the same name.
+priv fn in_order(a: Listed, b: Listed) -> std.Ordering {
+    let order = natural(a.stem, b.stem)
+    if order != .Equal { return order }
+    if a.folder == b.folder { .Equal } else if a.folder { .Less } else { .Greater }
+}
+
+priv fn walk(root: str, dir: str, mut w: Workspace) needs { std.sys.Fs } {
+    for item in list_folder(root, dir, mut w) {
+        let id = if dir == "" { item.stem.clone() } else { "${dir}/${item.stem}" }
+        if item.folder {
+            read_folder(root, id, mut w)
+            walk(root, id, mut w)
+        } else {
+            let shown = "${id}.toml"
+            match try read_file(std.path.join(root, shown), id, shown) {
+                .Ok(text) => {
+                    match try parse_request(id, text) {
+                        .Ok(r) => w.requests.push(r),
+                        .Err(b) => w.broken.push(b),
+                    }
+                },
+                .Err(b) => w.broken.push(b),
+            }
+        }
+    }
+}
+
+/// A folder without a readable `folder.toml` is listed with the defaults.
+priv fn read_folder(root: str, id: str, mut w: Workspace) needs { std.sys.Fs } {
+    let shown = if id == "" { "folder.toml" } else { "${id}/folder.toml" }
+    let path = std.path.join(root, shown)
+    let folder = Folder { id: id.clone() }
+    let found = try std.sys.Fs.lstat(path)
+    if found is .Ok(_) {
+        match try read_file(path, id, shown) {
+            .Ok(text) => {
+                match try parse_folder(id, text) {
+                    .Ok(f) => folder = f,
+                    .Err(b) => w.broken.push(b),
+                }
+            },
+            .Err(b) => w.broken.push(b),
+        }
+    }
+    w.folders.push(folder)
+}
+
+priv fn read_envs(root: str, mut w: Workspace) needs { std.sys.Fs } {
+    let dir = std.path.join(root, "env")
+    let .Ok(found) = try std.sys.Fs.lstat(dir) else { return }
+    let names: Vec<str> = []
+    if found.kind is .Dir {
+        match try std.sys.Fs.list(dir) {
+            .Ok(entries) => {
+                for e in entries {
+                    if !e.name.starts_with(".") && e.name.ends_with(".toml") { names.push(e.name[0..e.name.len() - 5].clone()) }
+                }
+            },
+            .Err(e) => w.broken.push(Broken { id: "env", path: "env", why: "Could not list this folder: ${e}" }),
+        }
+    } else {
+        w.broken.push(Broken { id: "env", path: "env", why: "env must be a real folder, not a file or a link." })
+    }
+    names.sort_by { a, b => natural(a, b) }
+    for name in names {
+        let shown = "env/${name}.toml"
+        match try read_file(std.path.join(root, shown), name, shown) {
+            .Ok(text) => {
+                match try parse_env(name, text) {
+                    .Ok(e) => w.envs.push(e),
+                    .Err(b) => w.broken.push(b),
+                }
+            },
+            .Err(b) => w.broken.push(b),
+        }
+    }
+}
+
+/// Case-insensitive, with runs of digits compared as numbers, so 2 comes before 10.
+priv fn natural(a: str, b: str) -> std.Ordering {
+    let low_a = std.text.lower(a)
+    let low_b = std.text.lower(b)
+    let x: [u8] = low_a
+    let y: [u8] = low_b
+    loop (i: u64 = 0, j: u64 = 0) {
+        if i >= x.len() || j >= y.len() { return order_of(x.len() - i, y.len() - j) }
+        if digit(x[i]) && digit(y[j]) {
+            let (from_a, to_a) = number(x, i)
+            let (from_b, to_b) = number(y, j)
+            let order = order_of(to_a - from_a, to_b - from_b)
+            if order != .Equal { return order }
+            for k in 0..to_a - from_a {
+                if x[from_a + k] != y[from_b + k] { return order_of(x[from_a + k].to_u64(), y[from_b + k].to_u64()) }
+            }
+            continue(to_a, to_b)
+        }
+        if x[i] != y[j] { return order_of(x[i].to_u64(), y[j].to_u64()) }
+        continue(i + 1, j + 1)
+    }
+}
+
+priv fn digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+/// The digits starting at `at`, leading zeros left out.
+priv fn number(s: [u8], at: u64) -> (u64, u64) {
+    let from = at
+    while from < s.len() && s[from] == '0' { from += 1 }
+    let to = from
+    while to < s.len() && digit(s[to]) { to += 1 }
+    (from, to)
+}
+
+priv fn order_of(a: u64, b: u64) -> std.Ordering {
+    if a < b { .Less } else if a > b { .Greater } else { .Equal }
+}

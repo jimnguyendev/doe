@@ -1,0 +1,657 @@
+// Every test runs its own tools/testserver.mjs: a real server on a free port.
+namespace doe.wire
+
+priv struct Server {
+    child: std.sys.IoChild
+    http: u64
+    https: u64
+    cert: str
+    key: str
+    tmp: std.r#test.TempDir
+    state: str
+}
+
+priv fn serve() -> Server needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.json.Bad } {
+    let cmd = std.sys.command("node")
+    cmd.args = ["tools/testserver.mjs", "0", "--with-parent"]
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    errdefer std.sys.IoChild.abort(move child)
+    let line = std.bytes.Bytes.new()
+    while std.bytes.find_byte_opt(line, '\n') is .None {
+        if child.read_stdout_some(mut line)? == 0 { break }
+    }
+    let c = std.json.Cursor.new(line)
+    let http = c.field("http")?.as_u64()?
+    let https = c.field("https")?.as_u64()?
+    let cert = c.field("cert")?.as_str()?
+    let key = c.field("key")?.as_str()?
+    let tmp = std.r#test.TempDir.with_prefix("doe-wire")?
+    let state = std.path.join(std.r#test.TempDir.path(tmp), "state")
+    Server { http: http, https: https, cert: cert, key: key, child: move child, tmp: move tmp, state: state }
+}
+
+priv fn stop(move s: Server) needs { std.sys.Process, std.sys.Fs } {
+    let Server { child, tmp, .. } = move s
+    std.sys.IoChild.abort(move child)
+    std.r#test.TempDir.close_quiet(move tmp)
+}
+
+priv fn Server.at(s: Server, path: str) -> str { "http://127.0.0.1:${s.http}${path}" }
+
+/// The same server under another name, which makes it another host.
+priv fn Server.elsewhere(s: Server, path: str) -> str { "http://localhost:${s.http}${path}" }
+
+priv fn Server.tls(s: Server, path: str) -> str { "https://localhost:${s.https}${path}" }
+
+priv fn Server.ask(s: Server, r: doe.core.Ready) -> Outcome needs { Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
+    send(r, .Cli, s.state)?
+}
+
+priv fn Server.get(s: Server, path: str) -> str needs { Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
+    said(s.ask(get(s.at(path)))?)
+}
+
+priv fn get(url: str) -> doe.core.Ready { doe.core.Ready { url: url.clone(), options: doe.core.Options { cookies: false } } }
+
+priv fn said(o: Outcome) -> str { std.text.from_utf8_lossy(o.body) }
+
+priv fn row(name: str, value: str) -> doe.core.Pair { doe.core.Pair { name: name.clone(), value: value.clone() } }
+
+priv fn encoded(text: str) -> str {
+    let out = ""
+    std.url.encode_component(mut out, text)
+    out
+}
+
+priv fn pause(ms: i64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(ms)) }
+
+priv fn has_all(text: str, parts: Vec<str>) -> bool {
+    for p in parts {
+        if !text.contains(p) {
+            dbg("missing: ${p} in ${text}")
+            return false
+        }
+    }
+    true
+}
+
+test "a request arrives as written and the run says so" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let r = get(s.at("/echo?q=a%20b"))
+        r.id = "users/list"
+        r.env = "dev"
+        r.headers = [row("X-One", "1"), row("X-Empty", ""), doe.core.Pair { name: "X-Off", value: "1", on: false }]
+        let o = s.ask(r)?
+        assert has_all(said(o), ["\"method\":\"GET\"", "\"url\":\"/echo?q=a%20b\"", "\"x-one\":\"1\"", "\"x-empty\":\"\"", "\"user-agent\":\"Doe\""])
+        assert !said(o).contains("x-off") && !said(o).contains("content-length") && !said(o).contains("expect")
+        assert o.run.status == 200 && o.run.http == 11 && o.run.error == "" && o.run.mime == "application/json"
+        assert o.run.request == "users/list" && o.run.env == "dev" && o.run.source == .Cli && o.run.address == "127.0.0.1"
+        assert o.run.size == o.body.len() && o.wire == o.body.len() && !o.run.truncated
+        assert o.run.request_head.starts_with("GET /echo?q=a%20b HTTP/1.1\r\n")
+        assert o.run.response_head.starts_with("HTTP/1.1 200 OK\r\n")
+        assert o.run.key != ""
+    }
+}
+
+test "every kind of text body arrives with its type" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let r = get(s.at("/echo"))
+        r.method = "POST"
+        let o = s.ask(r)?
+        assert has_all(said(o), ["\"content-length\":\"0\""]) && !said(o).contains("content-type")
+        r.body = .Json { text: "{\"a\":1}" }
+        assert has_all(said(s.ask(r)?), ["\"content-type\":\"application/json\"", "\"body\":\"{\\\"a\\\":1}\""])
+        r.headers = [row("content-type", "application/vnd.made.up+json")]
+        assert has_all(said(s.ask(r)?), ["\"content-type\":\"application/vnd.made.up+json\""])
+        r.headers = []
+        r.body = .Form { rows: [row("name", "Ada & co"), row("city", "Hà Nội"), row("name", "two"), doe.core.Pair { name: "off", value: "1", on: false }] }
+        assert has_all(said(s.ask(r)?), ["\"content-type\":\"application/x-www-form-urlencoded\"", "\"body\":\"name=Ada+%26+co&city=H%C3%A0+N%E1%BB%99i&name=two\""])
+        r.body = .GraphQL { query: "query($$id: ID!) { user(id: $$id) { \"x\" } }", variables: "{\"id\": 1}" }
+        assert has_all(said(s.ask(r)?), ["{\\\"query\\\":\\\"query($$id: ID!) { user(id: $$id) { \\\\\\\"x\\\\\\\" } }\\\",\\\"variables\\\":{\\\"id\\\": 1}}"])
+        r.method = "PUT"
+        r.body = .Text { text: "xin chào", mime: "" }
+        assert has_all(said(s.ask(r)?), ["\"method\":\"PUT\"", "\"body\":\"xin chào\"", "text/plain"])
+        r.method = "HEAD"
+        let head = s.ask(r)?
+        assert head.run.status == 200 && head.body.is_empty() && head.run.error == ""
+    }
+}
+
+test "files are streamed, alone and in a form" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let bytes: Vec<u8> = Vec.filled(3_000_000, 0)
+        for i in 0..bytes.len() { bytes[i] = (i * 7 % 251).to_u8() }
+        let sum = "\"sha256\":\"${std.enc.hex_32(std.crypto.sha256(bytes))}\""
+        let path = s.tmp.join("a picture.png")?
+        std.sys.Fs.write(path, bytes)?
+        let r = get(s.at("/echo"))
+        r.method = "POST"
+        r.body = .File { path: path.clone(), mime: "" }
+        assert has_all(said(s.ask(r)?), ["\"size\":3000000", sum.clone(), "\"content-type\":\"image/png\"", "\"content-length\":\"3000000\""])
+        r.url = s.at("/upload")
+        r.body = .Multipart { rows: [doe.core.Part { name: "title", value: "Xin \"chào\"" }, doe.core.Part { name: "photo", value: path.clone(), file: true }, doe.core.Part { name: "off", value: "1", on: false }] }
+        let o = said(s.ask(r)?)
+        assert has_all(o, ["\"name\":\"title\",\"filename\":\"\"", "\"text\":\"Xin \\\"chào\\\"\"", "\"name\":\"photo\",\"filename\":\"a picture.png\",\"mime\":\"image/png\",\"size\":3000000", sum])
+        assert !o.contains("off")
+        r.body = .File { path: "/nope/missing.bin", mime: "" }
+        let gone = s.ask(r)?
+        assert gone.run.status == 0 && gone.run.error == "Cannot read the file /nope/missing.bin: No such file or directory."
+        r.body = .Multipart { rows: [doe.core.Part { name: "photo", value: "/tmp", file: true }] }
+        assert s.ask(r)?.run.error == "Cannot read the file /tmp: Is a directory."
+        assert !s.get("/stats")?.contains("\"/upload\":2")
+    }
+}
+
+test "each way to sign in is accepted by a server that checks it" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let r = get(s.at("/basic"))
+        r.auth = .Basic { user: "ada", password: "made-up-pass" }
+        assert s.ask(r)?.run.status == 200
+        r.auth = .Basic { user: "ada", password: "wrong-pass" }
+        assert s.ask(r)?.run.status == 401
+        r.url = s.at("/digest?a=1")
+        r.auth = .Digest { user: "ada", password: "made-up-pass" }
+        r.method = "POST"
+        r.body = .Json { text: "{}" }
+        assert s.ask(r)?.run.status == 200
+        r.url = s.at("/ntlm")
+        r.auth = .Ntlm { user: "ada", password: "made-up-pass" }
+        let ntlm = s.ask(r)?
+        assert ntlm.run.status == 200 && said(ntlm).contains("\"ada\"")
+        r.url = s.at("/bearer")
+        r.auth = .Bearer { token: "made-up-token" }
+        assert s.ask(r)?.run.status == 200
+        r.url = s.at("/echo")
+        r.auth = .ApiKey { name: "X-Api-Key", value: "made-up-key", in_query: false }
+        assert said(s.ask(r)?).contains("\"x-api-key\":\"made-up-key\"")
+        r.url = s.at("/echo?a=1")
+        r.auth = .ApiKey { name: "api key", value: "made up+key", in_query: true }
+        let q = s.ask(r)?
+        assert has_all(said(q), ["[\"api key\",\"made up+key\"]", "[\"a\",\"1\"]"])
+        assert !q.run.request_head.contains("made")
+    }
+}
+
+test "an AWS signature covers the query, the body and a streamed file" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let r = get(s.at("/sigv4?b=2&a=x%20y"))
+        r.auth = .AwsSigV4 { access_key: "AKMADEUP", secret_key: "made-up-secret", session_token: "made-up-session", aws_region: "eu-west-1", service: "execute-api" }
+        assert has_all(said(s.ask(r)?), ["\"good\":true", "\"session\":\"made-up-session\"", "/eu-west-1/execute-api/aws4_request"])
+        r.method = "POST"
+        r.body = .Json { text: "{\"a\":1}" }
+        assert said(s.ask(r)?).contains("\"good\":true")
+        let path = s.tmp.join("body.bin")?
+        std.sys.Fs.write(path, Vec.filled(200_000, 9))?
+        r.body = .File { path: path, mime: "" }
+        assert said(s.ask(r)?).contains("\"good\":true")
+        r.auth = .AwsSigV4 { access_key: "AKMADEUP", secret_key: "another-secret", session_token: "", aws_region: "eu-west-1", service: "s3" }
+        assert s.ask(r)?.run.status == 403
+    }
+}
+
+test "a redirect keeps what belongs to the host and nothing elsewhere" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let near = "/redirect-to?url=${encoded(s.at("/echo"))}"
+        let far = "/redirect-to?url=${encoded(s.elsewhere("/echo"))}"
+        let r = get(s.at(near))
+        r.secrets = ["made-up-tenant"]
+        r.headers = [row("X-Tenant", "id made-up-tenant"), row("Cookie", "a=made-up-cookie"), row("X-Plain", "yes")]
+        let ways: Vec<(doe.core.Auth, str)> = [
+            (.Bearer { token: "made-up-token" }, "made-up-token"),
+            (.Basic { user: "ada", password: "made-up-pass" }, "\"authorization\":\"Basic"),
+            (.ApiKey { name: "X-Api-Key", value: "made-up-key", in_query: false }, "made-up-key"),
+        ]
+        for (auth, mark) in ways {
+            r.auth = auth.clone()
+            r.url = s.at(near)
+            assert has_all(said(s.ask(r)?), [mark.clone(), "made-up-tenant", "made-up-cookie", "\"x-plain\":\"yes\""])
+            r.url = s.at(far)
+            let o = said(s.ask(r)?)
+            assert has_all(o, ["\"x-plain\":\"yes\"", "\"host\":\"localhost:"])
+            assert !o.contains("made-up") && !o.contains("authorization")
+        }
+        r.auth = .AwsSigV4 { access_key: "AKMADEUP", secret_key: "made-up-secret", session_token: "made-up-session", aws_region: "eu-west-1", service: "s3" }
+        let o = said(s.ask(r)?)
+        assert o.contains("\"x-plain\"") && !o.contains("authorization") && !o.contains("made-up")
+        r.url = s.at("/redirect-to?url=${encoded(s.elsewhere("/digest"))}")
+        r.auth = .Digest { user: "ada", password: "made-up-pass" }
+        assert s.ask(r)?.run.status == 401
+    }
+}
+
+test "a redirect changes the verb only when its code says so" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let path = s.tmp.join("body.txt")?
+        std.sys.write_text(path, "from file!")?
+        let to = encoded("/echo")
+        for body in [doe.core.Body.Empty, doe.core.Body.Text { text: "hello from", mime: "" }, doe.core.Body.File { path: path.clone(), mime: "" }] {
+            let whole = if body is .Empty { "\"size\":0," } else { "\"size\":10," }
+            for (method, code, then) in [("POST", "301", "GET"), ("POST", "302", "GET"), ("PUT", "303", "GET"), ("DELETE", "303", "GET"), ("PUT", "302", "PUT"), ("DELETE", "301", "DELETE"), ("POST", "307", "POST"), ("PATCH", "308", "PATCH"), ("HEAD", "302", "HEAD")] {
+                let r = get(s.at("/redirect-to?code=${code}&url=${to}"))
+                r.method = method.clone()
+                r.body = body.clone()
+                let o = s.ask(r)?
+                assert has_all(o.run.request_head, ["${then} /echo HTTP/1.1"])
+                if then != "HEAD" { assert has_all(said(o), [if then == "GET" { "\"size\":0," } else { whole.clone() }]) }
+            }
+        }
+    }
+}
+
+test "redirects stop where they should" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        assert s.ask(get(s.at("/redirect/3")))?.run.status == 200
+        let r = get(s.at("/redirect/3"))
+        r.options.follow = 0
+        let first = s.ask(r)?
+        assert first.run.status == 302 && first.run.error == "" && first.run.response_head.contains("/redirect/2")
+        r.options.follow = 2
+        let many = s.ask(r)?
+        assert many.run.status == 0 && many.run.error.starts_with("Stopped after 2 redirects.")
+        for bad in ["file:///etc/passwd", "ftp://127.0.0.1/x", "gopher://127.0.0.1/x"] {
+            let o = s.ask(get(s.at("/redirect-to?url=${encoded(bad)}")))?
+            assert o.run.status == 0 && o.body.is_empty() && o.run.error.starts_with("Doe speaks only http and https")
+        }
+        assert s.ask(get("file:///etc/passwd"))?.run.error.starts_with("Doe speaks only http and https")
+    }
+}
+
+test "packed bodies come out whole, with both sizes" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        assert s.get("/echo")?.contains("\"accept-encoding\":\"gzip, deflate, br\"")
+        for how in ["gzip", "br", "deflate"] {
+            let o = s.ask(get(s.at("/${how}?words=50000")))?
+            assert said(o).starts_with("{\"packed\":\"${how}\"") && said(o).ends_with("doe \"}")
+            assert o.run.size == 200_000 + 25 + how.len() && o.wire < 2000 && o.wire > 0
+        }
+        let o = s.ask(get(s.at("/gzip?cut=1")))?
+        assert o.run.status == 200 && o.run.error == "The packed body ended too early."
+    }
+}
+
+test "https: HTTP/2, the certificate, and a client certificate" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let r = get(s.tls("/echo"))
+        let no = s.ask(r)?
+        assert no.run.status == 0 && no.body.is_empty()
+        assert has_all(no.run.error, ["The certificate of localhost:${s.https} is not trusted: ", "self signed certificate", "turn off verify for this request"])
+        r.options.verify = false
+        let o = s.ask(r)?
+        assert o.run.status == 200 && o.run.http == 20 && said(o).contains("\"http\":\"2.0\"") && said(o).contains("\"cert\":\"\"")
+        r.options.cert = s.cert.clone()
+        r.options.key = s.key.clone()
+        assert said(s.ask(r)?).contains("\"cert\":\"localhost\"")
+        r.options.key = "/nope.pem"
+        assert s.ask(r)?.run.error == "Cannot read the file /nope.pem: No such file or directory."
+        assert s.ask(get("https://127.0.0.1:${s.http}/"))?.run.error.starts_with("No secure connection to 127.0.0.1:${s.http}: ")
+    }
+}
+
+test "the phases of a run add up" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let r = get(s.tls("/delay/120"))
+        r.options.verify = false
+        let from = std.sys.Clock.now()
+        let t = s.ask(r)?.run.timing
+        let took = (std.sys.Clock.now() - from) / 1000
+        assert t.dns > 0 && t.dns <= t.tcp && t.tcp < t.tls && t.tls <= t.sent && t.sent < t.first && t.first <= t.total
+        assert t.first - t.sent >= 119_000
+        assert t.total <= took && took - t.total < 100_000
+        let plain = s.ask(get(s.at("/echo")))?.run.timing
+        assert plain.tls == 0 && plain.tcp > 0 && plain.sent >= plain.tcp
+    }
+}
+
+test "what went wrong is a sentence that says what to do" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let cases: Vec<(str, str)> = [
+            ("http://made-up.invalid/", "No host is called made-up.invalid. Check the name, or your connection."),
+            ("http://localhost:1/", "Nothing is listening on localhost:1."),
+            (s.at("/redirect-to?url=${encoded("http://localhost:1/x")}"), "Nothing is listening on localhost:1."),
+            (s.at("/drop"), "127.0.0.1:${s.http} closed the connection without an answer."),
+            ("http://127.0.0.1:99999/", "The URL cannot be read: "),
+        ]
+        for (url, want) in cases {
+            let o = s.ask(get(url))?
+            assert o.run.status == 0 && o.run.error.starts_with(want)
+        }
+        let r = get(s.at("/delay/3000"))
+        r.options.timeout_ms = 200
+        let late = s.ask(r)?
+        assert late.run.error == "127.0.0.1:${s.http} did not finish within 200 ms. Raise timeout_ms for this request to wait longer."
+        assert late.run.timing.total >= 199_000 && late.run.timing.total < 400_000
+        let half = s.ask(get(s.at("/drop-midway")))?
+        assert half.run.status == 200 && said(half) == "half of it"
+        assert half.run.error == "127.0.0.1:${s.http} closed the connection before the whole body was here."
+    }
+}
+
+test "what cannot be a request is refused before anything is sent" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let before = s.get("/stats")?
+        let bad: Vec<doe.core.Ready> = []
+        for _ in 0..6 { bad.push(get(s.at("/echo"))) }
+        bad[0].headers = [row("X-A", "1\r\nX-B: 2")]
+        bad[1].headers = [row("X A", "1")]
+        bad[2].method = "GET /x HTTP/1.1\r\nX: y"
+        bad[3].url = s.at("/echo\n")
+        bad[4].auth = .Bearer { token: "made-up\r\nX-B: 2" }
+        bad[5].body = .GraphQL { query: "{ a }", variables: "{oops" }
+        for r in bad { assert (try s.ask(r)) is .Err(_) }
+        assert before.contains("\"requests\":0,") && s.get("/stats")?.contains("\"requests\":0,")
+    }
+}
+
+test "nothing secret leaves in a run" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let r = get("http://ada:made-up-pass@127.0.0.1:${s.http}/redirect-to?code=200&url=made%20up%2Fvalue&b=made-up-secret&c=made up/value")
+        r.secrets = ["made-up-secret", "made up/value"]
+        r.headers = [row("X-Key", "made-up-secret"), row("Cookie", "a=made-up-cookie"), row("Proxy-Authorization", "made-up-proxy")]
+        r.auth = .Bearer { token: "made-up-token" }
+        let o = s.ask(r)?.run
+        assert has_all(o.request_head, ["Authorization: ••••\r\n", "Cookie: ••••\r\n", "Proxy-Authorization: ••••\r\n", "X-Key: ••••\r\n", "&b=••••"])
+        assert !"${o.url}${o.request_head}${o.response_head}${o.error}".contains("made")
+        assert o.url.contains("ada:••••@") && o.response_head.contains("location: ••••\r\n")
+        r.url = "http://localhost:1/made-up-secret"
+        let gone = s.ask(r)?.run
+        assert !gone.error.contains("made") && !gone.url.contains("made")
+    }
+}
+
+test "a token is fetched once and kept in a private file until it ends" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let r = get(s.at("/bearer"))
+        r.auth = .OAuth2 { token_url: s.at("/token"), client_id: "doe", client_secret: "made-up:secret", scope: "read", user: "", password: "" }
+        for _ in 0..3 { assert s.ask(r)?.run.error == "" }
+        assert s.get("/stats")?.contains("\"tokens\":1,")
+        let dir = std.path.join(s.state, "tokens")
+        let files = std.sys.Fs.list(dir)?
+        assert files.len() == 1
+        assert std.sys.Fs.stat(std.path.join(dir, files[0].name))?.mode % 512 == 384
+        // The server forgets it: the run shows the 401, the next one asks again.
+        let _ = s.get("/forget-tokens")?
+        assert s.ask(r)?.run.status == 401
+        assert s.ask(r)?.run.status == 200
+        assert s.get("/stats")?.contains("\"tokens\":2,")
+        // A life of one second is over in 900 ms.
+        r.auth = .OAuth2 { token_url: s.at("/token?life=1"), client_id: "doe", client_secret: "made-up:secret", scope: "", user: "ada", password: "made-up-pass" }
+        assert s.ask(r)?.run.status == 200
+        pause(950)
+        assert s.ask(r)?.run.status == 200
+        assert s.get("/stats")?.contains("\"tokens\":4,")
+    }
+}
+
+test "a token server that wants the client in the form, and one that says no" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let r = get(s.at("/bearer"))
+        r.auth = .OAuth2 { token_url: s.at("/token?body_only=1"), client_id: "doe", client_secret: "made-up:secret", scope: "", user: "", password: "" }
+        assert s.ask(r)?.run.status == 200
+        r.auth = .OAuth2 { token_url: s.at("/token"), client_id: "doe", client_secret: "made-up-wrong", scope: "", user: "", password: "" }
+        let no = s.ask(r)?.run
+        assert no.status == 0 && no.error == "No token from the token server: it answered 401 invalid_client, \"Unknown client\". Check the client, its secret and the scope."
+        r.auth = .OAuth2 { token_url: "http://localhost:1/token", client_id: "doe", client_secret: "made-up-wrong", scope: "", user: "", password: "" }
+        assert s.ask(r)?.run.error == "No token from the token server: Nothing is listening on localhost:1."
+        assert s.get("/stats")?.contains("\"/bearer\":1")
+    }
+}
+
+test "a flight fetches its token without holding up the caller" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let (rd, wr) = wake_pipe()?
+        let r = get(s.at("/bearer"))
+        r.auth = .OAuth2 { token_url: s.at("/token?ms=300"), client_id: "doe", client_secret: "made-up:secret", scope: "", user: "", password: "" }
+        let from = std.sys.Clock.now()
+        let f = start(r, .App, s.state, wr)?
+        // The token alone takes 300 ms.
+        assert std.sys.Clock.now() - from < 250_000_000
+        while !f.done() { pause(2) }
+        let o = f.finish()
+        assert o.run.status == 200 && o.run.source == .App
+        r.auth = .OAuth2 { token_url: s.at("/token?ms=5000"), client_id: "doe", client_secret: "made-up:secret", scope: "", user: "", password: "" }
+        let g = start(r, .App, s.state, wr)?
+        pause(50)
+        g.cancel()
+        assert g.finish().run.error == "Cancelled."
+        let _ = Sys.drain(rd)
+        assert s.get("/stats")?.contains("\"/bearer\":1")
+    }
+}
+
+test "cookies stay in the jar of their environment" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let r = doe.core.Ready { url: s.at("/cookies/set?session=made-up&theme=dark"), env: "dev" }
+        assert s.ask(r)?.run.status == 200
+        r.url = s.at("/cookies")
+        assert has_all(said(s.ask(r)?), ["\"session\":\"made-up\"", "\"theme\":\"dark\""])
+        r.env = "prod"
+        assert said(s.ask(r)?) == "{\"cookies\":{}}"
+        r.env = "dev"
+        r.options.cookies = false
+        assert said(s.ask(r)?) == "{\"cookies\":{}}"
+        r.options.cookies = true
+        r.url = s.at("/cookies/set?session=")
+        assert s.ask(r)?.run.status == 200
+        r.url = s.at("/cookies")
+        assert said(s.ask(r)?) == "{\"cookies\":{\"theme\":\"dark\"}}"
+        assert std.sys.Fs.stat(std.path.join(s.state, "cookies-dev.txt"))?.mode % 512 == 384
+        assert std.sys.Fs.stat(s.state)?.mode % 512 == 448
+    }
+}
+
+test "a proxy carries http and https" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let r = get("http://made-up.invalid/echo")
+        r.options.proxy = "http://127.0.0.1:${s.http}"
+        assert said(s.ask(r)?).contains("\"url\":\"http://made-up.invalid/echo\"")
+        r.url = s.tls("/echo")
+        r.options.verify = false
+        let o = s.ask(r)?
+        assert o.run.status == 200 && o.run.http == 20 && o.run.request_head.starts_with("GET /echo")
+        assert has_all(s.get("/stats")?, ["\"proxied\":2,"])
+        r.options.proxy = "http://127.0.0.1:1"
+        assert s.ask(r)?.run.error == "The proxy 127.0.0.1:1 does not answer."
+    }
+}
+
+test "a cancel midway keeps what came and returns at once" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let (rd, wr) = wake_pipe()?
+        let f = start(get(s.at("/stream?n=200&ms=20")), .App, s.state, wr)?
+        while f.bytes() < 60 { pause(2) }
+        assert f.status() == 200 && !f.done()
+        let from = std.sys.Clock.now()
+        f.cancel()
+        let o = f.finish()
+        let took = std.sys.Clock.now() - from
+        // Left alone it would go on for four seconds.
+        assert took < 500_000_000
+        assert o.run.status == 200 && o.run.error == "Cancelled." && said(o).starts_with("{\"line\":1}\n")
+        assert o.run.timing.total > 20_000
+        // `finish` alone cancels too.
+        let g = start(get(s.at("/delay/5000")), .App, s.state, wr)?
+        let gone = g.finish()
+        assert gone.run.status == 0 && gone.run.error == "Cancelled."
+        let _ = Sys.drain(rd)
+    }
+}
+
+test "fifty flights at once each bring back their own answer" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let (rd, wr) = wake_pipe()?
+        let flights: Vec<Flight> = []
+        let from = std.sys.Clock.now()
+        for i in 0..50 { flights.push(start(get(s.at("/delay/200?i=${i}")), .App, s.state, wr)?) }
+        for f in flights { while !f.done() { pause(1) } }
+        let took = (std.sys.Clock.now() - from) / 1_000_000
+        dbg("50 flights of 200 ms: ${took} ms")
+        assert took < 1500
+        for i in 0..50 {
+            let o = (flights.pop()?).finish()
+            assert o.run.status == 200 && o.run.request_head.starts_with("GET /delay/200?i=${49 - i} ")
+        }
+        let _ = Sys.drain(rd)
+    }
+}
+
+test "a stream is seen as it comes, with few wake-ups" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let (rd, wr) = wake_pipe()?
+        let f = start(get(s.at("/sse?n=300&ms=3")), .App, s.state, wr)?
+        let from = std.sys.Clock.now()
+        let seen: Vec<u8> = []
+        let wakes: u64 = 0
+        let steps: u64 = 0
+        while !f.done() {
+            let n = pokes(rd)
+            if n == 0 { pause(1) } else {
+                wakes += n
+                let more = f.so_far(seen.len())
+                if !more.is_empty() { steps += 1 }
+                seen.append_copy(more)
+            }
+        }
+        let ms = (std.sys.Clock.now() - from) / 1_000_000
+        pause(5)
+        wakes += pokes(rd)
+        seen.append_copy(f.so_far(seen.len()))
+        let o = f.finish()
+        dbg("300 events in ${ms} ms: ${wakes} wake-ups")
+        assert o.run.mime == "text/event-stream" && seen == o.body && steps > 10
+        assert wakes <= ms * 30 / 1000 + 2
+    }
+}
+
+priv fn pokes(rd: i32) -> u64 needs { Sys } { Sys.drain(rd).to_u64() }
+
+test "a 50 MB body is whole, and fast" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let from = std.sys.Clock.now()
+        let o = s.ask(get(s.at("/big?mb=50")))?
+        let ms = (std.sys.Clock.now() - from) / 1_000_000
+        dbg("50 MB in ${ms} ms, ${o.body.len() / 1048 / std.num.max(ms, 1)} MB/s")
+        assert o.run.error == "" && !o.run.truncated && o.body.len() > 50 * 1_048_576 && o.run.size == o.wire
+        assert said(o).ends_with("}\n]\n")
+    }
+}
+
+test "a body stops at 256 MB and says that it was cut" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let o = s.ask(get(s.at("/big?mb=300")))?
+        assert o.run.status == 200 && o.run.error == "" && o.run.truncated && o.body.len() == 256 * 1_048_576
+    }
+}
+
+test "a request planned by core is sent as meant, and settles into the history" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let w = doe.core.Workspace { root: std.r#test.TempDir.path(s.tmp).clone(), default_env: "dev", envs: [doe.core.Env { name: "dev", vars: [row("base", s.at(""))] }] }
+        for (to, here) in [(s.at("/echo"), true), (s.elsewhere("/echo"), false)] {
+            let r = doe.core.Request {
+                id: "echo", method: "POST", url: "{{base}}/redirect-to", query: [row("code", "307"), row("url", to)]
+                auth: .ApiKey { name: "X-Api-Key", value: "made-up-key", in_query: false }
+                body: .Text { text: "a;b", mime: "text/csv" }, expect: ["status == 200", "json.size == 3"]
+            }
+            let p = doe.core.plan(w, r, "", [], s.state)?
+            let o = send(p.ready, .Cli, s.state)?
+            assert has_all(said(o), ["\"content-type\":\"text/csv\"", "\"size\":3,"])
+            assert said(o).contains("made-up-key") == here
+            assert o.run.request_head.split("Content-Type:").len() == 2
+            doe.core.settle(p, mut o.run, o.body, w.root, s.state)?
+            assert o.run.checks.len() == 2 && o.run.checks[0].ok && o.run.checks[1].ok
+        }
+        let kept = doe.core.history_list(s.state, w.root, "echo", 10)?
+        assert kept.len() == 2 && kept[0].env == "dev" && kept[0].status == 200
+    }
+}
+
+test "a URL as a person types it" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        assert has_all(said(s.ask(get("127.0.0.1:${s.http}/echo/xin chào?q=hà nội#part"))?), ["\"url\":\"/echo/xin%20ch%C3%A0o?q=h%C3%A0%20n%E1%BB%99i\""])
+        let r = get("http://phở.invalid/echo")
+        r.options.proxy = s.at("")
+        assert has_all(said(s.ask(r)?), ["xn--ph-rbt.invalid"])
+    }
+}
+
+test "a changed file writes a byte" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-watch")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let (rd, wr) = wake_pipe()?
+        let a = tmp.join("với dấu")?
+        let b = tmp.join("b")?
+        std.sys.Fs.make_dir_all(a)?
+        std.sys.Fs.make_dir_all(b)?
+        pause(300)
+        assert watch([a.clone(), b.clone()], wr)
+        pause(200)
+        let _ = Sys.drain(rd)
+        for dir in [a.clone(), b.clone()] {
+            std.sys.write_text(std.path.join(dir, "x.toml"), "a = 1")?
+            let waited: u64 = 0
+            while pokes(rd) == 0 && waited < 3000 {
+                pause(1)
+                waited += 1
+            }
+            assert waited < 3000
+            pause(200)
+            let _ = Sys.drain(rd)
+        }
+        assert watch([], wr)
+        std.sys.write_text(std.path.join(b, "x.toml"), "a = 2")?
+        pause(300)
+        assert pokes(rd) == 0
+    }
+}

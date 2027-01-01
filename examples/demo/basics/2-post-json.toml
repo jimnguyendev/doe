@@ -1,0 +1,13 @@
+name = "Post JSON"
+method = "POST"
+url = "{{base}}/post"
+expect = ["status == 200"]
+
+[body]
+type = "json"
+text = '''
+{"name": "An"}
+'''
+
+[capture]
+echoed_name = "json.json.name"

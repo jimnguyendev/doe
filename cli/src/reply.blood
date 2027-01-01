@@ -1,0 +1,39 @@
+/// What a command answers with. The terminal writes it out; the MCP server sends it back.
+namespace doe.cli
+
+/// An expectation failed.
+const CODE_FAILED: u8 = 1
+/// The command or the workspace has to be fixed first.
+const CODE_SETUP: u8 = 2
+/// Nothing came back.
+const CODE_SILENT: u8 = 3
+
+pub struct Reply {
+    /// Results, for stdout.
+    pub out: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// Everything else, for stderr.
+    pub notes: std.bytes.Bytes = std.bytes.Bytes.new()
+    pub code: u8 = 0
+}
+
+pub fn Reply.say(mut r: Reply, line: str) {
+    r.out.push_str(line)
+    r.out.push_byte('\n')
+}
+
+pub fn Reply.note(mut r: Reply, line: str) {
+    r.notes.push_str(line)
+    r.notes.push_byte('\n')
+}
+
+pub fn Reply.failing(mut r: Reply, code: u8) { r.code = worse(r.code, code) }
+
+/// A setup problem outranks silence, which outranks a failed check.
+pub fn worse(a: u8, b: u8) -> u8 { if rank(b) > rank(a) { b } else { a } }
+
+priv fn rank(code: u8) -> u8 {
+    match code { 2 => 3, 3 => 2, 1 => 1, _ => 0 }
+}
+
+/// A JSON string with its quotes.
+pub fn quoted(text: str) -> str { std.json.encode(text.clone()) }

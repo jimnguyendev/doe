@@ -1,0 +1,196 @@
+/// The keyboard. One table names every action once, with the keys it has unless the person's own
+/// `keys.toml` says otherwise. The window, its palette, the sheet of keys and `doe keys` all read it.
+namespace doe.core
+
+pub struct Act { pub id: str, pub title: str, pub group: str, pub keys: str = "" }
+
+/// Keys are written as in `keys.toml`; several for one action are separated by a space.
+pub fn acts() -> Vec<Act> {
+    let out: Vec<Act> = []
+    for (group, id, title, keys) in [
+        ("Request", "send", "Send", "cmd+enter"),
+        ("Request", "cancel", "Stop sending", "cmd+."),
+        ("Request", "save", "Save", "cmd+s"),
+        ("Request", "address", "Edit the address", "cmd+l"),
+        ("Request", "method", "Change the method", "cmd+shift+l"),
+        ("Request", "new", "New request", "cmd+n cmd+t"),
+        ("Request", "duplicate", "Duplicate the request", "cmd+d"),
+        ("Request", "rename", "Rename", "f2"),
+        ("Request", "delete", "Delete the request", ""),
+        ("Request", "undo", "Undo the last delete", ""),
+        ("Request", "copy-curl", "Copy as curl", "cmd+shift+c"),
+        ("Request", "body", "Show the body", "ctrl+1"),
+        ("Request", "params", "Show the params", "ctrl+2"),
+        ("Request", "headers", "Show the headers", "ctrl+3"),
+        ("Request", "auth", "Show the auth", "ctrl+4"),
+        ("Request", "settings", "Show the request settings", "ctrl+5"),
+        ("Response", "find", "Find in the response", "cmd+f"),
+        ("Response", "find-next", "Next match", "cmd+g"),
+        ("Response", "find-previous", "Previous match", "cmd+shift+g"),
+        ("Response", "copy-response", "Copy the response", "cmd+opt+c"),
+        ("Response", "copy-story", "Copy for an AI or a ticket", "cmd+shift+opt+c"),
+        ("Response", "older", "Older run", "cmd+opt+["),
+        ("Response", "newer", "Newer run", "cmd+opt+]"),
+        ("Response", "runs", "List the runs", "cmd+shift+h"),
+        ("Response", "response-body", "Show the response body", "ctrl+shift+1"),
+        ("Response", "response-headers", "Show the response headers", "ctrl+shift+2"),
+        ("Response", "tests", "Show the test results", "ctrl+shift+3"),
+        ("Response", "timing", "Show the timing", "ctrl+shift+4"),
+        ("Response", "compare", "Compare with the run before", "ctrl+shift+5"),
+        ("Go to", "go", "Go to a request or action", "cmd+k cmd+p"),
+        ("Go to", "actions", "All actions", "cmd+shift+p"),
+        ("Go to", "next-request", "Next request in the list", "cmd+ctrl+down"),
+        ("Go to", "previous-request", "Previous request in the list", "cmd+ctrl+up"),
+        ("Go to", "next-tab", "Next tab", "cmd+shift+] ctrl+tab"),
+        ("Go to", "previous-tab", "Previous tab", "cmd+shift+[ ctrl+shift+tab"),
+        ("Go to", "tab-1", "Tab 1", "cmd+1"), ("Go to", "tab-2", "Tab 2", "cmd+2"), ("Go to", "tab-3", "Tab 3", "cmd+3"),
+        ("Go to", "tab-4", "Tab 4", "cmd+4"), ("Go to", "tab-5", "Tab 5", "cmd+5"), ("Go to", "tab-6", "Tab 6", "cmd+6"),
+        ("Go to", "tab-7", "Tab 7", "cmd+7"), ("Go to", "tab-8", "Tab 8", "cmd+8"), ("Go to", "last-tab", "Last tab", "cmd+9"),
+        ("Go to", "close-tab", "Close the tab", "cmd+w"),
+        ("Go to", "reopen-tab", "Reopen the closed tab", "cmd+shift+t"),
+        ("Window", "list", "Show or hide the list", "cmd+b"),
+        ("Window", "desk", "Show or hide the tests", "cmd+j"),
+        ("Window", "only-response", "Only the response", "cmd+shift+enter"),
+        ("Window", "only-request", "Only the request", "cmd+opt+enter"),
+        ("Window", "edge-left", "Move the middle edge left", "cmd+opt+shift+left"),
+        ("Window", "edge-right", "Move the middle edge right", "cmd+opt+shift+right"),
+        ("Window", "edge-up", "Move the lower edge up", "cmd+opt+shift+up"),
+        ("Window", "edge-down", "Move the lower edge down", "cmd+opt+shift+down"),
+        ("Window", "list-narrower", "Narrower list", ""),
+        ("Window", "list-wider", "Wider list", ""),
+        ("Window", "edges", "Put the edges back", "cmd+opt+shift+="),
+        ("Workspace", "environment", "Switch environment", "cmd+e"),
+        ("Workspace", "edit-environment", "Edit the environment", "cmd+shift+e"),
+        ("Workspace", "new-folder", "New folder", "cmd+shift+n"),
+        ("Workspace", "run-folder", "Run the folder", "cmd+shift+r"),
+        ("Workspace", "import", "Import a file", "cmd+shift+i"),
+        ("Workspace", "open", "Open a folder", "cmd+o"),
+        ("Workspace", "yours", "Make it yours", "cmd+,"),
+        ("Workspace", "keys", "Keyboard shortcuts", "cmd+shift+/"),
+        ("Workspace", "change-keys", "Change the shortcuts", ""),
+    ] { out.push(Act { id: id.clone(), title: title.clone(), group: group.clone(), keys: keys.clone() }) }
+    out
+}
+
+@derive(std.Eq)
+pub struct Chord { pub cmd: bool = false, pub shift: bool = false, pub opt: bool = false, pub ctrl: bool = false, pub key: str = "" }
+
+/// The keys that have a name rather than a sign of their own, and how each is drawn.
+priv const NAMED: [(str, str); 15] = [
+    ("enter", "↩"), ("tab", "⇥"), ("space", "Space"), ("escape", "⎋"), ("backspace", "⌫"), ("delete", "⌦")
+    ("left", "←"), ("right", "→"), ("up", "↑"), ("down", "↓"), ("home", "↖"), ("end", "↘"), ("pageup", "⇞"), ("pagedown", "⇟"), ("insert", "Insert")
+]
+
+/// Reads "cmd+shift+p". The order and the case do not matter.
+pub fn chord(text: str) -> Chord fails { Problem } {
+    let c = Chord {}
+    let t = std.text.ascii_lower_str(text.trim())
+    for part in t.split("+") {
+        match part {
+            "cmd" | "command" => c.cmd = true
+            "shift" => c.shift = true
+            "opt" | "option" | "alt" => c.opt = true
+            "ctrl" | "control" => c.ctrl = true
+            _ => {
+                if !c.key.is_empty() || !known_key(part) { fail problem("\"$text\" is not a shortcut. Write it like \"cmd+shift+p\".") }
+                c.key = part.clone()
+            }
+        }
+    }
+    if c.key.is_empty() { fail problem("\"$text\" is not a shortcut. Write it like \"cmd+shift+p\".") }
+    let typing = !c.cmd && !c.ctrl && function_key(c.key) is .None
+    if typing { fail problem("\"$text\" would be typed into a field. Add cmd or ctrl.") }
+    c
+}
+
+/// 2 for "f2".
+pub fn function_key(key: str) -> Option<u8> {
+    if key.len() < 2 || !key.starts_with("f") { return .None }
+    let n: u64 = 0
+    for i in 1..key.len() { if key.byte(i) < 48 || key.byte(i) > 57 || n > 12 { return .None }; n = n * 10 + (key.byte(i) - 48).to_u64() }
+    if n >= 1 && n <= 12 { .Some(n.to_u8()) } else { .None }
+}
+
+priv fn known_key(key: str) -> bool {
+    for n in NAMED { if n.0 == key { return true } }
+    key.len() == 1 || function_key(key) is .Some(_)
+}
+
+/// "⇧⌘P", in the order the Mac draws them.
+pub fn chord_sign(c: Chord) -> str {
+    let out = "${if c.ctrl { "⌃" } else { "" }}${if c.opt { "⌥" } else { "" }}${if c.shift { "⇧" } else { "" }}${if c.cmd { "⌘" } else { "" }}"
+    for n in NAMED { if n.0 == c.key { out.push(n.1); return out } }
+    // Shift is part of the sign people know.
+    if c.shift && c.key == "/" { return "${if c.ctrl { "⌃" } else { "" }}${if c.opt { "⌥" } else { "" }}${if c.cmd { "⌘" } else { "" }}?" }
+    out.push(std.text.ascii_upper_str(c.key))
+    out
+}
+
+pub struct Bind { pub act: str, pub chord: Chord }
+
+/// Which key does what, and what is wrong with the person's own file. A mistake never takes the
+/// other keys away.
+pub struct Keymap { pub binds: Vec<Bind> = [], pub wrong: Vec<str> = [] }
+
+pub fn keymap(own: str) -> Keymap {
+    let out = Keymap {}
+    let all = acts()
+    let mine: Vec<(str, Vec<str>)> = []
+    match try toml.parse(own) {
+        .Err(e) => out.wrong.push("keys.toml, line ${e.line}: ${e.msg}")
+        .Ok(doc) => if doc is .Table(rows) {
+            for row in rows {
+                let id = row.key
+                if !all.any({ a => a.id == id }) { out.wrong.push("keys.toml: there is no action called \"$id\"."); continue }
+                let given: Vec<str> = []
+                match row.value {
+                    .Str(one) => given.push(one.clone())
+                    .Array(many) => for x in many { if x is .Str(one) { given.push(one.clone()) } }
+                    _ => { out.wrong.push("keys.toml: $id must be a shortcut like \"cmd+shift+p\"."); continue }
+                }
+                mine.push((id.clone(), given))
+            }
+        }
+    }
+    // The person's own first, so a default that wants the same key gives way to them.
+    for (id, given) in mine {
+        for text in given {
+            if text.trim().is_empty() { continue }
+            match try chord(text) {
+                .Ok(c) => {
+                    for b in out.binds { if b.chord == c { out.wrong.push("keys.toml: ${chord_sign(c)} is given to both ${b.act} and $id.") } }
+                    if !out.binds.any({ b => b.chord == c }) { out.binds.push(Bind { act: id.clone(), chord: c }) }
+                }
+                .Err(why) => out.wrong.push("keys.toml, $id: ${why.message}")
+            }
+        }
+    }
+    for a in all {
+        if mine.any({ m => m.0 == a.id }) { continue }
+        for text in a.keys.split(" ") {
+            if text.is_empty() { continue }
+            if (try chord(text)) is .Ok(c) && !out.binds.any({ b => b.chord == c }) { out.binds.push(Bind { act: a.id.clone(), chord: c }) }
+        }
+    }
+    out
+}
+
+/// How the first key of an action is drawn, "" when it has none.
+pub fn Keymap.sign(m: Keymap, act: str) -> str {
+    for b in m.binds { if b.act == act { return chord_sign(b.chord) } }
+    ""
+}
+
+/// The file a person starts from: every action, each line off until they change it.
+pub fn keys_file() -> str {
+    let s = "# Keys of the Doe window. Take the # away from a line to change it.\n# Several keys: [\"cmd+enter\", \"cmd+r\"]. No key at all: \"\".\n"
+    let group = ""
+    for a in acts() {
+        if a.group != group { group = a.group.clone(); s.push("\n# $group\n") }
+        let parts: Vec<str> = []
+        for k in a.keys.split(" ") { if !k.is_empty() { parts.push("\"$k\"") } }
+        let keys = if parts.len() == 1 { parts[0].clone() } else if parts.is_empty() { "\"\"" } else { "[${std.text.join(parts, ", ")}]" }
+        s.push("# ${a.id} = $keys\n")
+    }
+    s
+}

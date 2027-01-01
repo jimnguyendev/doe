@@ -1,0 +1,167 @@
+/// The flags of `new` and `set`, applied to a request or a folder.
+namespace doe.cli
+
+pub const FIELD_VALUES: str = "method url name notes header no-header query no-query data form part mime body-file graphql variables expect no-expect capture no-capture bearer basic api-key timeout follow file default-env clear before after"
+pub const FIELD_SWITCHES: str = "folder no-auth inherit insecure verify"
+
+/// Rows with a name given again are replaced, so `set` twice leaves one.
+pub fn put_rows(mut rows: Vec<doe.core.Pair>, given: Vec<str>, removed: Vec<str>, sep: str, what: str, any_case: bool) fails { doe.core.Problem } {
+    let fresh: Vec<doe.core.Pair> = []
+    for text in given {
+        let (name, value) = split_pair(text, sep, what)?
+        fresh.push(doe.core.Pair { name: move name, value: move value })
+    }
+    for name in removed {
+        if !rows.any({ p => same_name(p.name, name, any_case) }) { fail doe.core.problem("There is no $what named $name.") }
+    }
+    let kept: Vec<doe.core.Pair> = []
+    for p in rows {
+        if removed.any({ n => same_name(p.name, n, any_case) }) || fresh.any({ f => same_name(p.name, f.name, any_case) }) { continue }
+        kept.push(p.clone())
+    }
+    for f in fresh { kept.push(f.clone()) }
+    rows = move kept
+}
+
+priv fn same_name(a: str, b: str, any_case: bool) -> bool {
+    if any_case { std.text.lower(a) == std.text.lower(b) } else { a == b }
+}
+
+priv fn auth_of(a: Args) -> Option<doe.core.Auth> fails { doe.core.Problem } {
+    if a.has("bearer") { return .Some(.Bearer { token: a.one("bearer") }) }
+    if a.has("basic") {
+        let (user, password) = split_colon(a.one("basic"))?
+        return .Some(.Basic { user: move user, password: move password })
+    }
+    if a.has("api-key") {
+        let (name, value) = split_pair(a.one("api-key"), "=", "--api-key")?
+        return .Some(.ApiKey { name: move name, value: move value, in_query: false })
+    }
+    if a.has("no-auth") { return .Some(.None) }
+    if a.has("inherit") { return .Some(.Inherit) }
+    .None
+}
+
+priv fn split_colon(text: str) -> (str, str) fails { doe.core.Problem } {
+    match try std.text.split_once(text, ":") {
+        .Ok(halves) => (halves.before.clone(), halves.after.clone()),
+        .Err(_) => fail doe.core.problem("--basic is written user:password, such as ada:{{password}}."),
+    }
+}
+
+/// The body the flags describe. `data` is the text of `-d` once `@file` and `-` have been read.
+pub fn body_of(a: Args, data: Option<str>) -> Option<doe.core.Body> fails { doe.core.Problem } {
+    let kinds = 0u64
+    for name in ["data", "form", "part", "body-file", "graphql"] { if a.has(name) { kinds += 1 } }
+    if kinds > 1 { fail doe.core.problem("Give one kind of body: -d, --form, -F, --body-file or --graphql.") }
+    let mime = a.one("mime")
+    if data is .Some(text) {
+        let start = text.trim()
+        if mime.is_empty() && (start.starts_with("{") || start.starts_with("[")) { return .Some(.Json { text: text.clone() }) }
+        return .Some(.Text { text: text.clone(), mime: move mime })
+    }
+    if a.has("form") {
+        let rows: Vec<doe.core.Pair> = []
+        for text in a.all("form") {
+            let (name, value) = split_pair(text, "=", "--form")?
+            rows.push(doe.core.Pair { name: move name, value: move value })
+        }
+        return .Some(.Form { rows: move rows })
+    }
+    if a.has("part") {
+        let rows: Vec<doe.core.Part> = []
+        for text in a.all("part") {
+            let (name, value) = split_pair(text, "=", "-F")?
+            let file = value.starts_with("@")
+            rows.push(doe.core.Part { name: move name, value: if file { value[1..].clone() } else { move value }, file: file })
+        }
+        return .Some(.Multipart { rows: move rows })
+    }
+    if a.has("body-file") { return .Some(.File { path: a.one("body-file"), mime: move mime }) }
+    if a.has("graphql") { return .Some(.GraphQL { query: a.one("graphql"), variables: a.one("variables") }) }
+    .None
+}
+
+pub fn edit_request(mut q: doe.core.Request, a: Args, data: Option<str>) fails { doe.core.Problem } {
+    for name in ["folder", "var", "default-env"] {
+        if a.has(name) { fail doe.core.problem("--$name is for a folder, not for a request.") }
+    }
+    for what in a.all("clear") {
+        match what {
+            "headers" => q.headers = [],
+            "query" => q.query = [],
+            "expect" => q.expect = [],
+            "capture" => q.capture = [],
+            "body" => q.body = .Empty,
+            "auth" => q.auth = .Inherit,
+            _ => fail doe.core.problem("--clear takes headers, query, expect, capture, body or auth."),
+        }
+    }
+    if a.has("method") { q.method = std.text.ascii_upper_str(a.one("method")) }
+    if a.has("url") { q.url = a.one("url") }
+    if a.has("name") { q.name = a.one("name") }
+    if a.has("notes") { q.notes = a.one("notes") }
+    put_rows(mut q.headers, a.all("header"), a.all("no-header"), ":", "header", true)?
+    put_rows(mut q.query, a.all("query"), a.all("no-query"), "=", "query", false)?
+    put_rows(mut q.capture, a.all("capture"), a.all("no-capture"), "=", "capture", false)?
+    if auth_of(a)? is .Some(auth) { q.auth = auth.clone() }
+    if body_of(a, data)? is .Some(body) {
+        q.body = body.clone()
+        if !a.has("method") && q.method == "GET" { q.method = "POST" }
+    }
+    for text in a.all("no-expect") {
+        if !q.expect.contains(text) { fail doe.core.problem("There is no check `$text`.") }
+        q.expect.retain({ line => line != text })
+    }
+    for text in a.all("expect") {
+        if doe.core.check_syntax(text) is .Some(why) { fail doe.core.problem("`$text`: $why") }
+        if !q.expect.contains(text) { q.expect.push(text.clone()) }
+    }
+    if a.has("timeout") { q.options.timeout_ms = millis(a.one("timeout"))? }
+    if a.has("follow") { q.options.follow = number(a.one("follow"), "--follow")? }
+    if a.has("insecure") { q.options.verify = false }
+    if a.has("verify") { q.options.verify = true }
+}
+
+pub fn edit_folder(mut f: doe.core.Folder, a: Args) fails { doe.core.Problem } {
+    for name in ["method", "url", "notes", "query", "no-query", "data", "form", "part", "mime", "body-file", "graphql", "variables", "expect", "no-expect", "capture", "no-capture", "timeout", "follow", "insecure", "verify"] {
+        if a.has(name) { fail doe.core.problem("A folder has no --$name. It has a name, headers, auth and variables.") }
+    }
+    for what in a.all("clear") {
+        match what {
+            "headers" => f.headers = [],
+            "vars" => f.vars = [],
+            "auth" => f.auth = .Inherit,
+            _ => fail doe.core.problem("A folder's --clear takes headers, vars or auth."),
+        }
+    }
+    if a.has("name") { f.name = a.one("name") }
+    put_rows(mut f.headers, a.all("header"), a.all("no-header"), ":", "header", true)?
+    put_rows(mut f.vars, a.all("var"), [], "=", "variable", false)?
+    if auth_of(a)? is .Some(auth) { f.auth = auth.clone() }
+}
+
+pub fn number(text: str, what: str) -> u64 fails { doe.core.Problem } {
+    std.num.parse_u64(text) catch { _ => fail doe.core.problem("$what takes a whole number, not `$text`.") }
+}
+
+/// `1500`, `500ms`, `30s` or `2m`.
+pub fn millis(text: str) -> u64 fails { doe.core.Problem } {
+    if text.ends_with("ms") { return number(text[..text.len() - 2].clone(), "--timeout")? }
+    if text.ends_with("s") { return number(text[..text.len() - 1].clone(), "--timeout")? * 1000 }
+    if text.ends_with("m") { return number(text[..text.len() - 1].clone(), "--timeout")? * 60_000 }
+    number(text, "--timeout")?
+}
+
+priv fn bare(text: str) -> bool { !text.is_empty() && !text.contains("{{") }
+
+/// A credential typed into a file can be committed. `{{name}}` with a secret cannot.
+pub fn written_secret(auth: doe.core.Auth, headers: Vec<doe.core.Pair>) -> bool {
+    for h in headers { if std.text.lower(h.name) == "authorization" && bare(h.value) { return true } }
+    match auth {
+        .Bearer { token } => bare(token),
+        .Basic { password, .. } => bare(password),
+        .ApiKey { value, .. } => bare(value),
+        _ => false,
+    }
+}

@@ -1,0 +1,52 @@
+/// The address box: method, address and Send, the one thing every request needs.
+/// Names in braces are marked, so a variable is seen as one.
+namespace doe.blocks
+
+pub struct Address {
+    pub method: str
+    pub url: str
+    pub sending: bool = false
+    /// Shows Save, for a request with changes that are not in its file yet.
+    pub edited: bool = false
+    /// The keys of its buttons, which a person may have changed.
+    pub save_sign: str = ""
+    pub send_sign: str = ""
+    pub stop_sign: str = ""
+}
+
+pub enum AddressDo { Method, Send, Save, More, Url { text: str } }
+
+pub fn address<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, a: Address, send: |move AddressDo| -> Msg) {
+    let st = v.style(ui.Style { radius: l.corner_l(), bg: .Some(l.pane), border_w: 1.0, border: .Some(l.line), hover_border: .Some(l.edge), clip_children: true })
+    v.row("address", ui.Box { h: .Fixed { pt: doe.tokens.CONTROL_L }, align: .Center, gap: 3.0, pad: ui.Insets { right: 5.0 }, style: st }) { mut v =>
+        let m = v.style(ui.Style { hover_bg: .Some(l.hover), pressed_bg: .Some(l.press), bg: .Some(ui.Color.clear()) })
+        v.row("method", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 5.0, pad: ui.Insets { left: 13.0, right: 8.0 }, style: m }) { mut v =>
+            v.on_click(send(.Method))
+            v.cursor(.Pointer)
+            v.describe_label(l.say("Method, ${a.method}"))
+            v.text("t", a.method, v.style(ui.Style { font: l.data_strong(), color: .Some(l.method(a.method)) }))
+            v.system_symbol("o", "chevron.down", 9.0, 7.5, ui.FACE_SEMIBOLD, .Color { color: l.faint })
+        }
+        v.stack("url", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            mark_names(mut v, l, a.url)
+            doe.parts.field(mut v, l, "f", l.say("Address"), a.url, doe.parts.Field { hint: l.say("Enter an address, or paste a curl command"), mono: true, bare: true, h: 36.0 }) { move text => send(.Url { text }) }
+        }
+        if a.edited { doe.parts.button(mut v, l, "save", l.say("Save"), doe.parts.Button { hint: a.save_sign.clone() }, send(.Save)) }
+        doe.parts.icon_button(mut v, l, "more", "ellipsis", l.say("More"), false, send(.More))
+        doe.parts.button(mut v, l, "send", if a.sending { l.say("Cancel") } else { l.say("Send") }, doe.parts.Button {
+            kind: if a.sending { .Framed } else { .Primary }, min_w: 92.0, hint: if a.sending { a.stop_sign.clone() } else { a.send_sign.clone() }
+        }, send(.Send))
+    }
+}
+
+/// Paints a soft ground behind every `{{name}}`.
+priv fn mark_names<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, url: str) {
+    let at: u64 = 0
+    while (try url.find_from("{{", at)).ok() is .Some(from) {
+        let .Some(to) = (try url.find_from("}}", from)).ok() else { return }
+        let x = v.measure_text(url[0..from], l.data())
+        let w = v.measure_text(url[from..to + 2], l.data())
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: doe.tokens.S8 + x - 2.0, y: 8.5, w: w + 4.0, h: 19.0 }, fill: l.tint(l.live), radius: 4.0 })
+        at = to + 2
+    }
+}

@@ -1,0 +1,6 @@
+.blood/
+*.o
+/build/
+*.app/
+/docs/prototype/
+/docs/packets/

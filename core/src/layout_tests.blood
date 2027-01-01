@@ -1,0 +1,61 @@
+namespace doe.core
+
+fn layout_refusal(text: str) -> str { match try parse_layout(text) { .Ok(_) => "accepted", .Err(b) => "${b.line}: ${b.why}" } }
+
+test "the layouts that come with Doe are the ones in examples, and survive being written" {
+    provide { std.sys.Host } {
+        for b in bundled_layouts() {
+            assert std.sys.Fs.read_text("examples/layouts/${b.0}.toml")? == b.1
+            let l = parse_layout(b.1)?
+            assert format_layout(l) == b.1
+            assert parse_layout(format_layout(l))? == l
+        }
+    }
+}
+
+test "a layout with a mistake names the line" {
+    assert layout_refusal(SIDE_BY_SIDE.replace("split = 40", "split = 95")) == "5: `split` must be between 20 and 80."
+    assert layout_refusal(SIDE_BY_SIDE.replace("kind = \"side-by-side\"", "kind = \"sea\"")).starts_with("2: `kind` must be")
+    assert layout_refusal(SIDE_BY_SIDE.replace("\"body\"", "\"boddy\"")).starts_with("7: There is no part \"boddy\"")
+    assert layout_refusal(SIDE_BY_SIDE.replace("\"body\"", "\"auth\"")).contains("listed twice")
+    assert layout_refusal(SIDE_BY_SIDE.replace("panels = []", "panels = [\"../x\"]")).starts_with("8: ")
+    assert layout_refusal(SIDE_BY_SIDE.replace("split", "spilt")).starts_with("5: Unknown key")
+}
+
+test "the look is kept, and a missing file is the look Doe comes with" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("look")?
+        defer tmp.close_quiet()
+        let home = "${std.path.resolve(tmp.path())?}/doe"
+        assert load_look(home)? == LookFile {}
+        let mine = LookFile { layout: "mine", theme: "day", plugins: ["b", "a"] }
+        save_look(home, mine)?
+        assert load_look(home)? == mine
+        for t in ["night", "day", "opencode", "tokyo-night", "catppuccin", "gruvbox", "rose-pine", "sakura", "tu-tiên", "tiên-cảnh"] { assert !load_theme(home, t)?.name.is_empty() }
+        assert load_theme(home, "night")?.name == "Night" && load_layout(home, "stream")?.kind == .Stream
+        std.sys.Fs.make_dir_all("$home/layouts")?
+        std.sys.Fs.write("$home/layouts/mine.toml", std.bytes.of_str("kind = \"stream\"\nsplit = 5\n"))?
+        let said = match try load_layout(home, "mine") { .Ok(_) => "accepted", .Err(b) => "${b.path}:${b.line}" }
+        assert said == "layouts/mine.toml:2"
+        std.sys.Fs.write("$home/look.toml", std.bytes.of_str("layout = \"stream\"\ntheme = \"../x\"\n"))?
+        let line = match try load_look(home) { .Ok(_) => 0u64, .Err(b) => b.line }
+        assert line == 2
+    }
+}
+
+test "the guide for agents is the file, is short, and leaves the person's notes alone" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text("core/src/home_agents.md")?
+        assert text == HOME_GUIDE
+        assert text.lines().len() < 200
+        let tmp = std.r#test.TempDir.with_prefix("look")?
+        defer tmp.close_quiet()
+        let home = "${std.path.resolve(tmp.path())?}/doe"
+        std.sys.Fs.make_dir_all(home)?
+        std.sys.Fs.write("$home/AGENTS.local.md", std.bytes.of_str("mine"))?
+        std.sys.Fs.write("$home/AGENTS.md", std.bytes.of_str("old"))?
+        write_home_guide(home)?
+        assert std.sys.Fs.read_text("$home/AGENTS.md")? == HOME_GUIDE
+        assert std.sys.Fs.read_text("$home/AGENTS.local.md")? == "mine"
+    }
+}

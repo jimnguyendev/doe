@@ -1,0 +1,161 @@
+namespace doe.core
+
+priv fn put(root: str, path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let full = std.path.join(root, path)
+    std.sys.Fs.make_dir_all(std.path.parent(full) ?? root.clone())?
+    std.sys.write_text(full, text)?
+}
+
+priv fn ids(rs: Vec<Request>) -> str {
+    let out: Vec<str> = []
+    for r in rs { out.push(r.id.clone()) }
+    std.text.join(out, " ")
+}
+
+test "clean_id makes a file name and refuses escapes" {
+    assert clean_id("Create user!")? == "create-user"
+    assert clean_id("Users / Get one.toml")? == "users/get-one"
+    assert clean_id("Tạo người dùng")? == "tạo-người-dùng"
+    for bad in ["", "..", "a/../b", "/etc/passwd", "~/x", "env/dev", "users/folder", "doe", "node_modules/x", ".hidden", "a//b", "!!!"] {
+        assert (try clean_id(bad)) is .Err(_)
+    }
+}
+
+test "init, save, open and find_root" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-files")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = std.r#test.TempDir.path(tmp)
+        init_workspace(root, "Demo")?
+        assert (try init_workspace(root, "Again")) is .Err(_)
+        save_settings(root, "Demo", "dev", [Pair { name: "base", value: "http://localhost:8787" }])?
+        let r = Request { id: "users/create", name: "Create user", method: "POST", url: "{{base}}/users" }
+        save_request(root, r)?
+        save_folder(root, Folder { id: "users", name: "Users" })?
+        save_folder(root, Folder { name: "Top" })?
+        save_env(root, Env { name: "prod", careful: true, secrets: ["token"] })?
+        let w = open_workspace(root)?
+        assert w.name == "Demo" && w.default_env == "dev" && w.vars.len() == 1
+        assert w.broken.len() == 0
+        assert w.request("users/create") == .Some(r)
+        assert w.folders.len() == 2
+        assert ids(w.below("")) == "users/create"
+        assert w.env("prod") is .Some(_) && w.env("dev") is .Some(_) && w.env("qa") is .None
+        assert find_root(std.path.join(root, "users"))? == std.path.resolve(root)?
+        assert std.sys.Fs.list(std.path.join(root, "users"))?.len() == 2
+    }
+}
+
+test "find_root outside a workspace says what to do" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-noroot")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        match try find_root(std.r#test.TempDir.path(tmp)) {
+            .Ok(_) => { assert false },
+            .Err(p) => { assert p.message.contains("doe init") },
+        }
+    }
+}
+
+test "broken files are listed and the rest still opens" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-broken")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = std.r#test.TempDir.path(tmp)
+        init_workspace(root, "Demo")?
+        put(root, "ok.toml", "url = \"u\"\n")?
+        put(root, "bad.toml", "url = \"u\"\nurll = \"x\"\n")?
+        put(root, "a/folder.toml", "nope = 1\n")?
+        put(root, "env/qa.toml", "careful = 3\n")?
+        std.sys.Fs.write(std.path.join(root, "latin.toml"), [0xFFu8, 0xFEu8])?
+        let w = open_workspace(root)?
+        assert ids(w.requests) == "ok"
+        let found: Vec<str> = []
+        for b in w.broken { found.push("${b.path}:${b.line}") }
+        assert std.text.join(found, " ") == "env/qa.toml:1 a/folder.toml:1 bad.toml:2 latin.toml:0"
+    }
+}
+
+test "display order mixes folders and requests with natural numbers" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-order")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = std.r#test.TempDir.path(tmp)
+        init_workspace(root, "Demo")?
+        for path in ["10-last.toml", "2-second.toml", "Beta/x.toml", "alpha.toml", "gamma.toml", ".git/h.toml", "node_modules/n.toml", "sub/env/inner.toml"] {
+            put(root, path, "")?
+        }
+        let w = open_workspace(root)?
+        assert ids(w.requests) == "2-second 10-last alpha Beta/x gamma sub/env/inner"
+        assert ids(w.below("Beta")) == "Beta/x"
+        assert ids(w.below("alpha")) == "alpha"
+        assert ids(w.below("alp")) == ""
+    }
+}
+
+test "symlinked folders are not entered, written through or removed through" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-link")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let base = std.r#test.TempDir.path(tmp)
+        let root = std.path.join(base, "ws")
+        let outside = std.path.join(base, "outside")
+        init_workspace(root, "Demo")?
+        put(outside, "keep.toml", "url = \"kept\"\n")?
+        put(root, "dir/own.toml", "")?
+        std.sys.Fs.symlink(outside, std.path.join(root, "link"))?
+        std.sys.Fs.symlink(outside, std.path.join(root, "dir/deep"))?
+        std.sys.Fs.symlink(std.path.join(outside, "keep.toml"), std.path.join(root, "file.toml"))?
+        assert ids(open_workspace(root)?.requests) == "dir/own file"
+        assert (try save_request(root, Request { id: "link/new" })) is .Err(_)
+        assert (try save_request(root, Request { id: "file", url: "changed" })) is .Err(_)
+        assert (try save_request(root, Request { id: "../escape" })) is .Err(_)
+        assert (try remove(root, "link")) is .Err(_)
+        assert (try remove(root, "link/keep")) is .Err(_)
+        assert (try remove(root, "../outside")) is .Err(_)
+        assert (try move_to(root, "dir/own", "link/own")) is .Err(_)
+        assert (try move_to(root, "link/keep", "stolen")) is .Err(_)
+        remove(root, "dir")?
+        assert std.sys.Fs.read_text(std.path.join(outside, "keep.toml"))? == "url = \"kept\"\n"
+        assert std.sys.Fs.list(outside)?.len() == 1
+    }
+}
+
+test "remove and move_to handle requests and folders" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-move")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = std.r#test.TempDir.path(tmp)
+        init_workspace(root, "Demo")?
+        put(root, "a.toml", "")?
+        put(root, "b.toml", "url = \"b\"\n")?
+        put(root, "f/c.toml", "")?
+        assert (try move_to(root, "a", "b")) is .Err(_)
+        assert std.sys.Fs.read_text(std.path.join(root, "b.toml"))? == "url = \"b\"\n"
+        move_to(root, "a", "deep/er/a")?
+        move_to(root, "b", "B")?
+        assert (try move_to(root, "f", "f/inside")) is .Err(_)
+        assert (try move_to(root, "f", "deep")) is .Err(_)
+        assert (try move_to(root, "nothing", "x")) is .Err(_)
+        move_to(root, "f", "g")?
+        assert ids(open_workspace(root)?.requests) == "B deep/er/a g/c"
+        remove(root, "B")?
+        remove(root, "g")?
+        assert (try remove(root, "g")) is .Err(_)
+        assert (try remove(root, "env")) is .Err(_)
+        assert (try remove(root, "")) is .Err(_)
+        assert ids(open_workspace(root)?.requests) == "deep/er/a"
+    }
+}
+
+test "the demo workspace opens clean and is written in the canonical form" {
+    provide { std.sys.SystemFs } {
+        let root = "examples/demo"
+        let w = open_workspace(root)?
+        assert w.broken.len() == 0
+        assert w.requests.len() == 5 && w.envs.len() == 2
+        for r in w.requests { assert format_request(r) == std.sys.Fs.read_text("$root/${r.id}.toml")? }
+        for e in w.envs { assert format_env(e) == std.sys.Fs.read_text("$root/env/${e.name}.toml")? }
+        for f in w.folders { assert format_folder(f) == std.sys.Fs.read_text("$root/${if f.id == "" { "" } else { "${f.id}/" }}folder.toml")? }
+    }
+}

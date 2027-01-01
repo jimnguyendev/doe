@@ -1,0 +1,149 @@
+namespace doe.core
+
+fn login_workspace(root: str) -> Workspace {
+    Workspace {
+        root: root.clone(), default_env: "dev", vars: [named("base", "https://x.io"), named("password", "not the secret")],
+        envs: [Env { name: "dev", secrets: ["password", "other"] }, Env { name: "prod" }],
+    }
+}
+
+fn login() -> Request {
+    Request {
+        id: "login", method: "POST", url: "{{base}}/login", auth: .Basic { user: "me", password: "{{password}}" },
+        expect: ["status == 200", "json.access_token == nope"], capture: [named("access_token", "json.access_token"), named("user_id", "json.id"), named("gone", "json.gone")],
+    }
+}
+
+test "a login is planned, judged, captured and stored without its secrets" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("session")?
+        defer tmp.close_quiet()
+        let root = tmp.path().clone()
+        let state = "$root/state"
+        let service = trial_service()?
+        defer forget_trial(service, "password")
+        keychain_set(service, "password", "made-up", "hunter-22/x")?
+        let w = login_workspace(root)
+        let asked: Vec<str> = []
+        let p = plan_with(w, login(), "", [], state) { e =>
+            asked = e.secrets.clone()
+            [named("password", keychain_get(service, "password", "made-up")? ?? "")]
+        }?
+        assert asked == ["password"]
+        assert p.env == "dev" && p.ready.auth == Auth.Basic { user: "me", password: "hunter-22/x" }
+
+        let sent = std.enc.base64_str("me:hunter-22/x", .Standard)
+        let body = "{\"access_token\":\"tok/en-9\",\"id\":42,\"echo\":\"hunter-22\\/x\"}"
+        let run = Run {
+            key: new_key(1_767_225_600_000), request: "login", env: "dev", source: .Cli, at_ms: 1_767_225_600_000, method: "POST", url: p.ready.url.clone(), status: 200,
+            request_head: "POST /login HTTP/1.1\r\nAuthorization: Basic $sent\r\n\r\n", response_head: "HTTP/1.1 200 OK\r\nX-Next: tok%2Fen-9\r\n\r\n",
+        }
+        settle(p, mut run, body, root, state)?
+        assert run.checks.len() == 3 && run.checks[0].ok && !run.checks[1].ok
+        assert run.checks[1].got == "\"••••\""
+        assert run.checks[2] == Check { text: "capture gone = json.gone", ok: false, got: "gone was not captured: the response has no json.gone." }
+        assert captured_load(state, root, "dev")? == [named("access_token", "tok/en-9"), named("user_id", "42")]
+        // The one who sent it is told that the history keeps another body than the one that came.
+        assert run.hidden
+        assert history_list(state, root, "login", 5)? == [Run { hidden: false, ..run.clone() }]
+        let index = std.sys.Fs.read_text("${history_dir(state, root)}/index.jsonl")?
+        let stored = std.text.from_utf8(history_body(state, root, run.key)?)?
+        for hidden in ["hunter-22", sent, "tok/en-9", "tok%2Fen-9"] { assert !index.contains(hidden) && !stored.contains(hidden) }
+        assert stored == "{\"access_token\":\"••••\",\"id\":42,\"echo\":\"••••\"}"
+
+        let next = plan_with(w, Request { url: "{{base}}/u/{{user_id}}", auth: .Bearer { token: "{{access_token}}" } }, "dev", [], state) { _ => fail problem("nothing to ask for") }?
+        assert next.ready.url == "https://x.io/u/42" && next.ready.secrets.contains("tok/en-9")
+    }
+}
+
+test "a value given by hand is used and the Keychain is not asked" {
+    provide { std.sys.Host } {
+        let p = plan_with(login_workspace("/w"), login(), "dev", [named("password", "typed-by-hand")], "/nowhere") { _ => fail problem("asked") }?
+        assert p.ready.auth == Auth.Basic { user: "me", password: "typed-by-hand" } && p.ready.secrets.contains("typed-by-hand")
+    }
+}
+
+test "an unknown environment is named with those there are" {
+    provide { std.sys.Host } {
+        let said = match try plan(login_workspace("/w"), login(), "staging", [], "/nowhere") { .Ok(_) => "", .Err(p) => p.message.clone() }
+        assert said == "There is no environment named staging. Use dev, prod, or add env/staging.toml."
+    }
+}
+
+test "a run without an answer is stored and captures nothing" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("session")?
+        defer tmp.close_quiet()
+        let at = tmp.path().clone()
+        let p = Plan { ready: Ready { id: "a", secrets: ["made-up-host"] }, request: login(), env: "" }
+        let run = Run { key: new_key(1_767_225_600_000), request: "a", error: "Could not find host made-up-host." }
+        settle(p, mut run, [], at, at)?
+        assert history_list(at, at, "a", 5)?[0].error == "Could not find host ••••."
+        assert run.checks.len() == 2 && !run.checks[0].ok && captured_load(at, at, "")? == []
+    }
+}
+
+fn rules_workspace(root: str) -> Workspace {
+    Workspace {
+        root: root.clone(), default_env: "dev",
+        envs: [Env { name: "dev", vars: [named("user_id", "42"), named("who", "Lê \"A\""), named("odd", "\"x"), named("blank", ""), named("i", "1"), named("re", "^L.*A"), named("key", "a \"b\"")], secrets: ["pw"] }],
+    }
+}
+
+test "names in checks and captures are filled" {
+    provide { std.sys.Host } {
+        let r = Request {
+            url: "x.io/{{$$timestamp_ms}}",
+            expect: [
+                "json.id == {{user_id}}", "json.id=={{ user_id }}", "json.list[{{i}}] == {{who}}", "json.list[1] == \"{{who}}\"", "json.list[0] == {{odd}}", "json.list[2] == {{blank}}",
+                "json.list[1] matches {{re}}", "json[\"{{key}}\"] exists", "json.list[1] contains {{who}}", "json.sent == {{$$timestamp_ms}}",
+            ],
+            capture: [named("second", "json.list[{{i}}]"), Pair { name: "off", value: "{{gone}}", on: false }],
+        }
+        let p = plan_with(rules_workspace("/w"), r, "", [], "/nowhere") { _ => fail problem("asked") }?
+        assert p.request.expect[0] == "json.id == 42" && p.request.capture[0].value == "json.list[1]"
+        let body = "{\"id\":42,\"list\":[\"\\\"x\",\"Lê \\\"A\\\"\",\"\"],\"a \\\"b\\\"\":1,\"sent\":${p.ready.url["https://x.io/".len()..]}}"
+        for c in check_all(p.request.expect, Run { status: 200 }, body) { std.r#test.assert_eq_str(c.text, c.got, "") }
+        assert capture_all(p.request.capture, Run { status: 200 }, body)? == [named("second", "Lê \"A\"")]
+    }
+}
+
+test "a name missing in a check or capture stops the request with the others" {
+    provide { std.sys.Host } {
+        let r = Request { url: "x.io/{{a}}", expect: ["json.id == {{b}}"], capture: [named("t", "json.{{c}}")] }
+        let said = match (try plan_with(rules_workspace("/w"), r, "", [], "/nowhere", { _ => fail problem("asked") })) { .Ok(_) => "", .Err(p) => p.message.clone() }
+        for name in ["a", "b", "c"] { assert said.split(" has no value")[0].split(" have no value")[0].contains(name) }
+        assert said.contains("have no value in dev")
+    }
+}
+
+test "a secret in a check is asked for and never comes back readable" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("session")?
+        defer tmp.close_quiet()
+        let root = tmp.path().clone()
+        let long = ""
+        for _ in 0..30 { long.push("made-up-") }
+        for secret in [long, "q\"uo\\te-é"] {
+            let r = Request {
+                url: "x.io",
+                expect: [
+                    "json.a == {{pw}}", "json.a != {{pw}}", "json.a != \"{{pw}}\"", "json.pad == {{pw}}", "json.pad > 1", "json.pad contains \"{{pw}}\" x",
+                    "body == {{pw}}", "body matches {{pw}}(", "{{pw}} exists", "nope \"{{pw}}\"", "header.X-Echo == no", "json.a < {{pw}}",
+                ],
+                capture: [named("gone", "json[\"{{pw}}\"]")],
+            }
+            let p = plan_with(rules_workspace(root), r, "", [], root) { e =>
+                assert e.secrets == ["pw"]
+                [named("pw", secret)]
+            }?
+            let pad = "0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 $secret"
+            let run = Run { key: new_key(1_767_225_600_000), request: "a", status: 200, response_head: "HTTP/1.1 200\r\nX-Echo: $pad\r\n" }
+            settle(p, mut run, "{\"a\":${std.json.encode(secret)},\"pad\":${std.json.encode(pad)}}", root, root)?
+            assert run.checks.len() == 13 && run.checks[0].ok && !run.checks[1].ok
+            let index = std.sys.Fs.read_text("${history_dir(root, root)}/index.jsonl")?
+            for c in run.checks { assert !c.text.contains(secret[..6]) && !c.got.contains(secret[..6]) && !c.text.contains("te-") && !c.got.contains("te-") }
+            assert !index.contains("made-up") && !index.contains("te-")
+        }
+    }
+}

@@ -1,0 +1,133 @@
+/// Turns a run into a few lines, since an agent pays for each byte.
+namespace doe.cli
+
+/// The most body printed without `--full`.
+pub const BODY_LIMIT: u64 = 8192
+
+pub fn size_text(bytes: u64) -> str {
+    if bytes < 1024 { return "$bytes B" }
+    let (unit, name): (u64, str) = if bytes < 1024 * 1024 { (1024, "KB") } else { (1024 * 1024, "MB") }
+    let tenths = bytes * 10 / unit
+    "${tenths / 10}.${tenths % 10} $name"
+}
+
+pub fn time_text(micros: u64) -> str {
+    if micros < 1_000_000 { return "${(micros + 500) / 1000} ms" }
+    let hundredths = micros / 10_000
+    "${hundredths / 100}.${hundredths / 10 % 10}${hundredths % 10} s"
+}
+
+/// The words after the code on the first line of the response, empty over HTTP/2.
+pub fn reason(head: str) -> str {
+    let line = match try std.text.split_once(head, "\n") { .Ok(halves) => halves.before.trim().clone(), .Err(_) => head.trim().clone() }
+    let words = line.split(" ")
+    let rest: Vec<str> = []
+    for i in 2..words.len() { rest.push(words[i].clone()) }
+    std.text.join(rest, " ")
+}
+
+pub fn summary(run: doe.core.Run) -> str {
+    if run.status == 0 { return "no response: ${run.error}" }
+    let why = reason(run.response_head)
+    let code = if why.is_empty() { "${run.status}" } else { "${run.status} $why" }
+    "$code  ${time_text(run.timing.total)}  ${size_text(run.size)}  ${run.method} ${run.url}"
+}
+
+pub fn check_line(c: doe.core.Check) -> str { 
+    if c.got.is_empty() { "✗ ${c.text}" } else if c.scripted { "✗ ${c.text}: ${c.got}" } else { "✗ ${c.text}   got ${c.got}" }
+}
+
+/// What the scripts wrote, each line marked.
+pub fn console_lines(run: doe.core.Run) -> Vec<str> {
+    let out: Vec<str> = []
+    for log in run.logs { for line in log.split("\n") { out.push("console: $line") } }
+    out
+}
+
+/// 3 when nothing whole came back, 1 when a check failed.
+pub fn run_code(run: doe.core.Run) -> u8 {
+    if run.status == 0 || !run.error.is_empty() { return CODE_SILENT }
+    for c in run.checks { if !c.ok { return CODE_FAILED } }
+    0
+}
+
+/// Writes the body to the reply: whole with `full`, else its first `BODY_LIMIT` bytes and a note.
+pub fn put_body(mut r: Reply, body: [u8], full: bool, rest: str) {
+    if body.len() == 0 { return }
+    let part = if full { body } else { first_part(body) }
+    let .Ok(text) = try std.text.from_utf8_slice(part) else {
+        r.note("The body is ${size_text(body.len())} of binary data. Save it with: $rest -o FILE")
+        return
+    }
+    if part.len() == body.len() {
+        r.out.push_str(text)
+        if !text.ends_with("\n") { r.out.push_byte('\n') }
+        return
+    }
+    r.say(text)
+    r.note("… first ${size_text(part.len())} of ${size_text(body.len())}. The rest: $rest --full, --pick PATH or -o FILE")
+}
+
+/// The first `BODY_LIMIT` bytes, less when that would cut a character. A large body is not read
+/// further than that.
+priv fn first_part(body: [u8]) -> [u8] {
+    if body.len() <= BODY_LIMIT { return body }
+    let end = BODY_LIMIT
+    while end > BODY_LIMIT - 3 && body[end] & 0xC0 == 0x80 { end -= 1 }
+    body[..end]
+}
+
+/// One object. A body that is JSON and short is put in as it is.
+pub fn run_json(run: doe.core.Run, body: [u8], full: bool, captured: Vec<str>, skipped: bool) -> str {
+    let checks: Vec<str> = []
+    let tests: Vec<str> = []
+    for c in run.checks {
+        checks.push("{\"check\":${quoted(c.text)},\"ok\":${c.ok},\"got\":${quoted(c.got)}}")
+        if c.scripted { tests.push("{\"name\":${quoted(c.text)},\"ok\":${c.ok},\"why\":${quoted(c.got)}}") }
+    }
+    let logs: Vec<str> = []
+    for line in run.logs { logs.push(quoted(line)) }
+    let names: Vec<str> = []
+    for n in captured { names.push(quoted(n)) }
+    let shown = "null"
+    let cut = false
+    let part = if full { body } else { first_part(body) }
+    if (try std.text.from_utf8_slice(part)) is .Ok(text) {
+        if body.len() > 0 {
+            if part.len() == body.len() {
+                match try mcp.JsonValue.parse(text) {
+                    .Ok(v) => shown = v.as_str().to_owned(),
+                    .Err(_) => shown = quoted(text),
+                }
+            } else {
+                shown = quoted(text)
+                cut = true
+            }
+        }
+    }
+    "{\"id\":${quoted(run.request)},\"run\":${quoted(run.key)},\"env\":${quoted(run.env)},\"method\":${quoted(run.method)},\"url\":${quoted(run.url)},\"status\":${run.status},\"error\":${quoted(run.error)},\"us\":${run.timing.total},\"bytes\":${run.size},\"mime\":${quoted(run.mime)},\"checks\":[${std.text.join(checks, ",")}],\"captured\":[${std.text.join(names, ",")}],\"tests\":[${std.text.join(tests, ",")}],\"logs\":[${std.text.join(logs, ",")}],\"skipped\":$skipped,\"cut\":$cut,\"body\":$shown}"
+}
+
+/// Text for a terminal: whatever would steer it is written out, such as `\\x1b`.
+pub fn visible(text: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text[i]
+        let next: u8 = if i + 1 < text.len() { text[i + 1] } else { 0 }
+        let third: u8 = if i + 2 < text.len() { text[i + 2] } else { 0 }
+        i += 1
+        if b == '\r' && next == '\n' { continue }
+        if (b < 0x20 && b != '\n' && b != '\t') || b == 0x7f {
+            out.push_str("\\x")
+            out.push_str(std.enc.hex_str([b]))
+            continue
+        }
+        // U+0080 to U+009F, and the marks that turn the direction of a line.
+        if b == 0xC2 && next >= 0x80 && next < 0xA0 { i += 1; out.push_str("�"); continue }
+        let turns = b == 0xE2 && ((next == 0x80 && ((third >= 0xAA && third <= 0xAE) || third == 0x8E || third == 0x8F)) || (next == 0x81 && third >= 0xA6 && third <= 0xA9))
+        if turns { i += 2; out.push_str("�"); continue }
+        out.push_byte(b)
+    }
+    out
+}

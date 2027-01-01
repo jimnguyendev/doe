@@ -1,0 +1,117 @@
+/// Lines of data: numbers on the left, colours from the theme, and room for a plugin's note.
+/// `code_edit` is the same for text being typed.
+namespace doe.blocks
+
+pub const GUTTER: f32 = 44.0
+
+pub struct Line {
+    pub no: u64
+    pub text: str
+    pub mime: str = "application/json"
+    pub note: str = ""
+    /// Characters off the left edge, and how many fit.
+    pub skip: u64 = 0
+    pub room: u64 = 400
+    /// `+` and `-` when two runs are compared.
+    pub mark: doe.core.DiffKind = .Same
+}
+
+pub fn ink_of(l: doe.tokens.Look, i: doe.core.Ink) -> ui.Color {
+    match i {
+        .Plain => l.ink, .Key => l.key, .Str => l.string, .Num => l.number, .Word => l.word, .Punct => l.quiet, .Tag => l.word, .Comment => l.faint
+    }
+}
+
+pub fn line<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, line: Line) {
+    let h = l.line_h()
+    let bg = match line.mark { .Same => ui.Color.clear(), .Gone => l.thin(l.bad, 0.12), .New => l.thin(l.good, 0.14) }
+    v.row_ix(ix, ui.Box { h: .Fixed { pt: h }, align: .Center, style: v.style(ui.Style { bg: .Some(bg) }) }) { mut v =>
+        let left = match line.mark { .Same => "${line.no}", .Gone => "−", .New => "+" }
+        v.row("n", ui.Box { w: .Fixed { pt: GUTTER }, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { right: 14.0 } }) { mut v =>
+            v.text("t", left, v.style(ui.Style { font: l.data(), color: .Some(l.thin(l.faint, 0.75)) }))
+        }
+        inked(mut v, l, l.data(), line.text, line.mime, char_at(line.text, line.skip), char_at(line.text, line.skip + line.room))
+        if !line.note.is_empty() { v.text("note", line.note, v.style(ui.Style { font: l.small(), color: .Some(l.faint), pad: ui.Insets { left: 14.0 } })) }
+    }
+}
+
+/// A body, query or script with line numbers and colours. `h` is what the pane has to give, so that
+/// a press anywhere in it starts typing.
+///
+/// The toolkit draws the text of an editor in one colour. So the coloured text is laid over it, glyph
+/// on glyph; what is only in the editor, such as a word still being composed, shows through in grey.
+/// When a line is too long for the pane the editor wraps it, and then the colours are left out.
+pub fn code_edit<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, hint: str, doc: ui.SharedDocument, pane: ui.authority.Owner, mime: str, w: f32, h: f32, send: |move ui.EditorChange| -> Msg) {
+    let line_h = l.line_h()
+    let font = ui.Font { line_height: line_h, ..l.data() }
+    let room = w - GUTTER - doe.tokens.S12
+    let adv = v.measure_text("0000000000", font) / 10.0
+    // A long text is not even split: this runs again at every key pressed.
+    let fits = few_lines(doc.text())
+    let text = if fits { doc.text().to_owned() } else { "…" }
+    let lines = if fits { text.split("\n") } else { [] }
+    for t in lines { if fits && t.len().to_f32() * adv > room && chars_in(t).to_f32() * adv > room { fits = false } }
+    let base = if fits { ui.Color.mix_srgb(l.panel, l.ink, 0.35) } else { l.ink }
+    let st = v.style(ui.Style { font, color: .Some(base), caret_ink: .Some(l.ink), bg: .Some(ui.Color.clear()), pad: ui.Insets { right: doe.tokens.S12 } })
+    v.scroll(key, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("in", ui.Box { min_h: h, pad: ui.Insets { top: 9.0, bottom: 9.0 } }) { mut v =>
+            v.col("no", ui.Box { w: .Fixed { pt: GUTTER } }) { mut v =>
+                v.decorative()
+                if fits { for i in 0..lines.len() { number(mut v, l, i, "${i + 1}") } }
+            }
+            v.stack("text", ui.Box { w: .Fill, min_h: h - 18.0 }) { mut v =>
+                v.editor("doc", if text.is_empty() { hint } else { label }, doc, pane, ui.EditorSpec { style: st, font: .Some(font), h: if fits { .Fixed { pt: std.num.max<f32>(h - 18.0, lines.len().to_f32() * line_h) } } else { .Hug } }, send)
+                // The toolkit shows the name of an empty editor in it, so then the hint is its name.
+                if fits && !text.is_empty() {
+                    v.col("ink", ui.Box { w: .Fill }) { mut v =>
+                        v.decorative()
+                        for i in 0..lines.len() { v.row_ix(i, ui.Box { h: .Fixed { pt: line_h } }) { mut v => inked(mut v, l, font, lines[i], mime, 0, lines[i].len()) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Past this many lines drawing them all would be felt while typing.
+priv const MOST_COLOURED: u64 = 600
+
+priv const MOST_COLOURED_BYTES: u64 = 64_000
+
+priv fn few_lines(t: str) -> bool {
+    if t.len() > MOST_COLOURED_BYTES { return false }
+    let n: u64 = 1
+    for i in 0..t.len() { if t.byte(i) == '\n' { n += 1 } }
+    n <= MOST_COLOURED
+}
+
+priv fn chars_in(t: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..t.len() { if (t.byte(i) & 0xC0) != 0x80 { n += 1 } }
+    n
+}
+
+priv fn number<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, text: str) {
+    v.row_ix(ix, ui.Box { w: .Fixed { pt: GUTTER }, h: .Fixed { pt: l.line_h() }, justify: .End, pad: ui.Insets { right: 14.0 } }) { mut v =>
+        v.text("t", text, v.style(ui.Style { font: ui.Font { line_height: l.line_h(), ..l.data() }, color: .Some(l.thin(l.faint, 0.75)) }))
+    }
+}
+
+priv fn inked<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, font: ui.Font, text: str, mime: str, first: u64, last: u64) {
+    let spans = doe.core.inks(text, mime)
+    for i in 0..spans.len() {
+        let (a, b, kind) = spans[i]
+        let from = std.num.max<u64>(a, first)
+        let to = std.num.min<u64>(b, last)
+        if to > from { v.text("s$i", text[from..to], v.style(ui.Style { font, color: .Some(ink_of(l, kind)) })) }
+    }
+}
+
+/// Byte where character `n` of a line starts, or its end.
+pub fn char_at(line: [u8], n: u64) -> u64 {
+    let seen: u64 = 0
+    for i in 0..line.len() {
+        if (line[i] & 0xC0) != 0x80 { if seen == n { return i }; seen += 1 }
+    }
+    line.len()
+}

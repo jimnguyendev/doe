@@ -1,0 +1,52 @@
+/// `allow`: what this workspace may send from beyond its own folder. Only the person says yes, since
+/// the request that asks for it may have been written by a stranger.
+namespace doe.cli
+
+const ALLOW_USE: str = "Write it as: doe allow file PATH, doe allow env NAME, or doe allow rm file|env WHAT."
+
+pub fn allow(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { doe.core.Problem } {
+    let s = open_space(ask)?
+    let words = ask.args.words.clone()
+    if words.is_empty() {
+        list_allowed(s, ask, mut r)?
+        return
+    }
+    let gone = words[0] == "rm"
+    let at: u64 = if gone { 1 } else { 0 }
+    if words.len() != at + 2 || words[at + 1].is_empty() { fail doe.core.problem(ALLOW_USE) }
+    let what = words[at + 1].clone()
+    let reach: doe.core.Reach = match words[at] {
+        "file" => .File { path: doe.core.real_path(full_path(what)) },
+        "env" => .Shell { name: move what },
+        _ => fail doe.core.problem(ALLOW_USE),
+    }
+    if gone {
+        doe.core.disallow(s.state, s.root, reach)?
+        return
+    }
+    if ask.source == .Agent { fail doe.core.problem("Only the user can allow this. Tell them what the request would send and where to, and ask them to run it in their own terminal or press Allow in Doe.") }
+    let named = match reach { .File { path } => "the file $path", .Shell { name } => "$name from your shell" }
+    agreed(ask, "Let every request in ${plain(s.root)} send ${plain(named)}?", "Nothing was allowed.", "doe allow ${words[0]} '${words[1]}'")?
+    doe.core.allow(s.state, s.root, reach)?
+    r.say("Allowed. Take it back with: doe allow rm ${words[0]} '${words[1]}'")
+}
+
+priv fn full_path(path: str) -> str needs { std.sys.Env } {
+    if path.starts_with("~/") { return std.path.join(std.sys.home_dir() ?? "", path[2..].clone()) }
+    path.clone()
+}
+
+priv fn list_allowed(s: Space, ask: Ask, mut r: Reply) needs { std.sys.Fs } fails { doe.core.Problem } {
+    let files: Vec<str> = []
+    let names: Vec<str> = []
+    for x in doe.core.allowed_in(s.state, s.root)? {
+        match x { .File { path } => files.push(path.clone()), .Shell { name } => names.push(name.clone()) }
+    }
+    if ask.args.has("json") {
+        r.say("{\"files\":${std.json.encode(files)},\"env\":${std.json.encode(names)}}")
+        return
+    }
+    if files.is_empty() && names.is_empty() { r.say("This workspace may send only what is in its own folder.") }
+    for path in files { r.say("file  $path") }
+    for name in names { r.say("env   $name") }
+}

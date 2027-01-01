@@ -1,0 +1,61 @@
+/// `ls` and `show`.
+namespace doe.cli
+
+pub fn list(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
+    let s = open_space(ask)?
+    let folder = ask.args.word(0)
+    let found = s.w.below(folder)
+    if found.is_empty() && !folder.is_empty() && folder_of(s, folder).is_none() {
+        fail doe.core.problem("There is no folder or request `$folder`.")
+    }
+    for b in s.w.broken {
+        r.note(broken_line(b))
+        r.failing(CODE_SETUP)
+    }
+    if ask.args.has("json") {
+        let rows: Vec<str> = []
+        for q in found { rows.push("{\"id\":${quoted(q.id)},\"method\":${quoted(q.method)},\"url\":${quoted(q.url)},\"name\":${quoted(q.name)}}") }
+        r.say("[${std.text.join(rows, ",")}]")
+        return
+    }
+    if found.is_empty() { r.note("No requests yet. Make one with: doe new users/list '{{base}}/users'") }
+    let wide: u64 = 0
+    for q in found { wide = std.num.max(wide, q.id.len()) }
+    for q in found { r.say("${padded(q.method, 7)} ${padded(q.id, wide)}  ${q.url}") }
+}
+
+pub fn padded(text: str, width: u64) -> str {
+    let out = text.clone()
+    while out.len() < width { out.push(" ") }
+    out
+}
+
+/// The file as it is on disk, so comments stay and a broken one can be read.
+pub fn show(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
+    let s = open_space(ask)?
+    let (id, path) = file_of(s, ask.args.word(0))?
+    let bytes = std.sys.Fs.read(std.path.join(s.root, path)) catch { e => fail doe.core.problem("Could not read $path: ${e}") }
+    let text = std.text.from_utf8_lossy(bytes)
+    if ask.args.has("json") {
+        r.say("{\"id\":${quoted(id)},\"path\":${quoted(path)},\"toml\":${quoted(text)}}")
+        return
+    }
+    r.out.push_str(text)
+}
+
+/// The id and the file of a request, `env/NAME`, a folder's `folder.toml`, `doe` or a broken file.
+priv fn file_of(s: Space, typed: str) -> (str, str) fails { doe.core.Problem } {
+    if typed == "." || typed == "doe" { return ("doe", "doe.toml") }
+    for b in s.w.broken { if b.id == typed || b.path == typed { return (b.id.clone(), b.path.clone()) } }
+    if typed.starts_with("env/") {
+        let e = env_of(s, typed[4..].clone())?
+        return (typed.clone(), "env/${e.name}.toml")
+    }
+    let folder = if typed == "folder" { "" } else if typed.ends_with("/folder") { typed[..typed.len() - 7].clone() } else { typed.clone() }
+    if s.w.request(typed).is_none() && folder_of(s, folder) is .Some(f) {
+        let path = if f.id.is_empty() { "folder.toml" } else { "${f.id}/folder.toml" }
+        return (f.id.clone(), move path)
+    }
+    let q = request_of(s, typed)?
+    (q.id.clone(), "${q.id}.toml")
+}

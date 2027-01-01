@@ -1,0 +1,66 @@
+/// Every part in every state, drawn by the real renderer into a picture, without a window.
+/// `gallery <folder>` writes `parts-<theme>.png` and `more-<theme>.png`. With `--open <workspace>
+/// --state <folder> [--id <request>]` it draws the window itself, on that workspace.
+namespace doe.gallery
+
+pub enum Ev { Nothing }
+
+struct Shot { look: doe.tokens.Look, page: str, w: f32, h: f32, themes: Vec<doe.core.Theme>, doc: ui.SharedDocument, pane: ui.authority.Owner }
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    let args = std.os.args()
+    if args.is_empty() { std.sys.Stdio.eprintln("gallery <folder>"); return 2 }
+    let dir = args[0].clone()
+    if args.contains("--open") { provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } { return window_shots(dir, args) } }
+    provide { ui.WindowHost } {
+        let all: Vec<doe.core.Theme> = []
+        for text in doe.core.bundled() {
+            all.push(try { doe.core.parse_theme(text)? } catch { doe.core.Problem { message } => { std.sys.Stdio.eprintln(message); return 1 } })
+        }
+        for t in all {
+            for page in ["parts", "more"] {
+                let (w, h): (f32, f32) = (1120.0, 940.0)
+                let id = ui.key("sample")
+                let .Some(doc) = ui.SharedDocument.new(id, "{\n  \"name\": \"An Nguyen\",\n  \"role\": \"admin\"\n}", ui.doc.HistoryLimit { edits: 10 }, 1) else { return 1 }
+                let d = doc
+                let .Some(pane) = d.mount(ui.key("sample pane"), 1) else { return 1 }
+                let s = Shot { look: doe.tokens.look_of(t), page: page.clone(), w, h, themes: all.clone(), doc: move d, pane }
+                if !shoot(move s, "$dir/$page-${t.name}.png") { std.sys.Stdio.eprintln("could not draw $page ${t.name}"); return 1 }
+            }
+        }
+    }
+    0
+}
+
+fn shoot(move s: Shot, path: str) -> bool needs { ui.WindowHost, std.sys.Stdio } {
+    let theme = if s.look.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+    let win = ui.Window.open(s.w, s.h, "gallery", theme, ui.SurfaceMode.FloatingPanel { start_hidden: true })
+    if !win.is_open() { return false }
+    defer win.close()
+    fonts(mut win, s.look)
+    let scene = ui.Scene.open<Ev>(4096, s.w, s.h)
+    let text = win.host_text()
+    let state = move s
+    // Two passes: the second sees widths the first one measured.
+    for i in 1..4u64 {
+        scene.input_with(mut state, .Tick { now_ns: i * 500_000_000 }, draw, on)
+        let kind = scene.step_host_text_with(state, mut win, text, draw)
+        if !(kind is .Idle) { let _ = win.present_offscreen(mut scene, kind, scene.wants_frame()) }
+    }
+    win.screenshot(path)
+}
+
+fn on(mut _s: Shot, move _m: Ev, move c: ui.Cmds<Ev>) -> ui.Cmds<Ev> { c }
+
+fn draw(s: Shot, mut v: ui.View<Ev>) {
+    parts(mut v, s)
+}
+
+/// The fonts come from the app's folder here; the app itself has them in its bundle.
+fn fonts(mut win: ui.Window, l: doe.tokens.Look) needs { ui.WindowHost, std.sys.Stdio } {
+    if l.sans == ui.FACE_REGULAR { return }
+    for f in [(doe.tokens.SANS, "Regular"), (doe.tokens.SANS_MEDIUM, "Regular"), (doe.tokens.SANS_STRONG, "Bold"), (doe.tokens.MONO, "Regular"), (doe.tokens.MONO_STRONG, "Bold")] {
+        let path = "app/fonts/OpenMono-${f.1}.ttf"
+        if !win.font(f.0, path, 0) { std.sys.Stdio.eprintln("the font at ${path} did not load; run this from the project folder") }
+    }
+}

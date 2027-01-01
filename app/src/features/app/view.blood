@@ -1,0 +1,249 @@
+/// The window: list, strip of open requests, address, panes, and what floats over them. Places
+/// things; draws nothing.
+namespace doe.app
+
+pub fn view(_win: Win, s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    doe.parts.ground(mut v, l, "window", s.back, s.top_back, ui.Size { w: s.w_pt, h: s.h_pt }, band(s) + UNDER) { mut v =>
+        keys(s, mut v)
+        v.row("cols", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: band(s) } }) { mut v =>
+            if !s.side_hidden { list_view(s, mut v); doe.parts.splitter(mut v, "side edge", l.say("Resize the list"), true, GAP) { to, done => Msg.Split { edge: .Side, to, done } } }
+            v.col("work", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: if s.side_hidden { GAP } else { 0.0 }, right: GAP, bottom: GAP } }) { mut v =>
+                strip_row(s, mut v)
+                work_view(s, mut v)
+            }
+        }
+        floats(s, mut v)
+    }
+}
+
+priv fn strip_row(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    v.row("strip", ui.Box { h: .Fixed { pt: doe.tokens.TITLE }, align: .Center, gap: 4.0, pad: ui.Insets { left: if s.side_hidden && band(s) == 0.0 { 76.0 } else { 0.0 } } }) { mut v =>
+        if s.side_hidden { doe.parts.icon_button(mut v, l, "side", "sidebar.left", named(s, "Show the list", "list"), false, .SideBar) }
+        if s.w.root.is_empty() { v.space(); return }
+        v.row("tabs", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 4.0 }) { mut v =>
+            let all: Vec<doe.blocks.Opened> = []
+            let from = first_tab(s)
+            for i in from..s.tabs.len() { all.push(opened(s, s.tabs[i])) }
+            doe.blocks.strip(mut v, l, all, { i => Msg.Open { id: s.tabs[from + i].clone() } }, { i => Msg.CloseTab { ix: from + i } })
+            doe.parts.icon_button(mut v, l, "new", "plus", named(s, "New request", "new"), false, .New { folder: here(s) })
+        }
+        let careful = s.w.env(s.env) is .Some(e) && e.careful
+        if !s.env.is_empty() { doe.parts.dot(mut v, "d", if careful { l.bad } else { l.good }) }
+        doe.parts.button(mut v, l, "env", if s.env.is_empty() { l.say("No environment") } else { s.env }, doe.parts.Button { opens: true }, .Show { menu: .Envs })
+    }
+}
+
+/// The strip starts far enough along for the open request to be on it.
+priv fn first_tab(s: App) -> u64 {
+    let fit = std.num.max<f32>(1.0, (work_w(s) - 200.0) / 170.0).to_u64()
+    for i in 0..s.tabs.len() { if s.tabs[i] == s.open && i >= fit { return i + 1 - fit } }
+    0
+}
+
+priv fn opened(s: App, id: str) -> doe.blocks.Opened {
+    let r = if id == s.open { s.draft.clone() } else { saved(s, id) }
+    for d in s.drafts { if d.id == id && id != s.open { r = d.clone() } }
+    doe.blocks.Opened {
+        name: if !r.name.is_empty() { r.name.clone() } else if is_new(id) { s.look.say("New request") } else { leaf(id) }, method: r.method.clone()
+        on: s.page is .Request && id == s.open, edited: is_dirty(s, id), bad: s.last.lookup(id) is .Some(x) && x.1
+    }
+}
+
+priv fn work_view(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    if s.w.root.is_empty() { doe.parts.pane(mut v, l, "hello", .Fill, ui.NO_KEY) { mut v => welcome(s, mut v) }; return }
+    if s.page is .Request {
+        let sending = is_flying(s, s.open)
+        doe.blocks.address(mut v, l, doe.blocks.Address { method: s.draft.method.clone(), url: s.draft.url.clone(), sending, edited: dirty(s), save_sign: s.keymap.sign("save"), send_sign: s.keymap.sign("send"), stop_sign: s.keymap.sign("cancel") }) { move d => match d {
+            .Method => .Show { menu: .Methods }, .Send => if sending { Msg.Cancel } else { .Send }, .Save => .Save, .More => .Show { menu: .More }, .Url(text) => .Type { slot: .Url, text }
+        } }
+    }
+    notices(s, mut v)
+    match s.page {
+        .Folder => doe.parts.pane(mut v, l, "folder", .Fill, ui.NO_KEY) { mut v => folder_view(s, mut v) }
+        .Runner => doe.parts.pane(mut v, l, "runner", .Fill, ui.NO_KEY) { mut v => runner_view(s, mut v) }
+        .Env => doe.parts.pane(mut v, l, "env page", .Fill, ui.NO_KEY) { mut v => env_view(s, mut v) }
+        .Request => {
+            v.spacer("g", .Fill, .Fixed { pt: GAP })
+            v.row("panes", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                if s.wide != .Answer { v.col("ask", ui.Box { w: .Fixed { pt: ask_w(s) }, h: .Fill }) { mut v => ask_view(s, mut v) } }
+                if s.wide == .Both { doe.parts.splitter(mut v, "across", l.say("Resize the response"), true, GAP) { to, done => Msg.Split { edge: .Across, to, done } } }
+                if s.wide != .Ask { v.col("answer", ui.Box { w: .Fill, h: .Fill }) { mut v => answer_view(s, mut v, answer_w(s)) } }
+            }
+        }
+    }
+}
+
+/// The end of a path says which file it is, so a long one loses its start.
+priv fn homely(path: str) -> str {
+    let n = path.len()
+    if n <= 48 { path.clone() } else { "…${path[std.text.floor_char_boundary(path, n - 46)..]}" }
+}
+
+priv fn notices(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    let gap = ui.Box { pad: ui.Insets { top: GAP } }
+    if !s.problem.is_empty() {
+        v.col("problem", gap) { mut v => doe.parts.bar(mut v, l, "b", l.say(s.problem), true) { mut v => doe.parts.button(mut v, l, "x", l.say("Dismiss"), doe.parts.Button {}, .Dismiss) } }
+    }
+    if s.confirm {
+        v.col("confirm", gap) { mut v => doe.parts.bar(mut v, l, "b", l.say("This changes data on ${s.env}. Send it?"), true) { mut v =>
+            doe.parts.button(mut v, l, "n", l.say("Not now"), doe.parts.Button {}, .Close)
+            doe.parts.button(mut v, l, "y", l.say("Send to ${s.env}"), doe.parts.Button { kind: .Danger }, .SendAnyway)
+        } }
+    }
+    if s.reach is .Some(x) {
+        let words = match x {
+            .File { path } => l.say("This sends the file ${homely(path)}, which is outside this workspace."),
+            .Shell { name } => l.say("This sends the value of $name from your shell."),
+        }
+        v.col("reach", gap) { mut v => doe.parts.bar(mut v, l, "b", words, true) { mut v =>
+            doe.parts.button(mut v, l, "n", l.say("Do not send"), doe.parts.Button {}, .ReachNo)
+            doe.parts.button(mut v, l, "y", l.say("Allow and send"), doe.parts.Button { kind: .Danger }, .ReachAllow)
+        } }
+    }
+    if !s.link.is_empty() {
+        v.col("link", gap) { mut v => doe.parts.bar(mut v, l, "b", l.say("A plugin wants to open ${s.link}"), false) { mut v =>
+            doe.parts.button(mut v, l, "n", l.say("Not now"), doe.parts.Button {}, .LinkNo)
+            doe.parts.button(mut v, l, "y", l.say("Open in the browser"), doe.parts.Button { kind: .Framed }, .LinkOpen)
+        } }
+    }
+    if s.theirs {
+        v.col("theirs", gap) { mut v => doe.parts.bar(mut v, l, "b", l.say("This request changed on disk while you were editing it."), false) { mut v =>
+            doe.parts.button(mut v, l, "k", l.say("Keep mine"), doe.parts.Button {}, .KeepMine)
+            doe.parts.button(mut v, l, "t", l.say("Load the new one"), doe.parts.Button { kind: .Framed }, .LoadTheirs)
+        } }
+    }
+}
+
+priv fn welcome(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    v.col("welcome", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.col("in", ui.Box { w: .Fixed { pt: 380.0 }, gap: 10.0 }) { mut v =>
+            doe.parts.text(mut v, l, "t", l.say("Open a folder to keep requests in"), .Title)
+            doe.parts.para(mut v, l, "d", l.say("Requests are plain files, so Git keeps their history and an agent can write them from the terminal with doe."), .Quiet)
+            v.row("b", ui.Box { pad: ui.Insets { top: 6.0 }, gap: 8.0 }) { mut v =>
+                doe.parts.button(mut v, l, "o", l.say("Open a folder"), doe.parts.Button { kind: .Primary, large: true, hint: s.keymap.sign("open") }, .PickSpace)
+            }
+            if !s.problem.is_empty() { doe.parts.para(mut v, l, "p", l.say(s.problem), .Bad) }
+            for i in 0..s.recent.len() {
+                v.row_ix(i, ui.Box {}) { mut v => doe.parts.button(mut v, l, "r", s.recent[i], doe.parts.Button { icon: "folder" }, .OpenSpace { root: s.recent[i].clone() }) }
+            }
+        }
+    }
+}
+
+priv fn floats(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    if s.yours { doe.blocks.overlay(mut v, l, "yours", s.w_pt - YOURS_W - GAP, title_y(s), false, .Yours) { mut v => yours_view(s, mut v) } }
+    if s.going { go_view(s, mut v) }
+    if s.sheet { sheet_view(s, mut v) }
+    if !(s.menu is .None) {
+        let items = menu_items(s)
+        let w: f32 = match s.menu { .Methods => 148.0, .Spaces => 260.0, .Row { .. } | .More => 212.0, .Runs => 322.0, .Snippets => 220.0, _ => 190.0 }
+        let h = items.len().to_f32() * 28.0 + 30.0
+        let x = std.num.min<f32>(s.menu_x, s.w_pt - w - 8.0)
+        let y = std.num.max<f32>(8.0, std.num.min<f32>(s.menu_y, s.h_pt - h - 8.0))
+        doe.blocks.overlay(mut v, l, "menu", x, y, true, .Close) { mut v =>
+            float_keys(s, mut v, { n => Msg.MenuStep { by: n } }, .MenuPick)
+            doe.parts.menu(mut v, l, "menu", w, items, s.menu_at ?? 999)
+        }
+    }
+    if !s.toast.is_empty() {
+        v.col("toasts", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 24.0 } }) { mut v =>
+            doe.parts.toast(mut v, l, "toast", l.say(s.toast), if s.toast_undo { l.say("Undo") } else { "" }, .Undo)
+        }
+    }
+}
+
+priv fn go_view(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    let all = found(s)
+    let ask = if s.go_acts { l.say("Find an action") } else { l.say("Go to a request, or find an action") }
+    doe.blocks.overlay(mut v, l, "go", (s.w_pt - 560.0) / 2.0, 96.0, true, .Close) { mut v =>
+        float_keys(s, mut v, { n => Msg.GoStep { by: n } }, .GoPick)
+        v.col("go", ui.Box { w: .Fixed { pt: 560.0 }, style: v.style(l.float_style()) }) { mut v =>
+            doe.parts.seek_field(mut v, l, "f", ask, s.go_text, doe.parts.Field { hint: ask.clone(), icon: "magnifyingglass", bare: true, h: 38.0 }, { move text => Msg.Type { slot: .Go, text } }, { n => Msg.GoStep { by: n } })
+            doe.parts.rule(mut v, l, "r")
+            v.spacer("g", .Fill, .Fixed { pt: 4.0 })
+            let from = if s.go_at > 8 { s.go_at - 8 } else { 0 }
+            for i in from..std.num.min<u64>(all.len(), from + 10) {
+                match all[i] {
+                    .Request(id) => if s.w.request(id) is .Some(r) {
+                        doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: if r.name.is_empty() { leaf(r.id) } else { r.name.clone() }, method: r.method.clone(), on: i == s.go_at, place: parent(r.id) }, .Open { id: r.id.clone() }) { _x, _y => Msg.None }
+                    }
+                    .Act { id, title } => doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: l.say(title), act: true, on: i == s.go_at, place: s.keymap.sign(id) }, .Act { id: id.clone() }) { _x, _y => Msg.None }
+                    .Command { plugin, command, title, from } => doe.blocks.entry(mut v, l, i, doe.blocks.Entry { name: title.clone(), act: true, on: i == s.go_at, place: from.clone() }, .PlugCommand { plugin: plugin.clone(), command: command.clone() }) { _x, _y => Msg.None }
+                }
+            }
+            if all.is_empty() { v.row("none", ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => doe.parts.text(mut v, l, "t", l.say("Nothing matches."), .Quiet) } }
+        }
+    }
+}
+
+priv fn item(label: str, move msg: Msg) -> doe.parts.Item<Msg> { doe.parts.Item { label: label.clone(), msg } }
+
+fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
+    let l = s.look
+    let out: Vec<doe.parts.Item<Msg>> = []
+    match s.menu {
+        .None => {}
+        .Methods => for m in ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] { out.push(doe.parts.Item { label: m.clone(), on: s.draft.method == m, msg: .Method { name: m.clone() } }) }
+        .Envs => {
+            for e in s.w.envs { out.push(doe.parts.Item { label: e.name.clone(), note: if e.careful { l.say("careful") } else { "" }, on: s.env == e.name, msg: .UseEnv { name: e.name.clone() } }) }
+            if !s.env.is_empty() {
+                out.push(doe.parts.Item { label: l.say("No environment"), msg: .UseEnv { name: "" } })
+                out.push(doe.parts.Item { label: l.say("Edit ${s.env}"), apart: true, msg: .EnvPage { name: s.env.clone() } })
+            }
+            out.push(doe.parts.Item { label: l.say("New environment"), apart: s.env.is_empty() && !out.is_empty(), msg: .NewEnv })
+        }
+        .Spaces => {
+            for r in s.recent { out.push(doe.parts.Item { label: leaf(r), note: leaf(parent(r)), on: r == s.w.root, msg: .OpenSpace { root: r.clone() } }) }
+            out.push(doe.parts.Item { label: l.say("Open a folder"), note: s.keymap.sign("open"), apart: !s.recent.is_empty(), msg: .PickSpace })
+            out.push(doe.parts.Item { label: l.say("Make it yours"), note: s.keymap.sign("yours"), msg: .Yours })
+            out.push(doe.parts.Item { label: l.say("Keyboard shortcuts"), note: s.keymap.sign("keys"), msg: .KeySheet })
+            if !s.w.root.is_empty() {
+                out.push(item(l.say("Import a file"), .Import))
+                out.push(item(l.say("New folder"), .NewFolder { folder: "" }))
+                out.push(item(l.say("Settings for all requests"), .FolderPage { id: "" }))
+                out.push(item(l.say("Show in Finder"), .Reveal { id: "" }))
+            }
+        }
+        .BodyKinds => for i in 0..BODY_KINDS.len() { out.push(doe.parts.Item { label: l.say(BODY_KINDS[i]), on: body_kind(s.draft.body) == i, msg: .BodyKind { ix: i } }) }
+        .AuthKinds => for i in 0..AUTH_KINDS.len() { out.push(doe.parts.Item { label: l.say(AUTH_KINDS[i]), on: auth_kind(s.draft.auth) == i, msg: .AuthKind { ix: i, folder: false } }) }
+        .FolderAuthKinds => for i in 0..AUTH_KINDS.len() { out.push(doe.parts.Item { label: if i == 0 { l.say("From the folder above") } else { l.say(AUTH_KINDS[i]) }, on: auth_kind(s.folder.auth) == i, msg: .AuthKind { ix: i, folder: true } }) }
+        .More => { if s.shown.is_some() { out.push(doe.parts.Item { label: l.say("Copy for an AI or a ticket"), note: s.keymap.sign("copy-story"), msg: .CopyStory }) }; if is_new(s.open) { out.push(item(l.say("Save"), .Save)); out.push(item(l.say("Copy as curl"), .CopyCurl { id: s.open.clone() })) } else { row_items(l, mut out, s.open, false) } }
+        .Snippets => {
+            let all = if s.desk == .Before { SNIPPETS_BEFORE.to_vec() } else { SNIPPETS.to_vec() }
+            for i in 0..all.len() { out.push(item(l.say(all[i].0), .Snippet { ix: i })) }
+        }
+        .Runs => for i in 0..std.num.min<u64>(s.runs.len(), 14) {
+            let r = s.runs[i]
+            let who = match r.source { .App => l.say("you"), .Cli => l.say("terminal"), .Agent => if r.who.is_empty() { l.say("agent") } else { r.who.clone() } }
+            out.push(doe.parts.Item { label: "${l.say(status_words(r))}, ${ms_words(r.timing.total)}", note: "$who, ${l.say(ago_words(r.at_ms, s.now_ms))}", on: i == s.run, bad: run_bad(r), msg: .Pick { ix: i } })
+        }
+        .Row { id, folder } => row_items(l, mut out, id, folder)
+        .Languages => {
+            out.push(doe.parts.Item { label: l.say("Same as the Mac"), on: s.language.is_empty(), msg: .UseLanguage { code: "" } })
+            for t in s.languages { out.push(doe.parts.Item { label: t.1.clone(), on: s.language == t.0, msg: .UseLanguage { code: t.0.clone() } }) }
+        }
+    }
+    out
+}
+
+priv fn row_items(l: doe.tokens.Look, mut out: Vec<doe.parts.Item<Msg>>, id: str, folder: bool) {
+    if folder {
+        out.push(item(l.say("New request here"), .New { folder: id.clone() }))
+        out.push(item(l.say("New folder here"), .NewFolder { folder: id.clone() }))
+        out.push(item(l.say("Run all"), .RunFolder { id: id.clone() }))
+        out.push(doe.parts.Item { label: l.say("Folder settings"), apart: true, msg: .FolderPage { id: id.clone() } })
+    } else {
+        out.push(item(l.say("Duplicate"), .Duplicate { id: id.clone() }))
+        out.push(item(l.say("Copy as curl"), .CopyCurl { id: id.clone() }))
+    }
+    out.push(item(l.say("Rename"), .StartRename { id: id.clone() }))
+    out.push(item(l.say("Show in Finder"), .Reveal { id: id.clone() }))
+    out.push(doe.parts.Item { label: l.say("Delete"), bad: true, apart: true, msg: .Delete { id: id.clone() } })
+}

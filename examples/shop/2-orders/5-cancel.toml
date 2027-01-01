@@ -1,0 +1,4 @@
+name = "Cancel"
+method = "DELETE"
+url = "{{base}}/v1/orders/{{order}}"
+expect = ["status == 204"]

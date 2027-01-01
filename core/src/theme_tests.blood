@@ -1,0 +1,41 @@
+namespace doe.core
+
+test "every bundled theme can be read and its text is at least 4.5:1" {
+    for text in bundled() {
+        let t = parse_theme(text)?
+        let bad = hard_to_read(t)
+        if bad.len() > 0 { dbg(t.name); dbg(bad.clone()) }
+        assert bad.len() == 0
+    }
+}
+
+test "a theme survives being written and read" {
+    let t = parse_theme(GRUVBOX)?
+    t.name = "Của \"tôi\""
+    t.mono = "JetBrains Mono"
+    let back = parse_theme(format_theme(t))?
+    assert back.name == t.name
+    assert back.mono == t.mono
+    for c in COLORS { assert back.color(c.0) == t.color(c.0) }
+    assert back.radius == t.radius
+}
+
+test "a partial theme takes the rest from Day" {
+    let t = parse_theme("name = \"Mine\"\n[colors]\ngo = \"#06c\"\n")?
+    assert t.go == 0x0066cc
+    assert t.chrome == parse_theme(DAY)?.chrome
+}
+
+test "a bad colour names itself" {
+    let said = try { parse_theme("[colors]\nink = \"blue\"\n")?.name } catch { Problem { message } => message }
+    assert said == "ink is not a colour like \"#14181c\"."
+}
+
+test "contrast matches the WCAG extremes" {
+    assert contrast(0x000000, 0xffffff) > 20.99
+    assert contrast(0x777777, 0xffffff) < 4.5
+}
+
+test "what older files said about the sky is passed over" {
+    assert parse_theme("name = \"Old\"\n[sky]\nclear = [\"#000\"]\n[shape]\ngrid = true\n")?.name == "Old"
+}

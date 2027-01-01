@@ -1,0 +1,76 @@
+/// The order a folder is run in, once for each row of data. It sends nothing, so the command line
+/// loops over it and the window can take one step in each turn of its event loop.
+namespace doe.script
+
+/// The most requests one iteration may go through, so a `setNextRequest` loop ends.
+pub const MOST_SENDS: u64 = 1000
+
+pub struct Walk {
+    priv ids: Vec<str>
+    priv names: Vec<str>
+    priv rows: Vec<Vec<doe.core.Pair>>
+    priv of: u64
+    priv bail: bool
+    priv at: u64 = 0
+    priv pos: u64 = 0
+    priv steps: u64 = 0
+    priv started: u64 = 0
+    pub passed: u64 = 0
+    pub failed: u64 = 0
+    pub skipped: u64 = 0
+}
+
+pub struct Step { pub request_id: str, pub pass: Pass }
+
+/// `iterations` is one for each row when not given. With more iterations than rows, the rows start over.
+pub fn Walk.new(order: Vec<doe.core.Request>, move rows: Vec<Vec<doe.core.Pair>>, iterations: Option<u64>, bail: bool) -> Walk {
+    let ids: Vec<str> = []
+    let names: Vec<str> = []
+    for q in order { ids.push(q.id.clone()); names.push(q.name.clone()) }
+    let of = iterations ?? std.num.max(rows.len(), 1)
+    Walk { ids: move ids, names: move names, rows: move rows, of, bail }
+}
+
+/// The request to run now, the same one until `came` is told how it went. None when all is done.
+pub fn Walk.next(mut w: Walk) -> Option<Step> {
+    if w.ids.is_empty() || w.at >= w.of { return .None }
+    w.started = w.at + 1
+    let row: Vec<doe.core.Pair> = []
+    if !w.rows.is_empty() { row = w.rows[w.at % w.rows.len()].clone() }
+    .Some(Step { request_id: w.ids[w.pos].clone(), pass: Pass { row: move row, at: w.at, of: w.of } })
+}
+
+/// Counts the step and moves on. `jump` is what `setNextRequest` named, "" to end this iteration.
+/// When it fails, the step is counted as failed and the iteration is over.
+pub fn Walk.came(mut w: Walk, jump: Option<str>, failed: bool, skipped: bool) fails { doe.core.Problem } {
+    if w.ids.is_empty() || w.at >= w.of { return }
+    w.steps += 1
+    let to = w.pos + 1
+    let wrong = ""
+    if jump is .Some(name) {
+        if name.is_empty() { to = w.ids.len() }
+        else if w.place(name) is .Some(found) { to = found }
+        else { wrong = "There is no request `$name` in this folder. Give setNextRequest an id or a name from it, or null to stop." }
+    }
+    if wrong.is_empty() && to < w.ids.len() && w.steps >= MOST_SENDS {
+        wrong = "Stopped after $MOST_SENDS requests in iteration ${w.at + 1}. Check that setNextRequest does not loop."
+    }
+    let bad = failed || !wrong.is_empty()
+    if bad { w.failed += 1 } else if skipped { w.skipped += 1 } else { w.passed += 1 }
+    if bad && w.bail { w.at = w.of }
+    else if !wrong.is_empty() || to >= w.ids.len() {
+        w.at += 1
+        w.pos = 0
+        w.steps = 0
+    } else { w.pos = to }
+    if !wrong.is_empty() { fail doe.core.problem(wrong) }
+}
+
+/// Iterations started so far.
+pub fn Walk.iterations(w: Walk) -> u64 { w.started }
+
+priv fn Walk.place(w: Walk, name: str) -> Option<u64> {
+    for i in 0..w.ids.len() { if w.ids[i] == name { return .Some(i) } }
+    for i in 0..w.names.len() { if w.names[i] == name { return .Some(i) } }
+    .None
+}

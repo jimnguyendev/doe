@@ -1,0 +1,151 @@
+/// Changing the request being edited. Nothing here draws or touches a file.
+namespace doe.app
+
+pub fn saved(s: App, id: str) -> doe.core.Request {
+    s.w.request(id) ?? doe.core.Request { id: id.clone() }
+}
+
+pub fn dirty(s: App) -> bool {
+    s.draft != saved(s, s.open)
+}
+
+/// Applies one edit of a name and value table.
+pub fn edit_pairs(mut rows: Vec<doe.core.Pair>, e: doe.blocks.PairEdit) {
+    match e {
+        .Name { ix, text } => if ix < rows.len() { rows[ix].name = text.clone() } else { rows.push(doe.core.Pair { name: text.clone(), value: "" }) }
+        .Value { ix, text } => if ix < rows.len() { rows[ix].value = text.clone() } else { rows.push(doe.core.Pair { name: "", value: text.clone() }) }
+        .Flip(ix) => if ix < rows.len() { rows[ix].on = !rows[ix].on }
+        .Remove(ix) => if ix < rows.len() { let _ = try rows.remove(ix) }
+    }
+}
+
+pub const BODY_KINDS: [str; 7] = ["No body", "JSON", "Text", "Form", "Multipart", "File", "GraphQL"]
+pub const AUTH_KINDS: [str; 9] = ["From folder", "None", "Bearer token", "Basic", "Digest", "NTLM", "API key", "OAuth 2", "AWS signature"]
+
+pub fn body_kind(b: doe.core.Body) -> u64 {
+    match b { .Empty => 0, .Json { .. } => 1, .Text { .. } => 2, .Form { .. } => 3, .Multipart { .. } => 4, .File { .. } => 5, .GraphQL { .. } => 6 }
+}
+
+/// Changing the kind keeps the text that was typed.
+pub fn body_as(b: doe.core.Body, kind: u64) -> doe.core.Body {
+    let text = match b { .Json(text) => text.clone(), .Text { text, .. } => text.clone(), .GraphQL { query, .. } => query.clone(), _ => "" }
+    match kind {
+        0 => .Empty
+        1 => .Json { text }
+        2 => .Text { text, mime: "text/plain" }
+        3 => .Form { rows: [] }
+        4 => .Multipart { rows: [] }
+        5 => .File { path: "", mime: "" }
+        _ => .GraphQL { query: text, variables: "" }
+    }
+}
+
+pub fn auth_kind(a: doe.core.Auth) -> u64 {
+    match a { .Inherit => 0, .None => 1, .Bearer { .. } => 2, .Basic { .. } => 3, .Digest { .. } => 4, .Ntlm { .. } => 5, .ApiKey { .. } => 6, .OAuth2 { .. } => 7, .AwsSigV4 { .. } => 8 }
+}
+
+pub fn auth_as(kind: u64) -> doe.core.Auth {
+    match kind {
+        0 => .Inherit
+        1 => .None
+        2 => .Bearer { token: "{{token}}" }
+        3 => .Basic { user: "", password: "" }
+        4 => .Digest { user: "", password: "" }
+        5 => .Ntlm { user: "", password: "" }
+        6 => .ApiKey { name: "X-API-Key", value: "{{api_key}}", in_query: false }
+        7 => .OAuth2 { token_url: "", client_id: "", client_secret: "", scope: "", user: "", password: "" }
+        _ => .AwsSigV4 { access_key: "", secret_key: "", session_token: "", aws_region: "", service: "" }
+    }
+}
+
+/// Label and value of each text of an auth, in order.
+pub fn auth_fields(a: doe.core.Auth) -> Vec<(str, str)> {
+    match a {
+        .Inherit | .None => []
+        .Bearer(token) => [("Token", token.clone())]
+        .Basic { user, password } | .Digest { user, password } | .Ntlm { user, password } => [("User", user.clone()), ("Password", password.clone())]
+        .ApiKey { name, value, in_query } => [("Name", name.clone()), ("Value", value.clone()), ("Sent in", if in_query { "query" } else { "header" })]
+        .OAuth2 { token_url, client_id, client_secret, scope, user, password } => [
+            ("Token address", token_url.clone()), ("Client id", client_id.clone()), ("Client secret", client_secret.clone())
+            ("Scope", scope.clone()), ("User", user.clone()), ("Password", password.clone())
+        ]
+        .AwsSigV4 { access_key, secret_key, session_token, aws_region, service } => [
+            ("Access key", access_key.clone()), ("Secret key", secret_key.clone()), ("Session token", session_token.clone())
+            ("Region", aws_region.clone()), ("Service", service.clone())
+        ]
+    }
+}
+
+pub fn auth_set(a: doe.core.Auth, ix: u64, text: str) -> doe.core.Auth {
+    let f: Vec<str> = []
+    for p in auth_fields(a) { f.push(p.1.clone()) }
+    if ix >= f.len() { return a.clone() }
+    f[ix] = text.clone()
+    match a {
+        .Inherit => .Inherit
+        .None => .None
+        .Bearer { .. } => .Bearer { token: f[0].clone() }
+        .Basic { .. } => .Basic { user: f[0].clone(), password: f[1].clone() }
+        .Digest { .. } => .Digest { user: f[0].clone(), password: f[1].clone() }
+        .Ntlm { .. } => .Ntlm { user: f[0].clone(), password: f[1].clone() }
+        .ApiKey { .. } => .ApiKey { name: f[0].clone(), value: f[1].clone(), in_query: f[2] == "query" }
+        .OAuth2 { .. } => .OAuth2 { token_url: f[0].clone(), client_id: f[1].clone(), client_secret: f[2].clone(), scope: f[3].clone(), user: f[4].clone(), password: f[5].clone() }
+        .AwsSigV4 { .. } => .AwsSigV4 { access_key: f[0].clone(), secret_key: f[1].clone(), session_token: f[2].clone(), aws_region: f[3].clone(), service: f[4].clone() }
+    }
+}
+
+pub fn parts_as_pairs(rows: Vec<doe.core.Part>) -> Vec<doe.core.Pair> {
+    let out: Vec<doe.core.Pair> = []
+    for r in rows { out.push(doe.core.Pair { name: r.name.clone(), value: r.value.clone(), on: r.on }) }
+    out
+}
+
+/// Applies `change` to the rows of a table, wherever they are kept.
+pub fn with_rows(mut s: App, t: Table, change: (mut Vec<doe.core.Pair>) -> ()) {
+    match t {
+        .Query => change(mut s.draft.query)
+        .Headers => change(mut s.draft.headers)
+        .Capture => change(mut s.draft.capture)
+        .FolderHeaders => change(mut s.folder.headers)
+        .FolderVars => change(mut s.folder.vars)
+        .EnvVars => change(mut s.env_draft.vars)
+        .Form => if s.draft.body is .Form(rows) {
+            let r = rows.clone()
+            change(mut r)
+            s.draft.body = .Form { rows: r }
+        }
+        .Parts => if s.draft.body is .Multipart(rows) {
+            let files: Vec<(str, str)> = []
+            for p in rows { if p.file { files.push((p.name.clone(), p.value.clone())) } }
+            let r = parts_as_pairs(rows)
+            change(mut r)
+            let out: Vec<doe.core.Part> = []
+            let same = r.len() == rows.len()
+            for i in 0..r.len() {
+                let file = if same { rows[i].file } else { files.contains((r[i].name.clone(), r[i].value.clone())) }
+                out.push(doe.core.Part { name: r[i].name.clone(), value: r[i].value.clone(), on: r[i].on, file })
+            }
+            s.draft.body = .Multipart { rows: out }
+        }
+    }
+}
+
+/// Ready pieces of a test, for somebody who has not written one before.
+pub const SNIPPETS: [(str, str); 8] = [
+    ("Status is 200", "pm.test(\"Status is 200\", () => {\n  pm.response.to.have.status(200)\n})"),
+    ("Answers within 500 ms", "pm.test(\"Answers within 500 ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(500)\n})"),
+    ("A value in the JSON", "pm.test(\"The name is right\", () => {\n  const body = pm.response.json()\n  pm.expect(body.name).to.eql(\"An\")\n})"),
+    ("A list is not empty", "pm.test(\"There is at least one\", () => {\n  pm.expect(pm.response.json()).to.be.an(\"array\").that.is.not.empty\n})"),
+    ("A header is there", "pm.test(\"It is JSON\", () => {\n  pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"json\")\n})"),
+    ("Fits a JSON Schema", "pm.test(\"It has the right shape\", () => {\n  pm.response.to.have.jsonSchema({\n    type: \"object\",\n    required: [\"id\"],\n    properties: { id: { type: \"number\" } }\n  })\n})"),
+    ("Keep a value for later", "pm.environment.set(\"token\", pm.response.json().token)"),
+    ("Print to the console", "console.log(pm.response.json())"),
+]
+
+/// And for before it is sent.
+pub const SNIPPETS_BEFORE: [(str, str); 4] = [
+    ("Set a variable", "pm.variables.set(\"order_id\", pm.variables.replaceIn(\"{{$$guid}}\"))"),
+    ("Add a header", "pm.request.headers.upsert({ key: \"X-Time\", value: String(Date.now()) })"),
+    ("Sign the body", "const secret = pm.environment.get(\"secret\")\nconst sign = CryptoJS.HmacSHA256(pm.request.body.raw, secret).toString()\npm.request.headers.upsert({ key: \"X-Signature\", value: sign })"),
+    ("Print to the console", "console.log(pm.request.url.toString())"),
+]

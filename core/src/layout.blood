@@ -1,0 +1,193 @@
+/// How the window is arranged, and `look.toml`, which names the layout, the theme and the plugins in use.
+namespace doe.core
+
+@derive(Copy, std.Eq)
+pub enum LayoutKind {
+    /// Request and response next to each other.
+    SideBySide,
+    /// Runs in one column with the request below.
+    Stream,
+}
+
+@derive(Copy, std.Eq)
+pub enum Side { Left, Right, Hidden }
+
+@derive(std.Eq)
+pub struct Layout {
+    pub name: str = ""
+    pub kind: LayoutKind = .SideBySide
+    /// Where the list of requests stands.
+    pub side: Side = .Left
+    pub side_w: u64 = 248
+    /// The request's share of the room beside the list, in percent. The response has the rest.
+    pub split: u64 = 40
+    /// Height of the row above the response.
+    pub header_h: u64 = 44
+    /// The parts of a request in the order they are shown. A part left out is still sent, and is
+    /// shown at the end when it is not empty.
+    pub parts: Vec<str> = []
+    /// Ids of plugins whose panel is shown, in order.
+    pub panels: Vec<str> = []
+}
+
+pub const LAYOUT_PARTS: [str; 8] = ["notes", "query", "headers", "auth", "body", "expect", "capture", "options"]
+
+pub const SIDE_BY_SIDE: str = r#"name = "Side by side"
+kind = "side-by-side"
+side = "left"
+side_w = 248
+split = 40
+header_h = 44
+parts = ["notes", "query", "headers", "auth", "body", "expect", "capture", "options"]
+panels = []
+"#
+
+pub const STREAM: str = r#"name = "Stream"
+kind = "stream"
+side = "left"
+side_w = 248
+split = 40
+header_h = 44
+parts = ["body", "query", "headers", "auth", "expect", "capture", "options", "notes"]
+panels = []
+"#
+
+/// The layouts that come with Doe: the name used in `look.toml`, and the file's text.
+pub fn bundled_layouts() -> Vec<(str, str)> { [("side-by-side", SIDE_BY_SIDE.clone()), ("stream", STREAM.clone())] }
+
+pub fn parse_layout(text: str) -> Layout fails { Broken } {
+    let s = Source_ { id: "layout", path: "layout.toml", text: text.clone() }
+    let top = document(s)?
+    only(s, top, ["name", "kind", "side", "side_w", "split", "header_h", "parts", "panels"])?
+    let d = Layout {}
+    let l = Layout {
+        name: string(s, top, "name", "Untitled")?,
+        kind: match string(s, top, "kind", "side-by-side")? {
+            "side-by-side" => .SideBySide, "stream" => .Stream, _ => fail broken(s, ["kind"], "`kind` must be side-by-side or stream."),
+        },
+        side: match string(s, top, "side", "left")? {
+            "left" => .Left, "right" => .Right, "hidden" => .Hidden, _ => fail broken(s, ["side"], "`side` must be left, right or hidden."),
+        },
+        side_w: between(s, top, "side_w", d.side_w, 160, 480)?,
+        split: between(s, top, "split", d.split, 20, 80)?,
+        header_h: between(s, top, "header_h", d.header_h, 0, 400)?,
+        parts: if find(top, "parts") is .None { LAYOUT_PARTS.to_vec() } else { strings(s, top, "parts")? },
+        panels: strings(s, top, "panels")?,
+    }
+    if !is_one_plain_line(l.name, 80) { fail broken(s, ["name"], "`name` must be one line of at most 80 characters.") }
+    for i in 0..l.parts.len() {
+        if !LAYOUT_PARTS.to_vec().contains(l.parts[i]) { fail broken(s, ["parts"], "There is no part ${in_quotes(l.parts[i])}. The parts are: ${std.text.join(LAYOUT_PARTS.to_vec(), ", ")}.") }
+        if l.parts.slice(0, i).contains(l.parts[i]) { fail broken(s, ["parts"], "The part ${in_quotes(l.parts[i])} is listed twice.") }
+    }
+    check_plugin_ids(s, "panels", l.panels)?
+    l
+}
+
+pub fn format_layout(l: Layout) -> str {
+    let kind = match l.kind { .SideBySide => "side-by-side", .Stream => "stream" }
+    let side = match l.side { .Left => "left", .Right => "right", .Hidden => "hidden" }
+    "name = ${quoted(l.name)}\nkind = \"$kind\"\nside = \"$side\"\nside_w = ${l.side_w}\nsplit = ${l.split}\nheader_h = ${l.header_h}\nparts = ${one_line_list(l.parts)}\npanels = ${one_line_list(l.panels)}\n"
+}
+
+priv fn one_line_list(items: Vec<str>) -> str {
+    let out: Vec<str> = []
+    for i in items { out.push(quoted(i)) }
+    "[${std.text.join(out, ", ")}]"
+}
+
+priv fn between(s: Source_, top: Node, key: str, missing: u64, lo: u64, hi: u64) -> u64 fails { Broken } {
+    let n = count(s, top, key, missing)?
+    if n < lo || n > hi { fail broken(s, [key.clone()], "`$key` must be between $lo and $hi.") }
+    n
+}
+
+priv fn check_plugin_ids(s: Source_, key: str, ids: Vec<str>) fails { Broken } {
+    for i in 0..ids.len() {
+        if !is_plain_name(ids[i]) { fail broken(s, [key.clone()], "${in_quotes(ids[i])} is not the id of a plugin. Ids look like token-reader.") }
+        if ids.slice(0, i).contains(ids[i]) { fail broken(s, [key.clone()], "The plugin ${in_quotes(ids[i])} is listed twice.") }
+    }
+}
+
+// ---- look.toml
+
+@derive(std.Eq)
+pub struct LookFile {
+    /// The name of a file in `layouts` without `.toml`, or of a layout that comes with Doe.
+    pub layout: str = "side-by-side"
+    pub theme: str = "night"
+    /// Plugins in use, in the order they run.
+    pub plugins: Vec<str> = []
+}
+
+/// `DOE_HOME`, else `~/.config/doe`.
+pub fn doe_home() -> str needs { std.sys.Env } fails { Problem } {
+    if std.sys.Env.var("DOE_HOME") is .Some(own) && !own.is_empty() {
+        if !own.starts_with("/") { fail problem("DOE_HOME is $own, which is not a full path. Start it with a slash.") }
+        return std.path.normalize(own)
+    }
+    let .Some(home) = std.sys.home_dir() else { fail problem("HOME is not set, so Doe does not know where your layouts and plugins are. Set HOME or DOE_HOME.") }
+    std.path.join(home, ".config/doe")
+}
+
+pub fn parse_look(text: str) -> LookFile fails { Broken } {
+    let s = Source_ { id: "look", path: "look.toml", text: text.clone() }
+    let top = document(s)?
+    only(s, top, ["layout", "theme", "plugins"])?
+    let l = LookFile { layout: string(s, top, "layout", "side-by-side")?, theme: string(s, top, "theme", "night")?, plugins: strings(s, top, "plugins")? }
+    for named in [("layout", l.layout.clone()), ("theme", l.theme.clone())] {
+        if !is_plain_name(named.1) { fail broken(s, [named.0.clone()], "`${named.0}` must be the name of a file without .toml, in lower-case letters, digits and dashes.") }
+    }
+    check_plugin_ids(s, "plugins", l.plugins)?
+    l
+}
+
+pub fn format_look(l: LookFile) -> str { "layout = ${quoted(l.layout)}\ntheme = ${quoted(l.theme)}\nplugins = ${one_line_list(l.plugins)}\n" }
+
+/// Without a file this is the look Doe comes with. When the file is broken, keep the look in use and show why.
+pub fn load_look(home: str) -> LookFile needs { std.sys.Fs } fails { Broken } {
+    let .Some(text) = home_text(home, "look.toml")? else { return LookFile {} }
+    parse_look(text)?
+}
+
+pub fn save_look(home: str, l: LookFile) needs { std.sys.Fs } fails { Problem } {
+    let text = format_look(l)
+    parse_look(text) catch { Broken { why, .. } => fail problem(why) }
+    write(inside(home, "look.toml")?, text)?
+}
+
+/// A layout by the name `look.toml` uses. A file in `layouts` wins over one that comes with Doe.
+pub fn load_layout(home: str, name: str) -> Layout needs { std.sys.Fs } fails { Broken } {
+    let path = "layouts/$name.toml"
+    let text = home_text(home, path)? ?? ""
+    for b in bundled_layouts() { if text == "" && b.0 == name { text = b.1.clone() } }
+    if text == "" { fail Broken { id: name.clone(), path, why: "There is no layout called ${in_quotes(name)}. Choose another in look.toml, or add this file." } }
+    parse_layout(text) catch { Broken { line, why, .. } => fail Broken { id: name.clone(), path, line, why } }
+}
+
+/// The same for a theme.
+pub fn load_theme(home: str, name: str) -> Theme needs { std.sys.Fs } fails { Broken } {
+    let path = "themes/$name.toml"
+    let text = home_text(home, path)? ?? ""
+    for b in bundled() { if text == "" && file_name_of(b) == name { text = b.clone() } }
+    if text == "" { fail Broken { id: name.clone(), path, why: "There is no theme called ${in_quotes(name)}. Choose another in look.toml, or add this file." } }
+    parse_theme(text) catch { Problem { message } => fail Broken { id: name.clone(), path, why: message } }
+}
+
+// "tokyo-night" for the theme called Tokyo Night.
+priv fn file_name_of(theme: str) -> str { try { clean_id(parse_theme(theme)?.name)? } catch { Problem { .. } => "" } }
+
+/// A small text file of the home folder, or nothing when it is not there.
+priv fn home_text(home: str, path: str) -> Option<str> needs { std.sys.Fs } fails { Broken } {
+    let bytes = std.sys.Fs.read_regular_bounded("$home/$path", 1_048_576) catch {
+        std.sys.IoError { kind, .. } if kind is .NotFound || kind is .NotDir => return .None,
+        e => fail Broken { id: path.clone(), path: path.clone(), why: "Could not read this file (${e.kind}). It must be a plain file of at most 1 MB." },
+    }
+    .Some(bytes.to_str() catch { _ => fail Broken { id: path.clone(), path: path.clone(), why: "This file is not UTF-8 text. Save it as UTF-8." } })
+}
+
+/// Writes `AGENTS.md`, which tells an agent how to change all of this. `AGENTS.local.md` is the person's and is never touched.
+pub fn write_home_guide(home: str) needs { std.sys.Fs } fails { Problem } {
+    let path = inside(home, "AGENTS.md")?
+    let .Ok(now) = try home_text(home, "AGENTS.md") else { fail problem("$path is not a text file. Remove it, so that Doe can write its guide for agents there.") }
+    if now != .Some(HOME_GUIDE.clone()) { write(path, HOME_GUIDE)? }
+}

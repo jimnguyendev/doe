@@ -1,0 +1,121 @@
+/// The plugins that run. They live outside the state, since each is a process that must be ended.
+namespace doe.app
+
+pub linear struct Crew { priv live: Vec<Member> }
+
+linear struct Member { id: str, name: str, run: doe.core.Running, asked: Vec<(u64, str)> }
+
+pub fn no_crew() -> Crew { Crew { live: [] } }
+
+/// A response longer than this gets no notes: they would come late, and nobody reads so far.
+priv const NOTES_BYTES: u64 = 1_000_000
+
+/// Reads which plugins there are and which are in use.
+pub fn load_plugins(mut s: App) needs { std.sys.Fs } fails { doe.core.Problem } {
+    let (found, broken) = doe.core.plugins_in(s.home)?
+    let used = match try doe.core.load_look(s.home) { .Ok(l) => l.plugins.clone(), .Err(why) => { s.problem = "look.toml: ${why.why}"; [] } }
+    s.plugs = []
+    for p in found { s.plugs.push(Plug { agreed: doe.core.approved(s.state, p)?, on: used.contains(p.id), plugin: p.clone() }) }
+    for b in broken { s.problem = "${b.id}: ${b.why}" }
+}
+
+pub fn keep_plugins(s: App, ids: Vec<str>) needs { std.sys.Fs } fails { doe.core.Problem } {
+    let look = doe.core.load_look(s.home) catch { _ => doe.core.LookFile {} }
+    look.plugins = ids.clone()
+    doe.core.save_look(s.home, look)?
+}
+
+pub fn agree_to(mut s: App, id: str) needs { std.sys.Fs } fails { doe.core.Problem } {
+    for i in 0..s.plugs.len() {
+        if s.plugs[i].plugin.id != id { continue }
+        doe.core.approve(s.state, s.plugs[i].plugin)?
+        s.plugs[i].agreed = true
+        s.plugs[i].on = true
+    }
+    keep_plugins(s, plug_ids(s))?
+    s.plug_asks.push(.Shown)
+}
+
+/// The request as the plugins with `before_send` leave it. It is not sent when one of them fails.
+pub fn past_plugins(s: App, ready: doe.core.Ready) -> doe.core.Ready needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { doe.core.Problem } {
+    if !has_hook(s, "before_send") { return ready.clone() }
+    let on: Vec<doe.core.Plugin> = []
+    for p in s.plugs { if in_use(p) { on.push(p.plugin.clone()) } }
+    doe.core.ask_before_send(on, s.state, ready)?
+}
+
+/// One turn: ends who is no longer wanted, passes on what was asked, and takes in what came back.
+/// True when the window has something new to draw.
+pub fn crew_turn(mut s: App, mut c: Crew) -> bool needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let news = !s.plug_asks.is_empty()
+    let left = std.mem.take(mut c.live)
+    for m in move left {
+        if s.plugs.any({ p => in_use(p) && p.plugin.id == m.id }) && m.run.fault().is_empty() { c.live.push(move m) } else { let Member { run, .. } = move m; (move run).stop() }
+    }
+    for a in std.mem.replace(mut s.plug_asks, []) {
+        match a {
+            .Shown => {
+                s.notes = Map.new()
+                s.panels = []
+                let .Some(x) = s.shown else { continue }
+                if x.run.status == 0 { continue }
+                let run = x.run.clone()
+                let text = if has_hook(s, "annotate") && x.run.size <= NOTES_BYTES { whole(x) } else { "" }
+                for p in plugs_with(s, "annotate") { if !text.is_empty() { ask(mut s, mut c, p, .Annotate { run: run.clone(), body: text.clone() }) } }
+                if s.mode == .Panel { for p in plugs_with(s, "panel") { ask(mut s, mut c, p, .Panel { run: run.clone(), request: s.draft.clone() }) } }
+            }
+            .Command { plugin, command } => for p in plugs_with(s, "command") { if p.id == plugin { ask(mut s, mut c, p, .Command { command: command.clone(), run: here_run(s), request: s.draft.clone() }) } }
+            .Event { plugin, name, value } => for p in plugs_with(s, "panel") { if p.id == plugin { ask(mut s, mut c, p, .Event { name: name.clone(), value: value.clone() }) } }
+        }
+    }
+    s.plug_fds = []
+    s.plug_wait = false
+    for i in 0..c.live.len() {
+        let (name, id) = (c.live[i].name.clone(), c.live[i].id.clone())
+        for a in c.live[i].run.poll() {
+            news = true
+            let about = ""
+            for q in c.live[i].asked { if q.0 == a.id { about = q.1.clone() } }
+            c.live[i].asked.retain() { q => q.0 != a.id }
+            plug_said(mut s, name, id, about, a.reply)
+        }
+        if c.live[i].run.fault().is_empty() { s.plug_fds.push(c.live[i].run.fd()) }
+        if c.live[i].run.waiting() { s.plug_wait = true }
+    }
+    news
+}
+
+pub fn dismiss(move c: Crew) needs { std.sys.Process, std.sys.Fs } {
+    let Crew { live } = move c
+    for m in move live { let Member { run, .. } = move m; (move run).stop() }
+}
+
+priv fn plugs_with(s: App, hook: str) -> Vec<doe.core.Plugin> {
+    let out: Vec<doe.core.Plugin> = []
+    for p in s.plugs { if in_use(p) && p.plugin.hooks.contains(hook) { out.push(p.plugin.clone()) } }
+    out
+}
+
+priv fn here_run(s: App) -> doe.core.Run { if s.shown is .Some(x) { x.run.clone() } else { doe.core.Run {} } }
+
+/// The response as it is shown, so that a line means the same to both.
+priv fn whole(x: Shown) -> str {
+    let out = ""
+    let walk = x.lines.from(0)
+    while walk.next(x.lines) { out.push(std.text.from_utf8_lossy(walk.line.view_of())); out.push("\n") }
+    out
+}
+
+priv fn ask(mut s: App, mut c: Crew, p: doe.core.Plugin, call: doe.core.Call) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let at: Option<u64> = .None
+    for i in 0..c.live.len() { if c.live[i].id == p.id { at = .Some(i) } }
+    if at is .None {
+        match try doe.core.start_plugin(p, s.state) {
+            .Ok(run) => { c.live.push(Member { id: p.id.clone(), name: p.name.clone(), run: move run, asked: [] }); at = .Some(c.live.len() - 1) }
+            .Err(why) => { s.problem = why.message.clone(); return }
+        }
+    }
+    let .Some(i) = at else { return }
+    let id = c.live[i].run.ask(call, s.hide)
+    c.live[i].asked.push((id, here_run(s).key.clone()))
+}

@@ -1,0 +1,153 @@
+namespace doe.core
+
+fn sample_run(n: u64, request: str) -> Run {
+    Run {
+        key: "${1_767_225_600_000 + n}-00${std.enc.hex_str([(n % 256).to_u8()])}", request: request.clone(), env: "dev", source: .Agent, at_ms: 1_767_225_600_000 + n,
+        method: "POST", url: "https://x.io/é?q=\"1\"", status: 200, http: 2, timing: Timing { dns: 1, tcp: 2, tls: 3, sent: 4, first: 5, total: 6 }, size: 3,
+        truncated: true, mime: "text/plain", address: "1.2.3.4:443", request_head: "POST / HTTP/2\r\nA: b\r\n\r\n", response_head: "HTTP/2 200\r\n\r\n",
+        checks: [Check { text: "status == 201", ok: false, got: "200" }],
+    }
+}
+
+fn run_keys(runs: Vec<Run>) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in runs { out.push(r.key.clone()) }
+    out
+}
+
+fn file_mode(path: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command("/usr/bin/stat")
+    for a in ["-f", "%Lp", path.clone()] { std.sys.arg(mut cmd, a) }
+    std.sys.Process.run(cmd)?.stdout.trim().clone()
+}
+
+test "a run comes back as it was, with its body" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("history")?
+        defer tmp.close_quiet()
+        let at = tmp.path().clone()
+        let state = "$at/deep/Doe"
+        assert history_list(state, "/w/shop", "", 10)? == []
+        history_add(state, "/w/shop", sample_run(1, "users/a\"b"), [0, 255, 10])?
+        assert history_list(state, "/w/shop/", "", 10)? == [sample_run(1, "users/a\"b")]
+        assert history_body(state, "/w/shop", sample_run(1, "").key)? == [0, 255, 10]
+        assert history_list(state, "/w/other", "", 10)? == []
+    }
+}
+
+test "history is closed to other users from the start" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("history")?
+        defer tmp.close_quiet()
+        let at = tmp.path().clone()
+        let state = "$at/Doe"
+        history_add(state, "/w", sample_run(1, "a"), b"x")?
+        captured_save(state, "/w", "dev", [named("token", "made-up")])?
+        let dir = history_dir(state, "/w")
+        for folder in [state.clone(), "$state/history", dir.clone(), "$dir/bodies", "$dir/captured"] { std.r#test.assert_eq_str(folder, file_mode(folder)?, "700") }
+        for file in ["lock", "index.jsonl", "bodies/${sample_run(1, "").key}", "captured/env-dev.json"] { std.r#test.assert_eq_str(file, file_mode("$dir/$file")?, "600") }
+    }
+}
+
+test "runs are listed newest first, by request and up to a limit" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("history")?
+        defer tmp.close_quiet()
+        let at = tmp.path().clone()
+        for n in [2u64, 1, 4, 3, 5] { history_add(at, "/w", sample_run(n, if n % 2 == 0 { "even" } else { "odd" }), [])? }
+        assert run_keys(history_list(at, "/w", "", 3)?) == [sample_run(5, "").key, sample_run(4, "").key, sample_run(3, "").key]
+        assert run_keys(history_list(at, "/w", "even", 9)?) == [sample_run(4, "").key, sample_run(2, "").key]
+        assert history_list(at, "/w", "eve", 9)? == []
+    }
+}
+
+test "the last 200 runs of each request stay and their bodies with them" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("history")?
+        defer tmp.close_quiet()
+        let at = tmp.path().clone()
+        let dir = history_dir(at, "/w")
+        history_add(at, "/w", sample_run(0, "rare"), b"r")?
+        for n in 1..=249 { history_add(at, "/w", sample_run(n, "often"), b"x")? }
+        assert history_list(at, "/w", "often", 999)?.len() == 200
+        assert history_list(at, "/w", "", 999)?.len() == 201
+        assert std.sys.Fs.list("$dir/bodies")?.len() == 201
+        std.sys.write_text("$dir/bodies/1700000000000-0000", "left by a crash")?
+        std.sys.write_text("$dir/.index.jsonl.blood-tmp-1-2", "left by a crash")?
+        history_add(at, "/w", sample_run(250, "often"), b"x")?
+        assert std.sys.Fs.read_text("$dir/index.jsonl")?.lines().len() == 201
+        assert std.sys.Fs.list("$dir/bodies")?.len() == 201
+        assert file_mode("$dir/index.jsonl")? == "600" && !std.sys.Fs.exists("$dir/.index.jsonl.blood-tmp-1-2")?
+        let listed = history_list(at, "/w", "", 999)?
+        assert listed[0].key == sample_run(250, "").key && listed[199].key == sample_run(51, "").key && listed[200].request == "rare"
+        assert (try history_body(at, "/w", sample_run(50, "").key)).is_err()
+        assert history_body(at, "/w", sample_run(51, "").key)? == b"x"
+    }
+}
+
+test "a line cut off by a crash spoils only itself" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("history")?
+        defer tmp.close_quiet()
+        let at = tmp.path().clone()
+        history_add(at, "/w", sample_run(1, "a"), [])?
+        let index = "${history_dir(at, "/w")}/index.jsonl"
+        std.sys.write_text(index, "${std.sys.Fs.read_text(index)?}{\"key\":\"17672256")?
+        assert run_keys(history_list(at, "/w", "", 9)?) == [sample_run(1, "").key]
+        history_add(at, "/w", sample_run(2, "a"), [])?
+        assert run_keys(history_list(at, "/w", "a", 9)?) == [sample_run(2, "").key, sample_run(1, "").key]
+        assert history_list(at, "/w", "", 9)?.len() == 3
+    }
+}
+
+test "many writers at once lose and tear nothing" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("history")?
+        defer tmp.close_quiet()
+        let at = tmp.path().clone()
+        let writers: Vec<u64> = [0, 1, 2, 3, 4, 5, 6, 7]
+        let refused = std.tasks.par_map(writers) { w =>
+            let n: u64 = 0
+            for i in 0..40 {
+                let id = w * 1000 + i
+                if (try history_add(at, "/w", sample_run(id, "r$w"), std.bytes.of_str("$id"))).is_err() { n += 1 }
+            }
+            n
+        }
+        assert refused == [0, 0, 0, 0, 0, 0, 0, 0]
+        let all = history_list(at, "/w", "", 999)?
+        assert all.len() == 320
+        for r in all { assert r.error.is_empty() && history_body(at, "/w", r.key)? == std.bytes.of_str("${r.at_ms - 1_767_225_600_000}") }
+    }
+}
+
+test "a key names a run and never a path" {
+    provide { std.sys.Host } {
+        for key in ["../../etc/passwd", "", "1767225600000-zzzz", "/1767225600000-0000"] { assert (try history_body("/tmp", "/w", key)).is_err() }
+        let key = new_key(1_767_225_600_123)
+        assert key.starts_with("1767225600123-") && key.len() == 18
+        assert new_key(5).starts_with("0000000000005-")
+        check_key(key)?
+    }
+}
+
+test "captured values merge and stay with their environment" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("history")?
+        defer tmp.close_quiet()
+        let at = tmp.path().clone()
+        assert captured_load(at, "/w", "dev")? == []
+        captured_save(at, "/w", "dev", [named("id", "1"), named("Id", "2")])?
+        captured_save(at, "/w", "dev", [named("id", "3\n\"")])?
+        assert captured_load(at, "/w", "dev")? == [named("id", "3\n\""), named("Id", "2")]
+        assert captured_load(at, "/w", "prod")? == []
+        captured_save(at, "/w", "../x", [named("a", "1")])?
+        assert captured_load(at, "/w", "../x")? == [named("a", "1")]
+    }
+}
+
+test "where state is kept" {
+    provide { std.sys.Host } { assert state_dir()?.ends_with("Doe") || std.sys.Env.var("DOE_STATE").is_some() }
+    assert history_dir("/s", "/work/my shop").starts_with("/s/history/my-shop-")
+    assert history_dir("/s", "/work/a/") == history_dir("/s", "/work/a")
+}

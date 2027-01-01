@@ -1,0 +1,5 @@
+name = "Payments"
+
+[auth]
+type = "bearer"
+token = "{{token}}"

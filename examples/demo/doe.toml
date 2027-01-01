@@ -1,0 +1,2 @@
+name = "Doe demo"
+default_env = "httpbin"

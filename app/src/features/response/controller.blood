@@ -1,0 +1,158 @@
+/// Moving about in a response: lines, selection, search. Nothing here draws.
+namespace doe.app
+
+/// Points of text on screen in the response, from the height of the window.
+/// Space between the tabs and the first line.
+pub const AIR: f32 = 8.0
+
+pub fn view_h(s: App) -> f32 { panes_h(s) - AIR - 2.0 * doe.tokens.BAR - 2.0 - (if s.shown is .Some(x) && !x.run.checks.is_empty() { 32.0 } else { 0.0 }) }
+
+pub fn line_count(s: App) -> u64 {
+    let .Some(x) = s.shown else { return 0 }
+    match s.mode {
+        .Compare => if s.before is .Some(d) { d.len() } else { 0 }
+        .Headers => header_lines(x.run.response_head).len()
+        .Timing | .Tests | .Panel => 0
+        .Body => x.lines.len()
+    }
+}
+
+pub fn header_lines(head: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in head.split("\n") { let t = l.trim_end(); if !t.is_empty() { out.push(t.clone()) } }
+    out
+}
+
+/// Keeps the scroll inside the text.
+pub fn hold(mut s: App) {
+    let most = line_count(s).to_f32() * s.look.line_h() + 24.0 - view_h(s)
+    if s.top > most { s.top = most }
+    if s.top < 0.0 { s.top = 0.0 }
+    if s.left < 0.0 { s.left = 0.0 }
+    if s.left > 24_000.0 { s.left = 24_000.0 }
+}
+
+/// Scrolls so that a line is a third of the way down.
+pub fn reach(mut s: App, line: u64) {
+    let y = line.to_f32() * s.look.line_h()
+    if y < s.top || y > s.top + view_h(s) - 40.0 { s.top = y - view_h(s) / 3.0 }
+    hold(mut s)
+}
+
+/// The view sends columns of characters; a line keeps bytes.
+pub fn place(s: App, x: f32, y: f32) -> (u64, u64) {
+    let .Some(r) = s.shown else { return (0, 0) }
+    let n = r.lines.len()
+    if n == 0 { return (0, 0) }
+    let at = if y < 0.0 { 0 } else { y.to_u64() }
+    let line = if at >= n { n - 1 } else { at }
+    (line, doe.blocks.char_at(r.lines.at(line), if x < 0.0 { 0 } else { std.f32.round(x).to_u64() }))
+}
+
+/// Characters before byte `to`.
+pub fn chars_to(line: [u8], to: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..to { if i < line.len() && (line[i] & 0xC0) != 0x80 { n += 1 } }
+    n
+}
+
+pub fn line_len(s: App, line: u64) -> u64 { if s.shown is .Some(r) && line < r.lines.len() { r.lines.at(line).len() } else { 0 } }
+
+priv fn wordy(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-' || b == '.' || b == '@' || b >= 0x80 }
+
+pub fn word_at(s: App, line: u64, col: u64) -> (u64, u64) {
+    let .Some(r) = s.shown else { return (0, 0) }
+    let b = r.lines.at(line)
+    let from = col
+    let to = col
+    while from > 0 && wordy(b[from - 1]) { from -= 1 }
+    while to < b.len() && wordy(b[to]) { to += 1 }
+    (from, to)
+}
+
+/// The selection with its ends in reading order, or nothing when it is empty.
+pub fn ordered(sel: Option<Selection>) -> Option<Selection> {
+    let x = sel?
+    if x.a_line == x.b_line && x.a_col == x.b_col { return .None }
+    if x.a_line > x.b_line || (x.a_line == x.b_line && x.a_col > x.b_col) {
+        .Some(Selection { a_line: x.b_line, a_col: x.b_col, b_line: x.a_line, b_col: x.a_col })
+    } else { .Some(x) }
+}
+
+/// Copies what is selected, or the whole response as it came.
+pub fn copy(mut s: App) {
+    let .Some(r) = s.shown else { return }
+    if ordered(s.sel) is .Some(x) {
+        let out = ""
+        let walk = r.lines.from(x.a_line)
+        for i in x.a_line..x.b_line + 1 {
+            if !walk.next(r.lines) { break }
+            let b = walk.line.view_of()
+            let from = if i == x.a_line { x.a_col } else { 0 }
+            let to = if i == x.b_line { x.b_col } else { b.len() }
+            if i > x.a_line { out.push("\n") }
+            out.push(std.text.from_utf8_lossy(b[from..to]))
+        }
+        s.ask(.Clip { text: out })
+        return
+    }
+    s.ask(.Clip { text: std.text.from_utf8_lossy(r.lines.body) })
+    s.say("Copied the response", false)
+}
+
+pub fn search(mut s: App) {
+    s.hits = []
+    s.hit = 0
+    if s.shown is .Some(r) && !s.find.is_empty() {
+        s.hits = doe.core.find_lines(r.lines, s.find, 10_000)
+        if s.hits.len() > 0 { reach(mut s, s.hits[0].0) }
+    }
+}
+
+/// Shows an earlier run. `ix` counts from the newest.
+pub fn pick_run(mut s: App, ix: u64) {
+    if ix >= s.runs.len() { return }
+    s.run = ix
+    s.menu = .None
+    s.sel = .None
+    s.hits = []
+    s.ask(.Body { key: s.runs[s.run].key.clone() })
+}
+
+pub const WORDS: [(u64, str); 24] = [
+    (200, "OK"), (201, "Created"), (202, "Accepted"), (204, "No content"), (206, "Partial content"), (301, "Moved"), (302, "Found"), (304, "Not modified")
+    (307, "Redirect"), (308, "Redirect"), (400, "Bad request"), (401, "Unauthorized"), (403, "Forbidden"), (404, "Not found"), (405, "Method not allowed"), (408, "Timed out")
+    (409, "Conflict"), (413, "Too large"), (422, "Unprocessable"), (429, "Too many requests"), (500, "Server error"), (502, "Bad gateway"), (503, "Unavailable"), (504, "Gateway timeout"),
+]
+
+pub fn status_words(run: doe.core.Run) -> str {
+    if run.status == 0 { return "No response" }
+    for w in WORDS { if w.0 == run.status { return "${run.status} ${w.1}" } }
+    "${run.status}"
+}
+
+pub fn run_bad(run: doe.core.Run) -> bool { doe.core.run_failed(run) }
+
+pub fn size_words(n: u64) -> str {
+    if n < 1000 { return "$n B" }
+    if n < 1_000_000 { return "${n / 1000}.${n % 1000 / 100} KB" }
+    "${n / 1_000_000}.${n % 1_000_000 / 100_000} MB"
+}
+
+pub fn ms_words(us: u64) -> str {
+    let ms = us / 1000
+    if ms < 10 { return "$ms.${us % 1000 / 100} ms" }
+    if ms < 1000 { "$ms ms" } else { "${ms / 1000}.${if ms % 1000 / 10 < 10 { "0" } else { "" }}${ms % 1000 / 10} s" }
+}
+
+pub fn ago_words(then_ms: u64, now_ms: u64) -> str {
+    let s = if now_ms > then_ms { (now_ms - then_ms) / 1000 } else { 0 }
+    if s < 60 { "just now" } else if s < 3600 { "${s / 60} min ago" } else if s < 86400 { "${s / 3600} h ago" } else { "${s / 86400} days ago" }
+}
+
+/// "2/3", or "" when nothing was tested.
+pub fn checks_words(run: doe.core.Run) -> str {
+    let held: u64 = 0
+    for c in run.checks { if c.ok { held += 1 } }
+    if run.checks.is_empty() { "" } else { "$held/${run.checks.len()}" }
+}

@@ -1,0 +1,75 @@
+namespace doe.core
+
+test "one folder per tag, one request per operation, base in env" {
+    provide { std.sys.SystemFs } {
+        let i = import_fixture("openapi/bruno-comprehensive.yaml")?
+        assert i.folders.len() == 3 && i.requests.len() == 8
+        assert i.envs[0].vars[0] == Pair { name: "base", value: "https://api.example.com/v1" }
+        let one = request_named(i, "Get user by ID")
+        assert one.url == "{{base}}/users/{{userId}}" && one.id == "users/get-user-by-id"
+        assert one.auth == .Bearer { token: "{{token}}" }
+        assert request_named(i, "User login").auth == .None
+        let list = request_named(i, "Get all users")
+        assert list.query.len() == 3 && !list.query[0].on && list.query[0].value == "1"
+        let .Json { text } = request_named(i, "Create a new post").body.clone() else { assert false; return }
+        assert text.contains("\"title\": \"string\"")
+        assert i.envs[0].secrets[0] == "token"
+    }
+}
+
+test "Swagger 2 security and servers" {
+    provide { std.sys.SystemFs } {
+        let i = import_fixture("openapi/bruno-swagger2.yaml")?
+        assert i.envs[0].vars[0].value == "https://api.example.com"
+        assert request_named(i, "List orders").auth == .ApiKey { name: "X-API-Key", value: "{{api_key}}", in_query: false }
+        assert request_named(i, "Admin reports").auth == .Basic { user: "{{username}}", password: "{{password}}" }
+        assert request_named(i, "Health check").auth == .None
+    }
+}
+
+test "real documents import whole" {
+    provide { std.sys.SystemFs } {
+        assert import_fixture("openapi/httpbin.yaml")?.requests.len() == 78
+        assert import_fixture("openapi/yaak-petstore.yaml")?.requests.len() == 19
+        assert import_fixture("openapi/nasa-apod.yaml")?.requests[0].query.len() == 2
+        assert import_fixture("openapi/bruno-security-schemes.json")?.requests.len() == 4
+        assert import_fixture("openapi/bruno-examples.yaml")?.requests.len() == 3
+    }
+}
+
+test "a recursive schema stops" {
+    let doc = "openapi: 3.0.0\npaths:\n  /n:\n    post:\n      requestBody:\n        content:\n          application/json:\n            schema: {$$ref: '#/components/schemas/Node'}\ncomponents:\n  schemas:\n    Node:\n      type: object\n      properties:\n        left: {$$ref: '#/components/schemas/Node'}\n        right: {$$ref: '#/components/schemas/Node'}\n        all: {allOf: [{$$ref: '#/components/schemas/Node'}]}\n    Loop: {$$ref: '#/components/schemas/Loop'}\n"
+    let i = from_openapi(doc)?
+    let .Json { text } = i.requests[0].body.clone() else { assert false; return }
+    assert text.len() > 20 && text.len() < 200_000
+}
+
+test "broken and hostile documents are refused or read" {
+    provide { std.sys.SystemFs } {
+        let said = try { import_fixture("openapi/bruno-malformed.yaml")?.name } catch { Problem { message } => message }
+        assert said.starts_with("This YAML cannot be read at line ")
+        for bad in ["", "openapi: 3", "{\"openapi\":\"3.0\",\"paths\":[1]}", "{\"openapi\":\"3.0\",\"paths\":{\"/{\":{\"get\":{\"tags\":5,\"parameters\":[null,{\"$$ref\":\"#/x\"}],\"security\":[1],\"requestBody\":4}}}}", "a: &a [*a]", "swagger: '2.0'\npaths: 3"] {
+            let _got = try { from_openapi(bad)?.requests.len() } catch { Problem { message } => message.len() }
+        }
+        let bombs = "openapi: 3.0.0\na: &a [x,x,x,x,x,x,x,x,x,x]\nb: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a,*a]\nc: &c [*b,*b,*b,*b,*b,*b,*b,*b,*b,*b]\nd: &d [*c,*c,*c,*c,*c,*c,*c,*c,*c,*c]\ne: &e [*d,*d,*d,*d,*d,*d,*d,*d,*d,*d]\nf: &f [*e,*e,*e,*e,*e,*e,*e,*e,*e,*e]\ng: &g [*f,*f,*f,*f,*f,*f,*f,*f,*f,*f]\n"
+        let refused = try { from_openapi(bombs)?.name } catch { Problem { message } => message }
+        assert refused.contains("too")
+        let deep = ""
+        for _ in 0..50_000 { deep.push("[") }
+        let no = try { from_openapi("{\"openapi\":$deep")?.name } catch { Problem { message } => "no" }
+        assert no == "no"
+    }
+}
+
+test "a document cut anywhere is refused or read" {
+    provide { std.sys.SystemFs } {
+        for path in ["openapi/bruno-security-schemes.json", "openapi/bruno-comprehensive.yaml", "postman/yaak-params.json"] {
+            let bytes = std.sys.Fs.read("core/fixtures/$path")?
+            let end: u64 = 0
+            while end < bytes.len() {
+                let _got = try { from_any(bytes.view_of()[0..end])?.requests.len() } catch { Problem { message } => message.len() }
+                end += 41
+            }
+        }
+    }
+}

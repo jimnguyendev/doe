@@ -1,0 +1,138 @@
+/// The window as a person uses it: real view, real keys and clicks, no screen.
+namespace doe.app
+
+priv struct Sat { s: App, scene: ui.Scene<Msg>, shell: ui.FakeShell, p: Pipes, at: u64 }
+
+priv fn desk() -> Sat needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let (out, into) = doe.wire.wake_pipe()?
+    let (saw, watch) = doe.wire.wake_pipe()?
+    let p = Pipes { out, into, saw, watch }
+    let tmp = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/doe-window-${std.sys.Clock.wall().ns}"
+    let s = begin(["--state", "$tmp/state", "--home", "$tmp/home"])?
+    open_space(mut s, "examples/shop", p)?
+    work(mut s, p, 0)
+    let d = Sat { scene: ui.Scene.open<Msg>(8192, s.w_pt, s.h_pt), s, shell: ui.FakeShell {}, p, at: 0 }
+    d.rest()
+    d
+}
+
+priv fn Sat.rest(mut d: Sat) {
+    for _ in 0..3u64 {
+        d.at += 500_000_000
+        d.scene.input_with(mut d.s, .Tick { now_ns: d.at }, draw_it, hear_it)
+        let _ = d.scene.step_with(d.s, mut d.shell, ui.OutlineText {}, draw_it)
+    }
+}
+
+priv fn Sat.key(mut d: Sat, sign: str) {
+    let c = doe.core.Chord {}
+    for part in sign.split("+") { match part { "cmd" => c.cmd = true, "shift" => c.shift = true, "ctrl" => c.ctrl = true, "opt" => c.opt = true, k => c.key = k.clone() } }
+    d.scene.input_with(mut d.s, .Key { key: key_in(c), mods: mods_of(c) }, draw_it, hear_it)
+    d.rest()
+}
+
+priv fn Sat.type_in(mut d: Sat, text: str) {
+    d.scene.input_with(mut d.s, .Commit { text: text.clone() }, draw_it, hear_it)
+    d.rest()
+}
+
+priv fn draw_it(s: App, mut v: ui.View<Msg>) { view(.Main, s, mut v) }
+priv fn hear_it(mut s: App, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> { turn(mut s, move m, mut c); c }
+
+test "escape and the arrows work in whatever floats over the window" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.key("cmd+k")
+        assert d.s.going && !d.s.go_acts
+        d.key("down")
+        assert d.s.go_at == 1
+        d.key("ctrl+n")
+        assert d.s.go_at == 2
+        d.key("cmd+shift+p")
+        assert d.s.going && d.s.go_acts
+        d.key("escape")
+        assert !d.s.going
+        d.key("cmd+shift+/")
+        assert d.s.sheet
+        d.key("escape")
+        assert !d.s.sheet
+    }
+}
+
+test "the keyboard alone reaches the method, the tabs, the panes and another request" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.key("cmd+k")
+        d.type_in("list orders")
+        d.key("enter")
+        assert !d.s.going && d.s.open == "2-orders/2-list"
+        d.key("cmd+shift+l")
+        assert d.s.menu == .Methods
+        d.key("down")
+        d.key("down")
+        d.key("enter")
+        assert d.s.menu is .None && d.s.draft.method == "POST"
+        d.key("cmd+shift+l")
+        d.key("escape")
+        assert d.s.menu is .None
+        d.key("cmd+ctrl+down")
+        assert d.s.open == "2-orders/3-one"
+        d.key("cmd+2")
+        assert d.s.open == "2-orders/2-list"
+        d.key("cmd+b")
+        assert d.s.side_hidden
+        d.key("cmd+j")
+        assert d.s.desk_hidden
+        d.key("cmd+opt+enter")
+        assert d.s.wide == .Ask
+        d.key("cmd+opt+enter")
+        assert d.s.wide == .Both
+        let n = d.s.tabs.len()
+        d.key("cmd+w")
+        assert d.s.tabs.len() == n - 1
+        d.key("cmd+shift+t")
+        assert d.s.tabs.len() == n
+    }
+}
+
+/// What can be pressed but has no name, as VoiceOver would meet it.
+priv fn Sat.nameless(d: Sat) -> Vec<str> {
+    let out: Vec<str> = []
+    let nodes: Vec<ui.engine.A11yNode> = []
+    let gone: Vec<u64> = []
+    let bytes: Vec<u8> = []
+    let _ = d.scene.a11y.pack_full(mut nodes, mut gone, mut bytes)
+    for n in nodes { if n.role == ui.engine.Role.raw(.Button) && n.label_len == 0 { out.push("${n.x},${n.y} ${n.w}x${n.h}") } }
+    out
+}
+
+test "everything that can be pressed has a name, in both languages and every place" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        for code in ["en", "vi"] {
+            d.s.language = code.clone()
+            speak(mut d.s)
+            assert d.s.look.say("Send") == (if code == "vi" { "Gửi" } else { "Send" })
+            for go in [Msg.Open { id: "2-orders/1-create" }, .Tab { tab: .Params }, .Tab { tab: .Headers }, .Tab { tab: .Auth }, .Tab { tab: .Settings }, .Show { menu: .Methods }, .Close, .Yours, .Yours, .FolderPage { id: "2-orders" }, .EnvPage { name: "local" }, .KeySheet, .Close, .GoOpen { acts: false }, .Close, .New { folder: "" }] {
+                ui.dispatch_with(mut d.scene, mut d.s, go.clone(), draw_it, hear_it)
+                d.rest()
+                let bare = d.nameless()
+                assert bare.is_empty()
+            }
+        }
+    }
+}
+
+test "a command copied from a browser becomes the request" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.key("cmd+n")
+        d.key("cmd+l")
+        d.type_in("curl 'https://x.io/orders' \\\n  -H 'accept: application/json' \\\n  --data-raw '{\"a\":1}'")
+        work(mut d.s, d.p, d.at)
+        d.rest()
+        assert d.s.problem == ""
+        assert d.s.draft.url == "https://x.io/orders" && d.s.draft.method == "POST"
+        assert d.s.draft.headers.any({ h => h.name == "accept" })
+    }
+}

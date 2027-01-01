@@ -1,0 +1,189 @@
+/// The files a folder run reads and writes: rows of data in, a JUnit or HTML report out. Both take
+/// plain values, and what they are given has its secrets hidden already.
+namespace doe.script
+
+/// One request as it ran. `iteration` counts from 0.
+pub struct Entry {
+    pub iteration: u64 = 0
+    pub id: str = ""
+    pub method: str = ""
+    pub url: str = ""
+    pub status: u64 = 0
+    pub micros: u64 = 0
+    pub checks: Vec<doe.core.Check> = []
+    pub logs: Vec<str> = []
+    pub error: str = ""
+    pub skipped: bool = false
+}
+
+/// `name` says the format by its ending: `.csv` with a header row, or `.json`, an array of flat objects.
+pub fn rows_from(name: str, bytes: [u8]) -> Vec<Vec<doe.core.Pair>> fails { doe.core.Problem } {
+    let low = std.text.ascii_lower_str(name)
+    let rows = if low.ends_with(".csv") { csv_rows(name, bytes)? }
+    else if low.ends_with(".json") { json_rows(name, bytes)? }
+    else { fail doe.core.problem("$name is neither .csv nor .json. Rename it or give one of those.") }
+    if rows.is_empty() { fail doe.core.problem("$name has no rows of data. Add at least one.") }
+    rows
+}
+
+priv fn csv_rows(name: str, bytes: [u8]) -> Vec<Vec<doe.core.Pair>> fails { doe.core.Problem } {
+    let opts = csv.Options { strict_quotes: true }
+    let cur = csv.Cursor.new(csv.bom_len(bytes), 1)
+    let rec = csv.OwnedRecord.new()
+    let head: Vec<str> = []
+    let rows: Vec<Vec<doe.core.Pair>> = []
+    let line: u64 = 1
+    loop {
+        let next = cur.next_record(bytes, opts, mut rec) catch { _ => fail doe.core.problem("$name has a quote out of place at or after line $line. Quote the whole field and double the quotes inside it.") }
+        let .Some(row) = next else { break }
+        line = row.line
+        // A line with nothing on it is not a row.
+        if rec.raw().len() == 0 { continue }
+        let cells: Vec<str> = []
+        for i in 0..rec.len() { cells.push(std.text.from_utf8(rec.field(i).to_vec()) catch { _ => fail doe.core.problem("$name is not UTF-8 text. Save it as UTF-8.") }) }
+        if head.is_empty() {
+            for i in 0..cells.len() {
+                if cells[i].is_empty() || head.contains(cells[i]) { fail doe.core.problem("The header row of $name has an empty or repeated name. Give each column its own name.") }
+                head.push(cells[i].clone())
+            }
+            continue
+        }
+        if cells.len() != head.len() { fail doe.core.problem("A row of $name near line $line has ${cells.len()} fields and the header has ${head.len()}. Make them match.") }
+        let pairs: Vec<doe.core.Pair> = []
+        for i in 0..cells.len() { pairs.push(doe.core.Pair { name: head[i].clone(), value: cells[i].clone() }) }
+        rows.push(move pairs)
+    }
+    rows
+}
+
+priv fn json_rows(name: str, bytes: [u8]) -> Vec<Vec<doe.core.Pair>> fails { doe.core.Problem } {
+    let shape = "$name must be an array of flat objects, such as [{\"user\":\"an\"}]. Change it to that."
+    let doc = std.json.Doc.parse_bytes(bytes) catch { _ => fail doe.core.problem(shape) }
+    let root = doc.root()
+    if !root.is_array() { fail doe.core.problem(shape) }
+    let rows: Vec<Vec<doe.core.Pair>> = []
+    for i in 0..root.len() {
+        let .Some(item) = root.at(i) else { fail doe.core.problem(shape) }
+        if !item.is_object() { fail doe.core.problem(shape) }
+        let pairs: Vec<doe.core.Pair> = []
+        let fields = item.fields()
+        while fields.next(item) is .Some(f) {
+            let v = f.value
+            if v.is_array() || v.is_object() { fail doe.core.problem(shape) }
+            // A number keeps the digits it was written with.
+            let value = if v.as_str() is .Some(s) { s.clone() } else if v.is_null() { "" } else { std.text.from_utf8_lossy(v.raw_bytes()) }
+            pairs.push(doe.core.Pair { name: f.key_str().clone(), value: move value })
+        }
+        rows.push(move pairs)
+    }
+    rows
+}
+
+/// Safe in XML and HTML, in text and in a quoted attribute. Control characters XML refuses are left out.
+priv fn escaped(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for b in std.bytes.of_str(text) {
+        match b {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            '\n' => out.push_str("&#10;"),
+            '\r' => out.push_str("&#13;"),
+            '\t' => out.push_str("&#9;"),
+            _ => if b >= 32 { out.push_byte(b) },
+        }
+    }
+    out.into_str_lossy()
+}
+
+priv fn seconds(micros: u64) -> str {
+    let ms = micros / 1000 % 1000
+    "${micros / 1_000_000}.${ms / 100}${ms / 10 % 10}${ms % 10}"
+}
+
+priv fn silent(e: Entry) -> bool { !e.error.is_empty() || (e.status == 0 && !e.skipped) }
+
+priv struct Count { tests: u64 = 0, failures: u64 = 0, errors: u64 = 0, skipped: u64 = 0, micros: u64 = 0 }
+
+const MADE: str = "<!-- Doe report -->"
+
+/// Whether `text` was written by `junit` or `html`.
+pub fn is_report(text: str) -> bool { text[..if text.len() < 120 { text.len() } else { std.text.floor_char_boundary(text, 120) }].contains(MADE) }
+
+/// One testsuite for each iteration, one testcase for each check, and one for a request that did
+/// not answer or was skipped.
+pub fn junit(name: str, entries: Vec<Entry>) -> str {
+    let suites = ""
+    let all = Count {}
+    let i: u64 = 0
+    while i < entries.len() {
+        let iteration = entries[i].iteration
+        let cases = ""
+        let c = Count {}
+        while i < entries.len() && entries[i].iteration == iteration {
+            let e = entries[i].clone()
+            i += 1
+            c.micros += e.micros
+            let class = escaped(e.id)
+            let head = "    <testcase classname=\"$class\" name=\""
+            if silent(e) {
+                c.tests += 1
+                c.errors += 1
+                cases.push("$head${escaped("${e.method} ${e.id} answers")}\"><error message=\"${escaped(e.error)}\"/></testcase>\n")
+            }
+            if e.skipped {
+                c.tests += 1
+                c.skipped += 1
+                cases.push("$head${escaped("${e.method} ${e.id}")}\"><skipped/></testcase>\n")
+            }
+            for k in e.checks {
+                c.tests += 1
+                if k.ok { cases.push("$head${escaped(k.text)}\"/>\n") }
+                else {
+                    c.failures += 1
+                    cases.push("$head${escaped(k.text)}\"><failure message=\"${escaped(k.got)}\"/></testcase>\n")
+                }
+            }
+        }
+        suites.push("  <testsuite name=\"${escaped("$name, iteration ${iteration + 1}")}\" tests=\"${c.tests}\" failures=\"${c.failures}\" errors=\"${c.errors}\" skipped=\"${c.skipped}\" time=\"${seconds(c.micros)}\">\n$cases  </testsuite>\n")
+        all.tests += c.tests
+        all.failures += c.failures
+        all.errors += c.errors
+        all.skipped += c.skipped
+        all.micros += c.micros
+    }
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n$MADE\n<testsuites name=\"${escaped(name)}\" tests=\"${all.tests}\" failures=\"${all.failures}\" errors=\"${all.errors}\" skipped=\"${all.skipped}\" time=\"${seconds(all.micros)}\">\n$suites</testsuites>\n"
+}
+
+priv const STYLE: str = ":root{color-scheme:light dark;--line:#ddd;--dim:#666;--good:#17713a;--bad:#b3261e}@media(prefers-color-scheme:dark){:root{--line:#383838;--dim:#9a9a9a;--good:#6fce8f;--bad:#ff8a80}}body{font:14px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem}h1{font-size:1.4rem}h2{font-size:1rem;margin-top:2rem}article{border-top:1px solid var(--line);padding:.5rem 0}.dim{color:var(--dim)}.good{color:var(--good)}.bad{color:var(--bad)}code,pre{font:12px/1.5 ui-monospace,monospace;overflow-wrap:anywhere;white-space:pre-wrap;margin:.2rem 0}ul{margin:.2rem 0;padding-left:1.2rem}"
+
+/// One file that needs nothing else: no script, no assets.
+pub fn html(name: str, summary: str, entries: Vec<Entry>) -> str {
+    let body = ""
+    let shown: Option<u64> = .None
+    for e in entries {
+        if shown != .Some(e.iteration) {
+            shown = .Some(e.iteration)
+            body.push("<h2>Iteration ${e.iteration + 1}</h2>\n")
+        }
+        let bad = silent(e) || e.checks.any({ k => !k.ok })
+        let (class, word) = if bad { ("bad", "Failed") } else if e.skipped { ("dim", "Skipped") } else { ("good", "Passed") }
+        let status = if e.status == 0 { "" } else { " · ${e.status} · ${seconds(e.micros)} s" }
+        body.push("<article><div><strong class=\"$class\">$word</strong> ${escaped(e.method)} ${escaped(e.id)}<span class=\"dim\">$status</span></div>\n<code class=\"dim\">${escaped(e.url)}</code>\n")
+        if !e.error.is_empty() { body.push("<pre class=\"bad\">${escaped(e.error)}</pre>\n") }
+        if !e.checks.is_empty() {
+            body.push("<ul>\n")
+            for k in e.checks {
+                let mark = if k.ok { "<li><span class=\"good\">✓</span> ${escaped(k.text)}" } else { "<li><span class=\"bad\">✗</span> ${escaped(k.text)}" }
+                let why = if k.ok || k.got.is_empty() { "" } else { " <code class=\"bad\">${escaped(k.got)}</code>" }
+                body.push("$mark$why</li>\n")
+            }
+            body.push("</ul>\n")
+        }
+        for line in e.logs { body.push("<pre class=\"dim\">console: ${escaped(line)}</pre>\n") }
+        body.push("</article>\n")
+    }
+    "<!doctype html>\n$MADE\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>${escaped(name)}</title>\n<style>$STYLE</style>\n</head>\n<body>\n<h1>${escaped(name)}</h1>\n<p>${escaped(summary)}</p>\n$body</body>\n</html>\n"
+}

@@ -1,0 +1,14 @@
+/// Writing. Text of several lines: a body, a query, notes. Grows with what is in it.
+namespace doe.parts
+
+pub fn writing<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, doc: ui.SharedDocument, pane: ui.authority.Owner, mono: bool, min_h: f32, send: |move ui.EditorChange| -> Msg) {
+    let base = if mono { l.data() } else { l.body() }
+    let font = ui.Font { line_height: if mono { l.line_h() } else { std.f32.round(l.size * 1.45) }, ..base }
+    let st = v.style(ui.Style {
+        pad: ui.Insets.xy(11.0, 9.0), radius: l.corner_l(), font, color: .Some(l.ink), caret_ink: .Some(l.ink)
+        bg: .Some(l.raise), border_w: 1.0, border: .Some(l.edge), pressed_border: .Some(l.ink)
+    })
+    v.col(key, ui.Box { min_h }) { mut v =>
+        v.editor("doc", label, doc, pane, ui.EditorSpec { style: st, font: .Some(font) }, send)
+    }
+}

@@ -1,0 +1,135 @@
+namespace doe.core
+
+const READER_TOML: str = r#"id = "token-reader"
+name = "Token reader"
+version = "0.1.0"
+about = "Opens a JWT beside the line"
+run = ["node", "main.js"]
+hooks = ["annotate", "command"]
+
+[[commands]]
+id = "copy-claims"
+title = "Copy the claims"
+"#
+
+/// Writes a plugin to `home/plugins/id` and reads it back as Doe does.
+fn plugin_made(home: str, id: str, toml_text: str, files: Vec<(str, str)>) -> Plugin needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let dir = "$home/plugins/$id"
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.Fs.write("$dir/plugin.toml", std.bytes.of_str(toml_text))?
+    for f in files { std.sys.Fs.write("$dir/${f.0}", std.bytes.of_str(f.1))? }
+    let (good, bad) = plugins_in(home)?
+    for b in bad { fail problem("${b.path} line ${b.line}: ${b.why}") }
+    for p in good { if p.id == id { return p.clone() } }
+    fail problem("$id is not in $home")
+}
+
+fn plugin_refusal(text: str) -> str {
+    match try parse_plugin(text) { .Ok(_) => "accepted", .Err(b) => "${b.line}: ${b.why}" }
+}
+
+test "a plugin file is read whole" {
+    let p = parse_plugin(READER_TOML)?
+    assert p == Plugin {
+        id: "token-reader", name: "Token reader", version: "0.1.0", about: "Opens a JWT beside the line", run: ["node", "main.js"],
+        hooks: ["annotate", "command"], commands: [PluginCommand { id: "copy-claims", title: "Copy the claims" }],
+    }
+}
+
+test "a mistake in a plugin file is an error with its line" {
+    assert plugin_refusal(READER_TOML.replace("about", "abuot")).starts_with("4: Unknown key `abuot`")
+    assert plugin_refusal(READER_TOML.replace("\"annotate\"", "\"anotate\"")).starts_with("6: There is no hook \"anotate\"")
+    assert plugin_refusal(READER_TOML.replace("title = \"Copy the claims\"\n", "titel = \"Copy\"\n")).starts_with("10: Unknown key `titel`")
+    assert plugin_refusal(READER_TOML.replace("hooks = [\"annotate\", \"command\"]", "hooks = [\"annotate\"]")).contains("go together")
+    assert plugin_refusal("id = \"x\"\nhooks = [\"annotate\"]\n").contains("`run` must be the program")
+}
+
+test "no id, program or text of a plugin reaches outside or fools the reader" {
+    for bad in ["../evil", "/evil", "a/b", "Evil", "", ".evil", "a\\u001b"] {
+        assert plugin_refusal(READER_TOML.replace("id = \"token-reader\"", "id = \"$bad\"")).contains("`id` must be")
+    }
+    for bad in ["../node", "/tmp/node", "./../node", "/Users/x/node", "/usr/bin/../../tmp/x", "no de", ".", "./", "-x", "~/node"] {
+        assert plugin_refusal(READER_TOML.replace("\"node\"", "\"$bad\"")).starts_with("5: ")
+    }
+    for good in ["node", "./bin/tool", "/bin/sh", "/usr/bin/python3", "python3.11"] { assert plugin_refusal(READER_TOML.replace("\"node\"", "\"$good\"")) == "accepted" }
+    for bad in ["\\u001b[2J", "a\\nb", "\\u202egnp"] { assert plugin_refusal(READER_TOML.replace("Opens a JWT beside the line", bad)).contains("one line") }
+}
+
+test "plugins are listed, and broken ones are named with the reason" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("plugin")?
+        defer tmp.close_quiet()
+        let home = tmp.path().clone()
+        assert plugins_in(home)?.0.len() == 0
+        let p = plugin_made(home, "token-reader", READER_TOML, [("main.js", "")])?
+        assert p.folder == "${std.path.resolve(home)?}/plugins/token-reader"
+        std.sys.Fs.make_dir_all("$home/plugins/other-name")?
+        std.sys.Fs.write("$home/plugins/other-name/plugin.toml", std.bytes.of_str(READER_TOML))?
+        std.sys.Fs.make_dir_all("$home/plugins/empty")?
+        let (good, bad) = plugins_in(home)?
+        assert good.len() == 1 && bad.len() == 2
+        assert bad[0].path == "plugins/empty/plugin.toml" && bad[0].why.contains("Could not read")
+        assert bad[1].why.contains("same name")
+    }
+}
+
+test "any change to a plugin's folder asks for approval again" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("plugin")?
+        defer tmp.close_quiet()
+        let home = tmp.path().clone()
+        let state = "$home/state"
+        let p = plugin_made(home, "token-reader", READER_TOML, [("main.js", "1"), ("a", "bc")])?
+        assert !approved(state, p)?
+        approve(state, p)?
+        assert approved(state, p)?
+        assert file_mode("$state/plugins/token-reader/approved")? == "600"
+        assert file_mode("$state/plugins/token-reader/data")? == "700"
+        let dir = p.folder.clone()
+
+        std.sys.Fs.write("$dir/main.js", std.bytes.of_str("2"))?
+        assert !approved(state, p)?
+        std.sys.Fs.write("$dir/main.js", std.bytes.of_str("1"))?
+        assert approved(state, p)?
+        std.sys.Fs.write("$dir/.hidden", std.bytes.of_str(""))?
+        assert !approved(state, p)?
+        std.sys.Fs.remove("$dir/.hidden")?
+        std.sys.Fs.rename("$dir/a", "$dir/b")?
+        assert !approved(state, p)?
+        std.sys.Fs.rename("$dir/b", "$dir/a")?
+        let cmd = std.sys.command("/bin/chmod")
+        for a in ["+x", "$dir/a"] { std.sys.arg(mut cmd, a) }
+        std.sys.Process.run(cmd)?
+        assert !approved(state, p)?
+    }
+}
+
+test "approval is of what the file says now, not of what was shown before" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("plugin")?
+        defer tmp.close_quiet()
+        let home = tmp.path().clone()
+        let shown = plugin_made(home, "token-reader", READER_TOML, [])?
+        plugin_made(home, "token-reader", "network = true\n$READER_TOML", [])?
+        let said = match try approve("$home/state", shown) { .Ok(_) => "approved", .Err(e) => e.message.clone() }
+        assert said.contains("changed while you were looking")
+    }
+}
+
+test "a link in a plugin's folder is refused" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("plugin")?
+        defer tmp.close_quiet()
+        let home = tmp.path().clone()
+        let p = plugin_made(home, "token-reader", READER_TOML, [])?
+        std.sys.Fs.symlink("/etc/hosts", "${p.folder}/main.js")?
+        let said = match try folder_hash(p.folder) { .Ok(_) => "hashed", .Err(e) => e.message.clone() }
+        assert said.contains("is a link")
+    }
+}
+
+test "the approval text says what runs and what it may do" {
+    let text = what_it_runs(Plugin { network: true, ..parse_plugin(READER_TOML)? })
+    assert text.contains("Token reader 0.1.0 runs: node main.js\n")
+    assert text.contains("Secrets: no.") && text.contains("Network: yes.")
+}

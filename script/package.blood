@@ -1,0 +1,15 @@
+/// The JavaScript people write in a request, run by the system's own JavaScriptCore.
+Package {
+    name: "doe.script"
+    src: "."
+    caps: [.Fs, .Clock, .Random, .Env, .Process]
+    deps: [
+        Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process] }
+        Dep { name: "csv", source: .Blood }
+    ]
+    ffi: Ffi {
+        symbols: ["sj_*"]
+        common: Link { c_sources: ["script.c"], include_dirs: ["."], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
+        macos: Link { frameworks: ["JavaScriptCore", "CoreFoundation"] }
+    }
+}

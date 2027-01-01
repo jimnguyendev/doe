@@ -1,0 +1,10 @@
+name = "Webhook IPN"
+method = "POST"
+url = "{{base}}/v1/payments/ipn"
+expect = ["status == 200"]
+
+[body]
+type = "json"
+text = '''
+{ "vnp_TxnRef": "{{order}}", "vnp_ResponseCode": "00" }
+'''

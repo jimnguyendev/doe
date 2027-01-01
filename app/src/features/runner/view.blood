@@ -1,0 +1,65 @@
+/// The page that runs a folder: how, then one line for each request with what failed under it.
+namespace doe.app
+
+/// Rows on the page at most. What failed comes first when there are more.
+priv const MOST_ROWS: u64 = 400
+
+pub fn runner_view(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    let .Some(t) = s.tour else { return }
+    doe.parts.pane_head(mut v, l, "head") { mut v =>
+        v.row("name", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets { left: 8.0 } }) { mut v =>
+            doe.parts.text(mut v, l, "n", if t.folder.is_empty() { s.w.name } else { folder_name(s.w, t.folder) }, .Label)
+            if !t.entries.is_empty() { doe.parts.text(mut v, l, "w", l.say(tour_words(t)), if t.walk.failed > 0 { .Bad } else { .Quiet }) }
+        }
+        if !t.entries.is_empty() && !t.going { doe.parts.button(mut v, l, "report", l.say("Save a report"), doe.parts.Button { icon: "square.and.arrow.down" }, .TourReport) }
+        doe.parts.button(mut v, l, "back", l.say("Close"), doe.parts.Button {}, .Back)
+    }
+    v.row("how", ui.Box { h: .Fixed { pt: 46.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        if t.going { doe.parts.button(mut v, l, "go", l.say("Stop"), doe.parts.Button { kind: .Framed, min_w: 92.0 }, .TourStop) }
+        else { doe.parts.button(mut v, l, "go", if t.entries.is_empty() { l.say("Run ${s.w.below(t.folder).len()} requests") } else { l.say("Run again") }, doe.parts.Button { kind: .Primary, min_w: 92.0 }, .TourGo { sure: false }) }
+        v.spacer("g", .Fixed { pt: 8.0 }, .Fill)
+        doe.parts.icon_button(mut v, l, "less", "minus", l.say("Fewer rounds"), false, .TourTimes { by: -1 })
+        doe.parts.text(mut v, l, "times", if t.times == 1 { l.say("1 round") } else { l.say("${t.times} rounds") }, .Body)
+        doe.parts.icon_button(mut v, l, "more", "plus", l.say("More rounds"), false, .TourTimes { by: 1 })
+        v.spacer("g2", .Fixed { pt: 8.0 }, .Fill)
+        if t.data.is_empty() { doe.parts.button(mut v, l, "data", l.say("Use a CSV or JSON file"), doe.parts.Button { icon: "tablecells" }, .TourData) }
+        else { doe.parts.button(mut v, l, "data", l.say("${t.data}, ${t.rows.len()} rows"), doe.parts.Button { icon: "tablecells" }, .TourData); doe.parts.icon_button(mut v, l, "nodata", "xmark", l.say("Without the file"), false, .TourNoData) }
+        v.space()
+        doe.parts.switch(mut v, l, "bail", l.say("Stop at the first failure"), t.bail, .TourBail)
+        doe.parts.text(mut v, l, "bt", l.say("Stop at the first failure"), .Quiet)
+    }
+    if t.asking {
+        v.col("ask", ui.Box { pad: ui.Insets { left: 12.0, right: 12.0, bottom: 10.0 } }) { mut v => doe.parts.bar(mut v, l, "b", l.say("Some of these change data on ${s.env}. Run them?"), true) { mut v =>
+            doe.parts.button(mut v, l, "n", l.say("Not now"), doe.parts.Button {}, .TourStop)
+            doe.parts.button(mut v, l, "y", l.say("Run on ${s.env}"), doe.parts.Button { kind: .Danger }, .TourGo { sure: true })
+        } }
+    }
+    doe.parts.rule(mut v, l, "r")
+    v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { left: 6.0, right: 6.0, top: 6.0, bottom: 20.0 } }) { mut v =>
+        if t.entries.is_empty() {
+            let all = s.w.below(t.folder)
+            for i in 0..std.num.min<u64>(all.len(), MOST_ROWS) { doe.blocks.ran_row(mut v, l, i, doe.blocks.Ran { method: all[i].method.clone(), name: shown_name(all[i], all[i].id) }, .Open { id: all[i].id.clone() }) }
+            return
+        }
+        let many = t.entries.len() > MOST_ROWS
+        if many { v.row("many", ui.Box { pad: ui.Insets.xy(8.0, 6.0) }) { mut v => doe.parts.para(mut v, l, "t", l.say("Only what failed is listed. The report has all ${t.entries.len()}."), .Faint) } }
+        let shown: u64 = 0
+        for i in 0..t.entries.len() {
+            let e = t.entries[i]
+            let bad = entry_failed(e)
+            if many && !bad { continue }
+            if shown == MOST_ROWS { break }
+            shown += 1
+            let name = if s.w.request(e.id) is .Some(r) { shown_name(r, r.id) } else { e.id.clone() }
+            let why: Vec<doe.core.Check> = []
+            if !e.error.is_empty() { why.push(doe.core.Check { text: l.say(e.error), ok: false, got: "" }) }
+            for c in e.checks { if !c.ok { why.push(c.clone()) } }
+            doe.blocks.ran_row(mut v, l, i, doe.blocks.Ran {
+                method: e.method.clone(), name, state: if e.skipped { .Skipped } else if bad { .Failed } else { .Passed }
+                status: if e.status == 0 { "" } else { "${e.status}" }, time: if e.status == 0 { "" } else { ms_words(e.micros) }
+                round: if t.times > 1 { l.say("round ${e.iteration + 1}") } else { "" }, why, logs: e.logs.clone()
+            }, .Open { id: e.id.clone() })
+        }
+    }
+}

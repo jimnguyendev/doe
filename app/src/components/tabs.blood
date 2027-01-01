@@ -1,0 +1,39 @@
+/// Tabs. Switches what one pane shows. At most six, each a noun.
+/// The small text after a name says what is set there, so nothing set is hidden from view.
+namespace doe.parts
+
+pub struct Tab {
+    pub name: str
+    pub note: str = ""
+    /// Colours the note: `.Good` or `.Bad` for a result, `.Faint` for a count.
+    pub tone: Words = .Faint
+}
+
+pub fn tabs<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, items: Vec<Tab>, at: u64, pick: |u64| -> Msg) {
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: doe.tokens.BAR - 1.0 } }) { mut v =>
+        for i in 0..items.len() {
+            let on = i == at
+            let ink = if on { l.ink } else { l.quiet }
+            v.col_at("tab", i, ui.Box { w: .Hug, h: .Fill, pad: ui.Insets.xy(doe.tokens.S8, 0.0) }) { mut v =>
+                v.on_click(pick(i))
+                v.cursor(.Pointer)
+                v.describe_radio(on)
+                v.describe_label(items[i].name)
+                v.row("w", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 5.0 }) { mut v =>
+                    v.text("t", items[i].name, v.style(ui.Style { font: l.body(), color: .Some(ink), hover_color: .Some(l.ink), inherit_hover: true }))
+                    if !items[i].note.is_empty() {
+                        let tone = match items[i].tone { .Good => l.good, .Bad => l.bad, _ => l.faint }
+                        v.text("n", items[i].note, v.style(ui.Style { font: l.small(), color: .Some(tone) }))
+                    }
+                }
+                v.rect("u", ui.Box { h: .Fixed { pt: 2.0 }, style: v.style(ui.Style { radius: 1.0, bg: .Some(if on { l.live } else { ui.Color.clear() }) }) })
+            }
+        }
+    }
+}
+
+/// The head of a pane: tabs on the left, what belongs to the open one on the right.
+pub fn pane_head<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { h: .Fixed { pt: doe.tokens.BAR - 1.0 }, align: .Center, gap: 2.0, pad: ui.Insets { left: 4.0, right: 5.0 } }) { mut v => body(mut v) }
+    rule(mut v, l, "$key line")
+}

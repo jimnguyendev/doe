@@ -1,0 +1,287 @@
+/// The canonical TOML of requests, folders, environments and `doe.toml`.
+namespace doe.core
+
+pub fn format_request(r: Request) -> str {
+    let out = ""
+    if r.name != "" { entry(mut out, "name", quoted(r.name)) }
+    if r.method != "GET" { entry(mut out, "method", quoted(r.method)) }
+    if r.url != "" { entry(mut out, "url", quoted(r.url)) }
+    if r.notes != "" { entry(mut out, "notes", long_text(r.notes)) }
+    if !r.expect.is_empty() { entry(mut out, "expect", list(r.expect)) }
+    write_pairs(mut out, "query", r.query)
+    write_pairs(mut out, "headers", r.headers)
+    write_auth(mut out, r.auth)
+    write_body(mut out, r.body)
+    write_pairs(mut out, "capture", r.capture)
+    write_options(mut out, r.options)
+    write_script(mut out, r.script)
+    out
+}
+
+pub fn format_folder(f: Folder) -> str {
+    let out = ""
+    if f.name != "" { entry(mut out, "name", quoted(f.name)) }
+    write_pairs(mut out, "headers", f.headers)
+    write_auth(mut out, f.auth)
+    write_pairs(mut out, "vars", f.vars)
+    write_script(mut out, f.script)
+    out
+}
+
+pub fn format_env(e: Env) -> str {
+    let out = ""
+    if !e.secrets.is_empty() { entry(mut out, "secrets", list(e.secrets)) }
+    if e.careful { entry(mut out, "careful", "true") }
+    write_pairs(mut out, "vars", e.vars)
+    out
+}
+
+priv fn format_settings(name: str, default_env: str, vars: Vec<Pair>) -> str {
+    let out = ""
+    if name != "" { entry(mut out, "name", quoted(name)) }
+    if default_env != "" { entry(mut out, "default_env", quoted(default_env)) }
+    write_pairs(mut out, "vars", vars)
+    out
+}
+
+priv fn quoted(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    toml.write_toml_basic_str(mut out, text)
+    out.to_str() ?? ""
+}
+
+/// A multi-line string that reads back byte for byte: literal when TOML lets the text stand as it
+/// is, escaped otherwise.
+priv fn long_text(text: str) -> str {
+    if text == "" { return "\"\"" }
+    if stands_literally(text) { return "'''\n${text}'''" }
+    let bytes: [u8] = text
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"\"\"\n")
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if b == '\\' {
+            out.push_str("\\\\")
+        } else if b == '"' && (i + 1 == bytes.len() || bytes[i + 1] == '"') {
+            out.push_str("\\\"")
+        } else if b == '\r' {
+            out.push_str("\\r")
+        } else if is_control(b) {
+            out.push_str("\\u00")
+            out.push_byte(std.enc.hex_digit_upper((b >> 4u8).to_u64()))
+            out.push_byte(std.enc.hex_digit_upper((b & 15u8).to_u64()))
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.push_str("\"\"\"")
+    out.to_str() ?? ""
+}
+
+priv fn is_control(b: u8) -> bool { (b < 32u8 && b != '\n' && b != '\t') || b == 127u8 }
+
+priv fn stands_literally(text: str) -> bool {
+    if text.contains("'''") || text.ends_with("'") { return false }
+    let bytes: [u8] = text
+    for i in 0..bytes.len() {
+        if is_control(bytes[i]) { return false }
+    }
+    true
+}
+
+priv fn list(items: Vec<str>) -> str {
+    if items.len() == 1 { return "[${quoted(items[0])}]" }
+    let out = "[\n"
+    for item in items { out.push("  ${quoted(item)},\n") }
+    out.push("]")
+    out
+}
+
+priv fn key_text(key: str) -> str {
+    if toml.is_valid_bare_key(key) { key.clone() } else { quoted(key) }
+}
+
+priv fn entry(mut out: str, key: str, value: str) {
+    out.push("${key_text(key)} = ${value}\n")
+}
+
+priv fn section(mut out: str, header: str) {
+    if !out.is_empty() { out.push("\n") }
+    out.push("${header}\n")
+}
+
+priv fn write_pairs(mut out: str, key: str, pairs: Vec<Pair>) {
+    let rows: Vec<Part> = []
+    for p in pairs { rows.push(Part { name: p.name.clone(), value: p.value.clone(), on: p.on }) }
+    write_rows(mut out, [key.clone(), "", "${key}_off", ""], rows)
+}
+
+/// The table a row belongs in: text on, file on, text off, file off.
+priv fn kind_of(row: Part) -> u64 {
+    let off: u64 = if row.on { 0 } else { 2 }
+    let file: u64 = if row.file { 1 } else { 0 }
+    off + file
+}
+
+/// Whether tables of `name = value` can hold the rows in this order: the tables follow each other,
+/// and one name's rows are neighbours, since TOML has one key per table.
+priv fn fits_tables(rows: Vec<Part>) -> bool {
+    let seen: std.Set<str> = std.Set.new()
+    for i in 0..rows.len() {
+        let kind = kind_of(rows[i])
+        if i > 0 && kind < kind_of(rows[i - 1]) { return false }
+        if i > 0 && kind == kind_of(rows[i - 1]) && rows[i].name == rows[i - 1].name { continue }
+        if !seen.insert("${kind}${rows[i].name}") { return false }
+    }
+    true
+}
+
+/// `tables` names the table of each `kind_of`. Rows that do not fit are a `[[tables[0]]]` list.
+priv fn write_rows(mut out: str, tables: [str; 4], rows: Vec<Part>) {
+    if !fits_tables(rows) {
+        for row in rows {
+            section(mut out, "[[${tables[0]}]]")
+            entry(mut out, "name", quoted(row.name))
+            entry(mut out, "value", quoted(row.value))
+            if row.file { entry(mut out, "file", "true") }
+            if !row.on { entry(mut out, "on", "false") }
+        }
+        return
+    }
+    loop (i: u64 = 0) {
+        if i >= rows.len() { break }
+        let kind = kind_of(rows[i])
+        if i == 0 || kind != kind_of(rows[i - 1]) { section(mut out, "[${tables[kind]}]") }
+        let values: Vec<str> = [quoted(rows[i].value)]
+        let next = i + 1
+        while next < rows.len() && kind_of(rows[next]) == kind && rows[next].name == rows[i].name {
+            values.push(quoted(rows[next].value))
+            next += 1
+        }
+        let value = if values.len() == 1 { values[0].clone() } else { "[${std.text.join(values, ", ")}]" }
+        entry(mut out, rows[i].name, value)
+        continue(next)
+    }
+}
+
+priv fn field(mut out: str, key: str, value: str) {
+    if value != "" { entry(mut out, key, quoted(value)) }
+}
+
+priv fn auth_kind(a: Auth) -> str {
+    match a {
+        .Inherit => "inherit",
+        .None => "none",
+        .Bearer { .. } => "bearer",
+        .Basic { .. } => "basic",
+        .Digest { .. } => "digest",
+        .Ntlm { .. } => "ntlm",
+        .ApiKey { .. } => "api-key",
+        .OAuth2 { .. } => "oauth2",
+        .AwsSigV4 { .. } => "aws-sigv4",
+    }
+}
+
+priv fn write_auth(mut out: str, auth: Auth) {
+    if auth is .Inherit { return }
+    section(mut out, "[auth]")
+    entry(mut out, "type", quoted(auth_kind(auth)))
+    match auth {
+        .Inherit => {},
+        .None => {},
+        .Bearer { token } => field(mut out, "token", token),
+        .Basic { user, password } => {
+            field(mut out, "user", user)
+            field(mut out, "password", password)
+        },
+        .Digest { user, password } => {
+            field(mut out, "user", user)
+            field(mut out, "password", password)
+        },
+        .Ntlm { user, password } => {
+            field(mut out, "user", user)
+            field(mut out, "password", password)
+        },
+        .ApiKey { name, value, in_query } => {
+            field(mut out, "name", name)
+            field(mut out, "value", value)
+            if in_query { entry(mut out, "in", quoted("query")) }
+        },
+        .OAuth2 { token_url, client_id, client_secret, scope, user, password } => {
+            field(mut out, "token_url", token_url)
+            field(mut out, "client_id", client_id)
+            field(mut out, "client_secret", client_secret)
+            field(mut out, "scope", scope)
+            field(mut out, "user", user)
+            field(mut out, "password", password)
+        },
+        .AwsSigV4 { access_key, secret_key, session_token, aws_region, service } => {
+            field(mut out, "access_key", access_key)
+            field(mut out, "secret_key", secret_key)
+            field(mut out, "session_token", session_token)
+            field(mut out, "region", aws_region)
+            field(mut out, "service", service)
+        },
+    }
+}
+
+priv fn write_body(mut out: str, body: Body) {
+    match body {
+        .Empty => {},
+        .Json { text } => {
+            body_head(mut out, "json")
+            entry(mut out, "text", long_text(text))
+        },
+        .Text { text, mime } => {
+            body_head(mut out, "text")
+            entry(mut out, "text", long_text(text))
+            field(mut out, "mime", mime)
+        },
+        .Form { rows } => {
+            body_head(mut out, "form")
+            write_pairs(mut out, "body.fields", rows)
+        },
+        .Multipart { rows } => {
+            body_head(mut out, "multipart")
+            write_rows(mut out, ["body.fields", "body.files", "body.fields_off", "body.files_off"], rows)
+        },
+        .File { path, mime } => {
+            body_head(mut out, "file")
+            field(mut out, "path", path)
+            field(mut out, "mime", mime)
+        },
+        .GraphQL { query, variables } => {
+            body_head(mut out, "graphql")
+            entry(mut out, "query", long_text(query))
+            if variables != "" { entry(mut out, "variables", long_text(variables)) }
+        },
+    }
+}
+
+priv fn body_head(mut out: str, kind: str) {
+    section(mut out, "[body]")
+    entry(mut out, "type", quoted(kind))
+}
+
+priv fn write_script(mut out: str, s: Script) {
+    if s.before == "" && s.after == "" { return }
+    section(mut out, "[script]")
+    if s.before != "" { entry(mut out, "before", long_text(s.before)) }
+    if s.after != "" { entry(mut out, "after", long_text(s.after)) }
+}
+
+priv fn write_options(mut out: str, o: Options) {
+    let d = Options {}
+    if o == d { return }
+    section(mut out, "[options]")
+    if o.timeout_ms != d.timeout_ms {
+        let value = if o.timeout_ms % 1000 == 0 { quoted("${o.timeout_ms / 1000}s") } else { "${o.timeout_ms}" }
+        entry(mut out, "timeout", value)
+    }
+    if o.follow != d.follow { entry(mut out, "follow", "${o.follow}") }
+    if o.verify != d.verify { entry(mut out, "verify", "${o.verify}") }
+    field(mut out, "proxy", o.proxy)
+    field(mut out, "cert", o.cert)
+    field(mut out, "key", o.key)
+    if o.cookies != d.cookies { entry(mut out, "cookies", "${o.cookies}") }
+}

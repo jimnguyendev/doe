@@ -1,0 +1,64 @@
+/// The window itself on a real workspace, in each theme. The same view and the same state as the app.
+namespace doe.gallery
+
+fn window_shots(dir: str, args: Vec<str>) -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    let root = word(args, "--open")
+    let id = word(args, "--id")
+    let only = word(args, "--theme")
+    for text in doe.core.bundled() {
+        let why = try {
+            let t = doe.core.parse_theme(text)?
+            if !only.is_empty() && t.name != only { continue }
+            let (out, into) = doe.wire.wake_pipe()?
+            let (saw, watch) = doe.wire.wake_pipe()?
+            let p = doe.app.Pipes { out, into, saw, watch }
+            let s = doe.app.begin(args)?
+            s.theme = t.clone()
+            doe.app.relook(mut s)
+            if args.contains("--vi") { s.language = "vi"; doe.app.speak(mut s) } else if args.contains("--en") { s.language = "en"; doe.app.speak(mut s) }
+            s.now_ms = doe.app.wall_ms()
+            doe.app.open_space(mut s, root, p)?
+            doe.app.work(mut s, p, 0)
+            for x in id.split(",") { if !x.is_empty() { doe.app.open_request(mut s, x.clone()); doe.app.work(mut s, p, 0) } }
+            if args.contains("--tests") { s.mode = .Tests }
+            if args.contains("--checks") { s.desk = .Checks }
+            if args.contains("--menu") { doe.app.update(mut s, .Show { menu: .Runs }) }
+            if args.contains("--go") { doe.app.update(mut s, .GoOpen { acts: args.contains("--acts") }) }
+            if args.contains("--sheet") { doe.app.update(mut s, .KeySheet) }
+            if args.contains("--yours") { doe.app.update(mut s, .Yours) }
+            if args.contains("--folder") { doe.app.update(mut s, .FolderPage { id: word(args, "--folder") }) }
+            if args.contains("--env") { doe.app.update(mut s, .EnvPage { name: word(args, "--env") }); doe.app.work(mut s, p, 0) }
+            if args.contains("--narrow") { s.w_pt = 940.0; s.h_pt = 560.0 }
+            if take(move s, "$dir/window-${t.name}.png") { "" } else { "could not draw ${t.name}" }
+        } catch { doe.core.Problem { message } => message }
+        if !why.is_empty() { std.sys.Stdio.eprintln(why); return 1 }
+    }
+    0
+}
+
+fn word(args: Vec<str>, name: str) -> str {
+    for i in 0..args.len() { if args[i] == name && i + 1 < args.len() { return args[i + 1].clone() } }
+    ""
+}
+
+fn take(move s0: doe.app.App, path: str) -> bool needs { doe.art.Shelf, ui.WindowHost, std.sys.Stdio, std.sys.Fs } {
+    let s = move s0
+    let win = ui.Window.open(s.w_pt, s.h_pt, "gallery", if s.look.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, ui.SurfaceMode.FloatingPanel { start_hidden: true })
+    if !win.is_open() { return false }
+    defer win.close()
+    fonts(mut win, s.look)
+    let scene = ui.Scene.open<doe.app.Msg>(8192, s.w_pt, s.h_pt)
+    let text = win.host_text()
+    let _ = doe.app.hang(mut s, mut win)
+    let state = move s
+    for i in 1..5u64 {
+        scene.input_with(mut state, .Tick { now_ns: i * 500_000_000 }, see, hear)
+        let kind = scene.step_host_text_with(state, mut win, text, see)
+        if !(kind is .Idle) { let _ = win.present_offscreen(mut scene, kind, scene.wants_frame()) }
+    }
+    win.screenshot(path)
+}
+
+fn hear(mut s: doe.app.App, move m: doe.app.Msg, move c: ui.Cmds<doe.app.Msg>) -> ui.Cmds<doe.app.Msg> { doe.app.update(mut s, move m); c }
+
+fn see(s: doe.app.App, mut v: ui.View<doe.app.Msg>) { doe.app.view(.Main, s, mut v) }

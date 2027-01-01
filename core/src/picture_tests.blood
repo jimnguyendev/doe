@@ -1,0 +1,76 @@
+namespace doe.core
+
+/// A picture with every kind of pixel in it, from black to white through all hues.
+fn rainbow() -> Picture {
+    let p = Picture { w: 360, h: 21 }
+    for y in 0..21u64 { for x in 0..360u64 {
+        let c = from_hsl(x.to_f64(), 0.9, y.to_f64() / 20.0)
+        p.pixels.push(((c >> 16) & 255).to_u8()); p.pixels.push(((c >> 8) & 255).to_u8()); p.pixels.push((c & 255).to_u8()); p.pixels.push(255)
+    } }
+    p
+}
+
+test "no pixel of any picture makes the faintest text hard to read" {
+    for name in [TU_TIEN.clone(), SAKURA.clone(), NIGHT.clone(), DAY.clone()] {
+        let t = parse_theme(name)?
+        t.picture = "a.png"
+        t.strength = 100
+        let p = rainbow()
+        p.fit(t)
+        let worst = 21.0
+        for k in 0..p.pixels.len() / 4 {
+            let c = (p.pixels[k * 4].to_u32() << 16) | (p.pixels[k * 4 + 1].to_u32() << 8) | p.pixels[k * 4 + 2].to_u32()
+            worst = std.f64.min(worst, contrast(t.faint(), c))
+        }
+        if worst < 4.5 { dbg(t.name); dbg(worst) }
+        assert worst >= 4.5
+    }
+}
+
+test "a theme made from a picture reads well whatever its hue" {
+    for i in 0..24u64 { for l in [0.15f64, 0.4, 0.6, 0.9] {
+        let c = from_hsl(i.to_f64() * 15.0, 0.7, l)
+        let p = Picture { w: 8, h: 8 }
+        for _ in 0..64u64 { p.pixels.push(((c >> 16) & 255).to_u8()); p.pixels.push(((c >> 8) & 255).to_u8()); p.pixels.push((c & 255).to_u8()); p.pixels.push(255) }
+        let t = theme_from(p, "Mine", "a.png")?
+        let bad = hard_to_read(t)
+        if bad.len() > 0 { dbg(i); dbg(l); dbg(bad.clone()) }
+        assert bad.len() == 0
+        assert parse_theme(format_theme(t))?.picture == "a.png"
+    } }
+}
+
+test "hsl goes there and back" {
+    for c in [0x0a1413u32, 0xfbe6eeu32, 0x808080u32, 0xff0000u32, 0x12fe34u32] {
+        let (h, s, l) = to_hsl(c)
+        assert from_hsl(h, s, l) == c
+    }
+}
+
+test "a picture outside the theme's folder is refused" {
+    let said = try { parse_theme("[picture]\nfile = \"../secret.png\"\n")?.name } catch { Problem { message } => message }
+    assert said.contains("beside the theme")
+}
+
+test "the strip along the top is as wide as the window, fades out at its foot, and shows the part asked for" {
+    let p = Picture { w: 4, h: 100 }
+    for y in 0..100u64 { for _ in 0..4u64 { for b in [y.to_u8(), 0u8, 0u8, 255u8] { p.pixels.push(b) } } }
+    for (show, first) in [(0u64, 0u8), (50, 40), (100, 80)] {
+        let s = p.strip(8.0, 40.0, 10.0, show)
+        assert s.w == 4 && s.h == 20 && s.pixels.len() == 320
+        assert s.pixels[0] == first && s.pixels[3] == 255
+        assert s.pixels[19 * 16 + 3] < 40
+    }
+    // A picture lower than the strip is stretched to cover it.
+    assert p.strip(8.0, 4000.0, 10.0, 50).h == 100
+    assert Picture {}.strip(8.0, 40.0, 10.0, 50).w == 0
+}
+
+test "a theme keeps its header picture, and another theme does not inherit it" {
+    let t = parse_theme(NIGHT)?
+    assert t.header == "dusk.jpg"
+    assert parse_theme(format_theme(t))?.header_at == t.header_at
+    assert parse_theme("dark = true\n")?.header == ""
+    let said = try { parse_theme("[header]\nfile = \"../secret.png\"\n")?.name } catch { Problem { message } => message }
+    assert said.contains("beside the theme")
+}

@@ -1,0 +1,190 @@
+/// `init`, `new`, `set`, `rm`, `mv` and `cp`.
+namespace doe.cli
+
+pub fn init(ask: Ask, mut r: Reply) needs { std.sys.Fs } fails { doe.core.Problem } {
+    let given = ask.args.word(0)
+    let dir = if !given.is_empty() { given } else if ask.args.has("workspace") { ask.args.one("workspace") } else { "." }
+    let made = try std.sys.Fs.make_dir_all(dir)
+    if made is .Err(e) { fail doe.core.problem("Could not make $dir: ${e}") }
+    let root = std.path.resolve(dir) catch { e => fail doe.core.problem("Could not open $dir: ${e}") }
+    let name = if ask.args.has("name") { ask.args.one("name") } else { std.path.file_name(root) ?? "workspace" }
+    doe.core.init_workspace(root, name)?
+    r.say(root)
+}
+
+/// The text of a flag that may name a file with `@`, or standard input with `-`.
+priv fn text_flag(ask: Ask, name: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { doe.core.Problem } {
+    let text = ask.args.one(name)
+    if text == "-" || text == "@-" { return input(ask)? }
+    if text.starts_with("@") { return read_text(text[1..].clone(), ask)? }
+    move text
+}
+
+priv fn data_of(ask: Ask) -> Option<str> needs { std.sys.Fs, std.sys.Stdio } fails { doe.core.Problem } {
+    if !ask.args.has("data") { return .None }
+    .Some(text_flag(ask, "data")?)
+}
+
+/// `--before` and `--after`: the text, `@file` or `-`. Empty text removes the script.
+priv fn scripts_in(ask: Ask, mut script: doe.core.Script) needs { std.sys.Fs, std.sys.Stdio, doe.script.Engine } fails { doe.core.Problem } {
+    let stdin: u64 = 0
+    for f in ask.args.flags { if (f.name == "data" || f.name == "before" || f.name == "after") && (f.value == "-" || f.value == "@-") { stdin += 1 } }
+    if stdin > 1 { fail doe.core.problem("Only one of -d, --before and --after can read standard input. Give the others as @file.") }
+    for name in ["before", "after"] {
+        if !ask.args.has(name) { continue }
+        let text = text_flag(ask, name)?
+        let why = doe.script.trouble(text)
+        if !why.is_empty() { fail doe.core.problem("--$name cannot be read, so nothing was changed. Fix this: $why") }
+        let kept = if text.trim().is_empty() { "" } else { move text }
+        if name == "before" { script.before = move kept } else { script.after = move kept }
+    }
+}
+
+/// A script from a file is refused like one from a flag.
+priv fn check_script(script: doe.core.Script) needs { doe.script.Engine } fails { doe.core.Problem } {
+    for (name, code) in [("before", script.before.clone()), ("after", script.after.clone())] {
+        let why = doe.script.trouble(code)
+        if !why.is_empty() { fail doe.core.problem("The $name script cannot be read, so nothing was saved. Fix this: $why") }
+    }
+}
+
+priv fn occupied(s: Space, path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(std.path.join(s.root, path)) ?? false }
+
+pub fn new_item(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, doe.script.Engine } fails { doe.core.Problem } {
+    let s = open_space(ask)?
+    let id = doe.core.clean_id(ask.args.word(0))?
+    if ask.args.has("folder") {
+        if folder_of(s, id).is_some() { fail doe.core.problem("The folder `$id` is already there. Change it with: doe set $id") }
+        let f = doe.core.Folder { id: id.clone() }
+        let rest = Args { words: ask.args.words.clone(), flags: ask.args.flags.filter({ x => x.name != "folder" }) }
+        edit_folder(mut f, rest)?
+        scripts_in(ask, mut f.script)?
+        doe.core.save_folder(s.root, f)?
+        r.say(id)
+        return
+    }
+    if occupied(s, "$id.toml") { fail doe.core.problem("`$id` is already there. Change it with: doe set $id") }
+    if ask.args.has("file") {
+        write_item(s, ask, id, read_text(ask.args.one("file"), ask)?)?
+        r.say(id)
+        return
+    }
+    let q = doe.core.Request { id: id.clone(), url: ask.args.word(1) }
+    edit_request(mut q, ask.args, data_of(ask)?)?
+    scripts_in(ask, mut q.script)?
+    warn_written(mut r, q.auth, q.headers)
+    doe.core.save_request(s.root, q)?
+    r.say(id)
+}
+
+priv fn warn_written(mut r: Reply, auth: doe.core.Auth, headers: Vec<doe.core.Pair>) {
+    if written_secret(auth, headers) { r.note("This writes a credential into the file. To keep it out: doe secret set NAME, then use {{NAME}}.") }
+}
+
+pub fn set_item(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, doe.script.Engine } fails { doe.core.Problem } {
+    let s = open_space(ask)?
+    let typed = ask.args.word(0)
+    if ask.args.has("file") {
+        write_item(s, ask, typed, read_text(ask.args.one("file"), ask)?)?
+        return
+    }
+    if ask.args.flags.all({ f => f.name == "workspace" }) { fail doe.core.problem("Say what to change, such as: doe set $typed --url URL") }
+    if typed == "." {
+        set_workspace(s, ask, mut r)?
+        return
+    }
+    if s.w.request(typed).is_none() && folder_of(s, typed) is .Some(found) {
+        let f = found.clone()
+        edit_folder(mut f, ask.args)?
+        scripts_in(ask, mut f.script)?
+        warn_written(mut r, f.auth, f.headers)
+        doe.core.save_folder(s.root, f)?
+        return
+    }
+    let q = request_of(s, typed)?
+    edit_request(mut q, ask.args, data_of(ask)?)?
+    scripts_in(ask, mut q.script)?
+    warn_written(mut r, q.auth, q.headers)
+    doe.core.save_request(s.root, q)?
+}
+
+/// `doe set .`: the name, default environment and variables of `doe.toml`, and the root's headers and auth.
+priv fn set_workspace(s: Space, ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Stdio, doe.script.Engine } fails { doe.core.Problem } {
+    fail_broken(s, "doe")?
+    let a = ask.args
+    if a.has("name") || a.has("var") || a.has("default-env") {
+        let vars = s.w.vars.clone()
+        put_rows(mut vars, a.all("var"), [], "=", "variable", false)?
+        let name = if a.has("name") { a.one("name") } else { s.w.name.clone() }
+        let env = if a.has("default-env") { env_of(s, a.one("default-env"))?.name.clone() } else { s.w.default_env.clone() }
+        doe.core.save_settings(s.root, name, env, vars)?
+    }
+    let rest = Args { words: a.words.clone(), flags: a.flags.filter({ x => !(x.name == "name" || x.name == "var" || x.name == "default-env" || x.name == "workspace") }) }
+    if !rest.flags.is_empty() {
+        fail_broken(s, "")?
+        let root = folder_of(s, "") ?? doe.core.Folder {}
+        edit_folder(mut root, rest)?
+        scripts_in(ask, mut root.script)?
+        warn_written(mut r, root.auth, root.headers)
+        doe.core.save_folder(s.root, root)?
+    }
+}
+
+/// Saves TOML as the file of `typed`: a request, `env/NAME` or `FOLDER/folder`. It is read first, so a
+/// broken file is never written.
+pub fn write_item(s: Space, ask: Ask, typed: str, text: str) needs { std.sys.Fs, doe.script.Engine } fails { doe.core.Problem } {
+    if typed.starts_with("env/") {
+        let e = doe.core.parse_env(typed[4..].clone(), text) catch { b => fail doe.core.problem(broken_line(b)) }
+        if !e.careful { still_careful(s, ask, e.name)? }
+        doe.core.save_env(s.root, e)?
+        return
+    }
+    if typed == "folder" || typed.ends_with("/folder") {
+        let id = if typed == "folder" { "" } else { typed[..typed.len() - 7].clone() }
+        let f = doe.core.parse_folder(id, text) catch { b => fail doe.core.problem(broken_line(b)) }
+        check_script(f.script)?
+        doe.core.save_folder(s.root, f)?
+        return
+    }
+    let id = if s.w.request(typed).is_some() { typed.clone() } else { doe.core.clean_id(typed)? }
+    let q = doe.core.parse_request(id, text) catch { b => fail doe.core.problem(broken_line(b)) }
+    for check in q.expect { if doe.core.check_syntax(check) is .Some(why) { fail doe.core.problem("`$check`: $why") } }
+    check_script(q.script)?
+    doe.core.save_request(s.root, q)?
+}
+
+pub fn delete(ask: Ask) needs { std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
+    let s = open_space(ask)?
+    if ask.args.words.is_empty() { fail doe.core.problem("Name what to remove: a request or a folder.") }
+    for id in ask.args.words { doe.core.remove(s.root, id)? }
+}
+
+pub fn rename(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
+    let s = open_space(ask)?
+    let from = ask.args.word(0)
+    let to = ask.args.word(1)
+    if from.is_empty() || to.is_empty() { fail doe.core.problem("Write it as: doe mv users/create users/add") }
+    let id = doe.core.clean_id(to)?
+    doe.core.move_to(s.root, from, id)?
+    r.say(id)
+}
+
+pub fn copy(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
+    let s = open_space(ask)?
+    let from = ask.args.word(0)
+    let to = ask.args.word(1)
+    if from.is_empty() || to.is_empty() { fail doe.core.problem("Write it as: doe cp users/create users/create-admin") }
+    let id = doe.core.clean_id(to)?
+    if occupied(s, "$id.toml") || occupied(s, id) { fail doe.core.problem("`$id` is already there. Choose another name.") }
+    if s.w.request(from) is .None && folder_of(s, from) is .Some(_) {
+        if id.starts_with("$from/") { fail doe.core.problem("`$from` cannot be copied into itself.") }
+        for f in s.w.folders {
+            if f.id == from || f.id.starts_with("$from/") { doe.core.save_folder(s.root, doe.core.Folder { id: "$id${f.id[from.len()..]}", ..f.clone() })? }
+        }
+        for q in s.w.below(from) { doe.core.save_request(s.root, doe.core.Request { id: "$id${q.id[from.len()..]}", ..q.clone() })? }
+    } else {
+        let q = request_of(s, from)?
+        doe.core.save_request(s.root, doe.core.Request { id: id.clone(), ..q.clone() })?
+    }
+    r.say(id)
+}

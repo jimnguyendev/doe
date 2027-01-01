@@ -1,0 +1,70 @@
+/// The left side: the requests, and who else is working on them.
+namespace doe.app
+
+pub fn list_view(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    v.col("side", ui.Box { w: .Fixed { pt: s.side - 1.0 }, h: .Fill, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 8.0 } }) { mut v =>
+        v.row("top", ui.Box { h: .Fixed { pt: doe.tokens.TITLE }, align: .Center, pad: ui.Insets { left: if band(s) > 0.0 { 0.0 } else { 68.0 } } }) { mut v =>
+            v.row("name", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v => doe.parts.button(mut v, l, "space", if s.w.root.is_empty() { "Doe" } else { s.w.name }, doe.parts.Button { strong: true }, .Show { menu: .Spaces }) }
+            doe.parts.icon_button(mut v, l, "find", "magnifyingglass", named(s, "Go to a request", "go"), s.going, .GoOpen { acts: false })
+            doe.parts.icon_button(mut v, l, "side", "sidebar.left", named(s, "Hide the list", "list"), false, .SideBar)
+        }
+        doe.blocks.section(mut v, l, "requests", l.say("Requests")) { mut v =>
+            if !s.w.root.is_empty() { doe.parts.icon_button(mut v, l, "new", "plus", named(s, "New request", "new"), false, .New { folder: here(s) }) }
+        }
+        v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
+            for i in 0..s.rows.len() { list_row(s, mut v, i) }
+            if s.rows.is_empty() { nothing(s, mut v) }
+            for i in 0..s.w.broken.len() {
+                let b = s.w.broken[i]
+                doe.blocks.broken_row(mut v, l, i, b.id, if b.line > 0 { l.say("Line ${b.line}: ${l.say(b.why)}") } else { l.say(b.why) }, .Reveal { id: b.id.clone() })
+            }
+        }
+        if !s.agents.is_empty() {
+            doe.parts.rule(mut v, l, "r")
+            doe.blocks.section(mut v, l, "agents", l.say("Agents")) { mut v => v.space() }
+            for i in 0..std.num.min<u64>(s.agents.len(), 4) {
+                let a = s.agents[i]
+                doe.blocks.agent_row(mut v, l, i, a.who, l.say(ago_words(a.at_ms, s.now_ms)), l.say(a.what), .Agent { ix: i })
+            }
+        }
+    }
+    doe.parts.rule_v(mut v, l, "edge")
+}
+
+priv fn list_row(s: App, mut v: ui.View<Msg>, i: u64) {
+    let r = s.rows[i]
+    if s.renaming == r.id {
+        v.row_ix(i, ui.Box { h: .Fixed { pt: doe.tokens.ROW }, align: .Center, pad: ui.Insets { left: 4.0 + r.depth.to_f32() * 12.0 } }) { mut v =>
+            doe.parts.field(mut v, s.look, "f", s.look.say("New name"), s.rename_text, doe.parts.Field { h: 25.0 }) { move text => Msg.Type { slot: .Rename, text } }
+            v.key(.Enter, ui.Mods {}, .EndRename)
+        }
+        return
+    }
+    let (status, bad) = if s.last.lookup(r.id) is .Some(x) { (if x.0 == 0 { s.look.say("failed") } else { "${x.0}" }, x.1) } else { ("", false) }
+    let e = doe.blocks.Entry {
+        name: r.label.clone(), method: r.method.clone(), folder: r.folder, open: r.open, depth: r.depth
+        on: if r.folder { s.page is .Folder && s.folder.id == r.id } else { s.page is .Request && s.open == r.id }
+        edited: !r.folder && is_dirty(s, r.id), fresh: s.fresh.contains(r.id), running: is_flying(s, r.id)
+        last: status, bad, tone: folder_tone(s, i), failed: if r.folder { failed_below(s, r.id) } else { 0 }
+    }
+    doe.blocks.entry(mut v, s.look, i, e, if r.folder { Msg.Fold { id: r.id.clone() } } else { .Open { id: r.id.clone() } }) { x, y =>
+        Msg.ShowAt { menu: .Row { id: r.id.clone(), folder: r.folder }, x, y }
+    }
+}
+
+/// Folders take the colours in turn, so neighbours never share one.
+priv fn folder_tone(s: App, i: u64) -> u64 {
+    let n: u64 = 0
+    for k in 0..i { if s.rows[k].folder { n += 1 } }
+    n
+}
+
+priv fn nothing(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    v.col("empty", ui.Box { pad: ui.Insets.xy(8.0, 6.0), gap: 10.0 }) { mut v =>
+        if s.w.root.is_empty() { doe.parts.text(mut v, l, "t", l.say("Requests show up here."), .Quiet); return }
+        doe.parts.para(mut v, l, "t", l.say("No requests yet. Make one, import a collection, or let an agent run doe new."), .Quiet)
+        doe.parts.button(mut v, l, "i", "Import", doe.parts.Button { kind: .Framed, icon: "square.and.arrow.down" }, .Import)
+    }
+}

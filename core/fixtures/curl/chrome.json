@@ -1,0 +1,97 @@
+[
+ {
+  "name": "generates a valid curl command when header values contain double quotes",
+  "unix": "curl --url 'http://localhost' -b 'eva=\"Sg4=\"'",
+  "win": "curl --url ^\"http://localhost^\" -b ^\"eva=^\"^\"Sg4=^\"^\"^\""
+ },
+ {
+  "name": "generates a valid curl command when header values contain quotes followed by command separators",
+  "unix": "curl --url 'http://localhost' \\\n  -H 'x-header: alpha\"; Write-Output pwned; \"omega' \\\n  -H 'x-backslash: a\\\"b | Write-Output pwned & c'",
+  "win": "curl --url ^\"http://localhost^\" ^\n  -H ^\"x-header: alpha^\"^\"; Write-Output pwned; ^\"^\"omega^\" ^\n  -H ^\"x-backslash: a^\\^\\^\"^\"b ^| Write-Output pwned ^& c^\""
+ },
+ {
+  "name": "generates a valid curl command for nameless cookies without an equal sign",
+  "unix": "curl --url 'http://localhost' -H 'cookie: namelesscookie'",
+  "win": "curl --url ^\"http://localhost^\" -H ^\"cookie: namelesscookie^\""
+ },
+ {
+  "name": "generates a valid curl command using -b for cookies with an equal sign",
+  "unix": "curl --url 'http://localhost' -b 'name=value'",
+  "win": "curl --url ^\"http://localhost^\" -b ^\"name=value^\""
+ },
+ {
+  "name": "generates a valid curl command using -b for nameless cookies containing an equal sign",
+  "unix": "curl --url 'http://localhost' -b '\\\\attacker.com\\share\\leak=foo'",
+  "win": "curl --url ^\"http://localhost^\" -b ^\"^\\^\\^\\^\\attacker.com^\\^\\share^\\^\\leak=foo^\""
+ },
+ {
+  "name": "generates a valid curl command when header values contain percentages",
+  "unix": "curl --url 'http://localhost' -b 'eva=%22Sg4%3D%22'",
+  "win": "curl --url ^\"http://localhost^\" -b ^\"eva=^%^22Sg4^%^3D^%^22^\""
+ },
+ {
+  "name": "generates a valid curl command when header values contain newline and ampersand",
+  "unix": "curl --url 'http://localhost' -b $'query=evil\\n\\n & cmd /c calc.exe \\n\\n'",
+  "win": "curl --url ^\"http://localhost^\" -b ^\"query=evil^\n\n^\n\n ^& cmd /c calc.exe ^\n\n^\n\n^\""
+ },
+ {
+  "name": "generates a valid curl command when header values contain CRLF",
+  "unix": "curl --url 'http://localhost' -b $'query=evil\\r\\n & cmd /c calc.exe \\n\\n'",
+  "win": "curl --url ^\"http://localhost^\" -b ^\"query=evil^\n\n ^& cmd /c calc.exe ^\n\n^\n\n^\""
+ },
+ {
+  "name": "generates a valid curl command when header values contain tabs or form feed",
+  "unix": "curl --url 'http://localhost' -b $'query=evil\\u0009\\u000b\\u000c\\r\\n & cmd /c calc.exe \\n\\n'",
+  "win": "curl --url ^\"http://localhost^\" -b ^\"query=evil   ^\n\n ^& cmd /c calc.exe ^\n\n^\n\n^\""
+ },
+ {
+  "name": "generates a valid curl command when header values contain CR only",
+  "unix": "curl --url 'http://localhost' -b $'query=evil\\r & cmd /c calc.exe'",
+  "win": "curl --url ^\"http://localhost^\" -b ^\"query=evil^\n\n ^& cmd /c calc.exe^\""
+ },
+ {
+  "name": "generates a valid curl command when header values contain dollar, parentheses and backtick",
+  "unix": "curl --url 'http://localhost' -b 'query=$(calc)`whoami`'",
+  "win": "curl --url ^\"http://localhost^\" -b ^\"query=^$^(calc^)^`whoami^`^\""
+ },
+ {
+  "name": "generates a valid curl command for a POST request with data",
+  "unix": "curl --url 'http://localhost' --data-raw '123'",
+  "win": "curl --url ^\"http://localhost^\" --data-raw ^\"123^\""
+ },
+ {
+  "name": "generates a valid curl command for a POST request with urlencoded data",
+  "unix": "curl --url 'http://localhost' \\\n  -H 'Content-Type: application/x-www-form-urlencoded' \\\n  --data-raw '1&b'",
+  "win": "curl --url ^\"http://localhost^\" ^\n  -H ^\"Content-Type: application/x-www-form-urlencoded^\" ^\n  --data-raw ^\"1^&b^\""
+ },
+ {
+  "name": "generates a valid curl command for a POST request with JSON data",
+  "unix": "curl --url 'http://localhost' \\\n  -H 'Content-Type: application/json' \\\n  --data-raw '{\"a\":1}'",
+  "win": "curl --url ^\"http://localhost^\" ^\n  -H ^\"Content-Type: application/json^\" ^\n  --data-raw ^\"^{^\"^\"a^\"^\":1^}^\""
+ },
+ {
+  "name": "generates a valid curl command for a POST request with binary data",
+  "unix": "curl --url 'http://localhost' \\\n  -H 'Content-Type: application/binary' \\\n  --data-raw $'1234\\r\\n00\\u0002\\u0003\\u0004\\u0005\\'\"\\u0021'",
+  "win": "curl --url ^\"http://localhost^\" ^\n  -H ^\"Content-Type: application/binary^\" ^\n  --data-raw ^\"1234^\n\n00^ ^ ^ ^ '^\"^\"^!^\""
+ },
+ {
+  "name": "generates a valid curl command for a POST request with binary data containing %",
+  "unix": "curl --url 'http://localhost' \\\n  -H 'Content-Type: application/binary' \\\n  --data-raw $'%OS%\\\\r\\\\n%%OS%%\\\\r\\\\n\"\\\\\\\\\"\\'$&\\u0021'",
+  "win": "curl --url ^\"http://localhost^\" ^\n  -H ^\"Content-Type: application/binary^\" ^\n  --data-raw ^\"^%^OS^%^\\^\\r^\\^\\n^%^%^OS^%^%^\\^\\r^\\^\\n^\"^\"^\\^\\^\\^\\^\"^\"'^$^&^!^\""
+ },
+ {
+  "name": "generates a valid curl command for a URL with special characters",
+  "unix": "curl --url 'http://example.com/?a=\\[\\]\\{\\}'",
+  "win": "curl --url ^\"http://example.com/?a=^\\[^\\]^\\{^\\}^\""
+ },
+ {
+  "name": "generates a curl command with an unescaped method",
+  "unix": "curl --url 'http://localhost' -X '|evilcommand|'",
+  "win": "curl --url ^\"http://localhost^\" -X ^\"^|evilcommand^|^\""
+ },
+ {
+  "name": "generates a valid curl command for urlencoded data starting with @",
+  "unix": "curl --url 'http://localhost' \\\n  -H 'Content-Type: application/x-www-form-urlencoded' \\\n  --data-raw '@/etc/passwd'",
+  "win": "curl --url ^\"http://localhost^\" ^\n  -H ^\"Content-Type: application/x-www-form-urlencoded^\" ^\n  --data-raw ^\"^@/etc/passwd^\""
+ }
+]

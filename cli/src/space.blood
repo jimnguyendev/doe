@@ -1,0 +1,84 @@
+/// The workspace a command works on, and who asked for it.
+namespace doe.cli
+
+pub struct Ask {
+    pub args: Args
+    pub source: doe.core.Source = .Cli
+    /// Which agent asks, such as "Claude Code". "" for a person.
+    pub who: str = ""
+    /// What stands for standard input when the MCP server asks; the real one is the protocol.
+    pub given: Option<str> = .None
+}
+
+pub struct Space {
+    pub root: str
+    pub state: str
+    pub w: doe.core.Workspace
+}
+
+pub fn open_space(ask: Ask) -> Space needs { std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
+    let named = ask.args.one("workspace")
+    let root = doe.core.find_root(if named.is_empty() { "." } else { named })?
+    Space { root: root.clone(), state: doe.core.state_dir()?, w: doe.core.open_workspace(root)? }
+}
+
+/// The environment asked for with `-e`, else the workspace's default. "" when there is none.
+pub fn chosen_env(s: Space, ask: Ask) -> str {
+    let named = ask.args.one("env")
+    if named.is_empty() { s.w.default_env.clone() } else { named }
+}
+
+pub fn env_of(s: Space, name: str) -> doe.core.Env fails { doe.core.Problem } {
+    let .Some(e) = s.w.env(name) else {
+        fail_broken(s, name)?
+        fail doe.core.problem("There is no environment named $name. Make it with: doe env new $name")
+    }
+    e
+}
+
+/// A file that cannot be read is the reason something in it is not found.
+pub fn fail_broken(s: Space, id: str) fails { doe.core.Problem } {
+    for b in s.w.broken { if b.id == id { fail doe.core.problem(broken_line(b)) } }
+}
+
+pub fn broken_line(b: doe.core.Broken) -> str {
+    if b.line == 0 { "${b.path}: ${b.why}" } else { "${b.path}:${b.line}: ${b.why}" }
+}
+
+/// The request by its id, also when it is given the way a person would type its name.
+pub fn request_of(s: Space, typed: str) -> doe.core.Request fails { doe.core.Problem } {
+    if typed.is_empty() { fail doe.core.problem("Name a request, such as users/create. doe ls lists them.") }
+    if s.w.request(typed) is .Some(r) { return r.clone() }
+    let id = doe.core.clean_id(typed)?
+    if s.w.request(id) is .Some(r) { return r.clone() }
+    fail_broken(s, typed)?
+    fail doe.core.problem("There is no request `$typed`. doe ls lists them.")
+}
+
+pub fn folder_of(s: Space, id: str) -> Option<doe.core.Folder> {
+    for f in s.w.folders { if f.id == id { return .Some(f.clone()) } }
+    .None
+}
+
+/// The repeated `--var name=value`, for this run only.
+pub fn overrides(a: Args) -> Vec<doe.core.Pair> fails { doe.core.Problem } {
+    let out: Vec<doe.core.Pair> = []
+    for text in a.all("var") {
+        let (name, value) = split_pair(text, "=", "--var")?
+        out.push(doe.core.Pair { name: move name, value: move value })
+    }
+    out
+}
+
+/// What `--file -`, `-d @-` and `import -` read.
+pub fn input(ask: Ask) -> str needs { std.sys.Stdio } fails { doe.core.Problem } {
+    if ask.given is .Some(text) { return text.clone() }
+    let bytes = std.sys.Stdio.read_all_bytes(64 * 1024 * 1024) catch { e => fail doe.core.problem("Standard input could not be read: ${e}") }
+    bytes.to_str() catch { _ => fail doe.core.problem("Standard input is not UTF-8 text.") }
+}
+
+pub fn read_text(path: str, ask: Ask) -> str needs { std.sys.Fs, std.sys.Stdio } fails { doe.core.Problem } {
+    if path == "-" { return input(ask)? }
+    let bytes = std.sys.Fs.read(path) catch { e => fail doe.core.problem("Could not read $path: ${e}") }
+    std.text.from_utf8(bytes) catch { _ => fail doe.core.problem("$path is not UTF-8 text.") }
+}

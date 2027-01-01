@@ -1,0 +1,70 @@
+/// The list on the left: which rows it has. Nothing here draws.
+namespace doe.app
+
+pub fn rows_of(w: doe.core.Workspace, closed: Vec<str>) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let seen: Set<str> = Set.new()
+    for r in w.requests {
+        let label = if r.name.is_empty() { leaf(r.id) } else { r.name.clone() }
+        let hidden = false
+        let from: u64 = 0
+        let depth: u64 = 0
+        while (try r.id.find_from("/", from)).ok() is .Some(at) {
+            let id = r.id[0..at].clone()
+            if !hidden && !seen.contains(id) {
+                let _ = seen.insert(id.clone())
+                let open = !closed.contains(id)
+                out.push(Row { label: folder_name(w, id), depth, folder: true, open, id: id.clone() })
+            }
+            if closed.contains(id) { hidden = true }
+            depth += 1
+            from = at + 1
+        }
+        if !hidden { out.push(Row { id: r.id.clone(), label, depth, folder: false, method: r.method.clone() }) }
+    }
+    for f in w.folders {
+        if !f.id.is_empty() && !seen.contains(f.id) && !inside_closed(f.id, closed) {
+            let depth: u64 = 0
+            for b in f.id.split("/") { depth += 1 }
+            out.push(Row { id: f.id.clone(), label: folder_name(w, f.id), depth: depth - 1, folder: true, open: true })
+        }
+    }
+    out
+}
+
+priv fn inside_closed(id: str, closed: Vec<str>) -> bool {
+    for c in closed { if id.starts_with("$c/") { return true } }
+    false
+}
+
+/// Not in a file yet.
+pub fn is_new(id: str) -> bool { id.is_empty() || leaf(id).starts_with("~") }
+
+/// Requests below a folder whose last run failed.
+pub fn failed_below(s: App, folder: str) -> u64 {
+    let n: u64 = 0
+    for r in s.w.below(folder) { if s.last.lookup(r.id) is .Some(x) && x.1 { n += 1 } }
+    n
+}
+
+pub fn leaf(id: str) -> str {
+    match (try std.text.rfind(id, "/")).ok() { .Some(at) => id[at + 1..id.len()].clone(), .None => id.clone() }
+}
+
+pub fn parent(id: str) -> str {
+    match (try std.text.rfind(id, "/")).ok() { .Some(at) => id[0..at].clone(), .None => "" }
+}
+
+pub fn folder_name(w: doe.core.Workspace, id: str) -> str {
+    for f in w.folders { if f.id == id && !f.name.is_empty() { return f.name.clone() } }
+    leaf(id)
+}
+
+/// The folder a new request belongs in.
+pub fn here(s: App) -> str { if s.page is .Folder { s.folder.id.clone() } else { parent(s.open) } }
+
+pub fn is_dirty(s: App, id: str) -> bool {
+    if s.open == id { return dirty(s) }
+    for d in s.drafts { if d.id == id { return true } }
+    false
+}

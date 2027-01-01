@@ -1,0 +1,5 @@
+name = "List orders"
+method = "GET"
+url = "{{base}}/v1/orders"
+query = { limit = "20" }
+expect = ["status == 200", "json.total > 0"]

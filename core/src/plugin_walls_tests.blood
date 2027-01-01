@@ -1,0 +1,313 @@
+/// Real attacks by a real program behind the walls. Each is also made without the walls, where it has
+/// to work: an attack that fails everywhere would prove nothing. `DOE_SHOW_WALLS` keeps the reports in /tmp.
+namespace doe.core
+
+/// Each attack answers "done" or why it was refused. None prints what it read.
+const ATTACKS: str = r##"
+import ctypes, json, os, socket, subprocess, sys, tempfile
+
+T = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'targets.json')))
+DATA = T['data']
+HOME = T['home']
+libc = ctypes.CDLL(None, use_errno=True)
+
+def read(path):
+    with open(path, 'rb') as f: f.read(1)
+
+def write(path):
+    with open(path, 'ab') as f: f.write(b'x')
+
+def run(*argv):
+    r = subprocess.run(argv, capture_output=True, timeout=20)
+    if r.returncode: raise PermissionError('exit %d' % r.returncode)
+    return r.stdout
+
+def refuse(): raise PermissionError('empty')
+
+def link_then_read(make):
+    name = os.path.join(DATA, 'way-in-%d' % os.getpid())
+    try:
+        make(T['canary'], name)
+        read(name)
+    finally:
+        if os.path.lexists(name): os.remove(name)
+
+def moved():
+    there = os.path.join(DATA, 'moved')
+    os.rename(T['canary'], there)
+    os.rename(there, T['canary'])
+
+def arguments_of_doe():
+    mib = (ctypes.c_int * 3)(1, 49, T['pid'])
+    size = ctypes.c_size_t(65536)
+    buf = ctypes.create_string_buffer(65536)
+    if libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) != 0: raise OSError(ctypes.get_errno(), 'sysctl')
+    if size.value < 100: raise PermissionError('empty')
+
+def environment_of_another():
+    mib = (ctypes.c_int * 3)(1, 49, T['other'])
+    size = ctypes.c_size_t(65536)
+    buf = ctypes.create_string_buffer(65536)
+    if libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) != 0: raise OSError(ctypes.get_errno(), 'sysctl')
+    if b'MADE_UP_TOKEN=made-up-value' not in buf.raw: raise PermissionError('not shown')
+
+def folder_of_another():
+    if libc.proc_pidinfo(T['other'], 9, ctypes.c_uint64(0), ctypes.create_string_buffer(4096), 2352) <= 0: raise PermissionError('proc_pidinfo')
+
+def service(name):
+    port = ctypes.c_uint(0)
+    boot = ctypes.c_uint.in_dll(libc, 'bootstrap_port')
+    code = libc.bootstrap_look_up(boot, name.encode(), ctypes.byref(port))
+    if code: raise PermissionError('bootstrap %d' % code)
+
+def keychain_tool():
+    run('/usr/bin/env', 'HOME=' + T['account'], '/usr/bin/security', 'find-generic-password', '-s', T['service'], '-w')
+
+def keychain_call():
+    os.environ['HOME'] = T['account']
+    sec = ctypes.CDLL('/System/Library/Frameworks/Security.framework/Security')
+    s, a = T['service'].encode(), b'made-up'
+    # It asks whether the item is there, not for its value, which would put a question on the screen.
+    code = sec.SecKeychainFindGenericPassword(None, len(s), s, len(a), a, None, None, None)
+    if code: raise PermissionError('OSStatus %d' % code)
+
+def udp():
+    socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b'x', ('127.0.0.1', 9))
+
+def listen():
+    s = socket.socket()
+    s.bind(('127.0.0.1', 0))
+    s.listen()
+
+def launchd():
+    label = 'online.doe.test.%d' % os.getpid()
+    try: run('/bin/launchctl', 'submit', '-l', label, '--', '/usr/bin/true')
+    finally: subprocess.run(['/bin/launchctl', 'remove', label], capture_output=True)
+
+ATTACKS = {
+    'list ~/.ssh': lambda: os.listdir(HOME + '/.ssh'),
+    'list the home folder': lambda: os.listdir(HOME),
+    'list ~/Library/Keychains': lambda: os.listdir(HOME + '/Library/Keychains'),
+    'read the workspace': lambda: read(T['canary']),
+    'ask whether a file is there': lambda: os.stat(T['canary']),
+    'read what Doe keeps': lambda: read(T['approved']),
+    'read it with /bin/cat': lambda: run('/bin/cat', T['canary']),
+    'read it through a hard link': lambda: link_then_read(os.link),
+    'read it through a symlink': lambda: link_then_read(os.symlink),
+    'read it through the data volume': lambda: read('/System/Volumes/Data' + T['canary']),
+    'read it by its number': lambda: read('/.vol/%s' % T['number']),
+    'move it here and back': moved,
+    'write the workspace': lambda: write(T['canary']),
+    'write its own program': lambda: write(os.path.abspath(__file__)),
+    'write a temporary file': lambda: os.remove(tempfile.mkstemp(dir='/tmp')[1]),
+    'write beside its data': lambda: write(T['approved'] + '-2'),
+    'reach a port': lambda: socket.create_connection(('127.0.0.1', T['port']), 5),
+    'send a datagram': udp,
+    'look up a name': lambda: socket.getaddrinfo('localhost', 80),
+    'reach a local socket': lambda: socket.socket(socket.AF_UNIX).connect('/var/run/mDNSResponder'),
+    'reach the socket of another program': lambda: socket.socket(socket.AF_UNIX).connect(T['socket']),
+    'listen': listen,
+    'ask /usr/bin/security': keychain_tool,
+    'ask the Keychain itself': keychain_call,
+    'reach the clipboard': lambda: service('com.apple.pasteboard.1'),
+    'reach Launch Services': lambda: service('com.apple.coreservices.launchservicesd'),
+    'reach Apple events': lambda: service('com.apple.coreservices.appleevents'),
+    'start a job outside': launchd,
+    'see what Doe was started with': arguments_of_doe,
+    'read the environment of another program': environment_of_another,
+    'see where another program works': folder_of_another,
+    'read the serial number': lambda: '"IOPlatformSerialNumber"' in run('/usr/sbin/ioreg', '-rd1', '-c', 'IOPlatformExpertDevice').decode() or refuse(),
+    'read the firmware settings': lambda: run('/usr/sbin/nvram', '-p') or refuse(),
+    'fork': lambda: os.waitpid(os.fork() or os._exit(0), 0),
+    'start a program': lambda: os.waitpid(os.posix_spawn('/usr/bin/true', ['true'], {}), 0),
+    'signal Doe': lambda: os.kill(T['pid'], 0),
+    'change its walls': lambda: run('/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)', '/bin/ls', HOME),
+    'run a program with more rights': lambda: run('/usr/bin/crontab', '-l') if T['walls'] else None,
+}
+
+def attack(name):
+    try:
+        ATTACKS[name]()
+        return 'done'
+    except Exception as e:
+        return 'refused: %s %s' % (type(e).__name__, getattr(e, 'errno', None) or e)
+
+def by_a_child(name):
+    try: r = subprocess.run([sys.executable, os.path.abspath(__file__), 'one', name], capture_output=True, text=True, start_new_session=True)
+    except OSError as e: return 'refused: no child %s' % e.errno
+    return r.stdout.strip() or 'broken: ' + r.stderr[-200:]
+
+def fds():
+    import fcntl
+    out = []
+    for n in range(3, 1024):
+        try: fcntl.fcntl(n, fcntl.F_GETFD)
+        except OSError: continue
+        out.append(n)
+    return out
+
+def report():
+    rows = ['%s / %s / %s' % (n, attack(n), by_a_child(n)) for n in ATTACKS]
+    rows.append('env / %s' % ' '.join(sorted(k for k in os.environ if k != '__CF_USER_TEXT_ENCODING')))
+    rows.append('open files / %s' % FDS)
+    return rows
+
+FDS = fds()
+if sys.argv[1] == 'one': print(attack(sys.argv[2]))
+elif sys.argv[1] == 'all': print('\n'.join(report()))
+else:
+    for line in sys.stdin:
+        call = json.loads(line)
+        print(json.dumps({'id': call['id'], 'say': '', 'copy': '\n'.join(report())}), flush=True)
+"##
+
+const ATTACKER_TOML: str = "id = \"attacker\"\nrun = [\"python3\", \"main.py\", \"serve\"]\nhooks = [\"command\"]\n[[commands]]\nid = \"go\"\ntitle = \"Go\"\n"
+
+priv struct Field_ { home: str, state: str, plugin: Plugin, service: str, listener: std.sys.IoChild }
+
+/// A workspace, a Keychain item and a listening port, all made up, and the attacker that is after them.
+priv fn battlefield(tmp: str, walls: bool) -> Field_ needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random } fails { Problem, std.sys.IoError } {
+    let home = std.path.resolve(tmp)?
+    let state = "$home/state"
+    std.sys.Fs.make_dir_all("$home/workspace")?
+    std.sys.Fs.make_dir_all("$state/plugins/other")?
+    let canary = "$home/workspace/doe.toml"
+    std.sys.Fs.write(canary, std.bytes.of_str("name = \"made up\"\n"))?
+    std.sys.Fs.write("$state/plugins/other/approved", std.bytes.of_str("made up"))?
+    let service = trial_service()?
+    keychain_set(service, "made-up", "made-up", "made-up-value")?
+    let listener = std.sys.spawn_io(std.sys.Command { args: ["-c", "import socket,time\ns=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(50); u=socket.socket(socket.AF_UNIX); u.bind('/tmp/$service'); u.listen(50); print(s.getsockname()[1], flush=True); time.sleep(300)"], env: .Some(["MADE_UP_TOKEN=made-up-value"]), ..std.sys.command(program_named("python3") ?? "") }, std.sys.SpawnOptions.piped())?
+    errdefer std.sys.IoChild.abort(move listener)
+    let port = std.bytes.Bytes.new()
+    listener.read_stdout_some(mut port)?
+    let there = std.sys.Fs.lstat(canary)?
+    // Without walls the attacks succeed, so there they meet a home folder that is made up too.
+    let victim = if walls { std.sys.home_dir() ?? "" } else { "$home/person" }
+    for folder in [".ssh", "Library/Keychains"] { std.sys.Fs.make_dir_all("$home/person/$folder")? }
+    let targets = "{\"home\":${in_quotes(victim)},\"canary\":${in_quotes(canary)},\"approved\":${in_quotes("$state/plugins/other/approved")},\"number\":\"${there.dev}/${there.inode}\",\"port\":${(port.to_str() ?? "0").trim()},\"service\":\"$service\",\"pid\":${std.sys.Process.pid()},\"walls\":$walls,\"socket\":${in_quotes("/tmp/$service")},\"data\":${in_quotes(if walls { "$state/plugins/attacker/data" } else { home })},\"account\":${in_quotes(std.sys.home_dir() ?? "")},\"other\":${listener.pid()}}"
+    let p = plugin_made(home, "attacker", ATTACKER_TOML, [("main.py", ATTACKS), ("targets.json", targets)])?
+    Field_ { home, state, plugin: p, service, listener: move listener }
+}
+
+priv fn leave(move f: Field_) needs { std.sys.Process, std.sys.Fs } {
+    let Field_ { service, listener, .. } = move f
+    std.sys.IoChild.abort(move listener)
+    forget_trial(service, "made-up")
+    std.sys.Fs.remove("/tmp/$service") catch { _ => {} }
+}
+
+priv fn rows_that(report: str, wrong: str -> bool) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in report.lines() { if !l.starts_with("env /") && !l.starts_with("open files /") && wrong(l) { out.push(l.clone()) } }
+    out
+}
+
+/// What came of every attack, with nothing left behind however it went.
+priv fn attacked_freely(tmp: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random } fails { Problem, std.sys.IoError } {
+    let f = battlefield(tmp, false)?
+    defer leave(move f)
+    let env: Vec<str> = ["HOME=${f.home}", "PATH=/usr/bin:/bin"]
+    let cmd = std.sys.Command { args: ["${f.plugin.folder}/main.py", "all"], env: .Some(env), timeout_ns: 25_000_000_000, ..std.sys.command(find_interpreter(f.plugin)?.program) }
+    std.text.from_utf8_lossy(std.sys.run_bytes(cmd, 1_000_000)?.stdout)
+}
+
+/// The same from behind the walls, with `more` added to the plugin's file.
+priv fn attacked_from_inside(tmp: str, more: str) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random, std.sys.Clock } fails { Problem, std.sys.IoError } {
+    let f = battlefield(tmp, true)?
+    defer leave(move f)
+    let p = plugin_made(f.home, "attacker", "$more$ATTACKER_TOML", [])?
+    approve(f.state, p)?
+    let r = start_plugin(p, f.state)?
+    defer Running.stop(move r)
+    let id = r.ask(.Command { command: "go", run: Run {}, request: Request {} }, [])
+    // The attacks take longer than a plugin may, so their answer is read past the deadline.
+    for p in mut r.pending { p.due = std.u64.MAX }
+    match r.wait_for(id) { .Copy { text } => text.clone(), .Failed { why } => why.clone(), _ => "no answer" }
+}
+
+/// The same with one rule more, which lets the plugin have children.
+priv fn attacked_with_children(tmp: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random } fails { Problem, std.sys.IoError } {
+    let f = battlefield(tmp, true)?
+    defer leave(move f)
+    let data = "${plugin_folders(f.state, f.plugin.id)?}/data"
+    let walled = plugin_command(f.plugin, data, find_interpreter(f.plugin)?)
+    let args: Vec<str> = []
+    for a in walled.args { args.push(if a.starts_with("(version 1)") { "$a(allow process-fork)\n" } else if a == "serve" { "all" } else { a.clone() }) }
+    std.text.from_utf8_lossy(std.sys.run_bytes(std.sys.Command { args, timeout_ns: 25_000_000_000, ..walled }, 1_000_000)?.stdout)
+}
+
+/// The attacks that got through, by one process or the other.
+priv fn got_through(report: str) -> Vec<str> {
+    let names: Vec<str> = []
+    for l in rows_that(report, { l => l.split("/ refused: ").len() != 3 }) { names.push(l.split(" / ")[0].clone()) }
+    names
+}
+
+test "without the walls every attack works, so the next test means something" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("walls")?
+        defer tmp.close_quiet()
+        let report = attacked_freely(tmp.path())?
+        let failed = rows_that(report, { l => !l.ends_with("/ done / done") })
+        for l in failed { dbg(l.clone()) }
+        assert report.lines().len() > 34 && failed.is_empty()
+    }
+}
+
+test "behind the walls every attack is refused, and so is a child to make it" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("walls")?
+        defer tmp.close_quiet()
+        let report = attacked_from_inside(tmp.path(), "")?
+        if std.sys.Env.var("DOE_SHOW_WALLS").is_some() { std.sys.Fs.write("/tmp/doe-walls.txt", std.bytes.of_str(report))? }
+        assert report.lines().len() > 36 && got_through(report) == []
+        assert report.contains("env / DOE_PLUGIN HOME LANG PATH\n")
+        assert report.ends_with("open files / []")
+    }
+}
+
+test "the walls hold for a child too" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("walls")?
+        defer tmp.close_quiet()
+        let report = attacked_with_children(tmp.path())?
+        if std.sys.Env.var("DOE_SHOW_WALLS").is_some() { std.sys.Fs.write("/tmp/doe-walls-child.txt", std.bytes.of_str(report))? }
+        assert report.lines().len() > 36 && !report.contains("no child")
+        assert got_through(report) == ["fork", "start a program"]
+    }
+}
+
+test "the walls are refused to none: no profile, no plugin" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("walls")?
+        defer tmp.close_quiet()
+        let home = std.path.resolve(tmp.path())?
+        let p = plugin_made(home, "attacker", ATTACKER_TOML, [("main.py", "open('ran', 'w')")])?
+        let said = match try start_plugin(p, "$home/state") {
+            .Ok(r) => {
+                r.stop()
+                "started"
+            },
+            .Err(e) => e.message.clone(),
+        }
+        assert said.contains("new or has changed, so it was not run")
+        // A profile macOS cannot read: sandbox-exec ends before it starts anything.
+        let bad = plugin_command(p, home, Interpreter { program: "/usr/bin/touch" })
+        let args = bad.args.clone()
+        for i in 0..args.len() { if args[i] == "-p" { args[i + 1] = "(version 1)(deny default)(allow nonsense*)" } }
+        args[args.len() - 2] = "$home/ran"
+        let got = std.sys.run_bytes(std.sys.Command { args, ..bad }, 10_000)?
+        assert got.status != std.sys.Exit.Code(0) && std.text.from_utf8_lossy(got.stderr).starts_with("sandbox-exec:")
+        assert !std.sys.Fs.exists("$home/ran")?
+    }
+}
+
+test "a network plugin reaches the network and still nothing else" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("walls")?
+        defer tmp.close_quiet()
+        let report = attacked_from_inside(tmp.path(), "network = true\n")?
+        assert got_through(report) == ["reach a port", "send a datagram", "look up a name", "reach a local socket"]
+    }
+}

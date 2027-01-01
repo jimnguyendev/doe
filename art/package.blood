@@ -1,0 +1,11 @@
+/// The pictures and languages that come with Doe, kept inside the program.
+Package {
+    name: "doe.art"
+    src: "."
+    deps: []
+    ffi: Ffi {
+        symbols: ["doe_art_*"]
+        common: Link { c_sources: ["art.c"], include_dirs: ["."], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
+        macos: Link { frameworks: ["CoreFoundation"] }
+    }
+}

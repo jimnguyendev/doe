@@ -1,0 +1,201 @@
+/// The shape of a request, a workspace and a run. Every other file reads and writes these.
+namespace doe.core
+
+/// One row of a query, header or form table. `on: false` keeps the row in the file without sending it.
+@derive(std.Eq)
+pub struct Pair {
+    pub name: str
+    pub value: str
+    pub on: bool = true
+}
+
+/// How a request proves who it is. `Inherit` takes the closest folder's answer, `None` refuses it.
+@derive(std.Eq)
+pub enum Auth {
+    Inherit
+    None
+    Bearer { token: str }
+    Basic { user: str, password: str }
+    Digest { user: str, password: str }
+    Ntlm { user: str, password: str }
+    ApiKey { name: str, value: str, in_query: bool }
+    OAuth2 { token_url: str, client_id: str, client_secret: str, scope: str, user: str, password: str }
+    AwsSigV4 { access_key: str, secret_key: str, session_token: str, aws_region: str, service: str }
+}
+
+/// What is sent. The text is kept exactly as typed, with its `{{names}}`.
+@derive(std.Eq)
+pub enum Body {
+    Empty
+    Json { text: str }
+    Text { text: str, mime: str }
+    Form { rows: Vec<Pair> }
+    Multipart { rows: Vec<Part> }
+    File { path: str, mime: str }
+    GraphQL { query: str, variables: str }
+}
+
+@derive(std.Eq)
+pub struct Part {
+    pub name: str
+    pub value: str
+    pub file: bool = false
+    pub on: bool = true
+}
+
+@derive(std.Eq)
+pub struct Options {
+    pub timeout_ms: u64 = 30_000
+    /// Most redirects followed; 0 follows none.
+    pub follow: u64 = 10
+    pub verify: bool = true
+    pub proxy: str = ""
+    pub cert: str = ""
+    pub key: str = ""
+    /// Send and keep cookies in the workspace's jar.
+    pub cookies: bool = true
+}
+
+/// JavaScript around a request: `before` may still change it, `after` tests what came back.
+@derive(std.Eq)
+pub struct Script { pub before: str = "", pub after: str = "" }
+
+/// One request, one file. `id` is the path below the workspace without `.toml`, such as `users/create`.
+@derive(std.Eq)
+pub struct Request {
+    pub id: str = ""
+    pub name: str = ""
+    pub method: str = "GET"
+    pub url: str = ""
+    pub notes: str = ""
+    pub query: Vec<Pair> = []
+    pub headers: Vec<Pair> = []
+    pub auth: Auth = .Inherit
+    pub body: Body = .Empty
+    /// Checks as typed: `status == 201`, `json.id exists`.
+    pub expect: Vec<str> = []
+    /// `name` takes the value at `value`, such as `user_id` from `json.id`.
+    pub capture: Vec<Pair> = []
+    pub options: Options = Options {}
+    pub script: Script = Script {}
+}
+
+/// `folder.toml`: what every request below it starts from. `id` is the folder's path, "" for the root.
+@derive(std.Eq)
+pub struct Folder {
+    pub id: str = ""
+    pub name: str = ""
+    pub auth: Auth = .Inherit
+    pub headers: Vec<Pair> = []
+    pub vars: Vec<Pair> = []
+    /// Runs before the scripts of every request below.
+    pub script: Script = Script {}
+}
+
+/// `env/NAME.toml`. A secret's value lives in the Keychain; the file holds only its name.
+@derive(std.Eq)
+pub struct Env {
+    pub name: str = ""
+    pub vars: Vec<Pair> = []
+    pub secrets: Vec<str> = []
+    /// Ask again before a request that is not GET, HEAD or OPTIONS.
+    pub careful: bool = false
+}
+
+/// A file that could not be read, with the parser's own reason. It is shown, never skipped in silence.
+@derive(std.Eq)
+pub struct Broken {
+    pub id: str
+    pub path: str
+    pub line: u64 = 0
+    pub why: str
+}
+
+/// A workspace folder, read whole. `requests` and `folders` are in display order.
+pub struct Workspace {
+    pub root: str = ""
+    pub name: str = ""
+    pub default_env: str = ""
+    pub vars: Vec<Pair> = []
+    pub folders: Vec<Folder> = []
+    pub requests: Vec<Request> = []
+    pub envs: Vec<Env> = []
+    pub broken: Vec<Broken> = []
+}
+
+/// A request with every variable filled in, ready for the wire. `secrets` are the values to hide
+/// from any text shown, logged or stored.
+pub struct Ready {
+    pub id: str = ""
+    pub env: str = ""
+    pub method: str = "GET"
+    pub url: str = ""
+    pub headers: Vec<Pair> = []
+    pub auth: Auth = .None
+    pub body: Body = .Empty
+    pub options: Options = Options {}
+    pub secrets: Vec<str> = []
+}
+
+/// Microseconds since the start, each at the end of its phase. 0 means the phase did not happen.
+@derive(std.Eq)
+pub struct Timing {
+    pub dns: u64 = 0
+    pub tcp: u64 = 0
+    pub tls: u64 = 0
+    pub sent: u64 = 0
+    pub first: u64 = 0
+    pub total: u64 = 0
+}
+
+/// Who asked for a run.
+@derive(std.Eq)
+pub enum Source { App, Cli, Agent }
+
+@derive(std.Eq)
+pub struct Check {
+    pub text: str
+    pub ok: bool
+    /// What was found instead, empty when it held.
+    pub got: str = ""
+    /// A test of a script rather than a line of `expect`.
+    pub scripted: bool = false
+}
+
+/// One run as the history keeps it. The body is a file beside the index, at `History.body_path`.
+@derive(std.Eq)
+pub struct Run {
+    /// Sorts by time: 13 digits of milliseconds, a dash, 4 hex digits.
+    pub key: str = ""
+    pub request: str = ""
+    pub env: str = ""
+    pub source: Source = .App
+    /// Which agent, when it said: "Claude Code".
+    pub who: str = ""
+    pub at_ms: u64 = 0
+    pub method: str = ""
+    pub url: str = ""
+    /// 0 when nothing came back; then `error` says why.
+    pub status: u64 = 0
+    pub http: u64 = 11
+    pub error: str = ""
+    pub timing: Timing = Timing {}
+    pub size: u64 = 0
+    /// The history has the body with secrets hidden in it, so it is not the one that came.
+    pub hidden: bool = false
+    pub truncated: bool = false
+    pub mime: str = ""
+    pub address: str = ""
+    pub request_head: str = ""
+    pub response_head: str = ""
+    /// What was expected, then the tests of the scripts.
+    pub checks: Vec<Check> = []
+    /// What the scripts wrote to the console.
+    pub logs: Vec<str> = []
+}
+
+/// Anything the user or the agent can fix, in one sentence that says what to do.
+@derive(std.Eq, std.Show)
+pub struct Problem { pub message: str }
+
+pub fn problem(message: str) -> Problem { Problem { message: message.clone() } }

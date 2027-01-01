@@ -1,0 +1,375 @@
+/// A plugin that runs: started behind its walls, asked without waiting, and stopped.
+///
+/// The window calls `poll` when `fd` can be read, and every 50 ms or so while `waiting` is true.
+/// A plugin that hangs, floods or dies costs at most one bounded read for each poll.
+namespace doe.core
+
+const SANDBOX_EXEC: str = "/usr/bin/sandbox-exec"
+const ANNOTATE_NS: u64 = 300_000_000
+const ANSWER_NS: u64 = 5_000_000_000
+/// A program that is still starting gets this long for its first notes, which nobody waits for.
+const START_NS: u64 = 3_000_000_000
+const LINE_MOST: u64 = 8_388_608
+const SMALL_LINE_MOST: u64 = 524_288
+const READS_PER_POLL: u64 = 16
+const READ_BYTES: u64 = 65_536
+const PLUGIN_LOG_MOST: u64 = 262_144
+/// So many late answers in a row mean that nobody is at home.
+const SILENCES_MOST: u64 = 10
+
+/// Closes whatever Doe has open, since an open file or socket is usable from inside the sandbox,
+/// and limits core dumps and the size of one file. `env -i` leaves only the names given to it.
+const PLUGIN_START: str = r#"for f in /dev/fd/*; do n=${f##*/}; case $n in 0|1|2) ;; *) eval "exec $n>&-" ;; esac; done; ulimit -c 0; ulimit -f 262144; exec /usr/bin/env -i "$@""#
+
+pub struct Answer { pub id: u64, pub reply: Reply }
+
+priv struct Pending { id: u64, due: u64, asked: Call, shown: Call }
+
+pub linear struct Running {
+    priv plugin: Plugin
+    /// The process, or nothing once it was stopped.
+    priv child: Vec<std.sys.IoChild>
+    priv out: std.os.Fd
+    priv dir: str
+    priv inbox: std.bytes.Bytes
+    /// How much of `inbox` is known to have no line break.
+    priv searched: u64
+    priv outbox: std.bytes.Bytes
+    priv written: u64
+    priv errors: std.bytes.Bytes
+    priv log_size: u64
+    priv last_error: str
+    priv hide: Vec<str>
+    priv pending: Vec<Pending>
+    priv late: Vec<u64>
+    priv silences: u64
+    priv answered: bool
+    priv started: u64
+    priv next_id: u64
+    priv ready: Vec<Answer>
+    priv fault: str
+}
+
+/// Starts an approved plugin. Where the sandbox is missing or refuses, nothing runs.
+pub fn start_plugin(p: Plugin, state: str) -> Running
+    needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Problem } {
+    if !approved(state, p)? { fail problem("The plugin ${p.name} is new or has changed, so it was not run. Look at what it does, then approve it.") }
+    if !can_run(SANDBOX_EXEC) { fail problem("This Mac has no $SANDBOX_EXEC, so Doe cannot keep the plugin ${p.name} away from your files. It was not run.") }
+    let i = find_interpreter(p)?
+    let dir = plugin_folders(real_state(state)?, p.id)?
+    let data = "$dir/data"
+    if kind_at(data)? != .Some(std.sys.FileKind.Dir) { fail problem("$data is not a folder, so the plugin ${p.name} was not run. Remove it.") }
+    let log_size = start_log(dir)?
+    let pipe = "$dir/$STDOUT_PIPE"
+    let out = open_pipe(pipe)?
+    errdefer std.sys.Fs.close_quiet(move out)
+    let child = std.sys.spawn_io(plugin_command(p, data, i), std.sys.SpawnOptions {
+        stdout: .File { path: pipe.clone(), append: true }, detached: true, ..std.sys.SpawnOptions.piped()
+    }) catch { e => fail problem("The plugin ${p.name} could not be started (${e.kind}).") }
+    errdefer std.sys.IoChild.abort(move child)
+    remove_if_there(pipe) catch { e => fail disk_problem("remove the plugin's pipe", pipe, e) }
+    Running {
+        plugin: p.clone(), child: [move child], out: move out, dir, inbox: std.bytes.Bytes.new(), searched: 0,
+        outbox: std.bytes.Bytes.new(), written: 0, errors: std.bytes.Bytes.new(), log_size, last_error: "", hide: [],
+        pending: [], late: [], silences: 0, answered: false, started: std.sys.Clock.now(), next_id: 1, ready: [], fault: "",
+    }
+}
+
+fn plugin_command(p: Plugin, data: str, i: Interpreter) -> std.sys.Command {
+    let path = "${std.path.parent(i.program) ?? "/usr/bin"}:/usr/bin:/bin:/usr/sbin:/sbin"
+    let args: Vec<str> = [
+        "-c", PLUGIN_START.clone(), "doe-plugin", "PATH=$path", "HOME=$data", "LANG=en_US.UTF-8", "DOE_PLUGIN=${p.id}",
+        SANDBOX_EXEC.clone(), "-p", sandbox_profile(p, data, i), i.program.clone(),
+    ]
+    for a in p.run.slice(1, p.run.len()) { args.push(a.clone()) }
+    std.sys.Command { args, cwd: p.folder.clone(), env: .Some(["PATH=/usr/bin:/bin"]), ..std.sys.command("/bin/bash") }
+}
+
+fn real_state(state: str) -> str needs { std.sys.Fs } fails { Problem } { real_folder(state)? }
+
+/// A named pipe that Doe holds open for reading, so that it can hand the window a descriptor.
+fn open_pipe(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Process } fails { Problem } {
+    try {
+        remove_if_there(path)?
+        let made = std.sys.run_bytes(std.sys.Command { args: ["-m", "600", path.clone()], ..std.sys.command("/usr/bin/mkfifo") }, 1000)?
+        if made.status != std.sys.Exit.Code(0) { fail problem("Doe could not make a pipe for the plugin at $path.") }
+        std.sys.Fs.open(path, .ReadNonBlock)?
+    } catch {
+        std.sys.IoError { kind, path: at } => fail disk_problem("make a pipe for the plugin", path, std.sys.IoError { kind, path: at }),
+        Problem { message } => fail problem(message),
+    }
+}
+
+/// Keeps the log of the last runs while it is short, and begins a new one otherwise.
+fn start_log(dir: str) -> u64 needs { std.sys.Fs } fails { Problem } {
+    let path = "$dir/log"
+    let size = match try std.sys.Fs.lstat(path) { .Ok(found) => found.len, .Err(_) => 0 }
+    if size < PLUGIN_LOG_MOST / 2 { return size }
+    remove_if_there(path) catch { e => fail disk_problem("begin a new plugin log", path, e) }
+    0
+}
+
+/// Where the plugin's stderr goes, at most 256 KB of it.
+pub fn plugin_log(state: str, id: str) -> str { "${plugin_state(state, id)}/log" }
+
+/// Readable when `poll` has something to read. Stop watching it once `fault` is not empty.
+pub fn Running.fd(r: Running) -> i32 { r.out.borrow().raw_fd() }
+
+/// Whether an answer is still due.
+pub fn Running.waiting(r: Running) -> bool { !r.pending.is_empty() || !r.ready.is_empty() }
+
+/// Why the plugin was stopped, or "" while it runs. To try again, `stop` it and start it anew.
+pub fn Running.fault(r: Running) -> str { r.fault.clone() }
+
+/// Sends a call and returns its number at once. Every call gets exactly one answer from `poll`.
+/// `secrets` are the values to hide from the plugin when it may not see them, and from its log.
+pub fn Running.ask(mut r: Running, c: Call, secrets: Vec<str>) -> u64 needs { std.sys.Clock } {
+    let id = r.next_id
+    r.next_id += 1
+    for s in secrets { add_once(mut r.hide, s) }
+    if c is .BeforeSend { ready } { for s in ready.secrets { add_once(mut r.hide, s) } }
+    if r.fault != "" {
+        r.ready.push(Answer { id, reply: no_answer(c, r.fault) })
+        return id
+    }
+    if !r.plugin.hooks.contains(c.hook()) {
+        r.ready.push(Answer { id, reply: no_answer(c, "The plugin ${r.plugin.name} has no hook called ${c.hook()}.") })
+        return id
+    }
+    let shown = if r.plugin.secrets { c.clone() } else { masked_call(c, secrets) }
+    let line = call_line(id, shown)
+    if line.len() + r.outbox.len() - r.written > LINE_MOST {
+        r.ready.push(Answer { id, reply: no_answer(c, "This is more than the plugin ${r.plugin.name} can be given (8 MB).") })
+        return id
+    }
+    let now = std.sys.Clock.now()
+    let due = now + if c is .Annotate { .. } { ANNOTATE_NS } else { ANSWER_NS }
+    if c is .Annotate { .. } && !r.answered { due = std.num.max(due, r.started + START_NS) }
+    r.outbox.push_str(line)
+    r.outbox.push_byte('\n')
+    r.pending.push(Pending { id, due, asked: c.clone(), shown })
+    if (try r.child.pop_linear()) is .Ok(child) {
+        r.flush(mut child)
+        r.child.push(move child)
+    }
+    id
+}
+
+/// The answers that have come, or that will not come any more. Never waits.
+pub fn Running.poll(mut r: Running) -> Vec<Answer> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    if (try r.child.pop_linear()) is .Ok(c) {
+        match try r.exchange(mut c) {
+            .Ok(_) => r.child.push(move c),
+            .Err(why) => {
+                std.sys.IoChild.abort(move c)
+                r.give_up(why.message)
+            },
+        }
+    }
+    std.mem.take(mut r.ready)
+}
+
+/// Ends the plugin and everything it started.
+pub fn Running.stop(move r: Running) needs { std.sys.Process, std.sys.Fs } {
+    let Running { child, out, .. } = move r
+    for c in move child { std.sys.IoChild.abort(move c) }
+    std.sys.Fs.close_quiet(move out)
+}
+
+/// Waits for one answer, for programs without a window.
+pub fn Running.wait_for(mut r: Running, id: u64) -> Reply needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    loop {
+        for a in r.poll() { if a.id == id { return a.reply.clone() } }
+        std.sys.Clock.sleep(std.time.millis(2))
+    }
+}
+
+/// Passes a request through each plugin that has `before_send`, in order. Any failure means: do not send.
+pub fn ask_before_send(plugins: Vec<Plugin>, state: str, ready: Ready) -> Ready
+    needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Problem } {
+    let out = ready.clone()
+    for p in plugins {
+        if !p.hooks.contains("before_send") { continue }
+        let r = start_plugin(p, state)?
+        let id = r.ask(.BeforeSend { ready: out.clone() }, [])
+        let reply = r.wait_for(id)
+        r.stop()
+        match reply {
+            .Send { ready: changed } => out = changed.clone(),
+            .Stop { why } => fail problem("${p.name} stopped this request: $why"),
+            .Failed { why } => fail problem("$why The request was not sent."),
+            _ => fail problem("${p.name} gave no usable answer. The request was not sent."),
+        }
+    }
+    out
+}
+
+/// What the caller gets when a plugin cannot answer. Notes are left out; anything else says why.
+priv fn no_answer(c: Call, why: str) -> Reply {
+    if c is .Annotate { .. } { .Notes { notes: [] } } else { .Failed { why: why.clone() } }
+}
+
+priv fn Running.exchange(mut r: Running, mut c: std.sys.IoChild) needs { std.sys.Clock, std.sys.Fs } fails { Problem } {
+    r.flush(mut c)
+    r.read_errors(mut c, false)
+    let open = r.read_answers()?
+    r.let_go_of_late()?
+    if open && still_runs(mut c) { return }
+    r.read_errors(mut c, true)
+    let said = if r.last_error == "" { "It wrote nothing about why." } else { "Its last words: ${r.last_error}" }
+    if r.last_error.starts_with("sandbox-exec:") { fail problem("was not run, because macOS refused its sandbox. $said") }
+    fail problem("stopped by itself. $said")
+}
+
+priv fn still_runs(mut c: std.sys.IoChild) -> bool {
+    match try c.try_wait() { .Ok(ended) => ended.is_none(), .Err(_) => false }
+}
+
+/// Writes what the plugin is ready to take. The rest waits for the next poll.
+priv fn Running.flush(mut r: Running, mut c: std.sys.IoChild) {
+    while r.written < r.outbox.len() {
+        match try c.write_some(r.outbox.view_of()[r.written..]) {
+            .Ok(n) => r.written += n,
+            .Err(e) => {
+                if e.kind is .WouldBlock { return }
+                // It closed its end. What it still wrote, and how it ended, is read by the poll.
+                break
+            },
+        }
+    }
+    r.outbox.clear()
+    r.written = 0
+}
+
+/// Takes in what was written, and each whole line of it. False when the plugin closed its output.
+priv fn Running.read_answers(mut r: Running) -> bool needs { std.sys.Fs } fails { Problem } {
+    for _ in 0..READS_PER_POLL {
+        let n = std.sys.Fs.read_some_max(r.out, mut r.inbox, READ_BYTES) catch {
+            std.sys.IoError { kind, .. } if kind is .WouldBlock => return true,
+            e => fail problem("could not be read from (${e.kind})."),
+        }
+        if n == 0 { return false }
+        r.take_lines()?
+        if r.inbox.len() > r.line_limit() { fail problem("was stopped, because it wrote more than it was asked for.") }
+    }
+    true
+}
+
+/// The longest line that can still be an answer.
+priv fn Running.line_limit(r: Running) -> u64 {
+    if r.pending.any({ p => p.asked is .BeforeSend { .. } || p.asked is .Command { .. } }) { LINE_MOST } else { SMALL_LINE_MOST }
+}
+
+priv fn Running.take_lines(mut r: Running) fails { Problem } {
+    let from: u64 = 0
+    let all = std.mem.take(mut r.inbox)
+    let searched = r.searched
+    loop {
+        let end = std.bytes.find_byte(all, std.num.max(from, searched), all.len(), '\n')
+        if end == all.len() { break }
+        if end - from > r.line_limit() { fail problem("was stopped, because it wrote more than it was asked for.") }
+        r.take_answer(all.view_of()[from..end])?
+        from = end + 1
+    }
+    if from == 0 { r.inbox = move all } else { r.inbox.push_bytes(all.view_of()[from..]) }
+    r.searched = r.inbox.len()
+}
+
+priv fn Running.take_answer(mut r: Running, line: [u8]) fails { Problem } {
+    let .Some(id) = answer_id(line) else {
+        fail problem("was stopped, because it wrote a line on stdout that is not an answer: ${in_quotes(clean_line(std.text.from_utf8_lossy(line[..std.num.min(line.len, 120)]), 80))}. A plugin writes its own messages on stderr.")
+    }
+    for i in 0..r.late.len() {
+        if r.late[i] == id {
+            let _ = try r.late.remove(i)
+            return
+        }
+    }
+    for i in 0..r.pending.len() {
+        if r.pending[i].id != id { continue }
+        let .Ok(p) = try r.pending.remove(i) else { return }
+        r.answered = true
+        r.silences = 0
+        let reply = read_reply(line, p.asked, p.shown) catch {
+            Problem { message } => {
+                r.pending.push(move p)
+                fail problem("$message.")
+            },
+        }
+        r.ready.push(Answer { id, reply })
+        return
+    }
+    fail problem("was stopped, because it answered call $id, which nobody made.")
+}
+
+/// The `id` of a line that is one whole JSON object.
+priv fn answer_id(line: [u8]) -> Option<u64> {
+    let all = std.json.Cursor.new(line)
+    let whole: Option<u64> = try {
+        if all.kind()? is .Object {} else { return .None }
+        all.skip_value()?
+        if !all.at_end() { return .None }
+        std.json.Cursor.new(line).field("id")?.as_u64()?
+    }
+    whole
+}
+
+/// Answers for the plugin where it is too late. Notes that are late are left out, and the rest
+/// stops the plugin, since a request or a person is waiting.
+priv fn Running.let_go_of_late(mut r: Running) needs { std.sys.Clock } fails { Problem } {
+    let now = std.sys.Clock.now()
+    let i: u64 = 0
+    while i < r.pending.len() {
+        if now < r.pending[i].due {
+            i += 1
+            continue
+        }
+        if !(r.pending[i].asked is .Annotate { .. }) { fail problem("did not answer within 5 seconds.") }
+        let .Ok(p) = try r.pending.remove(i) else { return }
+        r.late.push(p.id)
+        r.silences += 1
+        r.ready.push(Answer { id: p.id, reply: .Notes { notes: [] } })
+        if r.silences == SILENCES_MOST { fail problem("was stopped, because it did not answer $SILENCES_MOST times in a row.") }
+    }
+}
+
+/// Notes why the plugin was stopped and answers every open call.
+priv fn Running.give_up(mut r: Running, why: str) {
+    r.fault = mask("The plugin ${r.plugin.name} $why", r.hide)
+    for p in r.pending { r.ready.push(Answer { id: p.id, reply: no_answer(p.asked, r.fault) }) }
+    r.pending.clear()
+    r.inbox = std.bytes.Bytes.new()
+    r.outbox = std.bytes.Bytes.new()
+}
+
+/// Moves stderr to the log by whole lines, so that a secret is never split and missed. `ended` takes
+/// the last line too, though it has no line break.
+priv fn Running.read_errors(mut r: Running, mut c: std.sys.IoChild, ended: bool) needs { std.sys.Fs } {
+    for _ in 0..READS_PER_POLL {
+        let got = try c.read_stderr_within(mut r.errors, 0)
+        let more = got is .Ok(n) && n > 0
+        let end = whole_lines(r.errors)
+        if (ended && !more) || r.errors.len() > READ_BYTES { end = r.errors.len() }
+        if end > 0 { r.keep_errors(end) }
+        if !more { return }
+    }
+}
+
+priv fn Running.keep_errors(mut r: Running, end: u64) needs { std.sys.Fs } {
+    let all = std.mem.take(mut r.errors)
+    let text = mask(std.text.from_utf8_lossy(all.view_of()[..end]), r.hide)
+    r.errors.push_bytes(all.view_of()[end..])
+    for line in text.lines() { if line.trim() != "" { r.last_error = clean_line(line.trim(), 300) } }
+    if r.log_size >= PLUGIN_LOG_MOST { return }
+    let room = text[..text.floor_char_boundary(std.num.min(text.len(), PLUGIN_LOG_MOST - r.log_size))].clone()
+    // A log that cannot be written must not stop a plugin that works; `last_error` still has the end.
+    let wrote = try append_private("${r.dir}/log", room)
+    r.log_size = if wrote is .Ok(_) { r.log_size + room.len() } else { PLUGIN_LOG_MOST }
+}
+
+fn append_private(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNoFollow, 0o600)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_at(fd, std.sys.Fs.size(fd)?, text)?
+    ()
+}

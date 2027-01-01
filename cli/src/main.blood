@@ -1,0 +1,151 @@
+/// `doe`: the command line over a workspace of TOML files, and with `doe mcp` its MCP server.
+namespace doe.cli
+
+const VERSION: str = "0.1.0"
+
+const HELP: str = """
+doe: send, check and keep HTTP requests. A workspace is a folder with doe.toml.
+
+  init [DIR]                       make a workspace
+  ls [FOLDER]                      list requests
+  show ID                          print a file: a request, FOLDER/folder or env/NAME
+  send ID [--full] [--pick PATH] [-o FILE] [--head] [--stream] [--yes]
+  run [FOLDER] [--yes]             send in order, captures flowing on
+      --data F.csv|F.json          once for each row; -n N times; --bail; --delay MS
+      --report F.xml|F.html        write a JUnit or HTML report
+  new ID [URL] [flags]             make a request (--folder for a folder)
+  set ID [flags]                   change a request or folder; `set .` is the workspace
+  rm ID...    mv FROM TO    cp FROM TO
+  env [show|set NAME VALUE|unset NAME|new NAME [--careful]|use NAME|careful NAME on/off|rm NAME]
+  secret [ls|set NAME|rm NAME]     values go to the Keychain, read from a prompt or stdin
+  allow [file PATH|env NAME|rm …]  what requests may send from outside the workspace
+  import FILE|-|'curl …' [--into FOLDER] [--as ID]
+  export ID                        as curl, secrets hidden
+  history [ID] [-n 20]             past runs
+  last [ID] [--run KEY]            a past response, with --full, --pick, -o
+  diff ID [KEY [KEY]]              what changed between two runs
+  open [ID] [--run KEY]            show it in Doe.app
+  theme [show|new|check NAME]      new NAME --picture FILE [--top] makes one from a picture
+  add SOURCE [--yes]               take a look or a plugin: owner/repo[/folder][@tag] or ./folder
+  share DIR                        write your look and plugins to a new folder, to push
+  plugin [ls|approve ID [--yes]|on ID|off ID|log ID]
+  mcp                              serve MCP on stdin and stdout
+
+Everywhere: -e ENV, --var NAME=VALUE, -w PATH, --json
+Flags of new and set:
+  -X METHOD --url URL --name TEXT --notes TEXT
+  -H 'Name: value' --no-header NAME    -q name=value --no-query NAME
+  -d TEXT|@FILE|-   --form k=v   -F k=v|k=@FILE   --body-file PATH   --graphql QUERY [--variables JSON]  [--mime TYPE]
+  --bearer TOKEN  --basic user:password  --api-key name=value  --no-auth  --inherit
+  --expect 'status == 201' --no-expect CHECK   --capture name=json.id --no-capture NAME
+  --timeout 30s --follow N --insecure --verify   --clear headers|query|expect|capture|body|auth
+  --before TEXT|@FILE|-   --after TEXT|@FILE|-   JavaScript (pm API); "" removes it
+  --file PATH|-   the whole file as TOML
+  folders and `.`: --var NAME=VALUE; `.` also --default-env NAME
+Exit codes: 0 ok, 1 a check failed, 2 usage or setup, 3 nothing came back.
+"""
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
+    provide { doe.wire.Sys, doe.script.Engine } {
+        let argv = std.os.args()
+        let name = if argv.len() == 0 { "help" } else { argv[0].clone() }
+        if name == "mcp" { return serve() }
+        let r = Reply {}
+        let rest = if argv.len() == 0 { [] } else { argv.slice(1, argv.len()) }
+        match try command_line(name, rest, mut r) {
+            .Ok(_) => {},
+            .Err(why) => {
+                r.note(why.message)
+                r.failing(CODE_SETUP)
+            },
+        }
+        // What a server sent must not move the cursor, rename the window or hide a line.
+        if std.sys.Stdio.is_tty(1) { r.out = visible(r.out.view_of()) }
+        if std.sys.Stdio.is_tty(2) { r.notes = visible(r.notes.view_of()) }
+        let wrote = try std.sys.Stdio.write_out_or_broken_pipe(r.out.view_of())
+        let noted = try std.sys.Stdio.write_err_bytes(r.notes.view_of())
+        if wrote is .Err(_) || noted is .Err(_) { r.failing(CODE_SETUP) }
+        r.code
+    }
+}
+
+/// The flags a command takes beyond the ones every command does: with a value, and without.
+priv fn flags_of(name: str) -> (str, str) fails { doe.core.Problem } {
+    match name {
+        "init" => ("name", ""),
+        "send" => ("output", "full head stream yes"),
+        "run" => ("data iterations delay report", "yes bail"),
+        "new" | "set" => (FIELD_VALUES, FIELD_SWITCHES),
+        "env" => ("", "careful"),
+        "import" => ("into as", ""),
+        "history" => ("limit", ""),
+        "last" => ("run output", "full head"),
+        "diff" => ("", "full"),
+        "open" => ("run", ""),
+        "theme" => ("from picture", "top"),
+        "add" | "plugin" | "allow" => ("", "yes"),
+        "share" => ("", ""),
+        "ls" | "show" | "rm" | "mv" | "cp" | "secret" | "export" => ("", ""),
+        _ => fail doe.core.problem("There is no command `$name`. See: doe help"),
+    }
+}
+
+priv fn command_line(name: str, rest: Vec<str>, mut r: Reply)
+    needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } fails { doe.core.Problem } {
+    if name == "help" || name == "--help" || name == "-h" {
+        r.out.push_str(HELP)
+        return
+    }
+    if name == "version" || name == "--version" {
+        r.say("doe $VERSION")
+        return
+    }
+    let (values, switches) = flags_of(name)?
+    let args = parse_args(rest, "env var workspace pick $values", "json help $switches")?
+    if args.has("help") {
+        r.out.push_str(HELP)
+        return
+    }
+    let who = agent()
+    let source: doe.core.Source = if who.is_empty() { .Cli } else { .Agent }
+    command(name, Ask { args: move args, source, who: move who }, mut r)?
+}
+
+/// A coding agent says so through its environment. "" when nothing does.
+fn agent() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("DOE_AGENT") is .Some(v) && !v.is_empty() { return v.clone() }
+    for (variable, name) in [("CLAUDECODE", "Claude Code"), ("CODEX_SANDBOX", "Codex"), ("CURSOR_AGENT", "Cursor"), ("GEMINI_CLI", "Gemini"), ("OPENCODE", "opencode"), ("AI_AGENT", "Agent")] {
+        if std.sys.Env.var(variable) is .Some(v) && !v.is_empty() { return name.clone() }
+    }
+    ""
+}
+
+pub fn command(name: str, ask: Ask, mut r: Reply)
+    needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } fails { doe.core.Problem } {
+    match name {
+        "init" => init(ask, mut r)?,
+        "ls" => list(ask, mut r)?,
+        "show" => show(ask, mut r)?,
+        "send" => send(ask, mut r)?,
+        "run" => run_folder(ask, mut r)?,
+        "new" => new_item(ask, mut r)?,
+        "set" => set_item(ask, mut r)?,
+        "rm" => delete(ask)?,
+        "mv" => rename(ask, mut r)?,
+        "cp" => copy(ask, mut r)?,
+        "env" => environment(ask, mut r)?,
+        "secret" => secret(ask, mut r)?,
+        "allow" => allow(ask, mut r)?,
+        "import" => import_from(ask, mut r)?,
+        "export" => export(ask, mut r)?,
+        "history" => past(ask, mut r)?,
+        "last" => last(ask, mut r)?,
+        "diff" => compare(ask, mut r)?,
+        "open" => open_app(ask, mut r)?,
+        "theme" => theme(ask, mut r)?,
+        "add" => add(ask, mut r)?,
+        "share" => share(ask, mut r)?,
+        "plugin" => plugin(ask, mut r)?,
+        _ => fail doe.core.problem("There is no command `$name`. See: doe help"),
+    }
+}

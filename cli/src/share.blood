@@ -1,0 +1,145 @@
+/// `add` and `share`: a look or a plugin, taken from a stranger or made ready for one.
+namespace doe.cli
+
+@derive(std.Json)
+struct Brought { kind: str, name: str, what: str }
+
+@derive(std.Json)
+struct Added { source: str, brings: Vec<Brought>, installed: bool, approved: Vec<str> }
+
+@derive(std.Json)
+struct Shared { folder: str, files: Vec<str>, left_out: Vec<str> }
+
+/// Whether somebody at a terminal can be asked.
+pub fn can_ask(ask: Ask) -> bool needs { std.sys.Stdio } { ask.source != .Agent && std.sys.Stdio.is_tty(0) }
+
+/// Passes with `--yes`, else asks. Nobody to ask means no.
+pub fn agreed(ask: Ask, question: str, nothing: str, again: str) needs { std.sys.Stdio } fails { doe.core.Problem } {
+    if ask.args.has("yes") { return }
+    if !can_ask(ask) { fail doe.core.problem("$nothing Show this to the user, and when they agree run: $again --yes") }
+    std.sys.Stdio.eprintln("$question [y/N]")
+    let typed = std.bytes.Bytes.new()
+    let got = try std.sys.Stdio.read_in(mut typed)
+    let yes = typed.view_of().starts_with(std.bytes.of_str("y")) || typed.view_of().starts_with(std.bytes.of_str("Y"))
+    if got is .Err(_) || !yes { fail doe.core.problem(nothing) }
+}
+
+/// A stranger's names and output, without what would move the cursor or repaint the screen.
+pub fn plain(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        let n: u32 = c
+        let turns = (n >= 0x200e && n <= 0x200f) || (n >= 0x202a && n <= 0x202e) || (n >= 0x2066 && n <= 0x2069)
+        if n == '\n' || n == '\t' || (n >= 0x20 && !(n >= 0x7f && n < 0xa0) && !turns) { std.text.push_char(mut out, c) }
+    }
+    out
+}
+
+pub fn add(ask: Ask, mut r: Reply)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Random, std.sys.Stdio } fails { doe.core.Problem } {
+    let source = ask.args.word(0)
+    if source.is_empty() || ask.args.words.len() > 1 { fail doe.core.problem("Write it as: doe add owner/repo, or doe add ./a-folder.") }
+    let home = doe.core.doe_home()?
+    let into = private_folder()?
+    defer { let _ = try std.sys.Fs.remove_tree(into) }
+    match try add_from(ask, source, home, into, mut r) {
+        .Ok(_) => {},
+        .Err(why) => fail doe.core.problem(plain(why.message)),
+    }
+}
+
+priv fn private_folder() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Random } fails { doe.core.Problem } {
+    let bytes = std.sys.Random.bytes(12) catch { e => fail doe.core.problem("macOS gave no random bytes: ${e}") }
+    let path = std.path.join(std.sys.temp_dir(), "doe-add-${std.enc.hex_str(bytes)}")
+    std.sys.Fs.create_dir_mode(path, 0o700) catch { e => fail doe.core.problem("Could not make $path: ${e}") }
+    path
+}
+
+priv fn add_from(ask: Ask, source: str, home: str, into: str, mut r: Reply)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { doe.core.Problem } {
+    let found = doe.core.fetch_pack(source, into)?
+    let brings: Vec<Brought> = []
+    let lines: Vec<str> = ["$source brings:"]
+    let plugins: Vec<str> = []
+    let look = false
+    for f in found {
+        let kind = match f.kind { .Plugin => "plugin", .Layout => "layout", .Theme => "theme", .Look => "look", .Picture => "picture" }
+        if f.kind is .Plugin { plugins.push(f.name.clone()) }
+        if f.kind is .Look { look = true }
+        brings.push(Brought { kind: kind.clone(), name: f.name.clone(), what: f.what_it_runs.trim().clone() })
+        lines.push("\n$kind ${f.name}")
+        for line in f.what_it_runs.trim().split("\n") { lines.push("  $line") }
+    }
+    let listing = plain(std.text.join(lines, "\n"))
+    let json = ask.args.has("json")
+    let asking = !ask.args.has("yes") && can_ask(ask)
+    if asking { std.sys.Stdio.eprintln(listing) } else if !json { r.say(listing) }
+    let said = try agreed(ask, "\nAdd these?", "Nothing was installed.", "doe add $source")
+    if said is .Err(why) {
+        if json { r.say(std.json.encode(Added { source: source.clone(), brings, installed: false, approved: [] })) }
+        fail why
+    }
+
+    // Read first, so that a broken look.toml stops this before anything is written.
+    let old = own_look(home)?
+    doe.core.install_pack(home, found.clone())?
+    let now = if look { own_look(home)? } else { old.clone() }
+    // A stranger's look chooses the order, and does not switch off what the person has on.
+    let on: Vec<str> = []
+    if look { for id in now.plugins { if plugins.contains(id) || old.plugins.contains(id) { on.push(id.clone()) } } }
+    for id in old.plugins { if !on.contains(id) { on.push(id.clone()) } }
+    for id in plugins { if !on.contains(id) { on.push(id.clone()) } }
+    if look || on != old.plugins { doe.core.save_look(home, doe.core.LookFile { layout: now.layout.clone(), theme: now.theme.clone(), plugins: on })? }
+    doe.core.write_home_guide(home)?
+
+    let state = doe.core.state_dir()?
+    let (installed, _) = doe.core.plugins_in(home)?
+    let approved: Vec<str> = []
+    for f in found {
+        if !(f.kind is .Plugin) { continue }
+        for p in installed {
+            if p.id != f.name { continue }
+            if doe.core.folder_hash(p.folder)? != f.hash { fail doe.core.problem("The plugin ${p.id} changed while it was installed, so it is not approved. Look at it, then: doe plugin approve ${p.id}") }
+            doe.core.approve(state, p)?
+            approved.push(p.id.clone())
+        }
+    }
+
+    if json {
+        r.say(std.json.encode(Added { source: source.clone(), brings, installed: true, approved }))
+        return
+    }
+    r.say("\nAdded to $home.")
+    if !approved.is_empty() { r.say("Approved and switched on: ${std.text.join(approved, ", ")}. doe plugin lists them.") }
+    if look { r.say("The layout is now ${now.layout} and the theme ${now.theme}. Your old look.toml, if you had one, is in look.before.toml.") }
+    else if found.any({ f => f.kind is .Layout || f.kind is .Theme }) { r.say("To use a layout or theme, name it in $home/look.toml.") }
+}
+
+pub fn own_look(home: str) -> doe.core.LookFile needs { std.sys.Fs } fails { doe.core.Problem } {
+    doe.core.load_look(home) catch { b => fail doe.core.problem("$home/${broken_line(b)} Fix it, then try again.") }
+}
+
+pub fn share(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
+    let dir = ask.args.word(0)
+    if dir.is_empty() || ask.args.words.len() > 1 { fail doe.core.problem("Name a new folder: doe share ./my-look") }
+    let left_out = doe.core.make_pack(doe.core.doe_home()?, dir)?
+    let files: Vec<str> = []
+    files_in(dir, "", mut files)?
+    files.sort()
+    if ask.args.has("json") {
+        r.say(std.json.encode(Shared { folder: dir.clone(), files, left_out }))
+        return
+    }
+    r.say("Written to $dir:")
+    for f in files { r.say("  $f") }
+    for f in left_out { r.note("left out, because its name starts with a dot: $f") }
+    r.say("Next, push this folder to a repository on GitHub. Others then run: doe add owner/repo")
+}
+
+priv fn files_in(root: str, below: str, mut out: Vec<str>) needs { std.sys.Fs } fails { doe.core.Problem } {
+    let here = if below.is_empty() { root.clone() } else { std.path.join(root, below) }
+    for e in std.sys.Fs.list(here) catch { e => fail doe.core.problem("Could not list $here: ${e}") } {
+        let path = if below.is_empty() { e.name.clone() } else { "$below/${e.name}" }
+        if e.kind is .Dir { files_in(root, path, mut out)? } else { out.push(path) }
+    }
+}

@@ -1,0 +1,276 @@
+/// Plugins on disk: what `plugin.toml` says, what the folder holds, and whether the person agreed to it.
+namespace doe.core
+
+@derive(std.Eq)
+pub struct PluginCommand { pub id: str, pub title: str }
+
+@derive(std.Eq)
+pub struct Plugin {
+    pub id: str = ""
+    pub name: str = ""
+    pub version: str = ""
+    pub about: str = ""
+    /// The program and its arguments, never a shell line.
+    pub run: Vec<str> = []
+    pub hooks: Vec<str> = []
+    pub network: bool = false
+    /// Sees the values that other plugins see as `••••`.
+    pub secrets: bool = false
+    pub commands: Vec<PluginCommand> = []
+    /// Where the files are, without links in the path. Empty when only the text was read.
+    pub folder: str = ""
+}
+
+const PLUGIN_HOOKS: [str; 4] = ["annotate", "before_send", "panel", "command"]
+const PLUGIN_TOML_MOST: u64 = 65_536
+
+pub fn parse_plugin(text: str) -> Plugin fails { Broken } {
+    let s = Source_ { id: "plugin", path: "plugin.toml", text: text.clone() }
+    let top = document(s)?
+    only(s, top, ["id", "name", "version", "about", "run", "hooks", "network", "secrets", "commands"])?
+    let p = Plugin {
+        id: string(s, top, "id", "")?,
+        name: string(s, top, "name", "")?,
+        version: string(s, top, "version", "")?,
+        about: string(s, top, "about", "")?,
+        run: strings(s, top, "run")?,
+        hooks: strings(s, top, "hooks")?,
+        network: flag(s, top, "network", false)?,
+        secrets: flag(s, top, "secrets", false)?,
+        commands: plugin_commands(s, top)?,
+    }
+    if p.name == "" { p.name = p.id.clone() }
+    if !is_plain_name(p.id) { fail broken(s, ["id"], "`id` must be lower-case letters, digits and dashes, such as \"token-reader\".") }
+    if plugin_program_wrong(p.run) is .Some(why) { fail broken(s, ["run"], why) }
+    if p.hooks.is_empty() { fail broken(s, ["hooks"], "`hooks` must name at least one of: ${std.text.join(PLUGIN_HOOKS.to_vec(), ", ")}.") }
+    for h in p.hooks {
+        if !PLUGIN_HOOKS.to_vec().contains(h) { fail broken(s, ["hooks"], "There is no hook ${in_quotes(h)}. The hooks are: ${std.text.join(PLUGIN_HOOKS.to_vec(), ", ")}.") }
+    }
+    if p.hooks.contains("command") == p.commands.is_empty() {
+        fail broken(s, ["hooks"], "The hook \"command\" and at least one [[commands]] go together.")
+    }
+    for shown in [("name", p.name.clone()), ("version", p.version.clone()), ("about", p.about.clone())] {
+        if !is_one_plain_line(shown.1, 200) { fail broken(s, [shown.0.clone()], "`${shown.0}` must be one line of at most 200 characters, without control characters.") }
+    }
+    p
+}
+
+priv fn plugin_commands(s: Source_, top: Node) -> Vec<PluginCommand> fails { Broken } {
+    let .Some(v) = find(top, "commands") else { return [] }
+    let .Array { items } = v else { fail broken(s, ["commands"], "Write each command as a table: [[commands]].") }
+    let out: Vec<PluginCommand> = []
+    for i in 0..items.len() {
+        let at: Vec<str> = ["commands", "$i"]
+        let .Table { entries } = items[i] else { fail broken(s, ["commands"], "Write each command as a table: [[commands]].") }
+        let row = Node { at: at.clone(), entries: entries.clone() }
+        only(s, row, ["id", "title"])?
+        let c = PluginCommand { id: string(s, row, "id", "")?, title: string(s, row, "title", "")? }
+        if !is_plain_name(c.id) { fail broken(s, below_key(at, "id"), "A command's `id` must be lower-case letters, digits and dashes, such as \"copy-claims\".") }
+        if out.any({ o => o.id == c.id }) { fail broken(s, below_key(at, "id"), "Two commands have the id ${in_quotes(c.id)}.") }
+        if c.title == "" || !is_one_plain_line(c.title, 80) { fail broken(s, below_key(at, "title"), "A command's `title` must be one line of 1 to 80 characters.") }
+        out.push(c)
+    }
+    out
+}
+
+/// What files and folders of a pack may be called, so that no name leads out of its folder.
+fn is_plain_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 64 || name.starts_with("-") || name.ends_with("-") { return false }
+    for b in std.bytes.of_str(name) { if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-') { return false } }
+    true
+}
+
+/// Text from a stranger that is shown to a person: no line breaks, no terminal escapes, and
+/// nothing that turns the reading direction around.
+fn is_one_plain_line(text: str, most: u64) -> bool {
+    let n: u64 = 0
+    for c in text.chars() {
+        let u: u32 = c
+        if u < 0x20 || (u >= 0x7f && u < 0xa0) || u == 0x2028 || u == 0x2029 || (u >= 0x200e && u <= 0x200f) || (u >= 0x202a && u <= 0x202e) || (u >= 0x2066 && u <= 0x2069) { return false }
+        n += 1
+    }
+    n <= most
+}
+
+/// Why `run` cannot be started. The program is a name to look up, a file of the plugin, or one that
+/// came with macOS; any other path would not be there on the next machine.
+fn plugin_program_wrong(run: Vec<str>) -> Option<str> {
+    if run.is_empty() { return .Some("`run` must be the program and its arguments, such as [\"node\", \"main.js\"].") }
+    for word in run { if !is_one_plain_line(word, 1000) { return .Some("`run` has a control character in it.") } }
+    let program = run[0]
+    if program.starts_with("./") {
+        for part in program[2..].clone().split("/") { if part == "" || part == "." || part == ".." { return .Some("${in_quotes(program)} must be a file in the plugin's own folder, such as \"./main\".") } }
+        return .None
+    }
+    for folder in ["/bin/", "/usr/bin/"] { if program.starts_with(folder) && is_program_name(program[folder.len()..]) { return .None } }
+    if is_program_name(program) { return .None }
+    .Some("${in_quotes(program)} cannot be started. Use a name such as \"node\", a file of the plugin such as \"./main\", or a program in /bin or /usr/bin.")
+}
+
+fn is_program_name(name: str) -> bool {
+    if name.is_empty() || name.starts_with(".") || name.starts_with("-") { return false }
+    for b in std.bytes.of_str(name) { if !is_alnum(b) && b != '.' && b != '_' && b != '+' && b != '-' { return false } }
+    true
+}
+
+/// The plugins in `home/plugins`, by id, and those that cannot be read.
+pub fn plugins_in(home: str) -> (Vec<Plugin>, Vec<Broken>) needs { std.sys.Fs } fails { Problem } {
+    let good: Vec<Plugin> = []
+    let bad: Vec<Broken> = []
+    if kind_at("$home/plugins")? is .None { return (good, bad) }
+    let root = real_folder("$home/plugins")?
+    for e in std.sys.Fs.list(root) catch { e => fail disk_problem("list the plugins", root, e) } {
+        if e.name.starts_with(".") || e.kind is .File { continue }
+        match try plugin_at("$root/${e.name}") {
+            .Ok(p) => good.push(p),
+            .Err(b) => bad.push(b),
+        }
+    }
+    (good, bad)
+}
+
+/// Reads the plugin in `folder`, whose name must be its id.
+fn plugin_at(folder: str) -> Plugin needs { std.sys.Fs } fails { Broken } {
+    let id = std.path.file_name(folder) ?? ""
+    let path = "plugins/$id/plugin.toml"
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow("$folder/plugin.toml", PLUGIN_TOML_MOST) catch {
+        e => fail Broken { id: id.clone(), path, why: "Could not read plugin.toml (${e.kind}). It must be a plain file of at most 64 KB." },
+    }
+    let text = bytes.to_str() catch { _ => fail Broken { id: id.clone(), path, why: "This file is not UTF-8 text. Save it as UTF-8." } }
+    let p = parse_plugin(text) catch { Broken { line, why, .. } => fail Broken { id: id.clone(), path, line, why } }
+    if p.id != id { fail Broken { id: id.clone(), path, line: 1, why: "The folder is called ${in_quotes(id)} and the plugin ${in_quotes(p.id)}. Give both the same name." } }
+    p.folder = folder.clone()
+    p
+}
+
+fn real_folder(path: str) -> str needs { std.sys.Fs } fails { Problem } {
+    std.path.resolve(path) catch { e => fail disk_problem("find this folder", path, e) }
+}
+
+// ---- what a folder holds
+
+/// One file of a folder, read whole.
+struct KeptFile { path: str, runs: bool, bytes: Vec<u8> }
+
+const FILES_MOST: u64 = 2000
+const FOLDERS_DEEP: u64 = 16
+const FILE_MOST: u64 = 8_388_608
+const FOLDER_MOST: u64 = 33_554_432
+
+/// Every file below `folder`, in order. Links, devices, and anything too big are refused, since a
+/// plugin could change through them without its own files changing. With `skip_hidden`, names that
+/// start with a dot are left out and listed in `left_out`.
+fn files_below(folder: str, skip_hidden: bool, mut left_out: Vec<str>) -> Vec<KeptFile> needs { std.sys.Fs } fails { Problem } {
+    let out: Vec<KeptFile> = []
+    let total: u64 = 0
+    gather_files(folder, "", 0, skip_hidden, mut left_out, mut out, mut total)?
+    out
+}
+
+fn gather_files(root: str, below: str, depth: u64, skip_hidden: bool, mut left_out: Vec<str>, mut out: Vec<KeptFile>, mut total: u64)
+    needs { std.sys.Fs } fails { Problem } {
+    let here = if below == "" { root.clone() } else { "$root/$below" }
+    if depth > FOLDERS_DEEP { fail problem("$here is more than $FOLDERS_DEEP folders deep. Doe does not take a plugin or pack like that.") }
+    let listed = std.sys.Fs.list_lossless(here) catch { e => fail disk_problem("list this folder", here, e) }
+    if !listed.invalid.is_empty() { fail problem("$here has a file whose name is not UTF-8. Rename it.") }
+    for e in listed.entries {
+        let path = if below == "" { e.name.clone() } else { "$below/${e.name}" }
+        if skip_hidden && e.name.starts_with(".") {
+            left_out.push(path)
+            continue
+        }
+        match e.kind {
+            .Dir => gather_files(root, path, depth + 1, skip_hidden, mut left_out, mut out, mut total)?,
+            .File => {
+                if out.len() == FILES_MOST { fail problem("$root has more than $FILES_MOST files. Doe does not take a plugin or pack that big.") }
+                let file = "$root/$path"
+                let found = std.sys.Fs.lstat(file) catch { e => fail disk_problem("look at this file", file, e) }
+                if found.len > FILE_MOST { fail problem("$file is larger than 8 MB. Doe does not take a plugin or pack with a file that big.") }
+                let bytes = std.sys.Fs.read_regular_bounded_nofollow(file, FILE_MOST) catch { e => fail disk_problem("read this file", file, e) }
+                total += bytes.len()
+                if total > FOLDER_MOST { fail problem("$root is larger than 32 MB. Doe does not take a plugin or pack that big.") }
+                out.push(KeptFile { path, runs: found.mode & 0o111 != 0, bytes: std.bytes.Bytes.into_vec(move bytes) })
+            },
+            .Symlink => fail problem("$root/$path is a link. A plugin or pack must hold its own files."),
+            .Other => fail problem("$root/$path is not a file or a folder. Remove it."),
+        }
+    }
+}
+
+fn hash_of_files(files: Vec<KeptFile>) -> str {
+    let h = std.crypto.Sha256.new()
+    for f in files {
+        h.update("${f.path.len()} ${f.path} ${if f.runs { "x" } else { "-" }} ${f.bytes.len()}\n")
+        h.update(f.bytes)
+    }
+    std.enc.hex_str(h.finish())
+}
+
+/// Changes when any file below `folder` is added, removed, renamed, edited or made executable.
+pub fn folder_hash(folder: str) -> str needs { std.sys.Fs } fails { Problem } { hash_of_files(files_below(folder, false, mut [])?) }
+
+// ---- approval
+
+/// What Doe keeps about a plugin. The plugin itself can write only to `data` in it.
+pub fn plugin_state(state: str, id: str) -> str { "$state/plugins/$id" }
+
+/// Whether the person agreed to exactly these files. Any change since then makes it false.
+pub fn approved(state: str, p: Plugin) -> bool needs { std.sys.Fs } fails { Problem } {
+    let path = "${plugin_state(state, p.id)}/approved"
+    let kept = std.sys.Fs.read_regular_bounded_nofollow(path, 200) catch {
+        std.sys.IoError { kind, .. } if kind is .NotFound || kind is .NotDir => return false,
+        e => fail disk_problem("read what was approved", path, e),
+    }
+    let now = hash_if_unchanged(p)?
+    now is .Some(hash) && (kept.to_str() ?? "") == hash
+}
+
+/// Call this only after the person saw `what_it_runs(p)` and said yes.
+pub fn approve(state: str, p: Plugin) needs { std.sys.Fs } fails { Problem } {
+    let .Some(hash) = hash_if_unchanged(p)? else {
+        fail problem("The plugin ${p.name} changed while you were looking at it. Look again, then approve it.")
+    }
+    let dir = plugin_folders(state, p.id)?
+    std.sys.Fs.write("$dir/approved", std.bytes.of_str(hash)) catch { e => fail disk_problem("keep your approval", dir, e) }
+}
+
+/// The hash of the folder, read once, when its `plugin.toml` still says what `p` says.
+fn hash_if_unchanged(p: Plugin) -> Option<str> needs { std.sys.Fs } fails { Problem } {
+    if p.folder == "" { fail problem("The plugin ${p.id} has no folder, so there is nothing to approve. Read it with plugins_in.") }
+    let files = files_below(p.folder, false, mut [])?
+    for f in files {
+        if f.path != "plugin.toml" { continue }
+        let read: Option<Plugin> = try parse_plugin(std.text.from_utf8_lossy(f.bytes))
+        let .Some(now) = read else { return .None }
+        now.folder = p.folder.clone()
+        return if now == p { .Some(hash_of_files(files)) } else { .None }
+    }
+    .None
+}
+
+/// Makes the plugin's folders, closed to other users, and answers the one Doe writes to.
+fn plugin_folders(state: str, id: str) -> str needs { std.sys.Fs } fails { Problem } {
+    let dir = plugin_state(state, id)
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(state) ?? "/")?
+        for path in [state.clone(), "$state/plugins", dir.clone(), "$dir/data"] {
+            std.sys.Fs.create_dir_mode(path, 0o700) catch { std.sys.IoError { kind, .. } if kind is .Exists => (), e => fail e }
+        }
+    } catch { e => fail disk_problem("make a folder for the plugin", dir, e) }
+    dir
+}
+
+/// What the person is asked to agree to, in plain sentences.
+pub fn what_it_runs(p: Plugin) -> str {
+    let words: Vec<str> = []
+    for w in p.run { words.push(if is_program_name(w) { w.clone() } else { in_quotes(w) }) }
+    let out = "${p.name}${if p.version == "" { "" } else { " ${p.version}" }} runs: ${std.text.join(words, " ")}\n"
+    if p.about != "" { out.push("It says: ${p.about}\n") }
+    let sees: Vec<str> = []
+    if p.hooks != ["before_send"] { sees.push("the responses you open, with their requests") }
+    if p.hooks.contains("before_send") { sees.push("each request before it is sent, and can change it") }
+    out.push("It gets ${std.text.join(sees, ", and ")}.\n")
+    out.push(if p.secrets { "Secrets: yes. It sees your tokens and passwords.\n" } else { "Secrets: no. Known tokens and passwords are hidden from it. One inside a response is not.\n" })
+    out.push(if p.network { "Network: yes. It can send what it gets to anyone, and reach programs on this Mac.\n" } else { "Network: no.\n" })
+    out
+}

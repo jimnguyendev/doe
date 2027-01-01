@@ -1,0 +1,206 @@
+/// The picture behind the window, and a whole theme made from one. Whatever the picture is, text on
+/// it stays readable: what is too bright for a dark theme, or too dark for a light one, is bent
+/// towards the colour of the window, and the rest is left as it was.
+namespace doe.core
+
+/// Pixels as they go to the screen: RGBA, 8 bits each.
+pub struct Picture { pub w: u32 = 0, pub h: u32 = 0, pub pixels: Vec<u8> = [] }
+
+/// Wider than any window this is stretched over needs.
+priv const MOST_ACROSS: u32 = 2560
+priv const MOST_PIXELS: u64 = 60_000_000
+
+pub fn read_picture(bytes: [u8]) -> Picture fails { Problem } {
+    let p = image.decode(bytes, image.Caps { max_pixels: MOST_PIXELS }) catch {
+        image.Error.PixelLimit { w, h } => fail problem("The picture is $w × $h. Make it smaller than ${MOST_PIXELS / 1_000_000} million pixels.")
+        _ => fail problem("This is not a picture Doe can read. Use a PNG or a JPEG.")
+    }
+    if p.w <= MOST_ACROSS { return Picture { w: p.w, h: p.h, pixels: p.pixels } }
+    let h = std.num.max<u64>(1, p.h.to_u64() * MOST_ACROSS.to_u64() / p.w.to_u64()).to_u32()
+    let small = image.resize(p, MOST_ACROSS, h) catch { _ => fail problem("The picture could not be made smaller.") }
+    Picture { w: small.w, h: small.h, pixels: small.pixels }
+}
+
+/// What a picture is called: its file's name without the ending.
+pub fn picture_name(path: str) -> str {
+    let dot = path.rfind(".") ?? path.len()
+    let slash = if path.contains("/") { (path.rfind("/") ?? 0) + 1 } else { 0 }
+    if dot > slash { path[slash..dot].clone() } else { "Picture" }
+}
+
+/// The name a picture gets beside the themes.
+pub fn picture_file(path: str) -> str fails { Problem } {
+    let dot = path.rfind(".") ?? path.len()
+    let slash = if path.contains("/") { (path.rfind("/") ?? 0) + 1 } else { 0 }
+    "${clean_id(picture_name(path))?}${if dot > slash { std.text.lower(path[dot..]) } else { "" }}"
+}
+
+/// Copies a picture into the themes folder. Answers its name there and its pixels.
+pub fn keep_picture(themes: str, path: str) -> (str, Picture) needs { std.sys.Fs } fails { Problem } {
+    let bytes = std.sys.Fs.read(path) catch { _ => fail problem("$path cannot be read.") }
+    let p = read_picture(bytes)?
+    let file = picture_file(path)?
+    if try { std.sys.Fs.make_dir_all(themes)?; std.sys.Fs.write_atomic("$themes/$file", bytes)? } is .Err(_) { fail problem("$themes/$file cannot be written.") }
+    (file, p)
+}
+
+/// Mixes the picture with the window's colour and bends what would make text hard to read.
+pub fn Picture.fit(mut p: Picture, t: Theme) {
+    // Linear light for every byte, and back again.
+    let lin: Vec<f32> = []
+    for i in 0..256u32 { lin.push(channel(i).to_f32()) }
+    let back: Vec<u8> = []
+    for i in 0..4097u64 { back.push(from_light(i.to_f64() / 4096.0)) }
+    let faint = luminance(t.faint())
+    // The most light a dark theme's ground may have, or the most darkness a light one's.
+    let most = if t.dark { (faint + 0.05) / 4.6 - 0.05 } else { 1.0 - (4.6 * (faint + 0.05) - 0.05) }
+    let limit = std.f64.max(most, 0.002).to_f32()
+    let knee = limit * 0.45
+    let room = limit - knee
+    let keep = t.strength.to_f32() / 100.0
+    let base = [(t.chrome >> 16) & 255, (t.chrome >> 8) & 255, t.chrome & 255]
+    let mixed: Vec<Vec<f32>> = []
+    for c in 0..3u64 {
+        let row: Vec<f32> = []
+        for i in 0..256u64 {
+            let v = std.f32.round(i.to_f32() * keep + base[c].to_f32() * (1.0 - keep)).to_u64()
+            row.push(if t.dark { lin[v] } else { 1.0 - lin[v] })
+        }
+        mixed.push(row)
+    }
+    let n = p.pixels.len() / 4
+    for k in 0..n {
+        let at = k * 4
+        let (r, g, b) = (mixed[0][p.pixels[at].to_u64()], mixed[1][p.pixels[at + 1].to_u64()], mixed[2][p.pixels[at + 2].to_u64()])
+        let y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        let s: f32 = if y <= knee { 1.0 } else { (knee + room * (1.0 - room / (room + y - knee))) / y }
+        for c in 0..3u64 {
+            let v = [r, g, b][c] * s
+            p.pixels[at + c] = back[((if t.dark { v } else { 1.0 - v }) * 4096.0).to_u64()]
+        }
+        p.pixels[at + 3] = 255
+    }
+}
+
+/// The strip of the picture that runs along the top of a window `w` points wide. Its last rows fade
+/// out, so that what stands below needs no edge and no text ever lies on the picture itself.
+pub fn Picture.strip(p: Picture, w: f32, h: f32, fade: f32, show: u64) -> Picture {
+    if p.w == 0 || p.h == 0 { return Picture {} }
+    let scale = std.num.max<f32>(w / p.w.to_f32(), h / p.h.to_f32())
+    let rows = std.num.max<u64>(1, std.num.min<u64>(p.h.to_u64(), std.f32.ceil(h / scale).to_u64()))
+    let top = (p.h.to_u64() - rows) * std.num.min<u64>(show, 100) / 100
+    let across = p.w.to_u64() * 4
+    let out = Picture { w: p.w, h: rows.to_u32(), pixels: p.pixels.slice(top * across, (top + rows) * across) }
+    for y in 0..rows {
+        let left = (rows - y).to_f32() * scale / fade
+        if left >= 1.0 { continue }
+        let a = (left * left * (3.0 - 2.0 * left) * 255.0).to_u8()
+        for x in 0..p.w.to_u64() { out.pixels[y * across + x * 4 + 3] = a }
+    }
+    out
+}
+
+priv fn from_light(v: f64) -> u8 {
+    let c = if v <= 0.0031308 { v * 12.92 } else { 1.055 * std.f64.pow(v, 1.0 / 2.4) - 0.055 }
+    std.f64.round(c * 255.0).to_u8()
+}
+
+/// A theme in the colours of a picture: dark for a dark one, light for a light one.
+pub fn theme_from(p: Picture, name: str, file: str) -> Theme fails { Problem } {
+    let n = p.pixels.len() / 4
+    if n == 0 { fail problem("The picture is empty.") }
+    let step = std.num.max<u64>(1, n / 20_000)
+    let light = 0.0f64
+    let seen = 0.0f64
+    // Twenty-four hues, each with how much there is of it.
+    let hues: Vec<f64> = []
+    for _ in 0..24u64 { hues.push(0.0) }
+    let ground: (f64, f64) = (0.0, 0.0)
+    let k: u64 = 0
+    while k < n {
+        let at = k * 4
+        let rgb = (p.pixels[at].to_u32() << 16) | (p.pixels[at + 1].to_u32() << 8) | p.pixels[at + 2].to_u32()
+        let (h, s, l) = to_hsl(rgb)
+        light += l
+        seen += 1.0
+        let weight = s * (1.0 - std.f64.abs(2.0 * l - 1.0))
+        hues[((h / 15.0).to_u64()) % 24] += weight * weight
+        let turn = h * std.f64.PI / 180.0
+        ground = (ground.0 + std.f64.cos(turn) * weight, ground.1 + std.f64.sin(turn) * weight)
+        k += step
+    }
+    let dark = light / seen < 0.52
+    let base = (std.f64.atan2(ground.1, ground.0) * 180.0 / std.f64.PI + 360.0) % 360.0
+    let strong = std.f64.hypot(ground.0, ground.1) / seen
+    let tint = std.f64.min(0.34, strong * 2.5)
+    let first = top_hue(hues, 400.0)
+    let second = top_hue(hues, first)
+    let grey = tint < 0.03
+    let t = Theme { name: name.clone(), dark, picture: file.clone(), font: "OpenMono", mono: "OpenMono", radius: 10 }
+    t.chrome = from_hsl(base, tint, if dark { 0.055 } else { 0.945 })
+    t.panel = from_hsl(base, tint, if dark { 0.085 } else { 0.985 })
+    t.raise = from_hsl(base, tint, if dark { 0.13 } else { 0.965 })
+    t.ink = from_hsl(base, tint * 0.6, if dark { 0.91 } else { 0.12 })
+    let full = if grey { 0.25 } else { 0.62 }
+    t.go = t.readable(first, full)
+    t.on_go = if contrast(0xffffff, t.go) >= contrast(0x101010, t.go) { 0xffffff } else { 0x101010 }
+    t.live = t.readable(second, full)
+    t.key = t.live
+    t.good = t.readable(140.0, 0.5)
+    t.string = t.readable(110.0, 0.38)
+    t.bad = t.readable(6.0, 0.75)
+    t.warn = t.readable(38.0, 0.7)
+    t.number = t.readable(28.0, 0.65)
+    t.word = t.readable(275.0, 0.55)
+    t
+}
+
+/// The hue with the most in it, at least 45 degrees away from `not`.
+priv fn top_hue(hues: Vec<f64>, not: f64) -> f64 {
+    let best = if not > 360.0 { 210.0 } else { (not + 150.0) % 360.0 }
+    let most = 0.0
+    for i in 0..hues.len() {
+        let h = i.to_f64() * 15.0 + 7.5
+        let apart = std.f64.abs(h - not)
+        if not <= 360.0 && std.f64.min(apart, 360.0 - apart) < 45.0 { continue }
+        if hues[i] > most { most = hues[i]; best = h }
+    }
+    best
+}
+
+/// A hue as strong as it can be while it still reads as text on every ground of the theme.
+priv fn Theme.readable(t: Theme, hue: f64, s: f64) -> u32 {
+    let l = if t.dark { 0.58 } else { 0.48 }
+    let c = from_hsl(hue, s, l)
+    for _ in 0..50u64 {
+        if contrast(c, t.chrome) >= 4.6 && contrast(c, t.panel) >= 4.6 && contrast(c, t.raise) >= 4.6 { return c }
+        l += if t.dark { 0.01 } else { -0.01 }
+        c = from_hsl(hue, s, l)
+    }
+    c
+}
+
+/// Hue in degrees, then saturation and lightness from 0 to 1.
+pub fn to_hsl(rgb: u32) -> (f64, f64, f64) {
+    let r = ((rgb >> 16) & 255).to_f64() / 255.0
+    let g = ((rgb >> 8) & 255).to_f64() / 255.0
+    let b = (rgb & 255).to_f64() / 255.0
+    let hi = std.f64.max(r, std.f64.max(g, b))
+    let lo = std.f64.min(r, std.f64.min(g, b))
+    let l = (hi + lo) / 2.0
+    let d = hi - lo
+    if d < 0.0001 { return (0.0, 0.0, l) }
+    let h = if hi == r { (g - b) / d } else if hi == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 }
+    ((h * 60.0 + 360.0) % 360.0, d / (1.0 - std.f64.abs(2.0 * l - 1.0)), l)
+}
+
+pub fn from_hsl(h: f64, s: f64, l: f64) -> u32 {
+    let a = s * std.f64.min(l, 1.0 - l)
+    let out: u32 = 0
+    for n in [0.0f64, 8.0, 4.0] {
+        let k = (n + h / 30.0) % 12.0
+        let v = l - a * std.f64.max(-1.0, std.f64.min(k - 3.0, std.f64.min(9.0 - k, 1.0)))
+        out = (out << 8) | std.f64.round(std.f64.max(0.0, std.f64.min(1.0, v)) * 255.0).to_u32()
+    }
+    out
+}

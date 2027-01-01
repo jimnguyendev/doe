@@ -1,0 +1,512 @@
+// Drives a built `doe` from nothing against tools/testserver.mjs, on the command line and over MCP.
+// node cli/e2e.mjs path/to/doe
+import { spawn, spawnSync } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
+
+const binary = resolve(process.argv[2] ?? 'build/doe')
+const here = dirname(fileURLToPath(import.meta.url))
+const top = mkdtempSync(join(tmpdir(), 'doe-e2e-'))
+const ws = join(top, 'shop')
+const state = join(top, 'state')
+const secret = `made-up-${randomBytes(8).toString('hex')}`
+
+const env = { ...process.env, DOE_STATE: state, DOE_HOME: join(top, 'home'), DOE_OPEN: '/usr/bin/true' }
+for (const name of ['DOE_AGENT', 'CLAUDECODE', 'CODEX_SANDBOX', 'CURSOR_AGENT', 'GEMINI_CLI', 'OPENCODE', 'AI_AGENT']) delete env[name]
+
+let checks = 0
+const failures = []
+const ok = (what, good, shown) => {
+  checks++
+  if (!good) failures.push(`${what}\n${shown ?? ''}`)
+}
+
+const server = spawn('node', [join(here, '../tools/testserver.mjs'), '0', '0', '--with-parent'], { stdio: ['pipe', 'pipe', 'inherit'] })
+const ports = await new Promise(done => createInterface({ input: server.stdout }).once('line', line => done(JSON.parse(line))))
+const base = `http://127.0.0.1:${ports.http}`
+const stats = async () => (await fetch(`${base}/stats`)).json()
+
+// Runs one command and checks its exit code.
+const doe = (args, code = 0, options = {}) => {
+  const ran = spawnSync(binary, args, { cwd: options.cwd ?? ws, env: { ...env, ...options.env }, input: options.input ?? '', encoding: 'utf8', timeout: 60000, maxBuffer: 1 << 25 })
+  const shown = `  $ doe ${args.join(' ')}\n  exit ${ran.status}\n  stdout: ${ran.stdout?.slice(0, 600)}\n  stderr: ${ran.stderr?.slice(0, 600)}`
+  ok(`exit ${code}: doe ${args.join(' ')}`, ran.status === code, shown)
+  ok(`no secret printed: doe ${args.join(' ')}`, !`${ran.stdout}${ran.stderr}`.includes(secret), shown)
+  return { out: ran.stdout ?? '', err: ran.stderr ?? '', shown }
+}
+const has = (ran, text, where = 'out') => ok(`${where} has ${text}`, ran[where].includes(text), ran.shown)
+
+const everyFile = folder => readdirSync(folder).flatMap(name => {
+  const path = join(folder, name)
+  return statSync(path).isDirectory() ? everyFile(path) : [path]
+})
+
+const commandLine = async () => {
+  has(doe(['ls'], 2, { cwd: top }), 'doe init', 'err')
+  doe(['init', ws], 0, { cwd: top })
+  doe(['init', ws], 2, { cwd: top })
+  doe(['env', 'set', 'base', base])
+  has(doe(['new', 'users/list', '{{base}}/users', '--expect', 'status == 200']), 'users/list')
+  doe(['new', 'users/create', '{{base}}/users', '-d', '{"name":"Grace"}', '--expect', 'status == 201', '--expect', 'json.id exists', '--capture', 'user_id=json.id'])
+  doe(['new', 'users/get', '{{base}}/users/{{user_id}}', '--expect', 'json.name == Grace'])
+  doe(['new', 'users/bad', '{{base}}/status/500', '--expect', 'status == 200'])
+  doe(['new', 'users/bad'], 2)
+  doe(['new', 'users/x', '--nonsense'], 2)
+  has(doe(['ls']), 'POST    users/create')
+
+  const created = doe(['send', 'users/create'])
+  has(created, '201 Created')
+  has(created, 'captured: user_id')
+  has(doe(['send', 'users/get']), '"Grace"')
+  has(doe(['send', 'users/bad'], 1), '✗ status == 200')
+  const all = doe(['run', 'users'], 1)
+  has(all, '4 sent: 3 passed, 1 failed')
+
+  doe(['new', 'loose', '{{base}}/{{nope}}'])
+  const before = await stats()
+  has(doe(['send', 'loose'], 2), 'nope has no value in dev', 'err')
+  ok('nothing is sent while a name is missing', (await stats()).requests === before.requests)
+  doe(['send', 'loose', '--var', 'nope=echo'])
+  doe(['new', 'silent', 'http://127.0.0.1:1/'])
+  has(doe(['send', 'silent'], 3), 'Nothing is listening')
+
+  doe(['set', 'users/list', '-q', 'page=2', '-H', 'X-Trace: abc'])
+  has(doe(['show', 'users/list']), 'page = "2"')
+  has(doe(['mv', 'users/bad', 'users/broken']), 'users/broken')
+  doe(['rm', 'users/broken'])
+  doe(['show', 'users/broken'], 2)
+  doe(['cp', 'users/list', 'users/list-again'])
+  doe(['rm', 'users/list-again', 'loose', 'silent'])
+
+  ok('--pick prints the value alone', doe(['send', 'users/get', '--pick', 'json.name']).out === 'Grace\n')
+  const object = JSON.parse(doe(['send', 'users/get', '--json']).out)
+  ok('--json is one object', object.status === 200 && object.body.name === 'Grace' && object.id === 'users/get', JSON.stringify(object))
+  doe(['new', 'big', '{{base}}/big?mb=1'])
+  const cut = doe(['send', 'big'])
+  ok('a long body is cut at 8 KB', Buffer.byteLength(cut.out) < 8192 + 300, `${cut.out.length}`)
+  has(cut, '--full', 'err')
+  ok('--full is whole', doe(['last', 'big', '--full']).out.length > 1_000_000)
+  doe(['last', 'big', '-o', join(top, 'big.json')])
+  ok('-o saves the body', statSync(join(top, 'big.json')).size > 1_000_000)
+
+  has(doe(['history', 'users/get']), 'cli')
+  has(doe(['last', 'users/get']), '"Grace"')
+  doe(['set', 'users/get', '--url', '{{base}}/users/1', '--no-expect', 'json.name == Grace'])
+  doe(['send', 'users/get'])
+  has(doe(['diff', 'users/get']), 'Ada')
+  doe(['send', 'users/get'], 0, { env: { DOE_AGENT: '1' } })
+  has(doe(['history', 'users/get', '-n', '1']), 'agent')
+
+  doe(['new', 'events', '{{base}}/sse?n=3&ms=50', '--expect', 'status == 200'])
+  has(doe(['send', 'events', '--stream']), 'data: {"tick":3}')
+
+  doe(['secret', 'set', 'api_token', secret], 2)
+  doe(['secret', 'set', 'api_token'], 0, { input: `${secret}\n` })
+  has(doe(['secret', 'ls']), 'api_token  set')
+  has(doe(['env', 'show']), 'api_token: secret, set')
+  doe(['new', 'me', '{{base}}/echo', '-H', 'Authorization: Bearer {{api_token}}', '--expect', 'json.headers.authorization contains made-up'])
+  has(doe(['send', 'me']), '••••')
+  doe(['send', 'me', '--full'])
+  doe(['send', 'me', '--json'])
+  doe(['send', 'me', '--head'])
+  doe(['last', 'me', '--pick', 'json.headers.authorization'])
+  has(doe(['export', 'me']), 'curl')
+  doe(['show', 'me'])
+  ok('no secret on disk', [...everyFile(ws), ...everyFile(state)].every(path => !readFileSync(path).includes(secret)))
+
+  doe(['env', 'new', 'prod', '--careful'])
+  doe(['env', 'set', 'base', base, '-e', 'prod'])
+  const untouched = await stats()
+  has(doe(['send', 'users/create', '-e', 'prod'], 2), '--yes', 'err')
+  doe(['run', 'users', '-e', 'prod'], 2)
+  ok('a careful environment sends no write without --yes', (await stats()).requests === untouched.requests)
+  doe(['send', 'users/create', '-e', 'prod', '--yes'])
+
+  doe(['open', 'users/create'])
+  const opened = JSON.parse(readFileSync(join(state, 'open.json'), 'utf8'))
+  ok('open.json says what to show', opened.id === 'users/create' && opened.root.endsWith('/shop') && opened.run === '', JSON.stringify(opened))
+  doe(['open', 'nothing/here'], 2)
+
+  has(doe(['import', `curl ${base}/echo -H 'X-From: curl' -d a=1`, '--into', 'pasted', '--as', 'pasted/one']), 'pasted/one')
+  has(doe(['send', 'pasted/one']), '200')
+  const real = name => join(here, '../core/fixtures', name)
+  for (const [file, into] of [['openapi/yaak-petstore.yaml', 'petstore'], ['postman/bruno-import-apikey-header-collection.json', 'fromposting']]) {
+    has(doe(['import', real(file), '--into', into]), `${into}/`)
+    has(doe(['ls', into]), `${into}/`)
+    ok(`a second import of ${file} overwrites nothing`, doe(['import', real(file), '--into', into]).out === '')
+  }
+  has(doe(['theme']), 'Night  (built in)')
+  doe(['theme', 'new', 'mine', '--from', 'Night'])
+  doe(['theme', 'check', 'mine'])
+}
+
+// What a request may reach beyond the workspace, and what an agent may not decide. Runs after `commandLine`.
+const walls = async () => {
+  const agent = { env: { CLAUDECODE: '1' } }
+  const beside = join(top, 'beside.txt')
+  writeFileSync(beside, 'not yours')
+  const before = (await stats()).requests
+  for (const path of [beside, '../beside.txt']) {
+    doe(['set', 'users/list', '-X', 'POST', '--body-file', path])
+    const ran = doe(['send', 'users/list'], 2)
+    has(ran, 'outside the workspace', 'err')
+    has(ran, 'doe allow file', 'err')
+  }
+  symlinkSync(beside, join(ws, 'inside.txt'))
+  doe(['set', 'users/list', '--body-file', 'inside.txt'])
+  has(doe(['send', 'users/list'], 2), 'outside the workspace', 'err')
+  ok('nothing was uploaded', (await stats()).requests === before)
+  doe(['allow', 'file', beside], 2)
+  has(doe(['allow', 'file', beside, '--yes'], 2, agent), 'Only the user', 'err')
+  doe(['allow', 'file', beside, '--yes'])
+  has(doe(['allow']), 'beside.txt')
+  doe(['send', 'users/list'], 1)
+  ok('an allowed file is uploaded', (await stats()).requests === before + 1)
+  doe(['allow', 'rm', 'file', beside])
+  doe(['send', 'users/list'], 2)
+  doe(['set', 'users/list', '-X', 'GET', '--clear', 'body'])
+  rmSync(join(ws, 'inside.txt'))
+
+  doe(['new', 'shell', '{{base}}/echo?v={{$env.MADE_UP_KEY}}'])
+  has(doe(['send', 'shell'], 2, { env: { MADE_UP_KEY: 'shell-value-1' } }), 'MADE_UP_KEY from your shell', 'err')
+  doe(['allow', 'env', 'MADE_UP_KEY', '--yes'])
+  const echoed = doe(['send', 'shell', '--full'], 0, { env: { MADE_UP_KEY: 'shell-value-1' } })
+  ok('a value of the shell is hidden', !(echoed.out + echoed.err).includes('shell-value-1'), echoed.shown)
+  doe(['rm', 'shell'])
+
+  has(doe(['env', 'careful', 'prod', 'off'], 2, agent), 'only the user', 'err')
+  has(doe(['env', 'rm', 'prod'], 2, agent), 'only the user', 'err')
+  has(doe(['set', 'env/prod', '--file', '-'], 2, { ...agent, input: '[vars]\na = "1"\n' }), 'only the user', 'err')
+  ok('prod is still careful', doe(['env']).out.includes('prod careful'))
+}
+
+// Scripts, the folder runner and its reports. Runs after `commandLine`, which made the secret and `prod`.
+const scripts = async () => {
+  const json = args => JSON.parse(doe([...args, '--json']).out)
+  const sent = async () => (await stats()).requests
+  const file = (name, text) => {
+    writeFileSync(join(top, name), text)
+    return join(top, name)
+  }
+  const title = `a <b> & "c" 'd'`
+  const after = `pm.test(${JSON.stringify(title)}, () => pm.response.to.have.status(200))\nconsole.log('saw', pm.response.code)`
+  doe(['new', 'js/one', '{{base}}/echo', '--after', after, '--before', "pm.request.headers.upsert({ key: 'X-From', value: 'script' })"])
+  has(doe(['show', 'js/one']), 'pm.response.to.have.status(200)')
+  has(doe(['send', 'js/one']), 'console: saw 200')
+  const picked = doe(['send', 'js/one', '--pick', 'json.headers.x-from'])
+  ok('--pick keeps console lines off stdout', picked.out === 'script\n', picked.shown)
+  has(picked, 'console: saw 200', 'err')
+  const object = json(['send', 'js/one'])
+  ok('--json has tests and logs', object.tests.length === 1 && object.tests[0].name === title && object.tests[0].ok === true && object.tests[0].why === '' && object.logs[0] === 'saw 200' && object.checks.length === 1 && object.skipped === false, JSON.stringify(object))
+  ok('last keeps tests and logs', json(['last', 'js/one']).tests.length === 1)
+
+  const kept = readFileSync(join(ws, 'js/one.toml'), 'utf8')
+  has(doe(['set', 'js/one', '--after', 'const a = 1\nconst b = ;'], 2), 'line 2', 'err')
+  has(doe(['set', 'js/one', '--before', '-'], 2, { input: 'pm.test(' }), 'nothing was changed', 'err')
+  doe(['new', 'js/never', '{{base}}/echo', '--after', '}{'], 2)
+  doe(['set', 'js/one', '--file', '-'], 2, { input: 'url = "x"\n[script]\nafter = "}{"\n' })
+  doe(['set', 'js/one', '--before', '-', '--after', '-'], 2, { input: '1' })
+  ok('a refused script changes nothing', readFileSync(join(ws, 'js/one.toml'), 'utf8') === kept && !existsSync(join(ws, 'js/never.toml')))
+  doe(['set', 'js/one', '--after', `@${file('after.js', "pm.test('from a file', () => pm.expect(1).to.equal(2))")}`])
+  has(doe(['send', 'js/one'], 1), '✗ from a file: expected 1 to equal 2')
+  doe(['set', 'js/one', '--after', '', '--before', ''])
+  ok('empty text removes a script', !readFileSync(join(ws, 'js/one.toml'), 'utf8').includes('script'))
+
+  // Scripts of the workspace and of a folder.
+  doe(['set', '.', '--after', "console.log('from the workspace')"])
+  doe(['set', 'js', '--before', "console.log('from the folder')"])
+  const levels = doe(['send', 'js/one'])
+  has(levels, 'console: from the folder')
+  has(levels, 'console: from the workspace')
+  doe(['set', '.', '--after', ''])
+  doe(['set', 'js', '--before', ''])
+
+  let count = await sent()
+  doe(['set', 'js/one', '--before', "throw new Error('no way')"])
+  has(doe(['send', 'js/one'], 2), 'no way', 'err')
+  ok('a script that throws before sending sends nothing', (await sent()) === count)
+  doe(['set', 'js/one', '--before', 'while (true) {}'])
+  has(doe(['send', 'js/one'], 2), 'more than 5 seconds', 'err')
+  ok('a stuck script before sending sends nothing', (await sent()) === count)
+  doe(['set', 'js/one', '--before', '', '--after', 'while (true) {}'])
+  has(doe(['send', 'js/one'], 1), 'more than 5 seconds')
+  doe(['set', 'js/one', '--before', 'pm.execution.skipRequest()', '--after', ''])
+  count = await sent()
+  has(doe(['send', 'js/one']), 'skipped:')
+  ok('--json says skipped', json(['send', 'js/one']).skipped === true)
+  has(doe(['run', 'js']), '0 sent: 0 passed, 0 failed, 1 skipped, 1 iteration')
+  ok('a skipped request is not sent', (await sent()) === count)
+
+  // A script may not write to a careful environment on the quiet.
+  doe(['set', 'js/one', '--before', "pm.request.method = 'DELETE'"])
+  count = await sent()
+  has(doe(['send', 'js/one', '-e', 'prod'], 2), '--yes', 'err')
+  has(doe(['run', 'js', '-e', 'prod'], 2), '--yes')
+  ok('a script cannot turn a read into a write in prod', (await sent()) === count)
+
+  // A secret stays hidden however a script shows it, also where a long text is cut short.
+  doe(['new', 'leak/one', '{{base}}/echo', '-H', 'Authorization: Bearer {{api_token}}',
+    '--before', "console.log('before', pm.environment.get('api_token'))",
+    '--after', `console.log('after', pm.request.headers.get('Authorization'), pm.response.text())
+console.log('x'.repeat(3990) + pm.environment.get('api_token'))
+pm.test('token ' + pm.environment.get('api_token'), () => pm.expect('y'.repeat(590) + pm.environment.get('api_token')).to.equal('z'))`])
+  const leak = doe(['send', 'leak/one'], 1)
+  has(leak, 'console: before ••••')
+  const start = secret.slice(0, 12)
+  const clean = text => !text.includes(start)
+  ok('no part of a secret on screen', clean(leak.out + leak.err), leak.shown)
+  ok('no part of a secret in --json', clean(doe(['send', 'leak/one', '--json'], 1).out))
+  ok('no part of a secret in last', clean(doe(['last', 'leak/one'], 1).out))
+  doe(['run', 'leak', '--report', join(top, 'leak.xml'), '--report', join(top, 'leak.html'), '--json'], 1)
+  for (const name of ['leak.xml', 'leak.html']) {
+    const text = readFileSync(join(top, name), 'utf8')
+    ok(`no part of a secret in ${name}`, text.includes('••••') && clean(text), text.slice(0, 600))
+  }
+  ok('no part of a secret in the history', everyFile(state).every(path => !readFileSync(path).includes(start)))
+
+  // Rows of data.
+  doe(['new', 'data/send', '{{base}}/echo?row={{id}}', '-X', 'POST', '-d', '{{note}}', '--mime', 'text/plain', '--after',
+    `pm.test('the row arrived', () => pm.expect(pm.response.json().body).to.equal(pm.iterationData.get('note')))\nconsole.log(pm.info.iteration, pm.info.iterationCount, pm.variables.get('id'), pm.environment.get('id'))`])
+  const notes = ['Đơn hàng, "gấp"', 'two\nlines', '<&>']
+  const csv = file('rows.csv', `\uFEFFid,note\r\n${notes.map((n, i) => `${i + 1},"${n.replaceAll('"', '""')}"`).join('\r\n')}\r\n`)
+  count = await sent()
+  const rows = json(['run', 'data', '--data', csv])
+  ok('one run for each row of csv', rows.sent === 3 && rows.passed === 3 && rows.iterations === 3 && (await sent()) === count + 3, JSON.stringify(rows))
+  ok('a row overrides variables', rows.results.map(x => x.logs[0]).join(';') === '0 3 1 1;1 3 2 2;2 3 3 3', JSON.stringify(rows.results.map(x => x.logs)))
+  const rowsJson = file('rows.json', JSON.stringify(notes.map((note, id) => ({ id, note }))))
+  has(doe(['run', 'data', '--data', rowsJson]), '3 sent: 3 passed, 0 failed, 0 skipped, 3 iterations')
+  has(doe(['run', 'data', '--data', rowsJson, '-n', '5']), '5 sent: 5 passed, 0 failed, 0 skipped, 5 iterations')
+  const began = Date.now()
+  doe(['run', 'data', '--data', rowsJson, '--delay', '300'])
+  ok('--delay waits between sends', Date.now() - began >= 600)
+  count = await sent()
+  has(doe(['run', 'data', '--data', file('bad.csv', 'a,b\n1\n')], 2), 'fields', 'err')
+  doe(['run', 'data', '--data', join(top, 'nothing.csv')], 2)
+  doe(['run', 'data', '-n', '0'], 2)
+  doe(['run', 'data', '--report', join(top, 'r.txt')], 2)
+  doe(['send', 'data/send', '-n', '2'], 2)
+  ok('a wrong flag sends nothing', (await sent()) === count)
+
+  doe(['new', 'bail/a', '{{base}}/status/500', '--expect', 'status == 200'])
+  doe(['new', 'bail/b', '{{base}}/echo'])
+  has(doe(['run', 'bail', '--bail', '-n', '3'], 1), '1 sent: 0 passed, 1 failed, 0 skipped, 1 iteration')
+
+  // Reports.
+  doe(['new', 'rep/a', '{{base}}/echo', '--after', after])
+  doe(['new', 'rep/b', 'http://127.0.0.1:1/'])
+  doe(['new', 'rep/c', '{{base}}/status/500', '--expect', 'status == 200'])
+  doe(['new', 'rep/d', '{{base}}/{{nope}}'])
+  const xml = join(top, 'r.xml'), html = join(top, 'r.html')
+  doe(['run', 'rep', '-n', '2', '--report', xml, '--report', html], 2)
+  const junit = readFileSync(xml, 'utf8'), page = readFileSync(html, 'utf8')
+  ok('the XML report is well formed', spawnSync('/usr/bin/xmllint', ['--noout', xml]).status === 0, junit.slice(0, 900))
+  ok('one suite for each iteration', junit.split('<testsuite ').length === 3 && junit.includes('tests="5" failures="1" errors="2"') === false && junit.includes('tests="4" failures="1" errors="2"'), junit.slice(0, 900))
+  ok('titles are escaped in XML', junit.includes('name="a &lt;b&gt; &amp; &quot;c&quot; &#39;d&#39;"'), junit.slice(0, 900))
+  ok('titles are escaped in HTML', page.includes('a &lt;b&gt; &amp; &quot;c&quot; &#39;d&#39;') && !page.includes('<b>'), page.slice(0, 900))
+  ok('the page needs nothing else', !page.includes('<script') && !page.includes('<link') && !page.includes('src=') && page.includes('prefers-color-scheme'))
+
+  // setNextRequest.
+  doe(['new', 'jump/a', '{{base}}/echo', '--after', "pm.execution.setNextRequest('Last one')"])
+  doe(['new', 'jump/b', '{{base}}/status/500', '--expect', 'status == 200'])
+  doe(['new', 'jump/c', '{{base}}/echo', '--name', 'Last one'])
+  has(doe(['run', 'jump']), '2 sent: 2 passed')
+  doe(['set', 'jump/a', '--after', 'pm.execution.setNextRequest(null)'])
+  has(doe(['run', 'jump', '-n', '2']), '2 sent: 2 passed, 0 failed, 0 skipped, 2 iterations')
+  doe(['set', 'jump/a', '--after', "postman.setNextRequest('gone')"])
+  has(doe(['run', 'jump'], 1), 'There is no request `gone`')
+  doe(['set', 'jump/a', '--after', "pm.execution.setNextRequest('jump/a')"])
+  count = await sent()
+  has(doe(['run', 'jump'], 1), 'Stopped after 1000 requests')
+  ok('a loop stops at the cap', (await sent()) === count + 1000)
+
+  ok('an agent is named', (doe(['send', 'rep/a'], 0, { env: { CLAUDECODE: '1' } }), json(['history', 'rep/a', '-n', '1'])[0].who === 'Claude Code'))
+  doe(['send', 'rep/a'], 0, { env: { DOE_AGENT: 'Night shift' } })
+  ok('DOE_AGENT names itself', json(['history', 'rep/a', '-n', '1'])[0].who === 'Night shift')
+  doe(['send', 'rep/a'])
+  ok('a person has no agent name', json(['history', 'rep/a', '-n', '1'])[0].who === '')
+}
+
+// `add`, `share`, `plugin` and themes from a picture, each in homes of their own.
+const sharing = async () => {
+  const pack = join(top, 'pack')
+  const put = (name, text) => {
+    mkdirSync(dirname(join(pack, name)), { recursive: true })
+    writeFileSync(join(pack, name), text)
+  }
+  const home = join(top, 'home-a')
+  const run = (args, code = 0, options = {}) => doe(args, code, { ...options, env: { DOE_HOME: home, ...options.env } })
+  const guard = join(home, 'plugins/guard')
+  put('plugins/guard/plugin.toml', 'id = "guard"\nname = "Guard"\nversion = "1"\nrun = ["node", "main.js"]\nhooks = ["before_send"]\n')
+  put('plugins/guard/main.js', `require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, request } = JSON.parse(line)
+  process.stderr.write('saw a request\\n')
+  const stop = request.url.includes('forbidden')
+  console.log(JSON.stringify(stop ? { id, stop: 'that address is not allowed' } : { id, request: { headers: [...request.headers, { name: 'X-Guard', value: 'yes' }] } }))
+})
+`)
+  put('look.toml', 'layout = "side-by-side"\ntheme = "night"\nplugins = ["guard"]\n')
+
+  const refused = run(['add', './pack'], 2, { cwd: top })
+  has(refused, 'runs: node main.js')
+  has(refused, 'doe add ./pack --yes', 'err')
+  const said = JSON.parse(run(['add', './pack', '--json'], 2, { cwd: top }).out)
+  ok('--json says nothing was installed', said.installed === false && said.brings.some(b => b.kind === 'plugin' && b.name === 'guard'), JSON.stringify(said))
+  ok('a refusal writes nothing', !existsSync(guard) && !existsSync(join(home, 'look.toml')))
+
+  const added = JSON.parse(run(['add', './pack', '--yes', '--json'], 0, { cwd: top }).out)
+  ok('add approves the plugin', added.installed === true && added.approved.join() === 'guard', JSON.stringify(added))
+  has(run(['plugin']), 'guard  on, approved')
+  run(['new', 'guarded/ok', '{{base}}/echo'])
+  run(['new', 'guarded/no', '{{base}}/echo?forbidden=1'])
+  ok('a plugin changes the request', run(['send', 'guarded/ok', '--pick', 'json.headers.x-guard']).out === 'yes\n')
+  let count = (await stats()).requests
+  has(run(['send', 'guarded/no'], 2), 'Guard stopped this request: that address is not allowed', 'err')
+  has(run(['run', 'guarded'], 2), 'Guard stopped this request')
+  ok('a stopped request is not sent', (await stats()).requests === count + 1)
+  has(run(['plugin', 'log', 'guard']), 'saw a request')
+
+  writeFileSync(join(guard, 'main.js'), `${readFileSync(join(guard, 'main.js'), 'utf8')}// changed\n`)
+  has(run(['plugin', 'ls']), 'guard  on, changed since approval')
+  count = (await stats()).requests
+  has(run(['send', 'guarded/ok'], 2), 'Guard is new or has changed', 'err')
+  ok('a changed plugin sends nothing', (await stats()).requests === count)
+  has(run(['plugin', 'approve', 'guard'], 2), '--yes', 'err')
+  has(run(['plugin', 'approve', 'guard', '--yes']), 'Approved.')
+  run(['send', 'guarded/ok'])
+  run(['plugin', 'off', 'guard'])
+  has(run(['plugin', 'ls']), 'guard  off, approved')
+  ok('a plugin that is off is not asked', run(['send', 'guarded/no', '--json']).out.includes('"status":200'))
+  run(['plugin', 'on', 'guard'])
+  run(['plugin', 'on', 'nothing'], 2)
+  run(['plugin', 'log', '../x'], 2)
+  rmSync(guard, { recursive: true })
+  has(run(['send', 'guarded/ok'], 2), 'plugin guard is on and cannot be used', 'err')
+  run(['plugin', 'off', 'guard'])
+  run(['send', 'guarded/ok'])
+
+  // A pack that is not what it should be leaves nothing behind.
+  const bad = join(top, 'bad-name'), linked = join(top, 'linked')
+  mkdirSync(join(bad, 'themes'), { recursive: true })
+  writeFileSync(join(bad, 'themes/Bad Name.toml'), 'name = "x"\n')
+  has(run(['add', bad, '--yes'], 2), 'cannot name a file', 'err')
+  mkdirSync(join(linked, 'themes'), { recursive: true })
+  symlinkSync('/etc/hosts', join(linked, 'themes/hosts.toml'))
+  has(run(['add', linked, '--yes'], 2), 'is a link', 'err')
+  ok('a refused pack installs nothing', !existsSync(join(home, 'themes')))
+
+  // A theme from a picture, shared and added somewhere else.
+  const picture = join(here, '../art/dusk.jpg')
+  const made = JSON.parse(run(['theme', 'new', 'Blue Sky', '--picture', picture, '--json']).out)
+  ok('the theme names its picture', readFileSync(made.path, 'utf8').includes('[picture]\nfile = "dusk.jpg"'), JSON.stringify(made))
+  run(['theme', 'check', 'blue-sky'])
+  run(['theme', 'new', 'Top', '--picture', picture, '--top'])
+  const topped = readFileSync(join(home, 'themes/top.toml'), 'utf8')
+  ok('--top puts it along the header', topped.includes('[header]') && !topped.includes('[picture]'), topped)
+  run(['theme', 'new', 'x', '--top'], 2)
+  writeFileSync(join(home, 'look.toml'), 'theme = "blue-sky"\n')
+  const shared = join(top, 'shared')
+  has(run(['share', shared]), 'themes/dusk.jpg')
+  run(['share', shared], 2)
+  const other = join(top, 'home-b')
+  has(run(['add', shared, '--yes'], 0, { env: { DOE_HOME: other } }), 'the theme blue-sky')
+  ok('the picture arrives as it was', readFileSync(join(other, 'themes/dusk.jpg')).equals(readFileSync(picture)))
+  has(run(['theme', 'show', 'blue-sky'], 0, { env: { DOE_HOME: other } }), 'dusk.jpg')
+}
+
+const mcp = async () => {
+  const child = spawn(binary, ['mcp'], { cwd: ws, env, stdio: ['pipe', 'pipe', 'pipe'] })
+  const waiting = new Map()
+  const said = []
+  createInterface({ input: child.stdout }).on('line', line => {
+    said.push(line)
+    const message = JSON.parse(line)
+    waiting.get(message.id)?.(message)
+  })
+  let next = 0
+  const ask = (method, params) => new Promise((done, fail) => {
+    const id = ++next
+    const late = setTimeout(() => fail(new Error(`no answer to ${method}`)), 20000)
+    waiting.set(id, message => { clearTimeout(late); done(message) })
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
+  })
+  const use = async (name, args, bad = false) => {
+    const reply = await ask('tools/call', { name, arguments: args })
+    const text = reply.result?.content?.[0]?.text ?? JSON.stringify(reply.error)
+    ok(`mcp ${name} ${JSON.stringify(args).slice(0, 100)}`, Boolean(reply.result?.isError) === bad, text.slice(0, 600))
+    return text
+  }
+
+  const hello = await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '0' } })
+  ok('initialize answers', hello.result?.serverInfo?.name === 'doe', JSON.stringify(hello))
+  child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`)
+  const tools = (await ask('tools/list', {})).result.tools
+  ok('eleven tools', tools.length === 11, tools.map(t => t.name).join(' '))
+
+  ok('list', (await use('list', {})).includes('users/create'))
+  await use('write', { id: 'agent/ping', toml: `url = "{{base}}/echo"\nexpect = ["status == 200"]\n` })
+  await use('write', { id: 'agent/typo', toml: `urll = "x"\n` }, true)
+  ok('read', (await use('read', { id: 'agent/ping' })).includes('{{base}}/echo'))
+  ok('send', (await use('send', { id: 'agent/ping' })).startsWith('200'))
+  ok('send pick', (await use('send', { id: 'agent/ping', pick: 'json.method' })).includes('GET'))
+  ok('send masks', !(await use('send', { id: 'me', full: true })).includes(secret))
+  ok('run', (await use('run', { folder: 'agent' })).includes('1 sent: 1 passed'))
+  ok('careful', (await use('send', { id: 'users/create', env: 'prod' }, true)).includes('confirm'))
+  await use('send', { id: 'users/create', env: 'prod', confirm: true })
+  ok('history says agent', (await use('history', { id: 'agent/ping', limit: 1 })).includes('agent'))
+  const key = (await use('history', { id: 'agent/ping', limit: 1 })).split(' ')[0]
+  ok('history by key', (await use('history', { id: 'agent/ping', run: key })).startsWith('200'))
+  await use('move', { source_id: 'agent/ping', target_id: 'agent/pong' })
+  await use('delete', { id: 'agent/pong' })
+  await use('read', { id: 'agent/pong' }, true)
+  ok('env list', (await use('env', {})).includes('prod careful'))
+  await use('env', { action: 'set', name: 'page', value: '3', env: 'dev' })
+  ok('env show', (await use('env', { action: 'show', env: 'dev' })).includes('page = 3'))
+  ok('env show keeps secrets', !(await use('env', { action: 'show', env: 'dev' })).includes(secret))
+  ok('import', (await use('import', { text: `curl ${base}/echo`, into: 'fromagent' })).includes('fromagent/'))
+  await use('open', { id: 'users/create' })
+  await use('send', { id: 'nothing' }, true)
+  await use('send', { id: 'users/create', surprise: 1 }, true)
+
+  await use('write', { id: 'agent/js/one', toml: `url = "{{base}}/echo?n={{n}}"\n[script]\nafter = '''pm.test('echoed', () => pm.expect(pm.response.json().query[0][1]).to.equal(pm.iterationData.get('n') ?? '0'))\nconsole.log('n', pm.variables.get('n'))'''\n` })
+  ok('write refuses a broken script', (await use('write', { id: 'agent/js/two', toml: `url = "x"\n[script]\nbefore = "}{"\n` }, true)).includes('cannot be read'))
+  const scripted = await use('send', { id: 'agent/js/one', vars: ['n=0'] })
+  ok('send shows console lines', scripted.includes('console: n 0'), scripted)
+  writeFileSync(join(top, 'n.json'), '[{"n":1},{"n":2}]')
+  const ran = await use('run', { folder: 'agent/js', data: join(top, 'n.json'), iterations: 3, bail: true, delay: 1, report: join(ws, 'mcp.xml') })
+  ok('run takes data and writes a report', ran.includes('3 sent: 3 passed') && ran.includes('console: n 2') && readFileSync(join(ws, 'mcp.xml'), 'utf8').includes('name="echoed"'), ran)
+  ok('an agent writes no report outside', (await use('run', { folder: 'agent/js', report: join(top, 'out.xml') }, true)).includes('outside the workspace'))
+  writeFileSync(join(ws, 'mine.html'), '<p>mine</p>')
+  ok('an agent writes no report over a file', (await use('run', { folder: 'agent/js', report: join(ws, 'mine.html') }, true)).includes('not a report'))
+  const who = JSON.parse(doe(['history', 'agent/js/one', '-n', '1', '--json']).out)[0]
+  ok('history names the MCP client', who.who === 'e2e' && who.by === 'agent', JSON.stringify(who))
+
+  ok('only JSON on stdout', said.every(line => line.startsWith('{')))
+  ok('no secret over MCP', said.every(line => !line.includes(secret)))
+  child.stdin.end()
+  const code = await new Promise(done => child.on('exit', done))
+  ok('mcp ends with its input', code === 0, `${code}`)
+}
+
+try {
+  await commandLine()
+  await walls()
+  await scripts()
+  await mcp()
+  await sharing()
+} finally {
+  // The Keychain item this run made.
+  doe(['secret', 'rm', 'api_token'])
+  for (const root of [ws, join(realpathSync(top), 'shop')]) {
+    const account = `${createHash('sha256').update(root).digest('hex').slice(0, 16)}/dev/api_token`
+    const found = spawnSync('/usr/bin/security', ['find-generic-password', '-s', 'Doe', '-a', account])
+    ok('no Keychain item is left', found.status === 44, `status ${found.status}`)
+  }
+  server.stdin.end()
+  rmSync(top, { recursive: true, force: true })
+}
+console.log(failures.length ? `${failures.join('\n\n')}\n\n${failures.length} of ${checks} checks failed` : `${checks} checks passed`)
+process.exit(failures.length ? 1 : 0)

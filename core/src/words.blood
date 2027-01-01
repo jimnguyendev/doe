@@ -1,0 +1,72 @@
+/// Another language for the window. English stays in the code; a file gives the same sentence in
+/// another language, with {} where a value goes. Finished sentences are recognised too, so a message
+/// made deep in the engine needs to know nothing about languages.
+namespace doe.core
+
+priv struct Shape { from: Vec<str>, to: Vec<str> }
+
+pub fn english() -> Talk { Talk {} }
+
+pub struct Talk { priv whole: Map<str, str> = Map.new(), priv shapes: Vec<Shape> = [] }
+
+pub fn read_talk(text: str) -> Talk fails { Problem } {
+    let doc = toml.parse(text) catch { toml.Error { line, msg, .. } => fail problem("Line $line: $msg") }
+    let t = Talk {}
+    if doc is .Table(rows) {
+        for row in rows {
+            let .Str(to) = row.value else { continue }
+            let from = pieces(row.key)
+            if from.len() == 1 { let _ = t.whole.insert(row.key.clone(), to.clone()); continue }
+            let into = pieces(to)
+            if into.len() == from.len() { t.shapes.push(Shape { from, to: into }) }
+        }
+    }
+    // The most exact one first: "Deleted {} and {} requests" before "Deleted {}".
+    t.shapes.sort_by() { a, b => weight(b).cmp(weight(a)) }
+    t
+}
+
+priv fn weight(s: Shape) -> u64 { let n: u64 = 0; for p in s.from { n += p.len() }; n }
+
+/// Cuts at every {} but not at {{name}}, which is written for people to read.
+priv fn pieces(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    let i: u64 = 0
+    while i + 1 < text.len() {
+        if text.byte(i) == '{' && text.byte(i + 1) == '}' { out.push(text[from..i].clone()); from = i + 2; i += 2 } else { i += 1 }
+    }
+    out.push(text[from..].clone())
+    out
+}
+
+pub fn Talk.is_empty(t: Talk) -> bool { t.whole.len() == 0 && t.shapes.is_empty() }
+
+/// The sentence in this language, or as it was when the language does not have it.
+pub fn Talk.say(t: Talk, words: str) -> str {
+    if t.is_empty() { return words.clone() }
+    if t.whole.lookup(words) is .Some(to) { return to.clone() }
+    for s in t.shapes { if filled(s, words) is .Some(out) { return out } }
+    words.clone()
+}
+
+priv fn filled(s: Shape, words: str) -> Option<str> {
+    let n = s.from.len()
+    let first = s.from[0]
+    let last = s.from[n - 1]
+    if words.len() < first.len() + last.len() || !words.starts_with(first) || !words.ends_with(last) { return .None }
+    let out = s.to[0].clone()
+    let at = first.len()
+    let end = words.len() - last.len()
+    for k in 1..n {
+        let stop = if k == n - 1 { end } else {
+            let .Ok(found) = try words.find_from(s.from[k], at) else { return .None }
+            found
+        }
+        if stop < at || stop > end { return .None }
+        out.push(words[at..stop])
+        out.push(s.to[k])
+        at = stop + s.from[k].len()
+    }
+    .Some(out)
+}

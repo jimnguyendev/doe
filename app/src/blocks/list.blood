@@ -1,0 +1,107 @@
+/// The list on the left: section heads, folders, requests, and agents at work.
+namespace doe.blocks
+
+pub struct Entry {
+    pub name: str
+    pub method: str = ""
+    pub folder: bool = false
+    pub open: bool = false
+    pub depth: u64 = 0
+    pub on: bool = false
+    pub edited: bool = false
+    /// New since it was last looked at.
+    pub fresh: bool = false
+    pub running: bool = false
+    /// What the last run came back with: "200", "504", "failed".
+    pub last: str = ""
+    pub bad: bool = false
+    /// Which of the colours its square has.
+    pub tone: u64 = 0
+    /// Requests below a folder that failed last time.
+    pub failed: u64 = 0
+    /// Where it lives, when the rows around it do not say.
+    pub place: str = ""
+    /// An action of the palette, with its key where a request has its place.
+    pub act: bool = false
+}
+
+pub fn section<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, name: str, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { h: .Fixed { pt: 30.0 }, align: .Center, pad: ui.Insets { left: 8.0 } }) { mut v =>
+        doe.parts.text(mut v, l, "t", name, .Faint)
+        v.space()
+        body(mut v)
+    }
+}
+
+pub fn entry<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, e: Entry, move on_click: Msg, on_menu: |f32, f32| -> Msg) {
+    let st = v.style(ui.Style {
+        radius: l.corner(), bg: .Some(if e.on { l.chosen() } else { ui.Color.clear() }), hover_bg: .Some(if e.on { l.chosen() } else { l.hover }), pressed_bg: .Some(l.press)
+    })
+    let left = 8.0 + e.depth.to_f32() * 12.0
+    v.row_ix(ix, ui.Box { h: .Fixed { pt: doe.tokens.ROW }, align: .Center, gap: 8.0, pad: ui.Insets { left, right: 8.0 }, style: st }) { mut v =>
+        v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind {
+            .Down { button: .Right, .. } => .Send(on_menu(e.rect.x + e.x, e.rect.y + e.y))
+            _ => .Pass
+        } }
+        v.on_click(move on_click)
+        v.cursor(.Pointer)
+        v.describe_label(e.name)
+        if e.folder {
+            square(mut v, l, "i", e.name, e.tone)
+            doe.parts.text_line(mut v, l, "n", e.name, .Body)
+            if e.failed > 0 { chip(mut v, l, "f", l.say("${e.failed} failed")) }
+            v.system_symbol("c", if e.open { "chevron.down" } else { "chevron.right" }, 10.0, 8.0, ui.FACE_SEMIBOLD, .Color { color: l.faint })
+        } else {
+            if !e.act { doe.parts.method_tag(mut v, l, "m", e.method) }
+            doe.parts.text_line(mut v, l, "n", e.name, if e.on { .Body } else { .Quiet })
+            if !e.place.is_empty() { doe.parts.text(mut v, l, "p", e.place, if e.act { .Sign } else { .Faint }) }
+            if e.fresh { doe.parts.dot(mut v, "s", l.live) }
+            if e.edited { doe.parts.dot(mut v, "d", l.warn) }
+            if e.running { doe.parts.text(mut v, l, "r", "…", .Faint) }
+            else if !e.last.is_empty() { v.text("l", e.last, v.style(ui.Style { font: l.small(), color: .Some(if e.bad { l.bad } else { l.faint }) })) }
+        }
+    }
+}
+
+/// The first letter of a name on one of six colours.
+pub fn square<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, name: str, tone: u64) {
+    let side: ui.Sizing = .Fixed { pt: 17.0 }
+    let end: u64 = 0
+    for i in 0..name.len() { if end == 0 && i > 0 && (name.byte(i) & 0xC0) != 0x80 { end = i } }
+    let first = if name.is_empty() { "?" } else { std.text.upper(name[0..if end == 0 { name.len() } else { end }]) }
+    v.row(key, ui.Box { w: side, h: side, align: .Center, justify: .Center, style: v.style(ui.Style { radius: std.num.min<f32>(4.5, l.radius), bg: .Some(l.swatch(tone)) }) }) { mut v =>
+        v.text("t", first, v.style(ui.Style { font: l.letter(), color: .Some(l.on_swatch()) }))
+    }
+}
+
+/// A word that asks to be looked at.
+pub fn chip<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, words: str) {
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 18.0 }, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { radius: std.num.min<f32>(5.0, l.radius), bg: .Some(l.tint(l.warn)) }) }) { mut v =>
+        v.text("t", words, v.style(ui.Style { font: l.small(), color: .Some(l.warn) }))
+    }
+}
+
+/// One agent: who, and what it did last.
+pub fn agent_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, who: str, when: str, doing: str, move msg: Msg) {
+    let st = v.style(ui.Style { radius: l.corner(), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
+    v.row_at("agent", ix, ui.Box { h: .Fixed { pt: doe.tokens.ROW }, align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
+        v.on_click(move msg)
+        v.cursor(.Pointer)
+        v.describe_label("$who, $doing")
+        square(mut v, l, "i", who, ix + 3)
+        doe.parts.text_line(mut v, l, "n", who, .Body)
+        doe.parts.text(mut v, l, "w", when, .Faint)
+    }
+}
+
+/// A file that could not be read as a request, and why. A press shows it in Finder.
+pub fn broken_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, id: str, why: str, move msg: Msg) {
+    let st = v.style(ui.Style { radius: l.corner(), pad: ui.Insets.xy(8.0, 6.0), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
+    v.col_at("broken", ix, ui.Box { gap: 2.0, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.cursor(.Pointer)
+        v.describe_label(l.say("Show $id in Finder"))
+        doe.parts.text(mut v, l, "n", id, .Bad)
+        doe.parts.text(mut v, l, "w", why, .Faint)
+    }
+}

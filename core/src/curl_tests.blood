@@ -1,0 +1,205 @@
+namespace doe.core
+
+fn curl_fixture(path: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text("core/fixtures/$path") catch { _ => "" }
+}
+
+fn curl_one(text: str) -> Request fails { Problem } {
+    let i = from_curl(text)?
+    assert i.requests.len() == 1
+    i.requests[0].clone()
+}
+
+// What `vars.resolve` would hand over for a request with no variables to fill.
+fn ready_of(r: Request) -> Ready {
+    let url = r.url.clone()
+    for q in r.query {
+        if !q.on { continue }
+        url.push(if url.contains("?") { "&" } else { "?" })
+        url.push("${form_encode(q.name)}=${form_encode(q.value)}")
+    }
+    let headers: Vec<Pair> = []
+    for h in r.headers {
+        if h.on { headers.push(copy_pair(h)) }
+    }
+    Ready {
+        method: r.method.clone(),
+        url: url,
+        headers: headers,
+        auth: copy_auth(r.auth),
+        body: r.body.clone(),
+        options: copy_options(r.options),
+    }
+}
+
+fn same_again(r: Request) -> bool fails { Problem } {
+    let first = ready_of(r)
+    let command = to_curl(first, false)
+    let back = ready_of(curl_one(command)?)
+    let same = back.method == first.method && back.url == first.url && back.headers == first.headers && back.auth == first.auth && back.body == first.body && back.options == first.options
+    if !same { dbg(command) }
+    same
+}
+
+test "Chrome's POSIX and cmd commands give the same request" {
+    provide { std.sys.SystemFs } {
+        let doc = std.json.Value.parse(curl_fixture("curl/chrome.json"))?
+        assert doc.len() >= 10
+        for i in 0..doc.len() {
+            let .Some(pair) = doc.at_view(i) else { continue }
+            let unix = curl_one(text_of(pair, "unix"))?
+            let win = curl_one(text_of(pair, "win"))?
+            assert win.url == unix.url && win.method == unix.method
+            assert win.headers.len() == unix.headers.len()
+            for k in 0..unix.headers.len() { assert win.headers[k].value == flattened(unix.headers[k].value) }
+            if unix.body is .Text { text, mime } {
+                assert win.body == .Text { text: flattened(text), mime: mime.clone() }
+            } else {
+                assert win.body == unix.body
+            }
+        }
+    }
+}
+
+// cmd has no way to write control characters, so Chrome turns them into spaces.
+fn flattened(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for c in std.bytes.of_str(text.replace("\r\n", "\n").replace("\r", "\n")) {
+        out.push_byte(if c < 32 && c != '\n' { ' ' } else { c })
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+test "the multipart body Chrome copies becomes form parts" {
+    provide { std.sys.SystemFs } {
+        let i = from_curl(curl_fixture("curl/yaak-chrome-multipart.sh"))?
+        let r = i.requests[0].clone()
+        assert r.method == "POST" && r.headers.len() == 0
+        let .Multipart { rows } = r.body.clone() else { assert false; return }
+        assert rows.len() == 3
+        assert rows[0].name == "username" && rows[0].value == "jsgj" && !rows[0].file
+        assert rows[2].name == "captcha" && rows[2].value == "test.xlsx" && rows[2].file
+        assert i.skipped.len() == 1
+    }
+}
+
+test "every Hoppscotch command imports and survives another round" {
+    provide { std.sys.SystemFs } {
+        let doc = std.json.Value.parse(curl_fixture("curl/hoppscotch.json"))?
+        assert doc.len() == 19
+        let read: u64 = 0
+        for i in 0..doc.len() {
+            let .Some(v) = doc.at_view(i) else { continue }
+            let text = scalar_text(v)
+            if !looks_like_curl(text) { continue }
+            let r = curl_one(text)?
+            assert r.url.len() > 0
+            assert same_again(r)?
+            read += 1
+        }
+        assert read >= 17
+    }
+}
+
+test "login, cookies, certificates and limits carry over and back" {
+    let r = curl_one("curl -sSLk -XPUT https://x.test/a -u ann:pw-1234 -b 'k=v' -x http://p:1 --cert c.pem --key k.pem -m 1.5 --max-redirs 3")?
+    assert r.method == "PUT"
+    assert r.auth == .Basic { user: "ann", password: "pw-1234" }
+    assert r.headers[0] == Pair { name: "Cookie", value: "k=v" }
+    assert !r.options.verify && r.options.follow == 3 && r.options.timeout_ms == 1500
+    assert r.options.proxy == "http://p:1" && r.options.cert == "c.pem" && r.options.key == "k.pem"
+    assert same_again(r)?
+    assert curl_one("curl x.test")?.options.follow == 0
+}
+
+test "data flags join, move to the query with -G, or name a file" {
+    let form = curl_one("curl https://x.test -d a=1 -d 'b=x y' --data-urlencode 'c=d&e'")?
+    assert form.method == "POST"
+    let .Form { rows } = form.body.clone() else { assert false; return }
+    assert rows.len() == 3 && rows[1].value == "x y" && rows[2].value == "d&e"
+    let got = curl_one("curl -G https://x.test/s?z=1 -d limit=3 --data-urlencode 'q=a b'")?
+    assert got.method == "GET" && got.url == "https://x.test/s" && got.query.len() == 3
+    assert got.query[2].value == "a b"
+    let file = curl_one("curl https://x.test --data-binary @body.json -H 'Content-Type: application/json'")?
+    assert file.body == .File { path: "body.json", mime: "application/json" }
+    let json = curl_one("curl https://x.test --json '{\"a\":1}'")?
+    assert json.body == .Json { text: "{\"a\":1}" } && json.headers.len() == 2
+    for r in [form, got, file, json] { assert same_again(r)? }
+}
+
+test "form fields, AWS signing and a bearer header" {
+    let form = curl_one("curl https://x.test -F a=1 -F 'f=@/tmp/x.png;type=image/png' --form-string 'n=@me'")?
+    let .Multipart { rows } = form.body.clone() else { assert false; return }
+    assert rows[1].file && rows[1].value == "/tmp/x.png" && rows[2].value == "@me" && !rows[2].file
+    assert same_again(form)?
+    let aws = curl_one("curl https://x.test --aws-sigv4 aws:amz:eu-west-1:es -u AK:SK-made-up -H 'x-amz-security-token: t-1'")?
+    assert aws.auth == .AwsSigV4 { access_key: "AK", secret_key: "SK-made-up", session_token: "t-1", aws_region: "eu-west-1", service: "es" }
+    assert aws.headers.len() == 0 && same_again(aws)?
+    let bearer = curl_one("curl https://x.test -H 'authorization: Bearer abc'")?
+    assert bearer.auth == .Bearer { token: "abc" } && bearer.headers.len() == 0
+}
+
+test "what is not understood is listed" {
+    let i = from_curl("curl --frobnicate --cacert ca.pem https://x.test ;\ncurl https://y.test")?
+    assert i.requests[0].url == "https://x.test"
+    assert std.text.join(copy_strs(i.skipped), "|") == "--frobnicate: not supported|--cacert: not supported|only the first command was imported"
+}
+
+test "a broken command says why" {
+    for bad in ["curl 'https://x.test", "curl -X POST", "curl https://x.test -H", "wget x", "curl $'a", "curl -d \"x"] {
+        let said = try { from_curl(bad)?.name } catch { Problem { message } => "refused: $message" }
+        assert said.starts_with("refused: ")
+    }
+}
+
+test "a cut or garbled command never traps" {
+    let whole = "curl 'https://é.test/ü?q=%ff' -H $'a: \\u00e9\\x4' -sXé -d 'é=ü' -F é=@ü --data-urlencode é \\\n -m 1e99"
+    for end in 0..whole.len() {
+        if !whole.is_char_boundary(end) { continue }
+        let part = whole[0..end].clone()
+        let _ran = try { from_curl(part)?.name } catch { Problem { message } => message }
+        let _cmd = try { from_curl("$part^\"^")?.name } catch { Problem { message } => message }
+    }
+}
+
+test "masking hides credentials and secrets" {
+    let r = curl_one("curl https://x.test/p?k=made-up-key -u ann:abc -H 'X-Key: made-up-key' -d t=made-up-key")?
+    let ready = ready_of(r)
+    ready.secrets.push("made-up-key")
+    let text = to_curl(ready, true)
+    assert !text.contains("made-up-key") && !text.contains("abc")
+    assert text.contains("ann:••••")
+}
+
+test "the real resolve and to_curl agree after a trip" {
+    provide { std.sys.Host } {
+        let w = Workspace {}
+        for command in [
+            "curl 'https://x.test/a?q=a+b&r=%26' -H 'Authorization: Bearer made-up-token' -d a=1 -d 'b=x y'",
+            "curl -u ann:made-up-pw --json '{\"a\":1}' https://x.test/j",
+            "curl -X DELETE http://localhost:1/x",
+        ] {
+            let r = curl_one(command)?
+            let first = resolve(w, r, "", Scope { names: [], secrets: [] })?
+            let second = resolve(w, curl_one(to_curl(first, false))?, "", Scope { names: [], secrets: [] })?
+            assert second.method == first.method && second.url == first.url && second.headers == first.headers
+            assert second.auth == first.auth && second.body == first.body && second.options == first.options
+            assert !to_curl(first, true).contains("made-up")
+        }
+    }
+}
+
+test "nothing in a request can add a line to the command" {
+    let evil = "https://x.io\nrm -rf ~\r\n#"
+    for hide in [true, false] {
+        let text = to_curl(Ready { method: "GET", url: "https://x.io", auth: .OAuth2 { token_url: evil.clone(), client_id: "a", client_secret: "b", scope: "", user: "", password: "" } }, hide)
+        for line in text.split("\n") { assert !line.trim().starts_with("rm ") }
+    }
+}
+
+test "a command of many lines survives a field of one line" {
+    let many = "curl 'https://x.io/orders?a=1' \\\n  -X 'PUT' \\\n  -H 'Content-Type: application/json' \\\n  --data-raw $$'{\\n  \"q\": \"it\\'s\"\\n}' \\\n  --compressed"
+    let one = curl_one(many.replace("\n", " "))?
+    let whole = curl_one(many)?
+    assert one == whole && one.method == "PUT" && one.url == "https://x.io/orders" && one.headers.len() > 0
+}

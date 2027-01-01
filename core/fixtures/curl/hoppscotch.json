@@ -1,0 +1,21 @@
+[
+ "curl --request GET       --url https://echo.hoppscotch.io/       --header 'content-type: application/x-www-form-urlencoded'       --data a=b       --data c=d",
+ "curl 'http://avs:def@127.0.0.1:8000/api/admin/crm/brand/4'\n        -X PUT\n        -H 'User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:78.0) Gecko/20100101 Firefox/78.0'\n        -H 'Accept: application/json, text/plain, */*'\n        -H 'Accept-Language: en'\n        --compressed\n        -H 'Content-Type: application/hal+json;charset=utf-8'\n        -H 'Origin: http://localhost:3012'\n        -H 'Connection: keep-alive'\n        -H 'Referer: http://localhost:3012/crm/company/4'\n        --data-raw '{\"id\":4,\"crm_company_id\":4,\"industry_primary_id\":2,\"industry_head_id\":2,\"industry_body_id\":2,\"code\":\"01\",\"barcode\":\"222010101\",\"summary\":\"Healt-Seasoning-Basic-Hori-Kello\",\"name\":\"Kellolaa\",\"sub_code\":\"01\",\"sub_name\":\"Hori\",\"created_at\":\"2020-06-08 08:50:02\",\"updated_at\":\"2020-06-08 08:50:02\",\"company\":4,\"primary\":{\"id\":2,\"code\":\"2\",\"name\":\"Healt\",\"created_at\":\"2020-05-19 07:05:02\",\"updated_at\":\"2020-05-19 07:09:28\"},\"head\":{\"id\":2,\"code\":\"2\",\"name\":\"Seasoning\",\"created_at\":\"2020-04-14 19:34:33\",\"updated_at\":\"2020-04-14 19:34:33\"},\"body\":{\"id\":2,\"code\":\"2\",\"name\":\"Basic\",\"created_at\":\"2020-04-14 19:33:54\",\"updated_at\":\"2020-04-14 19:33:54\"},\"contacts\":[]}'",
+ "curl google.com",
+ "curl -X POST -d '{\"foo\":\"bar\"}' http://localhost:1111/hello/world/?bar=baz&buzz",
+ "curl --get -d \"tool=curl\" -d \"age=old\" https://example.com",
+ "curl -F hello=hello2 -F hello3=@hello4.txt bing.com",
+ "curl --get -I -d \"tool=curl\" -d \"platform=hoppscotch\" -d\"io\" https://hoppscotch.io",
+ "curl 'https://someshadywebsite.com/questionable/path/?and=params&so&stay=tuned&'   -H 'user-agent: Mozilla/5.0'   -H 'accept: text/html'   -H $'cookie: cookie-cookie'   --data $'------WebKitFormBoundaryj3oufpIISPa2DP7c\\r\\nContent-Disposition: form-data; name=\"EmailAddress\"\\r\\n\\r\\ntest@test.com\\r\\n------WebKitFormBoundaryj3oufpIISPa2DP7c\\r\\nContent-Disposition: form-data; name=\"Entity\"\\r\\n\\r\\n1\\r\\n------WebKitFormBoundaryj3oufpIISPa2DP7c--\\r\\n'",
+ "curl 'https://hoppscotch.io/'     -H 'authority: hoppscotch.io'     -H 'sec-ch-ua: \" Not A;Brand\";v=\"99\", \"Chromium\";v=\"98\", \"Google Chrome\";v=\"98\"'     -H 'accept: */*'     -H 'user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/98.0.4758.102 Safari/537.36'     -H 'sec-ch-ua-platform: \"Windows\"'     -H 'accept-language: en-US,en;q=0.9,ml;q=0.8'     --compressed",
+ "curl --request GET     --url 'https://echo.hoppscotch.io/?hello=there'     --header 'content-type: application/x-www-form-urlencoded'     --header 'something: other-thing'     --data a=b     --data c=d",
+ "curl --request POST     --url 'https://echo.hoppscotch.io/?hello=there'     --header 'content-type: multipart/form-data'     --header 'something: other-thing'     --form a=b     --form c=d",
+ "curl --get -I -d \"tool=hopp\" https://example.org",
+ "curl google.com -u userx",
+ "curl google.com -H \"Authorization\"",
+ "curl `\n  google.com -H \"content-type: application/json\"",
+ "curl 192.168.0.24:8080/ping",
+ "curl https://example.com -d \"alpha=beta&request_id=4\"",
+ "curl --location 'https://api.example.net/id/1164/requests'     --header 'Accept: application/vnd.test-data.v2.1+json'     --header 'Content-Type: application/x-www-form-urlencoded'     --data-urlencode 'data={\"type\":\"test\",\"typeId\":\"101\"}'     --data-urlencode 'data2={\"type\":\"test2\",\"typeId\":\"123\"}'",
+ "curl --request GET     --url https://echo.hoppscotch.io/     --header 'Authorization:Basic YXNkZmdoOjEyMzQ='     --header 'User-Agent:Mozilla/5.0 (X11; Linux x86_64; rv:78.0) Gecko/20100101 Firefox/78.0'\n    --header 'foo:bar'"
+]

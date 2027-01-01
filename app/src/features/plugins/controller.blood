@@ -1,0 +1,82 @@
+/// Plugins as the window knows them: which there are, which are in use, and what they said.
+namespace doe.app
+
+pub struct Plug {
+    pub plugin: doe.core.Plugin
+    /// The person saw what it does and said yes to exactly these files.
+    pub agreed: bool
+    pub on: bool
+}
+
+/// What one plugin drew for the response on screen, or why it did not.
+pub struct Drawn { pub id: str, pub name: str, pub panel: Option<doe.core.PanelNode> = .None, pub why: str = "" }
+
+/// What the crew is asked for. It answers in a later turn, so the window never waits.
+pub enum PlugAsk {
+    /// Another response is on screen.
+    Shown
+    Command { plugin: str, command: str }
+    Event { plugin: str, name: str, value: str }
+}
+
+pub fn in_use(p: Plug) -> bool { p.agreed && p.on }
+
+pub fn has_hook(s: App, hook: str) -> bool { s.plugs.any({ p => in_use(p) && p.plugin.hooks.contains(hook) }) }
+
+pub fn plug_ids(s: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in s.plugs { if in_use(p) { out.push(p.plugin.id.clone()) } }
+    out
+}
+
+pub fn plug_switch(mut s: App, ix: u64) {
+    if ix >= s.plugs.len() { return }
+    if !s.plugs[ix].agreed { s.agree = if s.agree == s.plugs[ix].plugin.id { "" } else { s.plugs[ix].plugin.id.clone() }; return }
+    s.plugs[ix].on = !s.plugs[ix].on
+    s.ask(.KeepPlugins { ids: plug_ids(s) })
+    s.plug_asks.push(.Shown)
+}
+
+/// What a plugin answered. `run` is the response it was asked about: one that is gone from the screen
+/// gets no notes.
+pub fn plug_said(mut s: App, name: str, id: str, run: str, reply: doe.core.Reply) {
+    let here = s.shown is .Some(x) && x.run.key == run
+    match reply {
+        .Notes(notes) => if here { for n in notes { if n.line > 0 {
+            let was = s.notes.lookup(n.line - 1) ?? ""
+            let _ = s.notes.insert(n.line - 1, if was.is_empty() { n.text.clone() } else { "$was  ${n.text}" })
+        } } }
+        .Panel(panel) => if here { draw(mut s, Drawn { id: id.clone(), name: name.clone(), panel: .Some(panel.clone()) }) }
+        .Copy(text) => { s.ask(.Clip { text: text.clone() }); s.say("Copied", false) }
+        .Open(url) => s.link = url.clone()
+        .Say(text) => s.say("$name: $text", false)
+        .Edit(request) => {
+            s.draft = doe.core.Request { id: s.open.clone(), ..request.clone() }
+            lay_texts(mut s)
+            s.say("$name changed the request. It is not saved.", false)
+        }
+        .Failed(why) => if here && s.mode == .Panel { draw(mut s, Drawn { id: id.clone(), name: name.clone(), why: why.clone() }) } else { s.problem = why.clone() }
+        .Send(_) | .Stop(_) | .Nothing => {}
+    }
+}
+
+priv fn draw(mut s: App, move d: Drawn) {
+    for i in 0..s.panels.len() { if s.panels[i].id == d.id { s.panels[i] = d; return } }
+    s.panels.push(d)
+}
+
+/// The panel with what was typed in one of its fields, so that the text stays while the plugin thinks.
+pub fn typed_in(n: doe.core.PanelNode, name: str, value: str) -> doe.core.PanelNode {
+    match n {
+        .Field { label, event, .. } if event == name => .Field { label: label.clone(), value: value.clone(), event: event.clone() }
+        .Row(items) => .Row { items: all_typed_in(items, name, value) }
+        .Col(items) => .Col { items: all_typed_in(items, name, value) }
+        x => x.clone()
+    }
+}
+
+priv fn all_typed_in(items: Vec<doe.core.PanelNode>, name: str, value: str) -> Vec<doe.core.PanelNode> {
+    let out: Vec<doe.core.PanelNode> = []
+    for i in items { out.push(typed_in(i, name, value)) }
+    out
+}

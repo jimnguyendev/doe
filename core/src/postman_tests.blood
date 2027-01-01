@@ -1,0 +1,152 @@
+namespace doe.core
+
+fn import_fixture(path: str) -> Imported needs { std.sys.Fs } fails { Problem } {
+    let bytes = std.sys.Fs.read("core/fixtures/$path") catch { _ => fail problem("missing fixture $path") }
+    from_any(bytes)?
+}
+
+fn request_named(i: Imported, name: str) -> Request {
+    for r in i.requests {
+        if r.name == name { return r.clone() }
+    }
+    Request {}
+}
+
+fn skipped_has(i: Imported, what: str) -> bool {
+    for s in i.skipped {
+        if s.contains(what) { return true }
+    }
+    false
+}
+
+test "folders nest and keep their requests" {
+    provide { std.sys.SystemFs } {
+        let i = import_fixture("postman/yaak-nested.json")?
+        assert i.folders.len() == 2 && i.folders[1].id == "top-folder/nested-folder"
+        assert request_named(i, "Request 1").id == "top-folder/nested-folder/request-1"
+    }
+}
+
+test "auth of every kind, on the collection and on requests" {
+    provide { std.sys.SystemFs } {
+        let i = import_fixture("postman/yaak-auth.json")?
+        assert request_named(i, "No Auth").auth == .None
+        assert request_named(i, "Inherit").auth == .Inherit
+        let aws = request_named(i, "AWS V4")
+        assert aws.auth is .AwsSigV4 { .. }
+        assert request_named(i, "OAuth 2 Client Credentials").auth is .OAuth2 { .. }
+        assert request_named(i, "OAuth 2 Password").auth is .OAuth2 { .. }
+        assert request_named(i, "JWT").auth == .None
+        assert skipped_has(i, "JWT: unsupported auth jwt")
+    }
+}
+
+test "a script of only simple checks becomes expects, any other is kept whole" {
+    provide { std.sys.SystemFs } {
+        let i = import_fixture("postman/bruno-with-scripts.json")?
+        let login = request_named(i, "Login")
+        assert !login.script.before.is_empty()
+        assert login.expect.len() == 1 || login.script.after.contains("200")
+        let old = import_fixture("postman/newman-request-chaining.json")?
+        assert old.requests[0].expect.len() == 0 && !old.requests[0].script.after.is_empty()
+        let negated = import_fixture("postman/bruno-status-assertions.json")?
+        for r in negated.requests { assert r.expect.len() == 0 && !r.script.after.is_empty() }
+    }
+}
+
+test "values taken from the response become captures" {
+    let script = "const data = pm.response.json();\npm.test(\"ok\", function () {\n    pm.response.to.have.status(201);\n    pm.environment.set(\"x\", pm.response.json().a.b);\n    pm.collectionVariables.set('first', data.items[0][\"a name\"]);\n});"
+    let .Some(r) = plain_checks(script) else { assert false; return }
+    assert r.expect.len() == 1 && r.expect[0] == "status == 201"
+    assert r.capture.len() == 2
+    assert r.capture[0] == Pair { name: "x", value: "json.a.b" }
+    assert r.capture[1] == Pair { name: "first", value: "json.items[0][\"a name\"]" }
+    assert plain_checks("if (x) {\n pm.response.to.have.status(200);\n}") is .None
+}
+
+test "a collection with import problems keeps everything it can" {
+    provide { std.sys.SystemFs } {
+        let i = import_fixture("postman/bruno-with-import-issues.json")?
+        assert i.requests.len() == 12
+        assert skipped_has(i, "Missing Method (null): no method, imported as GET")
+        assert skipped_has(i, "No Request Object At All: neither")
+    }
+}
+
+test "bodies, path variables and disabled rows" {
+    provide { std.sys.SystemFs } {
+        let form = import_fixture("postman/yaak-params.json")?.requests[0].clone()
+        assert form.query.len() == 2 && form.headers.len() == 2
+        assert !form.url.contains(":")
+        let file = import_fixture("postman/bruno-import-binary-body-mode.json")?.requests[0].clone()
+        assert file.body == .File { path: "./binary-payload.bin", mime: "" }
+        assert file.query[0] == Pair { name: "X-API-KEY", value: "12345" }
+        let urlencoded = import_fixture("postman/newman-esc-formdata.json")?.requests[0].clone()
+        assert urlencoded.body is .Form { .. }
+        assert with_path_variables("http://h:80/u/:id/:f.json", []) == "http://h:80/u/{{id}}/{{f}}.json"
+    }
+}
+
+test "an environment's secrets are names only" {
+    provide { std.sys.SystemFs } {
+        let i = import_fixture("postman/bruno-globals-env.json")?
+        assert i.vars.len() == 5
+        assert skipped_has(i, "doe env set secretApiToken VALUE -e ENV")
+        for v in i.vars { assert v.value != "global-secret-token-67890" }
+        let env = import_fixture("postman/yaak-environment.json")?.envs[0].clone()
+        assert env.name == "my-environment" && env.vars.len() == 2
+        assert env.secrets.len() == 1 && env.secrets[0] == "disabled"
+        let mixed = import_fixture("postman/bruno-env-mixed.json")?.envs[0].clone()
+        assert mixed.vars[0].on && !mixed.vars[1].on && mixed.vars[2].on && mixed.vars[3].on
+    }
+}
+
+test "v2.0, wrapped v2.1 and redirect settings" {
+    provide { std.sys.SystemFs } {
+        assert import_fixture("postman/bruno-v20.json")?.requests.len() == 1
+        let wrapped = import_fixture("postman/bruno-v21-wrapped.json")?
+        assert wrapped.requests.len() == 2 && wrapped.vars.len() == 1
+        let i = import_fixture("postman/bruno-with-max-redirects.json")?
+        assert request_named(i, "No Redirects").options.follow == 0
+    }
+}
+
+test "GraphQL, files in form data and Postman's generated values" {
+    let text = "{\"info\":{\"name\":\"g\"},\"item\":[{\"name\":\"q\",\"request\":{\"method\":\"POST\",\"url\":\"https://x.test/{{$$guid}}\",\"body\":{\"mode\":\"graphql\",\"graphql\":{\"query\":\"query { a }\",\"variables\":\"\"}}}},{\"name\":\"f\",\"request\":{\"method\":\"POST\",\"url\":\"https://x.test/{{$$randomEmail}}\",\"body\":{\"mode\":\"formdata\",\"formdata\":[{\"key\":\"a\",\"type\":\"file\",\"src\":[\"/x\",\"/y\"]},{\"key\":\"b\",\"type\":\"file\",\"src\":null}]}}}]}"
+    let i = from_postman(text)?
+    assert i.requests[0].url == "https://x.test/{{$$uuid}}"
+    assert i.requests[0].body == .GraphQL { query: "query { a }", variables: "" }
+    let .Multipart { rows } = i.requests[1].body.clone() else { assert false; return }
+    assert rows.len() == 2
+    assert skipped_has(i, "f: the file of the field b is not named")
+    assert skipped_has(i, "f: uses a Postman generated value")
+}
+
+test "ids are unique" {
+    let text = "{\"info\":{},\"item\":[{\"name\":\"A\",\"request\":\"x.test\"},{\"name\":\"a\",\"request\":\"x.test\"},{\"name\":\"../..\",\"request\":\"x.test\"},{\"name\":\"folder\",\"request\":\"x.test\"}]}"
+    let i = from_postman(text)?
+    assert i.requests[0].id == "a" && i.requests[1].id == "a-2"
+    assert i.requests[2].id == "request" && i.requests[3].id == "folder-1"
+}
+
+test "imported requests survive a trip through curl" {
+    provide { std.sys.SystemFs } {
+        for path in ["postman/yaak-auth.json", "postman/yaak-params.json", "postman/bruno-v21-wrapped.json", "postman/newman-esc-formdata.json"] {
+            for r in import_fixture(path)?.requests {
+                if r.auth is .OAuth2 { .. } || r.url.is_empty() || r.body is .GraphQL { .. } { continue }
+                let first = curl_one(to_curl(ready_of(r), false))?
+                assert same_again(first)?
+            }
+        }
+    }
+}
+
+test "hostile input is refused or read, never a trap" {
+    for bad in ["", "{", "[]", "null", "{\"item\":5}", "{\"item\":[1,null,{\"request\":7},{\"item\":\"x\"}],\"info\":[]}", "{\"values\":[3,{\"key\":[]}]}", "{\"item\":[{\"request\":{\"url\":{\"raw\":5,\"path\":{}},\"auth\":[1],\"body\":\"x\",\"header\":9},\"event\":[{\"listen\":\"test\",\"script\":{\"exec\":[\"pm.environment.set(\",\"tests[\"]}}]}]}"] {
+        let _got = try { from_postman(bad)?.requests.len() } catch { Problem { message } => message.len() }
+    }
+    let deep = ""
+    for _ in 0..100_000 { deep.push("{\"item\":[") }
+    let refused = try { from_postman(deep)?.name } catch { Problem { message } => "no" }
+    assert refused == "no"
+}

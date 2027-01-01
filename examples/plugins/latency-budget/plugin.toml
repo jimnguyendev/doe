@@ -1,0 +1,6 @@
+id = "latency-budget"
+name = "Latency budget"
+version = "0.1.0"
+about = "Shows where the time went, against a budget you set"
+run = ["node", "main.js"]
+hooks = ["panel"]

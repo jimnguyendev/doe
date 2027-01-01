@@ -1,0 +1,588 @@
+/// Themes: fourteen colours, corners, fonts and a picture in a TOML file anyone can edit.
+namespace doe.core
+
+/// A colour as 0xRRGGBB. Softer text and lines are mixed from `ink`, so a theme stays short.
+pub struct Theme {
+    pub name: str = ""
+    pub dark: bool = false
+    pub chrome: u32 = 0
+    pub panel: u32 = 0
+    pub raise: u32 = 0
+    pub ink: u32 = 0
+    pub go: u32 = 0
+    pub on_go: u32 = 0
+    pub live: u32 = 0
+    pub good: u32 = 0
+    pub bad: u32 = 0
+    pub warn: u32 = 0
+    pub key: u32 = 0
+    pub string: u32 = 0
+    pub number: u32 = 0
+    pub word: u32 = 0
+    pub radius: u64 = 8
+    /// A family name such as "Inter", "OpenMono" for the one inside the app, or "" for the system's own.
+    pub font: str = ""
+    pub mono: str = ""
+    pub size: u64 = 13
+    pub mono_size: u64 = 12
+    /// A PNG or JPEG beside the theme's file, or one that comes with Doe. "" for none.
+    pub picture: str = ""
+    /// How much of the picture is left over the colour of the window, in percent.
+    pub strength: u64 = 80
+    /// How much the panes cover it, in percent.
+    pub panes: u64 = 72
+    /// Another one that runs along the top of the window, above everything. "" for none.
+    pub header: str = ""
+    /// How tall that is, in points, and which part of the picture shows: 0 its top, 100 its foot.
+    pub header_h: u64 = 72
+    pub header_at: u64 = 100
+}
+
+/// The colours in the order the editor shows them: name in the file, what it paints.
+pub const COLORS: [(str, str); 14] = [
+    ("chrome", "Window and list"),
+    ("panel", "Panes"),
+    ("raise", "Fields and menus"),
+    ("ink", "Text"),
+    ("go", "Send"),
+    ("on_go", "Text on Send"),
+    ("live", "Focus, open tab and GET"),
+    ("good", "Passed and POST"),
+    ("bad", "Failed and DELETE"),
+    ("warn", "Unsaved and PUT"),
+    ("key", "JSON names"),
+    ("string", "JSON strings"),
+    ("number", "JSON numbers"),
+    ("word", "true, false, null and PATCH"),
+]
+
+/// How much of `ink` is left in quiet text.
+pub const QUIET: f64 = 0.70
+pub fn Theme.quiet(t: Theme) -> u32 { mix(t.ink, t.panel, std.num.max<f64>(QUIET, t.least() + 0.08)) }
+
+/// As little of `ink` as still reads on every ground of the theme.
+pub fn Theme.faint(t: Theme) -> u32 { mix(t.ink, t.panel, t.least()) }
+
+priv fn Theme.least(t: Theme) -> f64 {
+    // Over a picture even the faintest text keeps a distance, which leaves room for the picture.
+    let share = if t.picture.is_empty() { 0.5 } else { 0.74 }
+    while share < 0.9 {
+        let c = mix(t.ink, t.panel, share)
+        if contrast(c, t.chrome) >= 4.5 && contrast(c, t.panel) >= 4.5 && contrast(c, t.raise) >= 4.5 { return share }
+        share += 0.02
+    }
+    share
+}
+
+pub const NIGHT: str = r##"name = "Night"
+dark = true
+
+[colors]
+chrome = "#0e0f12"
+panel = "#15161a"
+raise = "#1b1c21"
+ink = "#dcdde0"
+go = "#f1f1f2"
+on_go = "#111214"
+live = "#ecbe7c"
+good = "#62d58a"
+bad = "#ff7b72"
+warn = "#f0955c"
+key = "#8fbcff"
+string = "#9fd8a4"
+number = "#f0b374"
+word = "#d3a1ff"
+
+[shape]
+radius = 8
+
+[fonts]
+interface = "OpenMono"
+mono = "OpenMono"
+size = 13
+mono_size = 12
+
+[header]
+file = "dusk.jpg"
+height = 64
+show = 74
+"##
+
+pub const DAY: str = r##"name = "Day"
+dark = false
+
+[colors]
+chrome = "#f1f1f3"
+panel = "#ffffff"
+raise = "#f7f7f8"
+ink = "#1a1b1e"
+go = "#1a1b1e"
+on_go = "#ffffff"
+live = "#8a5212"
+good = "#1a7542"
+bad = "#b8322a"
+warn = "#a8480f"
+key = "#1d5cad"
+string = "#1d7345"
+number = "#9a4a0a"
+word = "#7339a8"
+
+[shape]
+radius = 8
+
+[fonts]
+interface = "OpenMono"
+mono = "OpenMono"
+size = 13
+mono_size = 12
+
+[header]
+file = "dusk.jpg"
+height = 64
+show = 74
+"##
+
+pub const OPENCODE: str = r##"name = "opencode"
+dark = true
+
+[colors]
+chrome = "#0a0a0a"
+panel = "#141414"
+raise = "#1e1e1e"
+ink = "#eeeeee"
+go = "#fab283"
+on_go = "#0a0a0a"
+live = "#5c9cf5"
+good = "#7fd88f"
+bad = "#ec7f87"
+warn = "#f5a742"
+key = "#9dbdf7"
+string = "#7fd88f"
+number = "#f5a742"
+word = "#b79be6"
+
+[shape]
+radius = 8
+
+[fonts]
+interface = "OpenMono"
+mono = "OpenMono"
+size = 13
+mono_size = 12
+"##
+
+pub const TOKYO_NIGHT: str = r##"name = "Tokyo Night"
+dark = true
+
+[colors]
+chrome = "#16161e"
+panel = "#1a1b26"
+raise = "#24283b"
+ink = "#c0caf5"
+go = "#7aa2f7"
+on_go = "#16161e"
+live = "#7aa2f7"
+good = "#9ece6a"
+bad = "#f7768e"
+warn = "#e0af68"
+key = "#7dcfff"
+string = "#9ece6a"
+number = "#ff9e64"
+word = "#bb9af7"
+
+[shape]
+radius = 8
+
+[fonts]
+interface = "OpenMono"
+mono = "OpenMono"
+size = 13
+mono_size = 12
+"##
+
+pub const CATPPUCCIN: str = r##"name = "Catppuccin"
+dark = true
+
+[colors]
+chrome = "#181825"
+panel = "#1e1e2e"
+raise = "#2a2b3c"
+ink = "#cdd6f4"
+go = "#cba6f7"
+on_go = "#181825"
+live = "#89b4fa"
+good = "#a6e3a1"
+bad = "#f38ba8"
+warn = "#f9e2af"
+key = "#89b4fa"
+string = "#a6e3a1"
+number = "#fab387"
+word = "#cba6f7"
+
+[shape]
+radius = 8
+
+[fonts]
+interface = "OpenMono"
+mono = "OpenMono"
+size = 13
+mono_size = 12
+"##
+
+pub const GRUVBOX: str = r##"name = "Gruvbox"
+dark = true
+
+[colors]
+chrome = "#1d2021"
+panel = "#282828"
+raise = "#32302f"
+ink = "#ebdbb2"
+go = "#fabd2f"
+on_go = "#282828"
+live = "#8fb3a5"
+good = "#b8bb26"
+bad = "#ff7a66"
+warn = "#fabd2f"
+key = "#8fb3a5"
+string = "#b8bb26"
+number = "#dc96a9"
+word = "#fe9a3c"
+
+[shape]
+radius = 8
+
+[fonts]
+interface = "OpenMono"
+mono = "OpenMono"
+size = 13
+mono_size = 12
+"##
+
+pub const ROSE_PINE: str = r##"name = "Rose Pine"
+dark = true
+
+[colors]
+chrome = "#191724"
+panel = "#1f1d2e"
+raise = "#26233a"
+ink = "#e0def4"
+go = "#ebbcba"
+on_go = "#191724"
+live = "#c4a7e7"
+good = "#9ccfd8"
+bad = "#f0809f"
+warn = "#f6c177"
+key = "#9ccfd8"
+string = "#f6c177"
+number = "#ebbcba"
+word = "#c4a7e7"
+
+[shape]
+radius = 8
+
+[fonts]
+interface = "OpenMono"
+mono = "OpenMono"
+size = 13
+mono_size = 12
+"##
+
+pub const SAKURA: str = r##"name = "Sakura"
+dark = false
+
+[colors]
+chrome = "#fbe6ee"
+panel = "#fffafc"
+raise = "#fdf0f5"
+ink = "#3d1f2d"
+go = "#c2316e"
+on_go = "#ffffff"
+live = "#b02a68"
+good = "#1d7345"
+bad = "#b3261e"
+warn = "#8a5600"
+key = "#a3266a"
+string = "#1d7345"
+number = "#9a4a0a"
+word = "#7339a8"
+
+[shape]
+radius = 14
+
+[fonts]
+interface = "OpenMono"
+mono = "OpenMono"
+size = 13
+mono_size = 12
+
+[picture]
+file = "sakura.jpg"
+strength = 100
+panes = 78
+
+[header]
+file = "sakura-top.jpg"
+height = 76
+show = 62
+"##
+
+pub const TU_TIEN: str = r##"name = "Tu Tiên"
+dark = true
+
+[colors]
+chrome = "#0a1413"
+panel = "#0f1d1b"
+raise = "#162826"
+ink = "#e9e4d4"
+go = "#d9b65c"
+on_go = "#0f1d1b"
+live = "#7fd6c2"
+good = "#8fd694"
+bad = "#ff8a73"
+warn = "#e6bf63"
+key = "#7fd6c2"
+string = "#c9dba0"
+number = "#e6bf63"
+word = "#c6a8f0"
+
+[shape]
+radius = 3
+
+[fonts]
+interface = "OpenMono"
+mono = "OpenMono"
+size = 13
+mono_size = 12
+
+[picture]
+file = "tu-tien.jpg"
+strength = 100
+panes = 62
+
+[header]
+file = "tu-tien-top.jpg"
+height = 76
+show = 62
+"##
+
+pub const TIEN_CANH: str = r##"name = "Tiên Cảnh"
+dark = false
+
+[colors]
+chrome = "#e3efec"
+panel = "#fbfdfb"
+raise = "#f1f7f5"
+ink = "#14302e"
+go = "#0f6a64"
+on_go = "#ffffff"
+live = "#0b6670"
+good = "#1b6e3c"
+bad = "#a8321f"
+warn = "#7f5200"
+key = "#0b6670"
+string = "#1b6e3c"
+number = "#8f4710"
+word = "#6a3b9c"
+
+[shape]
+radius = 6
+
+[fonts]
+interface = "OpenMono"
+mono = "OpenMono"
+size = 13
+mono_size = 12
+
+[picture]
+file = "tien-canh.jpg"
+strength = 100
+panes = 74
+
+[header]
+file = "tien-canh-top.jpg"
+height = 76
+show = 62
+"##
+
+pub fn bundled() -> Vec<str> { [NIGHT.clone(), DAY.clone(), OPENCODE.clone(), TOKYO_NIGHT.clone(), CATPPUCCIN.clone(), GRUVBOX.clone(), ROSE_PINE.clone(), SAKURA.clone(), TU_TIEN.clone(), TIEN_CANH.clone()] }
+
+pub fn Theme.color(t: Theme, name: str) -> u32 {
+    match name {
+        "chrome" => t.chrome
+        "panel" => t.panel
+        "raise" => t.raise
+        "ink" => t.ink
+        "go" => t.go
+        "on_go" => t.on_go
+        "live" => t.live
+        "good" => t.good
+        "bad" => t.bad
+        "warn" => t.warn
+        "key" => t.key
+        "string" => t.string
+        "number" => t.number
+        "word" => t.word
+        _ => t.ink
+    }
+}
+
+pub fn Theme.set_color(mut t: Theme, name: str, rgb: u32) {
+    match name {
+        "chrome" => t.chrome = rgb
+        "panel" => t.panel = rgb
+        "raise" => t.raise = rgb
+        "ink" => t.ink = rgb
+        "go" => t.go = rgb
+        "on_go" => t.on_go = rgb
+        "live" => t.live = rgb
+        "good" => t.good = rgb
+        "bad" => t.bad = rgb
+        "warn" => t.warn = rgb
+        "key" => t.key = rgb
+        "string" => t.string = rgb
+        "number" => t.number = rgb
+        "word" => t.word = rgb
+        _ => {}
+    }
+}
+
+/// `#rgb` or `#rrggbb`, with or without the `#`.
+pub fn parse_hex(text: str) -> Option<u32> {
+    let t = text.trim()
+    let from: u64 = if t.starts_with("#") { 1 } else { 0 }
+    let n = t.len() - from
+    if n != 3 && n != 6 { return .None }
+    let rgb: u32 = 0
+    for i in from..t.len() {
+        let .Some(d) = std.enc.hex_nibble(t.byte(i)) else { return .None }
+        let d32 = d.to_u32()
+        rgb = if n == 6 { rgb * 16 + d32 } else { rgb * 256 + d32 * 17 }
+    }
+    .Some(rgb)
+}
+
+pub fn hex(rgb: u32) -> str {
+    let s = "#"
+    for i in 0..6u64 {
+        let d = (rgb >> (20 - i * 4).to_u32()) & 15
+        std.text.push_byte(mut s, std.enc.hex_digit_lower(d.to_u64()))
+    }
+    s
+}
+
+/// What a file leaves out is taken from Day, or from Night when it says `dark = true`.
+pub fn parse_theme(text: str) -> Theme fails { Problem } {
+    let doc = toml.parse(text) catch { toml.Error { line, msg, .. } => fail problem("Line $line: $msg") }
+    let dark = doc.get_bool("dark") ?? false
+    let t = if text == DAY || text == NIGHT { Theme {} } else { parse_theme(if dark { NIGHT } else { DAY })? }
+    t.dark = dark
+    // A picture belongs to the theme that names it.
+    if text != NIGHT && text != DAY { t.header = "" }
+    t.name = doc.get_str("name") ?? "Untitled"
+    if doc.get_table("colors") is .Some(colors) {
+        for c in COLORS {
+            if colors.get(c.0) is .Some(v) { t.set_color(c.0, color_in(v, c.0)?) }
+        }
+    }
+    if doc.get_table("shape") is .Some(shape) {
+        t.radius = number_in(shape.get_int("radius") ?? 8, "radius", 0, 20)?
+    }
+    if doc.get_table("fonts") is .Some(fonts) {
+        t.font = fonts.get_str("interface") ?? t.font
+        t.mono = fonts.get_str("mono") ?? t.mono
+        t.size = number_in(fonts.get_int("size") ?? 13, "size", 10, 20)?
+        t.mono_size = number_in(fonts.get_int("mono_size") ?? 12, "mono_size", 9, 22)?
+    }
+    if doc.get_table("picture") is .Some(p) {
+        t.picture = picture_in(p)?
+        t.strength = number_in(p.get_int("strength") ?? 80, "strength", 10, 100)?
+        t.panes = number_in(p.get_int("panes") ?? 72, "panes", 30, 100)?
+    }
+    if doc.get_table("header") is .Some(p) {
+        t.header = picture_in(p)?
+        t.header_h = number_in(p.get_int("height") ?? 72, "height", 24, 240)?
+        t.header_at = number_in(p.get_int("show") ?? 100, "show", 0, 100)?
+    }
+    t
+}
+
+priv fn picture_in(p: toml.Value) -> str fails { Problem } {
+    let name = p.get_str("file") ?? ""
+    if name.contains("/") || name.starts_with(".") { fail problem("The picture must be a file beside the theme, such as \"clouds.jpg\".") }
+    name
+}
+
+priv fn color_in(v: toml.Value, name: str) -> u32 fails { Problem } {
+    let given = match v { .Str(s) => s.clone(), _ => "" }
+    let .Some(rgb) = parse_hex(given) else { fail problem("$name is not a colour like \"#14181c\".") }
+    rgb
+}
+
+priv fn number_in(n: i64, name: str, lo: i64, hi: i64) -> u64 fails { Problem } {
+    if n < lo || n > hi { fail problem("$name must be between $lo and $hi.") }
+    n.to_u64()
+}
+
+pub fn format_theme(t: Theme) -> str {
+    let s = "name = ${toml.format_toml_string(t.name)}\ndark = ${t.dark}\n\n[colors]\n"
+    for c in COLORS { s.push("${c.0} = \"${hex(t.color(c.0))}\"\n") }
+    s.push("\n[shape]\nradius = ${t.radius}\n")
+    s.push("\n[fonts]\ninterface = ${toml.format_toml_string(t.font)}\nmono = ${toml.format_toml_string(t.mono)}\n")
+    s.push("size = ${t.size}\nmono_size = ${t.mono_size}\n")
+    if !t.picture.is_empty() { s.push("\n[picture]\nfile = ${toml.format_toml_string(t.picture)}\nstrength = ${t.strength}\npanes = ${t.panes}\n") }
+    if !t.header.is_empty() { s.push("\n[header]\nfile = ${toml.format_toml_string(t.header)}\nheight = ${t.header_h}\nshow = ${t.header_at}\n") }
+    s
+}
+
+/// `part` of `a` over `b`, the way the window mixes its softer inks.
+pub fn mix(a: u32, b: u32, part: f64) -> u32 {
+    let out: u32 = 0
+    for shift in [16u32, 8u32, 0u32] {
+        let x = ((a >> shift) & 255).to_f64()
+        let y = ((b >> shift) & 255).to_f64()
+        out = (out << 8) | std.f64.round(x * part + y * (1.0 - part)).to_u32()
+    }
+    out
+}
+
+pub fn channel(c: u32) -> f64 {
+    let v = c.to_f64() / 255.0
+    if v <= 0.03928 { v / 12.92 } else { std.f64.pow((v + 0.055) / 1.055, 2.4) }
+}
+
+pub fn luminance(rgb: u32) -> f64 {
+    0.2126 * channel((rgb >> 16) & 255) + 0.7152 * channel((rgb >> 8) & 255) + 0.0722 * channel(rgb & 255)
+}
+
+/// WCAG contrast, 1 to 21.
+pub fn contrast(a: u32, b: u32) -> f64 {
+    let x = luminance(a)
+    let y = luminance(b)
+    if x > y { (x + 0.05) / (y + 0.05) } else { (y + 0.05) / (x + 0.05) }
+}
+
+/// Pairs of text and background that are hard to read, as sentences.
+pub fn hard_to_read(t: Theme) -> Vec<str> {
+    let out: Vec<str> = []
+    for g in ["chrome", "panel", "raise"] {
+        let bg = t.color(g)
+        say_low(mut out, "Text", t.ink, g, bg)
+        say_low(mut out, "Secondary text", t.quiet(), g, bg)
+        say_low(mut out, "Faint text", t.faint(), g, bg)
+        say_low(mut out, "bad", t.bad, g, bg)
+    }
+    for c in ["good", "live", "warn", "key", "string", "number", "word"] {
+        say_low(mut out, c, t.color(c), "panel", t.panel)
+        say_low(mut out, c, t.color(c), "raise", t.raise)
+    }
+    say_low(mut out, "on_go", t.on_go, "go", t.go)
+    out
+}
+
+priv fn say_low(mut out: Vec<str>, what: str, ink: u32, on: str, bg: u32) {
+    let c = contrast(ink, bg)
+    if c < 4.5 {
+        let tenths = (c * 10.0).to_u64()
+        out.push("$what on $on is ${tenths / 10}.${tenths % 10}:1. Text needs 4.5:1.")
+    }
+}

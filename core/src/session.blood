@@ -1,0 +1,134 @@
+/// One way to run a request, the same for the window, the command line and agents:
+/// `plan`, then send `ready`, then `settle`.
+namespace doe.core
+
+/// `request` has its checks and captures filled in, so it may hold secrets: show `Run.checks` instead.
+pub struct Plan { pub ready: Ready, pub request: Request, pub env: str }
+
+/// Fills the request in, or says what is missing. `env` "" is the workspace's default.
+pub fn plan(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str) -> Plan
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
+    plan_with(w, r, env, overrides, state) { e => secrets_for(w.root, e)? }?
+}
+
+/// `ask` gets the environment with only the secrets this request reaches, so others are neither
+/// read nor asked about.
+fn plan_with(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str, ask: Env -> Vec<Pair> fails E) -> Plan
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } fails { Problem, E } {
+    let chosen = if env.is_empty() { w.default_env.clone() } else { env.clone() }
+    let captured = captured_load(state, w.root, chosen)?
+    let secrets: Vec<Pair> = []
+    if !chosen.is_empty() {
+        let .Some(e) = w.env(chosen) else { fail problem(no_such_env(w, chosen)) }
+        let given = scope_for(w, Request {}, "", overrides, captured, [])
+        let reached: Vec<str> = []
+        for name in names_used(w, r, scope_for(w, r, chosen, overrides, captured, [])) {
+            if e.secrets.contains(name) && !given.literal.contains(name) && !overrides.any({ o => o.on && o.name == name }) { reached.push(name.clone()) }
+        }
+        if !reached.is_empty() { secrets = ask(Env { secrets: move reached, ..e.clone() })? }
+    }
+    let scope = scope_for(w, r, chosen, overrides, captured, secrets)
+    scope.allowed = allowed_in(state, w.root)?
+    let now = std.sys.Clock.wall()
+    let ready = resolve_at(w, r, chosen, scope, now)?
+    Plan { ready: move ready, request: fill_rules(r, scope, now)?, env: move chosen }
+}
+
+fn no_such_env(w: Workspace, env: str) -> str {
+    let names: Vec<str> = []
+    for e in w.envs { names.push(e.name.clone()) }
+    let have = if names.is_empty() { "This workspace has none" } else { "Use ${std.text.join(names, ", ")}" }
+    "There is no environment named $env. $have, or add env/$env.toml."
+}
+
+/// What the scripts around a request had to say.
+pub struct Said {
+    pub tests: Vec<Check> = []
+    pub logs: Vec<str> = []
+    /// Names to keep for later requests, and names to drop.
+    pub kept: Vec<Pair> = []
+    pub dropped: Vec<str> = []
+    /// What a script could read and nobody else may.
+    pub secrets: Vec<str> = []
+}
+
+/// Everything a script of `r` may look up: the scope's names and values, with only those secrets
+/// that the script or the request names.
+pub fn names_for_script(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str, code: str) -> (str, Scope)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Problem } {
+    let chosen = if env.is_empty() { w.default_env.clone() } else { env.clone() }
+    let captured = captured_load(state, w.root, chosen)?
+    let secrets: Vec<Pair> = []
+    if !chosen.is_empty() {
+        let .Some(e) = w.env(chosen) else { fail problem(no_such_env(w, chosen)) }
+        let reached: Vec<str> = []
+        for name in e.secrets { if code.contains(name) { reached.push(name.clone()) } }
+        if !reached.is_empty() { secrets = secrets_for(w.root, Env { secrets: move reached, ..e.clone() })? }
+    }
+    (chosen, scope_for(w, r, chosen, overrides, captured, secrets))
+}
+
+/// The scripts that apply to a request, from the workspace down to the request itself.
+pub fn scripts_of(w: Workspace, r: Request) -> Vec<(str, Script)> {
+    let out: Vec<(str, Script)> = [("the request", r.script.clone())]
+    for f in folders_above(w, r.id) {
+        if f.script.before.trim().is_empty() && f.script.after.trim().is_empty() { continue }
+        let _ = try out.insert(0, (if f.id.is_empty() { "the workspace" } else { f.id.clone() }, f.script.clone()))
+    }
+    out
+}
+
+/// Judges the run, keeps what it captured, and writes it to the history. Secrets are hidden in
+/// `run` and in the stored body, among them what was captured under a name such as `token`.
+pub fn settle(p: Plan, mut run: Run, body: [u8], root: str, state: str) needs { std.sys.Fs } fails { Problem } {
+    settle_with(p, mut run, body, root, state, Said {})?
+}
+
+pub fn settle_with(p: Plan, mut run: Run, body: [u8], root: str, state: str, said: Said) needs { std.sys.Fs } fails { Problem } {
+    let taken: Vec<Pair> = said.kept.clone()
+    let missed: Vec<Check> = []
+    if run.status != 0 {
+        for c in p.request.capture {
+            match try capture_all([c.clone()], run, body) {
+                .Ok(got) => for g in got { taken.push(g.clone()) },
+                .Err(why) => missed.push(Check { text: "capture ${c.name} = ${c.value}", ok: false, got: why.message.clone() }),
+            }
+        }
+    }
+    let secrets = p.ready.secrets.clone()
+    for x in said.secrets { add_once(mut secrets, x) }
+    for t in taken { if looks_secret(t.name) { add_once(mut secrets, t.value) } }
+    run.checks = judge_all(p.request.expect, run, body, secrets)
+    run.checks.append_move(move missed)
+    for t in said.tests { run.checks.push(t.clone()) }
+    run.logs = said.logs.clone()
+    hide_in_run(mut run, secrets)
+    run.hidden = false
+    let written = match masked(body, secrets) {
+        .Some(hidden) => { run.hidden = true; try history_add(state, root, run, hidden) }
+        .None => try history_add(state, root, run, body)
+    }
+    captured_forget(state, root, p.env, said.dropped)?
+    captured_save(state, root, p.env, taken)?
+    written?
+}
+
+fn hide_in_run(mut run: Run, secrets: Vec<str>) {
+    run.url = mask(run.url, secrets)
+    run.error = mask(run.error, secrets)
+    run.request_head = mask(run.request_head, secrets)
+    run.response_head = mask(run.response_head, secrets)
+    for i in 0..run.logs.len() { run.logs[i] = mask(run.logs[i], secrets) }
+    for c in mut run.checks {
+        c.text = mask(c.text, secrets)
+        c.got = mask(c.got, secrets)
+    }
+}
+
+/// Whether a run is one to worry about. A test that wants a 401 and gets it is fine; a 401 that
+/// nobody asked for is not.
+pub fn run_failed(run: Run) -> bool {
+    if run.status == 0 || !run.error.is_empty() { return true }
+    for c in run.checks { if !c.ok { return true } }
+    run.status >= 400 && run.checks.is_empty()
+}

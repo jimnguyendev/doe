@@ -1,0 +1,130 @@
+namespace doe.script
+
+priv fn ask(after: bool, names: Vec<Named>, body: str) -> Input {
+    Input {
+        after, names: names.clone(), row: [], cookies: [], info: Info { requestName: "R", requestId: "r", environment: "dev", iteration: 0, iterationCount: 1 }
+        request: Asked { method: "POST", url: "{{base}}/a", query: [], headers: [], mode: "raw", raw: "{}", form: [] }
+        response: if after { .Some(Came { status: 201, reason: "Created", ms: 12.0, size: body.len(), headers: [Named { key: "Content-Type", value: "application/json" }] }) } else { .None }
+    }
+}
+
+priv fn bad(o: Output) -> str {
+    let out = ""
+    for t in o.tests { if !t.ok { out.push("${t.name}: ${t.why}\n") } }
+    for e in o.errors { out.push("$e\n") }
+    out
+}
+
+const BODY: str = "{\"id\":7,\"name\":\"An\",\"items\":[{\"id\":1},{\"id\":2}],\"ok\":true}"
+
+test "the calls people know from Postman" {
+    provide { Engine, std.sys.Clock.Live } {
+        let code = """
+pm.test('status', () => { pm.response.to.have.status(201); pm.response.to.be.ok; pm.response.to.be.json })
+const d = pm.response.json()
+pm.test('chai', () => {
+  pm.expect(d).to.be.an('object').that.includes({ id: 7 })
+  pm.expect(d.items).to.be.an('array').that.is.not.empty
+  pm.expect(d.items).to.have.lengthOf(2)
+  pm.expect(d.items).to.have.length.above(1)
+  pm.expect(d).to.have.property('name').that.equals('An')
+  pm.expect(d).to.have.nested.property('items[1].id', 2)
+  pm.expect(d.items).to.deep.include({ id: 1 })
+  pm.expect([1, 2]).to.have.members([2, 1])
+  pm.expect(d.id).to.be.a('number').and.to.be.above(3)
+  pm.expect(d.zz).to.be.undefined
+  pm.expect(5).to.be.oneOf([5, 6])
+  pm.expect(d).to.include.keys('id')
+  pm.response.to.have.header('content-type')
+  pm.response.to.have.jsonBody('name', 'An')
+  pm.response.to.have.jsonSchema({ type: 'object', required: ['id'], properties: { id: { type: 'integer' } } })
+})
+pm.test('async', async () => { await null; pm.expect(1).to.equal(1) })
+pm.test('done', done => setTimeout(done, 1000))
+pm.environment.set('id', d.id)
+tests['old'] = responseCode.code === 201
+console.log('id', d.id, pm.variables.replaceIn('{{base}}/{{id}}'))
+"""
+        let o = run([("it", code.clone())], ask(true, [Named { key: "base", value: "http://x" }], BODY), BODY)?
+        assert bad(o) == ""
+        assert o.tests.len() == 5
+        assert o.logs.len() == 1 && o.logs[0] == "id 7 http://x/7"
+        assert o.set.len() == 1 && o.set[0].value == "7"
+    }
+}
+
+test "a check that does not hold says what was there, and a misspelt one never passes" {
+    provide { Engine, std.sys.Clock.Live } {
+        let code = """
+pm.test('a', () => pm.response.to.have.status(200))
+pm.test('b', () => pm.expect(1).to.be.treu)
+pm.test('c', () => pm.expect(pm.response.json().id).to.eql(8))
+pm.test('d', () => new Promise(() => {}))
+pm.test('e', done => {})
+pm.test('f', () => pm.expect(pm.response.json()).to.have.jsonSchema({ properties: { items: { items: { properties: { id: { type: 'string' } } } } } }))
+"""
+        let o = run([("it", code.clone())], ask(true, [], BODY), BODY)?
+        let said = bad(o)
+        assert o.tests.len() == 6
+        for t in o.tests { assert !t.ok }
+        assert said.contains("a: expected the status to be 200 but it is 201")
+        assert said.contains("b: pm.expect has no 'treu'.")
+        assert said.contains("c: expected 7 to deeply equal 8")
+        assert said.contains("never finished")
+        assert said.contains("items[0].id is integer, not string")
+    }
+}
+
+test "hashes match their published vectors" {
+    provide { Engine, std.sys.Clock.Live } {
+        let code = """
+const eq = (a, b) => pm.test(b, () => pm.expect(String(a)).to.equal(b))
+eq(CryptoJS.SHA256('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+eq(CryptoJS.SHA1('abc'), 'a9993e364706816aba3e25717850c26c9cd0d89d')
+eq(CryptoJS.MD5(''), 'd41d8cd98f00b204e9800998ecf8427e')
+eq(CryptoJS.HmacSHA256('what do ya want for nothing?', 'Jefe'), '5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843')
+eq(CryptoJS.HmacMD5('what do ya want for nothing?', 'Jefe'), '750c783e6ab0b503eaa86e310a5db738')
+eq(CryptoJS.SHA256('a'.repeat(200)), CryptoJS.SHA256('a'.repeat(100) + 'a'.repeat(100)).toString())
+eq(CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse('Đơn hàng')), 'xJDGoW4gaMOgbmc=')
+eq(atob(btoa('hi there')), 'hi there')
+"""
+        assert bad(run([("it", code.clone())], ask(false, [], ""), "")?) == ""
+    }
+}
+
+test "scripts that go wrong say where, and nothing outlives them" {
+    provide { Engine, std.sys.Clock.Live } {
+        let input = ask(false, [], "")
+        assert bad(run([("it", "const a = 1\nnope()")], input, "")?).contains("Can't find variable: nope (line 2)")
+        assert bad(run([("it", "const a = 1\nconst b = ;")], input, "")?).contains("(line 2)")
+        // A line of the library is not a line of the script.
+        assert !bad(run([("it", "pm.response.json()")], ask(true, [], "<"), "<")?).contains("(line")
+        assert bad(run([("it", "function f() { return f() + 1 }\nf()")], input, "")?).contains("RangeError")
+        assert bad(run([("it", "while (true) {}")], input, "")?).contains("more than 5 seconds")
+        // Each script is its own function, run in order, sharing what they set.
+        let two = run([("folder", "const d = 1; pm.variables.set('a', d); return"), ("it", "const d = 2; console.log(pm.variables.get('a'), d)")], input, "")?
+        assert bad(two) == "" && two.logs[0] == "1 2"
+        // No file, process or network from inside.
+        let out = run([("it", "console.log(typeof fetch, typeof process, typeof XMLHttpRequest, typeof importScripts, typeof load, typeof readFile)")], input, "")?
+        assert out.logs[0] == "undefined undefined undefined undefined undefined undefined"
+        assert trouble("pm.test('a', () => {") != "" && trouble("await 1\nreturn 2") == ""
+    }
+}
+
+test "a script before sending changes the request" {
+    provide { Engine, std.sys.Clock.Live } {
+        let o = run([("it", "pm.request.headers.upsert({ key: 'X-Sign', value: CryptoJS.MD5(pm.request.body.raw) }); pm.request.addQueryParams('a=1'); pm.request.body.raw = '[]'; pm.request.method = 'PUT'")], ask(false, [], ""), "")?
+        assert bad(o) == "" && o.changed
+        assert o.headers[0].value == "99914b932bd37a50b983c5e7c90ae93b" && o.query[0].name == "a" && o.raw == "[]" && o.method == "PUT" && o.url == "{{base}}/a"
+        assert !run([("it", "pm.request.headers.get('x')")], ask(false, [], ""), "")?.changed
+    }
+}
+
+test "many quick timers do not outlast the limit" {
+    provide { Engine, std.sys.Clock.Live } {
+        let from = std.sys.Clock.now()
+        let o = run([("it", "const again = () => { const t = Date.now(); while (Date.now() - t < 200); setTimeout(again, 0) }; again()")], ask(false, [], ""), "")?
+        assert bad(o).contains("more than 5 seconds")
+        assert std.sys.Clock.now() - from < 7_000_000_000
+    }
+}

@@ -1,0 +1,185 @@
+/// Sending a request over the system's libcurl, and hearing when files change.
+namespace doe.wire
+
+/// A request on its own thread. Ask `done` after every byte on the descriptor: it also moves on from
+/// fetching a token to the request itself. `finish` must be called once, also after a `cancel`.
+pub struct Flight {
+    priv main: Handle
+    /// Asks for an OAuth2 token, in the order they are tried. Empty when none is needed.
+    priv tokens: Vec<Handle>
+    priv token_file: str
+    priv fd: i32
+    priv hide: Vec<str>
+    priv ready: doe.core.Ready
+    priv source: doe.core.Source
+    priv at_ms: u64
+}
+
+pub struct Outcome {
+    /// `status` is 0 and `error` set when nothing came back. A body that broke off has both.
+    pub run: doe.core.Run
+    /// Unpacked. `run.size` is its length.
+    pub body: Vec<u8>
+    /// How many bytes of body the server sent, packed as they came.
+    pub wire: u64
+}
+
+/// Sends and waits. `state` is the folder for the cookie jars and the tokens. Give each workspace its own,
+/// such as `core.history_dir`, or workspaces share the cookies of environments with the same name.
+/// Fails only when the request cannot be built. What goes wrong on the way is in `run.error`.
+pub fn send(ready: doe.core.Ready, source: doe.core.Source, state: str) -> Outcome needs { Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
+    let f = prepare(ready, source, state, -1)?
+    while !f.step(true) {}
+    f.finish()
+}
+
+/// Sends on another thread. A byte goes to `fd` when there is something new, at most 25 times a second,
+/// and once at the end.
+pub fn start(ready: doe.core.Ready, source: doe.core.Source, state: str, fd: i32) -> Flight needs { Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+    let f = prepare(ready, source, state, fd)?
+    let _ = f.step(false)
+    f
+}
+
+priv fn prepare(ready: doe.core.Ready, source: doe.core.Source, state: str, fd: i32) -> Flight needs { Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+    let at_ms = (std.sys.Clock.wall().ns / 1_000_000).to_u64()
+    let hide = hidden(ready)
+    let main = Sys.open()
+    errdefer Sys.close(main)
+    fill(main, ready, state)?
+    let tokens: Vec<Handle> = []
+    let token_file = ""
+    if ready.auth is .OAuth2 { .. } {
+        token_file = token_path(ready.auth, state)?
+        let kept = kept_token(token_file, at_ms)
+        if kept == "" { tokens = token_asks(ready)? } else {
+            Sys.header(main, "Authorization: Bearer ${kept}", 1)
+            hide.push(kept)
+        }
+    }
+    Flight { main: main, tokens: move tokens, token_file: move token_file, fd: fd, hide: move hide, ready: ready.clone(), source: source.clone(), at_ms: at_ms }
+}
+
+priv fn launch(h: Handle, fd: i32, here: bool) needs { Sys } {
+    let _ = if here { Sys.perform(h) } else { Sys.start(h, fd) }
+}
+
+/// Starts whatever can start now. True when nothing is left to wait for.
+priv fn Flight.step(f: Flight, here: bool) -> bool needs { Sys } {
+    if Sys.stat(f.main, STARTED) == 1 { return Sys.stat(f.main, DONE) == 1 }
+    for i in 0..f.tokens.len() {
+        let ask = f.tokens[i]
+        if Sys.stat(ask, STARTED) == 0 {
+            launch(ask, f.fd, here)
+            return false
+        }
+        if Sys.stat(ask, DONE) == 0 { return false }
+        match answer_of(ask, f.ready.options) {
+            .Got(grant) => {
+                keep_token(f.token_file, grant, f.at_ms)
+                Sys.header(f.main, "Authorization: Bearer ${grant.token}", 1)
+                break
+            },
+            .TryNext(_) if i + 1 < f.tokens.len() => {},
+            _ => { return true },
+        }
+    }
+    launch(f.main, f.fd, here)
+    Sys.stat(f.main, DONE) == 1
+}
+
+pub fn Flight.done(f: Flight) -> bool needs { Sys } { f.step(false) }
+
+/// Bytes of body so far, unpacked.
+pub fn Flight.bytes(f: Flight) -> u64 needs { Sys } { stat(f.main, BYTES) }
+
+/// 0 until the head of a response is here.
+pub fn Flight.status(f: Flight) -> u64 needs { Sys } { stat(f.main, STATUS) }
+
+/// The body from byte `from` on, as far as it has come.
+pub fn Flight.so_far(f: Flight, from: u64) -> Vec<u8> needs { Sys } {
+    let have = stat(f.main, BYTES)
+    if from >= have { [] } else { read(f.main, R_BODY, from, have - from) }
+}
+
+pub fn Flight.cancel(f: Flight) needs { Sys } {
+    for t in f.tokens { Sys.cancel(t) }
+    Sys.cancel(f.main)
+}
+
+/// The result. A flight that is not done is cancelled first.
+pub fn Flight.finish(move f: Flight) -> Outcome needs { Sys, std.sys.Random } {
+    if !f.done() {
+        f.cancel()
+        for t in f.tokens { Sys.wait(t) }
+        Sys.wait(f.main)
+    }
+    let out = f.outcome()
+    for t in f.tokens { Sys.close(t) }
+    Sys.close(f.main)
+    out
+}
+
+priv fn Flight.outcome(f: Flight) -> Outcome needs { Sys, std.sys.Random } {
+    let run = doe.core.Run {
+        key: doe.core.new_key(f.at_ms)
+        request: f.ready.id.clone()
+        env: f.ready.env.clone()
+        source: f.source.clone()
+        at_ms: f.at_ms
+        method: f.ready.method.clone()
+    }
+    let hide = f.hide.clone()
+    for t in f.tokens {
+        if Sys.stat(t, DONE) == 1 && answer_of(t, f.ready.options) is .Got(grant) { hide.push(grant.token.clone()) }
+    }
+    run.url = doe.core.mask(f.ready.url, hide)
+    if Sys.stat(f.main, STARTED) == 0 {
+        run.error = doe.core.mask(token_error(f), hide)
+        return Outcome { run: move run, body: [], wire: 0 }
+    }
+    let h = f.main
+    let code = stat(h, ERR)
+    let status = stat(h, STATUS)
+    // After an error a 3xx is the hop before the one that failed.
+    run.status = if code != 0 && status / 100 == 3 { 0 } else { status }
+    run.http = stat(h, VERSION)
+    run.error = if code == 0 { "" } else { doe.core.mask(sentence(h, f.ready.options), hide) }
+    run.timing = timing(h)
+    run.truncated = Sys.stat(h, TRUNCATED) == 1
+    run.address = text(h, R_ADDR, LEN_ADDR)
+    run.request_head = doe.core.mask(hide_logins(text(h, R_SENT, LEN_SENT)), hide)
+    let head = text(h, R_HEAD, LEN_HEAD)
+    run.mime = header_value(head, "content-type")
+    run.response_head = doe.core.mask(head, hide)
+    if status == 401 && f.token_file != "" { forget_token(f.token_file) }
+    let body = take_body(h)
+    run.size = body.len()
+    Outcome { run: move run, body: move body, wire: stat(h, WIRE) }
+}
+
+/// libcurl's times are each since the start, but a phase that was skipped can be behind the one before it.
+priv fn timing(h: Handle) -> doe.core.Timing needs { Sys } {
+    let t = doe.core.Timing { dns: stat(h, T_DNS), tcp: stat(h, T_TCP), tls: stat(h, T_TLS), sent: stat(h, T_SENT), first: stat(h, T_FIRST), total: stat(h, T_TOTAL) }
+    if t.sent > 0 { t.sent = std.num.max(t.sent, std.num.max(t.tcp, t.tls)) }
+    if t.first > 0 { t.first = std.num.max(t.first, t.sent) }
+    t.total = std.num.max(t.total, std.num.max(t.first, t.sent))
+    t
+}
+
+/// Writes a byte to `fd` when something changes in these folders, in place of the folders watched before.
+/// No folders ends it. False when the system refuses.
+pub fn watch(paths: Vec<str>, fd: i32) -> bool needs { Sys } {
+    Sys.watch(std.text.join(paths, "\0"), fd) == 0
+}
+
+/// The two ends of a pipe, to read from and to give to `start` and `watch`. Neither blocks.
+pub fn wake_pipe() -> (i32, i32) needs { Sys } fails { doe.core.Problem } {
+    let rd: i32 = -1
+    let wr: i32 = -1
+    if Sys.pipe(mut rd, mut wr) != 0 { fail doe.core.problem("No pipe could be made: too many files are open. Close some and try again.") }
+    (rd, wr)
+}
+
+/// True when `fd` is a terminal.
+pub fn is_terminal(fd: i32) -> bool needs { Sys } { Sys.isatty(fd) == 1 }

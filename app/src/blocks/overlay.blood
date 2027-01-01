@@ -1,0 +1,23 @@
+/// Puts a menu or panel over the window at a point. When `closes`, a press anywhere else closes it;
+/// otherwise the window behind stays usable. A closing one covers the window, and with it every key
+/// declared behind it, so Escape is declared here and its other keys belong in `body`.
+namespace doe.blocks
+
+pub fn overlay<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, x: f32, y: f32, closes: bool, move close: Msg, body: |mut ui.View<Msg>| -> ()) {
+    v.stack(key, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: closes }) }) { mut v =>
+        if closes {
+            v.key(.Escape, ui.Mods {}, close.clone())
+            v.stack("away", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.on_click(move close)
+                v.describe_label(l.say("Close"))
+            }
+        } else { let _ = move close }
+        v.col("down", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+            v.spacer("y", .Fixed { pt: 1.0 }, .Fixed { pt: y })
+            v.row("across", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+                v.spacer("x", .Fixed { pt: x }, .Fixed { pt: 1.0 })
+                body(mut v)
+            }
+        }
+    }
+}

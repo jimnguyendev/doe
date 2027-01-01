@@ -1,0 +1,87 @@
+/// The keys themselves, and the sheet that lists them.
+namespace doe.app
+
+pub fn keys(s: App, mut v: ui.View<Msg>) {
+    v.key(.Escape, ui.Mods {}, .Close)
+    if s.sel is .Some(_) { v.key(.Char { ch: 'c' }, ui.Mods { cmd: true }, .Copy) }
+    for b in s.keymap.binds {
+        if act_msg(s, b.act) is .Some(m) { v.key(key_in(b.chord), mods_of(b.chord), m) }
+    }
+}
+
+fn mods_of(c: doe.core.Chord) -> ui.Mods { ui.Mods { cmd: c.cmd, shift: c.shift, opt: c.opt, ctrl: c.ctrl } }
+
+/// Keys of a list that floats: the arrows, and the keys that switch between the floating parts.
+fn float_keys(s: App, mut v: ui.View<Msg>, by: |i64| -> Msg, pick: Msg) {
+    v.key(.Down, ui.Mods {}, by(1))
+    v.key(.Up, ui.Mods {}, by(-1))
+    v.key(.Char { ch: 'n' }, ui.Mods { ctrl: true }, by(1))
+    v.key(.Char { ch: 'p' }, ui.Mods { ctrl: true }, by(-1))
+    v.key(.Enter, ui.Mods {}, pick.clone())
+    switch_keys(s, mut v)
+}
+
+fn switch_keys(s: App, mut v: ui.View<Msg>) {
+    for b in s.keymap.binds {
+        if b.act != "go" && b.act != "actions" && b.act != "keys" { continue }
+        if act_msg(s, b.act) is .Some(m) { v.key(key_in(b.chord), mods_of(b.chord), m) }
+    }
+}
+
+/// "Find in the response, ⌘F", with the key it has now.
+pub fn named(s: App, words: str, act: str) -> str {
+    let sign = s.keymap.sign(act)
+    let own = s.look.say(words)
+    if sign.is_empty() { own } else { "$own, $sign" }
+}
+
+priv const SHEET_W: f32 = 880.0
+
+/// Every action with a key, in three columns.
+pub fn sheet_view(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    let h = std.num.min<f32>(s.h_pt - 80.0, 620.0)
+    doe.blocks.overlay(mut v, l, "sheet", (s.w_pt - SHEET_W) / 2.0, (s.h_pt - h) / 2.0, true, .Close) { mut v =>
+        switch_keys(s, mut v)
+        v.col("sheet", ui.Box { w: .Fixed { pt: SHEET_W }, h: .Fixed { pt: h }, style: v.style(l.float_style()) }) { mut v =>
+            v.row("head", ui.Box { h: .Fixed { pt: 44.0 }, align: .Center, gap: 8.0, pad: ui.Insets { left: 16.0, right: 8.0 } }) { mut v =>
+                v.row("t", ui.Box { w: .Fill, h: .Hug }) { mut v => doe.parts.text(mut v, l, "t", l.say("Keyboard shortcuts"), .Label) }
+                doe.parts.button(mut v, l, "change", l.say("Change the shortcuts"), doe.parts.Button { kind: .Framed }, .ChangeKeys)
+                doe.parts.icon_button(mut v, l, "x", "xmark", l.say("Close"), false, .Close)
+            }
+            doe.parts.rule(mut v, l, "r")
+            v.scroll("all", ui.Box { h: .Fill, pad: ui.Insets { left: 16.0, right: 16.0, top: 14.0, bottom: 20.0 } }) { mut v =>
+                v.row("cols", ui.Box { h: .Hug, gap: 28.0 }) { mut v =>
+                    let columns = [("Request", ""), ("Response", "Window"), ("Go to", "Workspace")]
+                    for i in 0..columns.len() {
+                        let groups = columns[i]
+                        v.col_at("c", i, ui.Box { w: .Fill, h: .Hug, gap: 18.0 }) { mut v => sheet_group(s, mut v, groups.0); if !groups.1.is_empty() { sheet_group(s, mut v, groups.1) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn sheet_group(s: App, mut v: ui.View<Msg>, group: str) {
+    let l = s.look
+    v.col(group, ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
+        doe.parts.text(mut v, l, "g", l.say(group), .Faint)
+        v.spacer("s", .Fill, .Fixed { pt: 4.0 })
+        let all = doe.core.acts()
+        let usual = all.all({ a => !a.id.starts_with("tab-") || s.keymap.sign(a.id) == doe.core.Keymap.sign(doe.core.keymap(""), a.id) })
+        for i in 0..all.len() {
+            let a = all[i]
+            if a.group != group { continue }
+            let sign = s.keymap.sign(a.id)
+            if sign.is_empty() { continue }
+            // Eight lines that say the same are one.
+            if usual && a.id.starts_with("tab-") && a.id != "tab-1" { continue }
+            let tabs = usual && a.id == "tab-1"
+            v.row_ix(i, ui.Box { h: .Fixed { pt: 25.0 }, align: .Center, gap: 8.0 }) { mut v =>
+                doe.parts.text_line(mut v, l, "t", if tabs { l.say("Tabs 1 to 8") } else { l.say(a.title) }, .Body)
+                doe.parts.text(mut v, l, "k", if tabs { "${sign} – 8" } else { sign }, .Sign)
+            }
+        }
+    }
+}

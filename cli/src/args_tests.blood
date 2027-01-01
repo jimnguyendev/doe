@@ -1,0 +1,46 @@
+namespace doe.cli
+
+test "flags take the next word, or what follows =" {
+    let a = parse_args(["users/create", "-e", "prod", "--var=a=b=c", "--json"], "env var", "json")?
+    assert a.word(0) == "users/create"
+    assert a.one("env") == "prod"
+    assert a.one("var") == "a=b=c"
+    assert a.has("json")
+}
+
+test "a flag a command does not take is refused" {
+    let got = try parse_args(["--full"], "env", "json")
+    assert got.is_err()
+}
+
+test "a value may start with a dash, and - alone is a word" {
+    let a = parse_args(["-d", "-5", "-"], "data", "")?
+    assert a.one("data") == "-5"
+    assert a.word(0) == "-"
+}
+
+test "a header row given again replaces the old one whatever its case" {
+    let rows: Vec<doe.core.Pair> = [doe.core.Pair { name: "Accept", value: "text/html" }]
+    put_rows(mut rows, ["accept: application/json"], [], ":", "header", true)?
+    assert rows.len() == 1
+    assert rows[0].value == "application/json"
+}
+
+test "a body that starts like JSON is JSON and other text is text" {
+    let a = parse_args([], "", "")?
+    assert body_of(a, .Some("{\"a\":1}"))? == Option.Some(doe.core.Body.Json { text: "{\"a\":1}" })
+    assert body_of(a, .Some("a=1"))? == Option.Some(doe.core.Body.Text { text: "a=1", mime: "" })
+}
+
+test "sizes and times are short" {
+    assert size_text(842) == "842 B"
+    assert size_text(1300) == "1.2 KB"
+    assert time_text(45_200) == "45 ms"
+    assert time_text(1_050_000) == "1.05 s"
+}
+
+test "setup outranks silence, which outranks a failed check" {
+    assert worse(1, 3) == 3
+    assert worse(2, 3) == 2
+    assert worse(1, 0) == 1
+}

@@ -1,0 +1,177 @@
+/// What came back: how it went, then the body, headers, tests, timing or a comparison. Only the
+/// lines on screen are drawn, so size does not matter.
+namespace doe.app
+
+pub const MODES: [(Mode, str); 6] = [(Mode.Body, "Body"), (Mode.Headers, "Headers"), (Mode.Tests, "Tests"), (Mode.Timing, "Timing"), (Mode.Compare, "Compare"), (Mode.Panel, "Plugins")]
+
+pub fn answer_view(s: App, mut v: ui.View<Msg>, w: f32) {
+    let l = s.look
+    doe.parts.pane(mut v, l, "pane", .Fill, ui.NO_KEY) { mut v =>
+        let .Some(x) = s.shown else { not_sent(s, mut v); return }
+        doe.parts.pane_head(mut v, l, "status") { mut v => status_row(s, mut v, x.run) }
+        doe.parts.pane_head(mut v, l, "head") { mut v =>
+            let tabs: Vec<doe.parts.Tab> = []
+            let at: u64 = 0
+            for i in 0..MODES.len() {
+                if MODES[i].0 == .Panel && !has_hook(s, "panel") { continue }
+                let note = match MODES[i].0 { .Headers => "${std.num.max<u64>(header_lines(x.run.response_head).len(), 1) - 1}", .Tests => checks_words(x.run), _ => "" }
+                let held = x.run.checks.all({ c => c.ok })
+                tabs.push(doe.parts.Tab { name: l.say(MODES[i].1), note, tone: if MODES[i].0 == .Tests { if held { .Good } else { .Bad } } else { .Faint } })
+                if MODES[i].0 == s.mode { at = i }
+            }
+            if s.finding { find_box(s, mut v) } else { doe.parts.tabs(mut v, l, "t", tabs, at) { i => Msg.Mode { mode: MODES[i].0 } } }
+        }
+        match s.mode {
+            .Body => text_view(s, mut v, x)
+            .Headers => { let all = header_lines(x.run.response_head); v.scroll("h", ui.Box { h: .Fill, pad: ui.Insets { top: 8.0 } }) { mut v => for i in 0..all.len() { doe.blocks.line(mut v, l, i, doe.blocks.Line { no: i + 1, text: all[i].clone(), mime: "text/plain" }) } } }
+            .Tests => tests_view(mut v, l, x.run)
+            .Timing => timing_view(mut v, l, x.run, w)
+            .Compare => compare_view(s, mut v, x)
+            .Panel => panels_view(s, mut v)
+        }
+        if !x.run.checks.is_empty() && s.mode != .Tests { doe.blocks.results_line(mut v, l, x.run.checks, .Mode { mode: .Tests }) }
+    }
+}
+
+priv fn status_row(s: App, mut v: ui.View<Msg>, run: doe.core.Run) {
+    let l = s.look
+    v.row("st", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets { left: 8.0 } }) { mut v =>
+        doe.parts.text(mut v, l, "s", if is_flying(s, s.open) { l.say("Sending") } else { l.say(status_words(run)) }, if is_flying(s, s.open) { .Strong } else if run.status == 0 || run.status >= 400 { .BadStrong } else { .GoodStrong })
+        if run.status > 0 {
+            doe.parts.text(mut v, l, "ms", ms_words(run.timing.total), .Quiet)
+            if answer_w(s) > 340.0 { doe.parts.text(mut v, l, "sz", size_words(run.size), .Quiet) }
+        }
+    }
+    v.space()
+    let who = match run.source { .App => "", .Cli => "${l.say("terminal")}, ", .Agent => if run.who.is_empty() { "${l.say("agent")}, " } else { "${run.who}, " } }
+    let when = "$who${l.say(ago_words(run.at_ms, s.now_ms))}"
+    if answer_w(s) > 520.0 { doe.parts.button(mut v, l, "when", when, doe.parts.Button { icon: "clock", on: s.menu is .Runs }, .Show { menu: .Runs }) }
+    else { doe.parts.icon_button(mut v, l, "when", "clock", when, s.menu is .Runs, .Show { menu: .Runs }) }
+    doe.parts.icon_button(mut v, l, "find", "magnifyingglass", named(s, "Find in the response", "find"), s.finding, .FindOpen)
+    doe.parts.icon_button(mut v, l, "copy", "square.on.square", l.say("Copy the response"), false, .Copy)
+}
+
+priv fn tests_view(mut v: ui.View<Msg>, l: doe.tokens.Look, run: doe.core.Run) {
+    v.scroll("tests", ui.Box { h: .Fill, pad: ui.Insets { top: 6.0, bottom: 16.0 } }) { mut v =>
+        if run.checks.is_empty() {
+            v.col("none", ui.Box { pad: ui.Insets.all(12.0) }) { mut v => doe.parts.para(mut v, l, "t", l.say("Nothing was tested. Write a test under the request, then send it again."), .Quiet) }
+        }
+        for i in 0..run.checks.len() { doe.blocks.result_row(mut v, l, i, run.checks[i]) }
+        if !run.logs.is_empty() {
+            v.col("console", ui.Box { pad: ui.Insets { left: 12.0, right: 12.0, top: 12.0 }, gap: 4.0 }) { mut v =>
+                doe.parts.text(mut v, l, "h", l.say("Console"), .Faint)
+                for i in 0..run.logs.len() { v.row_ix(i, ui.Box {}) { mut v => doe.parts.text(mut v, l, "t", run.logs[i], .Data) } }
+            }
+        }
+    }
+}
+
+priv fn not_sent(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+        if is_flying(s, s.open) { doe.parts.text(mut v, l, "t", l.say("Waiting for the response"), .Heading); return }
+        doe.parts.text(mut v, l, "t", l.say("Not sent yet"), .Heading)
+        doe.parts.text(mut v, l, "d", if s.keymap.sign("send").is_empty() { l.say("The response lands here.") } else { l.say("Press ${s.keymap.sign("send")} and the response lands here.") }, .Quiet)
+    }
+}
+
+priv fn find_box(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    v.row("fb", ui.Box { w: .Fill, align: .Center, gap: 2.0, pad: ui.Insets { left: 4.0 } }) { mut v =>
+        doe.parts.field(mut v, l, "f", l.say("Find in the response"), s.find, doe.parts.Field { hint: l.say("Find"), icon: "magnifyingglass" }) { move text => Msg.Type { slot: .Find, text } }
+        if !s.find.is_empty() { doe.parts.text(mut v, l, "n", if s.hits.is_empty() { l.say("none") } else { l.say("${s.hit + 1} of ${s.hits.len()}") }, .Faint) }
+        doe.parts.icon_button(mut v, l, "up", "chevron.up", l.say("Previous"), false, .FindStep { by: -1 })
+        doe.parts.icon_button(mut v, l, "dn", "chevron.down", l.say("Next"), false, .FindStep { by: 1 })
+        doe.parts.icon_button(mut v, l, "x", "xmark", l.say("Close find"), false, .FindClose)
+    }
+}
+
+priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
+    let l = s.look
+    if x.run.status == 0 { v.col("err", ui.Box { pad: ui.Insets.all(16.0) }) { mut v => doe.parts.para(mut v, l, "t", l.say(x.run.error), .Bad) }; return }
+    if x.lines.len() == 0 { v.col("nob", ui.Box { pad: ui.Insets.all(16.0) }) { mut v => doe.parts.text(mut v, l, "t", l.say("The response has no body."), .Quiet) }; return }
+    let adv = v.measure_text("0000000000", l.data()) / 10.0
+    let h = l.line_h()
+    let first = (s.top / h).to_u64()
+    let many = (view_h(s) / h).to_u64() + 2
+    let sel = ordered(s.sel)
+    // Sideways it moves by whole characters, so only what fits is ever laid out.
+    let skip = (s.left / adv).to_u64()
+    let room = (answer_w(s) / adv).to_u64() + 1
+    let (top, left) = (s.top, skip.to_f32() * adv)
+    let seen: Vec<Vec<u8>> = []
+    let walk = x.lines.from(first)
+    while seen.len() < many && walk.next(x.lines) { seen.push(walk.line.view_of().to_vec()) }
+    v.spacer("air", .Fill, .Fixed { pt: AIR })
+    doe.parts.clipped(mut v, "text") { mut v =>
+        v.on_input { move e => match e.kind {
+            .Wheel { dx, dy, .. } => .Send(Msg.Scroll { dx, dy })
+            .Down { button, clicks } => if button is .Left { .Send(Msg.SelectFrom { x: (e.x - doe.blocks.GUTTER + left) / adv, y: (e.y + top) / h, clicks: clicks.to_u64() }) } else { .Pass }
+            .Move => .Send(Msg.SelectTo { x: (e.x - doe.blocks.GUTTER + left) / adv, y: (e.y + top) / h })
+            .Up { .. } | .Cancel => .Send(Msg.SelectEnd)
+            _ => .Pass
+        } }
+        for k in 0..seen.len() {
+            let i = first + k
+            let y = i.to_f32() * h - top
+            let bytes = seen[k]
+            if s.hits.len() > 0 { mark_hits(s, mut v, bytes, i, y, adv, left) }
+            if sel is .Some(z) && i >= z.a_line && i <= z.b_line {
+                let a = if i == z.a_line { chars_to(bytes, z.a_col) } else { 0 }
+                let b = if i == z.b_line { chars_to(bytes, z.b_col) } else { chars_to(bytes, bytes.len()) + 1 }
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: doe.blocks.GUTTER + a.to_f32() * adv - left, y, w: (b - a).to_f32() * adv, h }, fill: l.thin(l.live, 0.28) })
+            }
+        }
+        v.col("lines", ui.Box { pad: ui.Insets { top: 0.0 } }) { mut v =>
+            v.spacer("up", .Fill, .Fixed { pt: 0.0 })
+            for k in 0..seen.len() {
+                let i = first + k
+                doe.blocks.line(mut v, l, i, doe.blocks.Line { no: i + 1, text: std.text.from_utf8_lossy(seen[k]), mime: x.run.mime.clone(), skip, room, note: s.notes.lookup(i) ?? "" })
+            }
+        }
+    }
+}
+
+priv fn mark_hits(s: App, mut v: ui.View<Msg>, line: [u8], i: u64, y: f32, adv: f32, left: f32) {
+    let n = chars_to(s.find, s.find.len())
+    for k in 0..s.hits.len() {
+        let (at, col) = s.hits[k]
+        if at > i { return }
+        if at == i {
+            let x = doe.blocks.GUTTER + chars_to(line, col).to_f32() * adv - left
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x, y: y + 1.0, w: n.to_f32() * adv, h: s.look.line_h() - 2.0 }, fill: s.look.number.with_alpha(if k == s.hit { 0.55 } else { 0.25 }), radius: 2.0 })
+        }
+    }
+}
+
+priv fn timing_view(mut v: ui.View<Msg>, l: doe.tokens.Look, run: doe.core.Run, w: f32) {
+    let t = run.timing
+    let all = if t.total == 0 { 1 } else { t.total }
+    let steps = [(l.say("Find the host"), 0u64, t.dns), (l.say("Connect"), t.dns, t.tcp), (l.say("Secure"), t.tcp, t.tls), (l.say("Send"), if t.tls > 0 { t.tls } else { t.tcp }, t.sent), (l.say("Wait"), t.sent, t.first), (l.say("Download"), t.first, t.total)]
+    v.col("timing", ui.Box { pad: ui.Insets.all(16.0), gap: 2.0 }) { mut v =>
+        let room = w - 32.0 - 104.0 - 76.0
+        for i in 0..steps.len() {
+            let (name, from, to) = steps[i]
+            if to <= from { continue }
+            v.row_ix(i, ui.Box { h: .Fixed { pt: 28.0 }, align: .Center }) { mut v =>
+                v.row("n", ui.Box { w: .Fixed { pt: 104.0 } }) { mut v => doe.parts.text(mut v, l, "t", name, .Quiet) }
+                v.row("b", ui.Box { w: .Fixed { pt: room }, align: .Center, pad: ui.Insets { left: room * from.to_f32() / all.to_f32() } }) { mut v =>
+                    doe.parts.meter(mut v, l, "m", std.num.max<f32>(2.0, room * (to - from).to_f32() / all.to_f32()), name == "Wait")
+                }
+                v.row("v", ui.Box { w: .Fixed { pt: 76.0 }, justify: .End }) { mut v => doe.parts.text(mut v, l, "t", ms_words(to - from), .Data) }
+            }
+        }
+        if !run.address.is_empty() { v.row("a", ui.Box { pad: ui.Insets { top: 10.0 } }) { mut v => doe.parts.para(mut v, l, "t", l.say("From ${run.address} over HTTP/${if run.http == 11 { "1.1" } else if run.http == 20 { "2" } else { "${run.http}" }}"), .Faint) } }
+    }
+}
+
+priv fn compare_view(s: App, mut v: ui.View<Msg>, x: Shown) {
+    let l = s.look
+    let word = if s.runs.len() < 2 { l.say("There is no earlier run to compare with.") } else if s.before is .Some(d) && d.is_empty() { l.say("The same body as the run before.") } else if s.before is .None { l.say("Comparing with the run before.") } else { "" }
+    if !word.is_empty() { v.col("w", ui.Box { pad: ui.Insets.all(16.0) }) { mut v => doe.parts.text(mut v, l, "t", word, .Quiet) }; return }
+    if s.before is .Some(d) {
+        v.scroll("d", ui.Box { h: .Fill }) { mut v =>
+            for i in 0..std.num.min<u64>(d.len(), 2000) { doe.blocks.line(mut v, l, i, doe.blocks.Line { no: i + 1, text: d[i].text.clone(), mime: x.run.mime.clone(), mark: d[i].kind }) }
+        }
+    }
+}

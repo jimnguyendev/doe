@@ -1,0 +1,26 @@
+/// Notice. A sentence and what to do about it.
+/// - `bar` stays in the page until answered: a careful send, a file that changed underneath.
+/// - `toast` passes by itself and is for what already happened. It may offer one way back.
+namespace doe.parts
+
+pub fn bar<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, words: str, bad: bool, actions: |mut ui.View<Msg>| -> ()) {
+    let tint = if bad { l.thin(l.bad, 0.12) } else { l.thin(l.live, 0.13) }
+    let st = v.style(ui.Style { radius: l.corner_l(), bg: .Some(tint) })
+    v.row(key, ui.Box { h: .Fixed { pt: 42.0 }, align: .Center, gap: 6.0, pad: ui.Insets { left: 12.0, right: 7.0 }, style: st }) { mut v =>
+        v.system_symbol("i", if bad { "exclamationmark.triangle" } else { "arrow.triangle.2.circlepath" }, 18.0, 12.5, ui.FACE_MEDIUM, .Color { color: if bad { l.bad } else { l.live } })
+        text_line(mut v, l, "t", words, .Body)
+        actions(mut v)
+    }
+}
+
+pub fn toast<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, words: str, action: str, move msg: Msg) {
+    let st = v.style(ui.Style { radius: l.corner_l() + 1.0, bg: .Some(l.ink), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.3 })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 36.0 }, align: .Center, gap: 8.0, pad: ui.Insets { left: 14.0, right: if action.is_empty() { 14.0 } else { 5.0 } }, style: st }) { mut v =>
+        v.describe_live_polite()
+        v.text("t", words, v.style(ui.Style { font: l.body(), color: .Some(l.panel) }))
+        if action.is_empty() { let _ = move msg } else {
+            let b = v.style(ui.Style { radius: l.corner(), pad: ui.Insets.xy(9.0, 4.0), font: l.label(), color: .Some(l.panel), bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.mix_srgb(l.ink, l.panel, 0.14)), pressed_bg: .Some(ui.Color.mix_srgb(l.ink, l.panel, 0.22)) })
+            v.button_styled("a", action, b, move msg)
+        }
+    }
+}

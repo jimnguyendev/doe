@@ -1,0 +1,28 @@
+/// A request and what came back, as Markdown for a chat, a ticket or an AI.
+namespace doe.core
+
+const RETELL_MOST: u64 = 8192
+
+/// `curl` is the command with its secrets left out, and `body` the one the history kept.
+pub fn retell(run: Run, curl: str, body: [u8], secrets: Vec<str>) -> str {
+    let out = "```sh\n${curl.trim()}\n```\n\n"
+    let line = (run.response_head.lines().get(0) ?? "").trim().clone()
+    out.push(if run.status == 0 { "No response: ${mask(run.error, secrets)}\n" } else { "**${if line.is_empty() { "${run.status}" } else { mask(line, secrets) }}** in ${(run.timing.total + 500) / 1000} ms, ${run.size} bytes${if run.mime.is_empty() { "" } else { ", ${run.mime}" }}\n" })
+    for c in run.checks { if !c.ok { out.push("- ✗ ${c.text}${if c.got.is_empty() { "" } else { ": got ${c.got}" }}\n") } }
+    if body.len() == 0 { return out }
+    let end = if body.len() > RETELL_MOST { RETELL_MOST } else { body.len() }
+    while end > 0 && end < body.len() && body[end] & 0xC0 == 0x80 { end -= 1 }
+    let text = match try std.text.from_utf8_slice(body[..end]) { .Ok(t) => mask(t, secrets), .Err(_) => { out.push("\nThe body is binary.\n"); return out } }
+    // A body may hold a fence of its own.
+    let fence = "```"
+    while text.contains(fence) { fence.push("`") }
+    out.push("\n$fence${if run.mime.contains("json") { "json" } else { "" }}\n${text.trim_end()}\n$fence\n")
+    if end < body.len() { out.push("\nThe first $end of ${body.len()} bytes.\n") }
+    out
+}
+
+test "a run is told with its failed checks, its body and no secret" {
+    let run = Run { status: 500, mime: "application/json", size: 20, timing: Timing { total: 12_400 }, response_head: "HTTP/1.1 500 Oops\nA: b", checks: [Check { text: "status == 200", ok: false, got: "500" }, Check { text: "fine", ok: true }] }
+    let text = retell(run, "curl 'https://x.io'\n", "{\"a\":\"```\",\"t\":\"hunter22\"}", ["hunter22"])
+    assert text == "```sh\ncurl 'https://x.io'\n```\n\n**HTTP/1.1 500 Oops** in 12 ms, 20 bytes, application/json\n- ✗ status == 200: got 500\n\n````json\n{\"a\":\"```\",\"t\":\"••••\"}\n````\n"
+}

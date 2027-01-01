@@ -1,0 +1,106 @@
+/// Words and flags. A command names the flags it takes, so a flag that would do nothing is refused.
+namespace doe.cli
+
+pub struct Args {
+    pub words: Vec<str> = []
+    /// Long names without `--`, in the order given. A switch has the value "".
+    pub flags: Vec<doe.core.Pair> = []
+}
+
+/// `values` and `switches` are the long names allowed, separated by spaces.
+pub fn parse_args(argv: Vec<str>, values: str, switches: str) -> Args fails { doe.core.Problem } {
+    let takes = values.split(" ")
+    let alone = switches.split(" ")
+    let out = Args {}
+    let i: u64 = 0
+    let flags_over = false
+    while i < argv.len() {
+        let word = argv[i].clone()
+        i += 1
+        if flags_over || !word.starts_with("-") || word == "-" {
+            out.words.push(move word)
+            continue
+        }
+        if word == "--" {
+            flags_over = true
+            continue
+        }
+        let name = ""
+        let attached: Option<str> = .None
+        if word.starts_with("--") {
+            match try std.text.split_once(word[2..], "=") {
+                .Ok(halves) => {
+                    name = halves.before.clone()
+                    attached = .Some(halves.after.clone())
+                },
+                .Err(_) => name = word[2..].clone(),
+            }
+        } else {
+            name = if word == "-n" && takes.contains("iterations") { "iterations" } else { long_name(word) }
+        }
+        if takes.contains(name) {
+            let value = match attached {
+                .Some(v) => v.clone(),
+                .None => {
+                    if i >= argv.len() { fail doe.core.problem("$word needs a value after it.") }
+                    i += 1
+                    argv[i - 1].clone()
+                },
+            }
+            out.flags.push(doe.core.Pair { name: move name, value: move value })
+        } else if alone.contains(name) && attached.is_none() {
+            out.flags.push(doe.core.Pair { name: move name, value: "" })
+        } else {
+            fail doe.core.problem("This command does not take $word. See: doe help")
+        }
+    }
+    out
+}
+
+priv fn long_name(word: str) -> str {
+    match word {
+        "-e" => "env",
+        "-w" => "workspace",
+        "-o" => "output",
+        "-X" => "method",
+        "-H" => "header",
+        "-q" => "query",
+        "-d" => "data",
+        "-F" => "part",
+        "-n" => "limit",
+        "-h" => "help",
+        _ => word.clone(),
+    }
+}
+
+pub fn Args.has(a: Args, name: str) -> bool {
+    for f in a.flags { if f.name == name { return true } }
+    false
+}
+
+/// The last value given, "" when the flag was not.
+pub fn Args.one(a: Args, name: str) -> str {
+    let out = ""
+    for f in a.flags { if f.name == name { out = f.value.clone() } }
+    out
+}
+
+pub fn Args.all(a: Args, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in a.flags { if f.name == name { out.push(f.value.clone()) } }
+    out
+}
+
+pub fn Args.word(a: Args, i: u64) -> str { if i < a.words.len() { a.words[i].clone() } else { "" } }
+
+/// `name=value`, split at the first `sep`.
+pub fn split_pair(text: str, sep: str, what: str) -> (str, str) fails { doe.core.Problem } {
+    match try std.text.split_once(text, sep) {
+        .Ok(halves) => {
+            let name = halves.before.trim().clone()
+            if name.is_empty() { fail doe.core.problem("$what is written name${sep}value, and `$text` has no name.") }
+            (move name, if sep == ":" { halves.after.trim().clone() } else { halves.after.clone() })
+        },
+        .Err(_) => fail doe.core.problem("$what is written name${sep}value, not `$text`."),
+    }
+}

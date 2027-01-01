@@ -1,0 +1,40 @@
+/// A theme to pick, shown in its own colours, and one of its colours to change.
+namespace doe.blocks
+
+priv fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
+
+pub fn theme_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, t: doe.core.Theme, on: bool, move msg: Msg) {
+    let st = v.style(ui.Style { radius: l.corner(), bg: .Some(if on { l.pick } else { ui.Color.clear() }), hover_bg: .Some(if on { l.pick } else { l.hover }), pressed_bg: .Some(l.press) })
+    v.row_at("theme", ix, ui.Box { h: .Fixed { pt: 40.0 }, align: .Center, gap: 10.0, pad: ui.Insets.xy(6.0, 0.0), style: st }) { mut v =>
+        v.on_click(move msg)
+        v.cursor(.Pointer)
+        v.describe_radio(on)
+        v.describe_label(t.name)
+        let h: ui.Sizing = .Fixed { pt: 28.0 }
+        v.row("s", ui.Box { w: .Fixed { pt: 52.0 }, h, style: v.style(ui.Style { radius: 5.0, bg: .Some(rgb(t.chrome)), border_w: 1.0, border: .Some(l.edge), clip_children: true }) }) { mut v =>
+            v.spacer("side", .Fixed { pt: 12.0 }, .Fill)
+            v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(t.panel)) }) }) { mut v =>
+                v.row("m", ui.Box { h: .Fixed { pt: 12.0 }, align: .Center, gap: 3.0, pad: ui.Insets { left: 5.0 } }) { mut v =>
+                    for i in 0..4u64 { v.rect("c$i", ui.Box { w: .Fixed { pt: 5.0 }, h: .Fixed { pt: 5.0 }, style: v.style(ui.Style { radius: 2.5, bg: .Some(rgb([t.live, t.good, t.warn, t.bad][i])) }) }) }
+                }
+                v.row("a", ui.Box { h: .Fill, align: .Center, gap: 4.0, pad: ui.Insets.xy(5.0, 0.0) }) { mut v =>
+                    v.rect("t", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 2.5 }, style: v.style(ui.Style { radius: 1.0, bg: .Some(rgb(t.ink)) }) })
+                    v.rect("g", ui.Box { w: .Fixed { pt: 9.0 }, h: .Fixed { pt: 6.0 }, style: v.style(ui.Style { radius: 2.0, bg: .Some(rgb(t.go)) }) })
+                }
+            }
+        }
+        doe.parts.text(mut v, l, "n", t.name, if on { .Label } else { .Quiet })
+        v.space()
+        if on { doe.parts.symbol(mut v, "k", "checkmark", l.ink) }
+    }
+}
+
+pub fn color_row<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, name: str, now: u32, text: str, wrong: bool, send: |move str| -> Msg) {
+    v.row_at("color", ix, ui.Box { h: .Fixed { pt: 30.0 }, align: .Center, gap: 9.0, pad: ui.Insets { left: 4.0 } }) { mut v =>
+        let side: ui.Sizing = .Fixed { pt: 16.0 }
+        v.rect("s", ui.Box { w: side, h: side, style: v.style(ui.Style { radius: 4.0, bg: .Some(rgb(now)), border_w: 1.0, border: .Some(l.edge) }) })
+        doe.parts.text(mut v, l, "n", name, .Quiet)
+        v.space()
+        v.row("f", ui.Box { w: .Fixed { pt: 92.0 } }) { mut v => doe.parts.field(mut v, l, "t", name, text, doe.parts.Field { mono: true, wrong }, send) }
+    }
+}

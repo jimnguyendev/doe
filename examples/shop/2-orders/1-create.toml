@@ -1,0 +1,29 @@
+name = "Create an order"
+method = "POST"
+url = "{{base}}/v1/orders"
+
+[body]
+type = "json"
+text = '''
+{
+  "customer_id": "cus_8Kq2",
+  "items": [
+    { "sku": "TEE-BLK-M", "quantity": 2 },
+    { "sku": "CAP-NVY", "quantity": 1 }
+  ],
+  "voucher": "TET2027",
+  "note": "Giao giờ hành chính"
+}
+'''
+
+[script]
+after = '''
+pm.test("the order is created", () => {
+  pm.response.to.have.status(201)
+})
+pm.test("the voucher is taken off", () => {
+  const order = pm.response.json()
+  pm.expect(order.total).to.eql(618300)
+})
+pm.environment.set("order", pm.response.json().id)
+'''

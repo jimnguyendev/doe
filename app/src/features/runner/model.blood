@@ -1,0 +1,78 @@
+/// Sends the requests of a folder one after another, one step in each turn of the window.
+namespace doe.app
+
+pub fn tour_step(mut s: App, p: Pipes)
+    needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    let step: Option<doe.script.Step> = .None
+    with_tour(mut s) { mut t => { step = t.walk.next(); if step is .None { t.going = false } } }
+    let .Some(now) = step else { return }
+    let .Some(r) = s.w.request(now.request_id) else {
+        tour_note(mut s, doe.script.Entry { iteration: now.pass.at, id: now.request_id.clone(), error: "It is not in the folder any more." }, .None)
+        return
+    }
+    let sure = s.tour is .Some(t) && t.sure
+    let e = doe.script.Entry { iteration: now.pass.at, id: r.id.clone(), method: r.method.clone(), url: r.url.clone() }
+    let sent = try {
+        let before = doe.script.plan(s.w, r, s.env, now.pass.row, s.state, now.pass)?
+        if before.skip { e.skipped = true; e.logs = before.said.logs.clone(); (before.next.clone(), false) }
+        else if !sure && asks_first(s, before.plan.ready.method) { fail doe.core.problem("Its script made it change data, and ${s.env} asks before that. Send it on its own.") }
+        else {
+            before.plan.ready = past_plugins(s, before.plan.ready)?
+            let flight = doe.wire.start(before.plan.ready, .App, doe.core.history_dir(s.state, s.w.root), p.into)?
+            s.flying.push(Flying { flight: move flight, tab: r.id.clone(), before: move before, since_ns: s.now_ns, touring: true })
+            (Option<str>.None, true)
+        }
+    }
+    match sent {
+        .Ok((next, on_its_way)) => if !on_its_way { tour_note(mut s, e, next) }
+        .Err(why) => { e.error = why.message.clone(); tour_note(mut s, e, .None) }
+    }
+}
+
+pub fn tour_came(mut s: App, move f: Flying) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    let Flying { flight, tab: id, before, .. } = move f
+    let out = (move flight).finish()
+    let run = out.run
+    let next: Option<str> = .None
+    let wrong = ""
+    match try doe.script.settle(before, s.w, mut run, out.body, s.state) {
+        .Ok(to) => next = to
+        .Err(why) => wrong = why.message.clone()
+    }
+    let _ = s.last.insert(id.clone(), (run.status, run_bad(run)))
+    if id == s.open { s.ask(.Runs { id: id.clone() }) }
+    let e = doe.script.Entry {
+        iteration: before.pass.at, id, method: run.method.clone(), url: run.url.clone(), status: run.status, micros: run.timing.total
+        checks: run.checks.clone(), logs: run.logs.clone(), error: if wrong.is_empty() { run.error.clone() } else { wrong }
+    }
+    tour_note(mut s, e, next)
+}
+
+priv fn tour_note(mut s: App, e: doe.script.Entry, next: Option<str>) {
+    with_tour(mut s) { mut t => {
+        let now = e.clone()
+        if (try t.walk.came(next, entry_failed(e), e.skipped)) is .Err(why) { now.checks.push(doe.core.Check { text: "setNextRequest", ok: false, got: why.message.clone(), scripted: true }) }
+        t.took += e.micros
+        t.entries.push(now)
+    } }
+}
+
+/// A CSV or JSON file: each of its rows is one round through the folder.
+pub fn tour_data(mut s: App) needs { ui.desktop.Host, std.sys.Fs } fails { doe.core.Problem } {
+    let .Some(path) = pick(false, s.look.say("Use"))? else { return }
+    let bytes = std.sys.Fs.read(path) catch { _ => fail doe.core.problem("$path could not be read.") }
+    let rows = doe.script.rows_from(leaf(path), bytes)?
+    with_tour(mut s) { mut t => { t.times = rows.len(); t.rows = rows.clone(); t.data = leaf(path) } }
+}
+
+/// JUnit for a build server when the name ends in .xml, else a page to read.
+pub fn tour_report(mut s: App) needs { ui.desktop.Host, std.sys.Fs } fails { doe.core.Problem } {
+    let .Some(t) = s.tour else { return }
+    let title = if t.folder.is_empty() { s.w.name.clone() } else { leaf(t.folder) }
+    let opts = ui.desktop.SaveFileOptions { default_name: .Some("$title report.html") }
+    let chosen = ui.desktop.save_file(opts) catch { _ => fail doe.core.problem("The save panel did not open.") }
+    let .Some(path) = chosen else { return }
+    let text = if std.text.lower(path).ends_with(".xml") { doe.script.junit(title, t.entries.clone()) } else { doe.script.html(title, tour_words(t), t.entries.clone()) }
+    if try { std.sys.Fs.write_atomic(path, text)? } is .Err(_) { fail doe.core.problem("$path cannot be written.") }
+    s.say("Saved ${leaf(path)}", false)
+}

@@ -1,0 +1,4 @@
+name = "One order"
+method = "GET"
+url = "{{base}}/v1/orders/{{order}}"
+expect = ["status == 200"]

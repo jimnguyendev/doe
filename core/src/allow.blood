@@ -1,0 +1,119 @@
+/// What a workspace may reach beyond its own folder: files elsewhere on the disk, and values of the
+/// shell. A workspace can come from a stranger, and a request that uploads `~/.ssh/id_rsa` looks
+/// like any other. The person's answer is kept in the state folder, where no workspace can write.
+namespace doe.core
+
+@derive(std.Eq, std.Show)
+pub enum Reach {
+    /// The real path, with every link followed.
+    File { path: str }
+    Shell { name: str }
+}
+
+const ALLOWED_MOST: u64 = 1_048_576
+
+fn allowed_file(state: str, root: str) -> str { "$state/allowed/${short_hash(std.path.normalize(root))}" }
+
+fn reach_line(x: Reach) -> str {
+    match x { .File { path } => "file $path", .Shell { name } => "env $name" }
+}
+
+/// What the person allowed this workspace.
+pub fn allowed_in(state: str, root: str) -> Vec<Reach> needs { std.sys.Fs } fails { Problem } {
+    let path = allowed_file(state, root)
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, ALLOWED_MOST) catch {
+        std.sys.IoError { kind, .. } if kind is .NotFound || kind is .NotDir => return [],
+        e => fail disk_problem("read what this workspace may use", path, e),
+    }
+    let out: Vec<Reach> = []
+    for line in std.text.from_utf8_lossy(bytes).split("\n") {
+        if line.starts_with("file /") { out.push(.File { path: line[5..].clone() }) }
+        if line.starts_with("env ") && line.len() > 4 { out.push(.Shell { name: line[4..].clone() }) }
+    }
+    out
+}
+
+/// Call this only after the person saw `x` and said yes.
+pub fn allow(state: str, root: str, x: Reach) needs { std.sys.Fs } fails { Problem } {
+    let line = reach_line(x)
+    if line.contains("\n") { fail problem("A name with a line break in it cannot be allowed. Rename the file.") }
+    let all = allowed_in(state, root)?
+    if !all.contains(x) { all.push(x.clone()) }
+    keep_allowed(state, root, all)?
+}
+
+pub fn disallow(state: str, root: str, x: Reach) needs { std.sys.Fs } fails { Problem } {
+    let all = allowed_in(state, root)?
+    all.retain() { a => a != x }
+    keep_allowed(state, root, all)?
+}
+
+fn keep_allowed(state: str, root: str, all: Vec<Reach>) needs { std.sys.Fs } fails { Problem } {
+    let path = allowed_file(state, root)
+    let text = ""
+    for x in all { text.push("${reach_line(x)}\n") }
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(state) ?? "/")?
+        for dir in [state.clone(), "$state/allowed"] {
+            std.sys.Fs.create_dir_mode(dir, 0o700) catch { std.sys.IoError { kind, .. } if kind is .Exists => (), e => fail e }
+        }
+        std.sys.Fs.write_atomic(path, text)?
+    } catch { e => fail disk_problem("keep what this workspace may use", path, e) }
+}
+
+/// What a filled-in request reaches beyond the workspace and nobody allowed yet.
+fn beyond(root: str, r: Request, used: Vec<str>, allowed: Vec<Reach>) -> Vec<Reach> needs { std.sys.Fs, std.sys.Env } {
+    let out: Vec<Reach> = []
+    for name in used { if name.starts_with(ENV_PREFIX) { ask_once(mut out, .Shell { name: name[ENV_PREFIX.len()..].clone() }, allowed) } }
+    let files = [r.options.cert.clone(), r.options.key.clone()].to_vec()
+    match r.body {
+        .File { path, .. } => files.push(path.clone()),
+        .Multipart { rows } => for p in rows { if p.file { files.push(p.value.clone()) } },
+        _ => {},
+    }
+    let home = real_path(root)
+    for f in files {
+        if f.is_empty() { continue }
+        let at = real_path(workspace_path(root, f))
+        if !at.starts_with(if home.ends_with("/") { home.clone() } else { "$home/" }) { ask_once(mut out, .File { path: move at }, allowed) }
+    }
+    out
+}
+
+fn ask_once(mut out: Vec<Reach>, x: Reach, allowed: Vec<Reach>) { if !allowed.contains(x) && !out.contains(x) { out.push(x.clone()) } }
+
+/// The path with every link followed, also for a file that is not there yet.
+pub fn real_path(path: str) -> str needs { std.sys.Fs } {
+    if (try std.path.resolve(path)) is .Ok(at) { return at }
+    let clean = std.path.normalize(path)
+    let above = std.path.parent(clean) ?? ""
+    let dir = match try std.path.resolve(if above.is_empty() { "." } else { above.clone() }) { .Ok(at) => at, .Err(_) => return clean }
+    std.path.join(dir, std.path.file_name(clean) ?? "")
+}
+
+/// One sentence, and the command for each thing.
+fn ask_sentence(wanted: Vec<Reach>) -> str {
+    let names: Vec<str> = []
+    let commands: Vec<str> = []
+    for x in wanted {
+        match x {
+            .File { path } => { names.push("the file $path"); commands.push("doe allow file ${quote(path)}") }
+            .Shell { name } => { names.push("$name from your shell"); commands.push("doe allow env ${quote(name)}") }
+        }
+    }
+    "This request would send ${name_list(names)}, which is outside the workspace. If that is right, allow it: ${std.text.join(commands, " && ")}"
+}
+
+/// What `r` would reach beyond the workspace, for a window that asks before it sends.
+pub fn wanted(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str) -> Vec<Reach>
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } fails { Problem } {
+    let chosen = if env.is_empty() { w.default_env.clone() } else { env.clone() }
+    let scope = scope_for(w, r, chosen, overrides, captured_load(state, w.root, chosen)?, [])
+    let sent = effective(w, r)
+    let seen = trace_request(sent, scope)
+    // `plan` says what is wrong with a circle; filling it in would never end.
+    if !seen.cycle.is_empty() { return [] }
+    let now = std.sys.Clock.wall()
+    let full = rewrite_texts(sent) { t => fill_names(t, scope, now)? }?
+    beyond(w.root, full, seen.used, allowed_in(state, w.root)?)
+}

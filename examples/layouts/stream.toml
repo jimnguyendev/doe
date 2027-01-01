@@ -1,0 +1,8 @@
+name = "Stream"
+kind = "stream"
+side = "left"
+side_w = 248
+split = 40
+header_h = 44
+parts = ["body", "query", "headers", "auth", "expect", "capture", "options", "notes"]
+panels = []

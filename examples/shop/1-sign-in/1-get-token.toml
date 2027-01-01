@@ -1,0 +1,16 @@
+name = "Get a token"
+method = "POST"
+url = "{{base}}/v1/token"
+expect = ["status == 200"]
+
+[body]
+type = "json"
+text = '''
+{
+  "email": "an@shop.example",
+  "password": "open-sesame"
+}
+'''
+
+[capture]
+token = "json.access_token"

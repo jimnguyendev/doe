@@ -1,0 +1,122 @@
+---
+name: doe
+description: Call HTTP APIs with Doe and keep the calls as files in the repo. Use whenever you would reach for curl to test an endpoint, and when asked to check, run, add or change API requests in a folder that has doe.toml.
+---
+
+# Doe
+
+A workspace is a folder with `doe.toml`. Each request is a TOML file, and its path is its id (`users/create`).
+The user sees your runs in Doe.app, so send through Doe rather than curl.
+
+## Work
+
+```sh
+doe ls                         # what is there
+doe init                       # only if there is no workspace
+doe env set base http://localhost:8080
+doe new users/create '{{base}}/users' -d '{"name":"Ada"}' \
+  --expect 'status == 201' --expect 'json.id exists' --capture user_id=json.id
+doe new users/get '{{base}}/users/{{user_id}}' --expect 'status == 200'
+doe run users                  # in order; captures flow on; one line each
+doe send users/get             # status, failed checks, body cut at 8 KB
+doe open users/create          # show the user
+```
+
+Writing the file yourself works too, then check it with `doe send`:
+
+```toml
+method = "POST"
+url = "{{base}}/users"
+expect = ["status == 201", "json.id exists"]
+
+[headers]
+X-Trace = "abc"
+
+[auth]
+type = "bearer"
+token = "{{token}}"
+
+[body]
+type = "json"
+text = '''
+{"name": "Ada"}
+'''
+
+[capture]
+user_id = "json.id"
+```
+
+Checks: `status`, `time`, `size`, `body`, `header.NAME`, `json.path` with `==` `!=` `<` `<=` `>` `>=` `contains` `matches` `exists` `missing` `is`.
+
+## Test with scripts
+
+A request or a folder may run JavaScript before it is sent and after the response, with Postman's `pm` API.
+Use `expect` for simple checks and a script when you need logic.
+
+```sh
+doe set users/create --after @create.test.js     # also --before; text, @file or - ; "" removes it
+```
+
+```js
+const user = pm.response.json()
+pm.test('the user was made', () => {
+  pm.response.to.have.status(201)
+  pm.expect(user).to.have.property('id').that.is.a('number')
+})
+pm.environment.set('user_id', user.id)   // for later requests
+console.log('made user', user.id)
+```
+
+- In TOML it is `[script]` with `before = '''…'''` and `after = '''…'''`. The workspace's and folder's scripts run first.
+- `pm.variables.set` lasts for one request. Use `pm.environment.set` to pass a value on.
+- A script may run for 5 seconds. If the `before` script throws, nothing is sent.
+- `send` and `run` show failed tests and console lines. `--json` has `tests` and `logs`.
+- Not available: `pm.sendRequest`, `pm.visualizer`, `pm.cookies.jar`, `pm.vault.set`, `setInterval`, and `require` of anything but `crypto-js` and `tv4`.
+
+## Run a folder with data
+
+```sh
+doe run users --data users.csv --report result.xml    # once for each row
+```
+
+- `--data` takes `.csv` (with a header row) or `.json` (an array of flat objects). A row overrides variables and is `pm.iterationData`.
+- `-n 5` sets the number of iterations, `--bail` stops at the first failure, `--delay 200` waits 200 ms between requests.
+- `--report` writes `.xml` (JUnit) or `.html`. Give it twice for both.
+- `pm.execution.setNextRequest('name or id')` jumps inside the folder, `null` ends the iteration, `pm.execution.skipRequest()` skips. One iteration stops at 1000 requests.
+
+## Read little
+
+- `--pick json.items[0].id` prints one value.
+- `doe last ID` shows the last response again without sending; `--full` or `-o FILE` for all of it.
+- `doe diff ID` shows what changed between the last two runs.
+- `doe history [ID]` lists runs. `--json` on any command gives one object.
+
+## Looks and plugins
+
+A look is a layout and a theme; a plugin is a small program that reads or changes what goes through Doe.
+Both live in `DOE_HOME` (else `~/.config/doe`); read `AGENTS.md` there before writing one.
+
+```sh
+doe add owner/repo              # or ./a-folder; lists what it brings, then asks
+doe share ./my-look             # the look in use as a new folder, ready to push
+doe theme new Sky --picture sky.jpg   # --top puts the picture along the header
+doe plugin                      # name, hooks, permissions, approved or changed, on or off
+doe plugin log ID               # also: off ID, on ID
+```
+
+- A plugin is a stranger's program. `add` and `plugin approve ID` need the user's yes: show them the list, and add `--yes` only after they agree.
+- Any change to a plugin's files asks again.
+- A plugin with `before_send` that is on sees every `send` and `run`. If it says stop, fails or is not approved, nothing is sent and the message names it.
+
+## Rules
+
+- Exit codes: 0 ok, 1 a check failed, 2 usage or setup, 3 nothing came back.
+- Never write a credential into a file. Name it `{{token}}` and ask the user to run `doe secret set token -e dev`. You cannot read secrets and output hides them.
+- A careful environment (usually prod) refuses a write without `--yes`. Ask the user before adding it.
+- A missing `{{name}}` means nothing was sent. The message says how to set it.
+- `doe help` lists every command and flag.
+
+## MCP
+
+`doe mcp` serves the same over stdio: `list`, `read`, `write`, `delete`, `move`, `send`, `run`, `history`, `env`, `import`, `open`.
+Scripts go in the TOML given to `write`. `run` takes `data`, `iterations`, `bail`, `delay` and `report`.

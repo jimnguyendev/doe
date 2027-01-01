@@ -1,0 +1,81 @@
+/// Button. For something that happens when pressed.
+/// - `.Primary` once per screen, for what the screen is for. `.Framed` for the other things people
+///   come to do. `.Quiet` for the rest, and for anything that repeats in a row.
+/// - Say what it does in a verb: "Send", "Save", "Copy as curl". Not "OK".
+/// - `hint` is the shortcut, shown inside the button.
+namespace doe.parts
+
+@derive(std.Eq)
+pub enum Kind { Primary, Framed, Quiet, Danger }
+
+pub struct Button {
+    pub kind: Kind = .Quiet
+    pub large: bool = false
+    /// Chosen, in a group where one is.
+    pub on: bool = false
+    pub disabled: bool = false
+    pub icon: str = ""
+    pub hint: str = ""
+    /// A chevron that says a menu opens.
+    pub opens: bool = false
+    pub min_w: f32 = 0.0
+    /// For the name of the whole window.
+    pub strong: bool = false
+}
+
+pub fn button<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, b: Button, move msg: Msg) {
+    let clear = ui.Color.clear()
+    let (bg, ink, hover, press) = match b.kind {
+        .Primary => (l.go, l.on_go, ui.Color.mix_srgb(l.go, l.on_go, 0.12), ui.Color.mix_srgb(l.go, l.on_go, 0.22))
+        .Framed => (l.raise, l.ink, ui.Color.over_srgb(l.raise, l.ink, 0.05), ui.Color.over_srgb(l.raise, l.ink, 0.10))
+        .Quiet => (if b.on { l.pick } else { clear }, if b.on { l.ink } else { l.quiet }, if b.on { l.pick } else { l.hover }, l.press)
+        .Danger => (l.thin(l.bad, 0.13), l.bad, l.thin(l.bad, 0.20), l.thin(l.bad, 0.28))
+    }
+    let framed = b.kind is .Framed
+    let st = v.style(ui.Style {
+        radius: if b.large { l.corner_l() } else { l.corner() }
+        bg: .Some(bg), hover_bg: .Some(hover), pressed_bg: .Some(press)
+        border_w: if framed { 1.0 } else { 0.0 }, border: .Some(l.edge)
+        opacity: if b.disabled { 0.45 } else { 1.0 }
+    })
+    let side = if b.large { doe.tokens.S16 } else if framed || b.kind is .Primary { doe.tokens.S12 } else { doe.tokens.S8 }
+    let pad = ui.Insets { left: if b.icon.is_empty() { side } else { side - 2.0 }, right: side }
+    let h = if b.large { doe.tokens.CONTROL_L } else { doe.tokens.CONTROL }
+    v.row(key, ui.Box { w: .Hug, min_w: b.min_w, h: .Fixed { pt: h }, align: .Center, justify: .Center, gap: 5.0, pad, style: st }) { mut v =>
+        if b.disabled {
+            let _ = move msg
+            v.describe(ui.DISABLED, "")
+        } else { v.on_click(move msg); v.cursor(.Pointer) }
+        v.describe_label(label)
+        if !b.icon.is_empty() { v.system_symbol("i", b.icon, 16.0, 12.0, ui.FACE_MEDIUM, .Color { color: ink }) }
+        v.text("t", label, v.style(ui.Style { font: if b.strong { l.heading() } else { l.label() }, color: .Some(if b.strong { l.ink } else { ink }) }))
+        if !b.hint.is_empty() { v.text("h", b.hint, v.style(ui.Style { font: l.sign(), color: .Some(if b.kind is .Primary { ui.Color.mix_srgb(ink, l.go, 0.3) } else { l.faint }), pad: ui.Insets { left: 2.0 } })) }
+        if b.opens { v.system_symbol("o", "chevron.down", 9.0, 8.0, ui.FACE_SEMIBOLD, .Color { color: ink.scale_alpha(0.7) }) }
+    }
+}
+
+/// A picture that acts. `label` is what it does; it is spoken, and shown on hover.
+/// Only for actions whose picture everyone knows: close, search, copy, more.
+pub fn icon_button<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, symbol: str, label: str, on: bool, move msg: Msg) {
+    let st = v.style(ui.Style {
+        radius: l.corner(), bg: .Some(if on { l.pick } else { ui.Color.clear() }), hover_bg: .Some(if on { l.pick } else { l.hover }), pressed_bg: .Some(l.press)
+    })
+    let side: ui.Sizing = .Fixed { pt: doe.tokens.CONTROL }
+    v.row(key, ui.Box { w: side, h: side, align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.cursor(.Pointer)
+        v.describe_label(label)
+        v.system_symbol("i", symbol, 18.0, 12.5, ui.FACE_MEDIUM, .Color { color: if on { l.ink } else { l.quiet } })
+    }
+}
+
+/// The same, small, for inside something that is itself pressed.
+pub fn icon_small<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, symbol: str, label: str, move msg: Msg) {
+    let side: ui.Sizing = .Fixed { pt: 18.0 }
+    v.row(key, ui.Box { w: side, h: side, align: .Center, justify: .Center, style: v.style(ui.Style { radius: std.num.min<f32>(5.0, l.radius), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.press), pressed_bg: .Some(l.press) }) }) { mut v =>
+        v.on_click(move msg)
+        v.cursor(.Pointer)
+        v.describe_label(label)
+        v.system_symbol("i", symbol, 14.0, 8.5, ui.FACE_MEDIUM, .Color { color: l.faint })
+    }
+}

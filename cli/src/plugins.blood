@@ -1,0 +1,132 @@
+/// `plugin`, and the plugins a request passes through before it is sent.
+namespace doe.cli
+
+@derive(std.Json)
+struct Listing { id: str, name: str, hooks: Vec<str>, network: bool, secrets: bool, approval: str, on: bool, problem: str }
+
+pub fn plugin(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { doe.core.Problem } {
+    let what = ask.args.word(0)
+    let id = ask.args.word(1)
+    let home = doe.core.doe_home()?
+    let state = doe.core.state_dir()?
+    if what == "" || what == "ls" {
+        list_plugins(ask, home, state, mut r)?
+        return
+    }
+    if !["approve", "off", "on", "log"].to_vec().contains(what) { fail doe.core.problem("plugin takes ls, approve, off, on or log, not `$what`.") }
+    if id.is_empty() || id.contains("/") || id.starts_with(".") { fail doe.core.problem("Name a plugin: doe plugin $what ID. doe plugin lists them.") }
+    match what {
+        "approve" => approve_one(ask, home, state, id, mut r)?,
+        "off" => switch(ask, home, state, id, false, mut r)?,
+        "on" => switch(ask, home, state, id, true, mut r)?,
+        _ => show_log(ask, state, id, mut r)?,
+    }
+}
+
+/// "approved", "changed since approval" or "not approved".
+priv fn approval(state: str, p: doe.core.Plugin) -> str needs { std.sys.Fs } fails { doe.core.Problem } {
+    if doe.core.approved(state, p)? { return "approved" }
+    let before = std.sys.Fs.exists("${doe.core.plugin_state(state, p.id)}/approved") ?? false
+    if before { "changed since approval" } else { "not approved" }
+}
+
+priv fn list_plugins(ask: Ask, home: str, state: str, mut r: Reply) needs { std.sys.Fs } fails { doe.core.Problem } {
+    let look = own_look(home)?
+    let (good, bad) = doe.core.plugins_in(home)?
+    let rows: Vec<Listing> = []
+    for p in good {
+        rows.push(Listing { id: p.id.clone(), name: p.name.clone(), hooks: p.hooks.clone(), network: p.network, secrets: p.secrets, approval: approval(state, p)?, on: look.plugins.contains(p.id), problem: "" })
+    }
+    for b in bad { rows.push(Listing { id: b.id.clone(), name: b.id.clone(), hooks: [], network: false, secrets: false, approval: "not approved", on: look.plugins.contains(b.id), problem: plain(broken_line(b)) }) }
+    for id in look.plugins {
+        if !rows.any({ x => x.id == id }) { rows.push(Listing { id: id.clone(), name: id.clone(), hooks: [], network: false, secrets: false, approval: "not approved", on: true, problem: "It is in look.toml and not in $home/plugins." }) }
+    }
+    if rows.any({ x => !x.problem.is_empty() }) { r.failing(CODE_SETUP) }
+    if ask.args.has("json") {
+        r.say(std.json.encode(rows))
+        return
+    }
+    if rows.is_empty() { r.say("No plugins. Add one with: doe add owner/repo") }
+    for x in rows {
+        if !x.problem.is_empty() {
+            r.say("${x.id}  ${if x.on { "on" } else { "off" }}, cannot be used: ${x.problem}")
+            continue
+        }
+        let may = "network: ${if x.network { "yes" } else { "no" }}, secrets: ${if x.secrets { "yes" } else { "no" }}"
+        r.say("${x.id}  ${if x.on { "on" } else { "off" }}, ${x.approval}  \"${x.name}\"  hooks: ${std.text.join(x.hooks, ", ")}  $may")
+    }
+}
+
+priv fn installed_plugin(home: str, id: str) -> doe.core.Plugin needs { std.sys.Fs } fails { doe.core.Problem } {
+    let (good, bad) = doe.core.plugins_in(home)?
+    for p in good { if p.id == id { return p.clone() } }
+    for b in bad { if b.id == id { fail doe.core.problem(plain(broken_line(b))) } }
+    fail doe.core.problem("There is no plugin `$id` in $home/plugins. doe plugin lists them.")
+}
+
+priv fn approve_one(ask: Ask, home: str, state: str, id: str, mut r: Reply) needs { std.sys.Fs, std.sys.Stdio } fails { doe.core.Problem } {
+    let p = installed_plugin(home, id)?
+    let shown = doe.core.folder_hash(p.folder)?
+    let text = plain(doe.core.what_it_runs(p).trim())
+    if !ask.args.has("yes") && can_ask(ask) { std.sys.Stdio.eprintln(text) } else if !ask.args.has("json") { r.say(text) }
+    agreed(ask, "Approve it?", "Nothing was approved.", "doe plugin approve $id")?
+    if doe.core.folder_hash(p.folder)? != shown { fail doe.core.problem("The plugin ${p.name} changed while you were looking at it. Look again, then approve it.") }
+    doe.core.approve(state, p)?
+    let on = own_look(home)?.plugins.contains(id)
+    if ask.args.has("json") { r.say("{\"id\":${quoted(id)},\"approved\":true,\"on\":$on}") }
+    else { r.say(if on { "Approved." } else { "Approved. It is off. Switch it on with: doe plugin on $id" }) }
+}
+
+priv fn switch(ask: Ask, home: str, state: str, id: str, on: bool, mut r: Reply) needs { std.sys.Fs } fails { doe.core.Problem } {
+    let look = own_look(home)?
+    let approved = if on { doe.core.approved(state, installed_plugin(home, id)?)? } else { false }
+    if !on && !look.plugins.contains(id) { installed_plugin(home, id)? }
+    if on && !look.plugins.contains(id) { look.plugins.push(id.clone()) }
+    if !on { look.plugins.retain() { x => x != id } }
+    doe.core.save_look(home, look)?
+    if ask.args.has("json") {
+        r.say("{\"id\":${quoted(id)},\"on\":$on}")
+        return
+    }
+    r.say("$id is ${if on { "on" } else { "off" }}.")
+    if on && !approved { r.say("It does not run until you approve it: doe plugin approve $id") }
+}
+
+priv fn show_log(ask: Ask, state: str, id: str, mut r: Reply) needs { std.sys.Fs } fails { doe.core.Problem } {
+    let path = doe.core.plugin_log(state, id)
+    let text = ""
+    if std.sys.Fs.exists(path) ?? false {
+        let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, 1_048_576) catch { e => fail doe.core.problem("Could not read $path: ${e}") }
+        text = plain(std.text.from_utf8_lossy(bytes))
+    }
+    if ask.args.has("json") { r.say("{\"id\":${quoted(id)},\"log\":${quoted(text)}}") }
+    else if text.is_empty() { r.note("$id has written nothing to its log.") }
+    else { r.out.push_str(text) }
+}
+
+/// The request as the plugins in use leave it. Anything that keeps one of them from answering
+/// means that nothing is sent.
+pub fn pass_plugins(state: str, ready: doe.core.Ready) -> doe.core.Ready
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { doe.core.Problem } {
+    let home = doe.core.doe_home()?
+    let look = doe.core.load_look(home) catch { b => fail doe.core.problem("$home/${broken_line(b)} The request was not sent, because Doe cannot tell which plugins must see it.") }
+    if look.plugins.is_empty() { return ready.clone() }
+    let (good, bad) = doe.core.plugins_in(home)?
+    let chosen: Vec<doe.core.Plugin> = []
+    for id in look.plugins {
+        let found = false
+        for p in good {
+            if p.id != id { continue }
+            found = true
+            if p.hooks.contains("before_send") && !doe.core.approved(state, p)? {
+                fail doe.core.problem("The plugin ${p.name} is new or has changed, so the request was not sent. Run: doe plugin approve $id, or switch it off with: doe plugin off $id")
+            }
+            chosen.push(p.clone())
+        }
+        if found { continue }
+        let why = "it is not in $home/plugins"
+        for b in bad { if b.id == id { why = plain(broken_line(b)) } }
+        fail doe.core.problem("The plugin $id is on and cannot be used: $why. The request was not sent. Fix it, or switch it off with: doe plugin off $id")
+    }
+    doe.core.ask_before_send(chosen, state, ready) catch { e => fail doe.core.problem(plain(doe.core.mask(e.message, ready.secrets))) }
+}

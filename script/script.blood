@@ -1,0 +1,254 @@
+/// Runs the JavaScript of a request: `plan` before it is sent, `settle` when the response is here.
+/// They take the place of `doe.core.plan` and `doe.core.settle`, and cost nothing when there
+/// is no script.
+namespace doe.script
+
+@derive(Copy)
+@repr(transparent)
+pub struct Handle { priv raw: u64 }
+
+shareable extern service Engine {
+    fn open(limit_s: f64) -> Handle = "sj_open"
+    fn close(h: Handle) -> () = "sj_close"
+    fn give(h: Handle, name: [u8], value: [u8]) -> () = "sj_give"
+    fn begin(h: Handle) -> i32 = "sj_begin"
+    /// 0 ok, 1 it threw, 2 it cannot be read, 3 it ran out of time.
+    fn eval(h: Handle, code: [u8], only_check: i32) -> i32 = "sj_eval"
+    fn size(h: Handle) -> u64 = "sj_size"
+    fn read(h: Handle, mut out: [u8]) -> () = "sj_read"
+}
+
+/// Seconds a script may run. Nothing in it can wait, so one that takes this long is stuck.
+priv const LIMIT_S: f64 = 5.0
+priv const LIMIT_NS: u64 = 5_000_000_000
+priv const TOO_LONG: str = "a timer: the script ran for more than 5 seconds and was stopped."
+priv const MOST_TIMERS: u64 = 10_000
+
+/// Which row of a data file this is, when requests are run once for each row.
+pub struct Pass { pub row: Vec<doe.core.Pair> = [], pub at: u64 = 0, pub of: u64 = 1 }
+
+/// A request ready to go, with what its first scripts said.
+pub struct Before {
+    pub plan: doe.core.Plan
+    pub request: doe.core.Request
+    pub said: doe.core.Said
+    /// `pm.execution.skipRequest()` was called, so it must not be sent.
+    pub skip: bool = false
+    pub next: Option<str> = .None
+    pub pass: Pass = Pass {}
+    /// The values given for this run, so that the scripts after it see them too.
+    pub over: Vec<doe.core.Pair> = []
+}
+
+@derive(std.Json) struct Named { key: str, value: str, disabled: bool = false }
+@derive(std.Json) struct Row { name: str, value: str, on: bool }
+@derive(std.Json) struct Value { name: str, value: str }
+@derive(std.Json) struct Test { name: str, ok: bool, why: str }
+@derive(std.Json) struct Info { requestName: str, requestId: str, environment: str, iteration: u64, iterationCount: u64 }
+@derive(std.Json) struct Asked { method: str, url: str, query: Vec<Named>, headers: Vec<Named>, mode: str, raw: str, form: Vec<Named> }
+@derive(std.Json) struct Came { status: u64, reason: str, ms: f64, size: u64, headers: Vec<Named> }
+@derive(std.Json) struct Input { after: bool, names: Vec<Named>, row: Vec<Named>, cookies: Vec<Named>, info: Info, request: Asked, response: Option<Came> }
+@derive(std.Json)
+struct Output {
+    tests: Vec<Test>, logs: Vec<str>, errors: Vec<str>, skip: bool, jump: bool, next: str
+    set: Vec<Value>, unset: Vec<str>, local: Vec<Value>
+    changed: bool, method: str, url: str, query: Vec<Row>, headers: Vec<Row>, form: Vec<Row>, raw: str
+}
+
+pub fn plan(w: doe.core.Workspace, r: doe.core.Request, env: str, overrides: Vec<doe.core.Pair>, state: str, pass: Pass) -> Before
+    needs { Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let code = joined(w, r, false)
+    if code.is_empty() {
+        return Before { plan: doe.core.plan(w, r, env, overrides, state)?, request: r.clone(), said: doe.core.Said {}, pass: pass.clone(), over: overrides.clone() }
+    }
+    let (chosen, scope) = doe.core.names_for_script(w, r, env, overrides, state, text_of(code))?
+    let out = run(code, Input { after: false, names: names_in(scope.names), row: names_in(pass.row), cookies: [], info: info_of(r, chosen, pass), request: asked(r, r.url, .None), response: .None }, "")?
+    if !out.errors.is_empty() { fail doe.core.problem("Not sent. The script of ${doe.core.mask(out.errors[0], scope.secrets)}") }
+    let said = said_by(out, scope.secrets, "before sending")
+    doe.core.captured_forget(state, w.root, chosen, said.dropped)?
+    doe.core.captured_save(state, w.root, chosen, said.kept)?
+    let to = r.clone()
+    if out.changed { change(mut to, out) }
+    let all: Vec<doe.core.Pair> = []
+    for v in out.local { all.push(doe.core.Pair { name: v.name.clone(), value: v.value.clone() }) }
+    for o in overrides { if !all.any({ a => a.name == o.name }) { all.push(o.clone()) } }
+    let ready = doe.core.plan(w, to, env, all.clone(), state)?
+    Before { plan: move ready, request: r.clone(), said, skip: out.skip, next: if out.jump { .Some(out.next.clone()) } else { .None }, pass: pass.clone(), over: move all }
+}
+
+/// Runs the tests, then judges and keeps the run. Answers with the request to go to next, if a
+/// script named one: "" is to stop.
+pub fn settle(b: Before, w: doe.core.Workspace, mut ran: doe.core.Run, body: [u8], state: str) -> Option<str>
+    needs { Engine, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let code = if ran.status == 0 { [] } else { joined(w, b.request, true) }
+    let said = b.said.clone()
+    let next = b.next.clone()
+    if !code.is_empty() {
+        let (_, scope) = doe.core.names_for_script(w, b.request, b.plan.env, b.over.clone(), state, text_of(code))?
+        let input = Input {
+            after: true, names: names_in(scope.names), row: names_in(b.pass.row), cookies: cookies_in(ran.response_head), info: info_of(b.request, b.plan.env, b.pass)
+            request: asked(b.request, ran.url, .Some(b.plan.ready.headers.clone()))
+            response: .Some(Came { status: ran.status, reason: reason_in(ran.response_head), ms: ran.timing.total.to_f64() / 1000.0, size: ran.size, headers: headers_in(ran.response_head) })
+        }
+        let out = run(code, input, std.text.from_utf8_lossy(body))?
+        let secrets = scope.secrets.clone()
+        for x in b.plan.ready.secrets { secrets.push(x.clone()) }
+        let more = said_by(out, secrets, "after the response")
+        for t in more.tests { said.tests.push(t.clone()) }
+        for t in more.logs { said.logs.push(t.clone()) }
+        for t in more.secrets { said.secrets.push(t.clone()) }
+        said.kept = more.kept.clone()
+        said.dropped = more.dropped.clone()
+        if out.jump { next = .Some(out.next.clone()) }
+    } else { said.kept = []; said.dropped = [] }
+    doe.core.settle_with(b.plan, mut ran, body, w.root, state, said)?
+    next
+}
+
+/// Why this cannot be read as JavaScript, or "".
+pub fn trouble(code: str) -> str needs { Engine } {
+    if code.trim().is_empty() { return "" }
+    let h = Engine.open(LIMIT_S)
+    defer Engine.close(h)
+    if Engine.eval(h, wrapped("it", code), 1) == 0 { "" } else { result(h) }
+}
+
+/// The scripts to run, outermost first, each with the place it came from.
+priv fn joined(w: doe.core.Workspace, r: doe.core.Request, after: bool) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for s in doe.core.scripts_of(w, r) {
+        let code = if after { s.1.after.clone() } else { s.1.before.clone() }
+        if !code.trim().is_empty() { out.push((s.0.clone(), code)) }
+    }
+    out
+}
+
+priv fn text_of(code: Vec<(str, str)>) -> str {
+    let out = ""
+    for c in code { out.push(c.1); out.push("\n") }
+    out
+}
+
+/// A function of its own, so that two scripts may both say `const data` and either may `return`.
+priv fn wrapped(place: str, code: str) -> str { "__unit(${std.json.encode(place.clone())}, async function () {$code\n})" }
+
+priv fn run(code: Vec<(str, str)>, input: Input, body: str) -> Output needs { Engine, std.sys.Clock } fails { doe.core.Problem } {
+    let h = Engine.open(LIMIT_S)
+    defer Engine.close(h)
+    Engine.give(h, "__in", std.json.encode(input))
+    Engine.give(h, "__body", body)
+    if Engine.begin(h) != 0 { fail doe.core.problem("The script library did not start: ${result(h)}") }
+    let wrong: Vec<str> = []
+    // `LIMIT_S` stops one piece of code; this stops many pieces that are each quick.
+    let last = std.sys.Clock.now() + LIMIT_NS
+    for c in code {
+        let state = Engine.eval(h, wrapped(c.0, c.1), 0)
+        if state == 3 { wrong.push("${c.0}: it ran for more than 5 seconds and was stopped."); break }
+        if state != 0 { wrong.push("${c.0}: ${result(h)}"); break }
+    }
+    if wrong.is_empty() {
+        for _ in 0..MOST_TIMERS {
+            if std.sys.Clock.now() > last { wrong.push(TOO_LONG.clone()); break }
+            let state = Engine.eval(h, "__turn()", 0)
+            if state == 3 { wrong.push(TOO_LONG.clone()); break }
+            if state != 0 || result(h) != "more" { break }
+        }
+    }
+    if Engine.eval(h, "__end()", 0) != 0 { fail doe.core.problem("The script was stopped and its tests are lost: ${result(h)}") }
+    let out = std.json.decode<Output>(result(h)) catch { _ => fail doe.core.problem("The answer of the script could not be read.") }
+    for x in wrong { out.errors.push(x.clone()) }
+    out
+}
+
+priv fn result(h: Handle) -> str needs { Engine } {
+    let out: Vec<u8> = std.Vec.filled(Engine.size(h), 0u8)
+    Engine.read(h, mut out)
+    std.text.from_utf8_lossy(out)
+}
+
+/// Secrets are hidden before anything is cut short, since half a secret would not be recognised.
+priv fn said_by(out: Output, secrets: Vec<str>, when: str) -> doe.core.Said {
+    let said = doe.core.Said { dropped: out.unset.clone(), secrets: secrets.clone() }
+    for line in out.logs { said.logs.push(short(line, secrets, 4000)) }
+    for t in out.tests { said.tests.push(doe.core.Check { text: short(t.name, secrets, 600), ok: t.ok, got: short(t.why, secrets, 600), scripted: true }) }
+    for e in out.errors { said.tests.push(doe.core.Check { text: "the script $when runs", ok: false, got: short(e, secrets, 600), scripted: true }) }
+    for v in out.set { said.kept.push(doe.core.Pair { name: v.name.clone(), value: v.value.clone() }) }
+    said
+}
+
+priv fn short(text: str, secrets: Vec<str>, most: u64) -> str {
+    let clean = doe.core.mask(text, secrets)
+    if clean.len() <= most { return move clean }
+    "${clean[..std.text.floor_char_boundary(clean, most)]}…"
+}
+
+priv fn change(mut r: doe.core.Request, out: Output) {
+    r.method = out.method.clone()
+    r.url = out.url.clone()
+    r.query = pairs_from(out.query)
+    r.headers = pairs_from(out.headers)
+    match r.body {
+        .Json { .. } => r.body = .Json { text: out.raw.clone() }
+        .Text { mime, .. } => r.body = .Text { text: out.raw.clone(), mime: mime.clone() }
+        .Form { .. } => r.body = .Form { rows: pairs_from(out.form) }
+        .Empty => if !out.raw.is_empty() { r.body = .Text { text: out.raw.clone(), mime: "" } }
+        _ => {}
+    }
+}
+
+priv fn pairs_from(rows: Vec<Row>) -> Vec<doe.core.Pair> {
+    let out: Vec<doe.core.Pair> = []
+    for x in rows { out.push(doe.core.Pair { name: x.name.clone(), value: x.value.clone(), on: x.on }) }
+    out
+}
+
+priv fn names_in(rows: Vec<doe.core.Pair>) -> Vec<Named> {
+    let out: Vec<Named> = []
+    for p in rows { out.push(Named { key: p.name.clone(), value: p.value.clone(), disabled: !p.on }) }
+    out
+}
+
+priv fn info_of(r: doe.core.Request, env: str, pass: Pass) -> Info {
+    Info { requestName: if r.name.is_empty() { r.id.clone() } else { r.name.clone() }, requestId: r.id.clone(), environment: env.clone(), iteration: pass.at, iterationCount: pass.of }
+}
+
+/// `sent` replaces the headers by those that went out, once they have.
+priv fn asked(r: doe.core.Request, url: str, sent: Option<Vec<doe.core.Pair>>) -> Asked {
+    let form: Vec<Named> = []
+    if r.body is .Form(rows) { form = names_in(rows) }
+    let (mode, raw) = match r.body {
+        .Json(text) => ("raw", text.clone())
+        .Text { text, .. } => ("raw", text.clone())
+        .Form { .. } => ("urlencoded", "")
+        .GraphQL { query, .. } => ("graphql", query.clone())
+        .Multipart { .. } => ("formdata", "")
+        .File { .. } => ("file", "")
+        .Empty => ("none", "")
+    }
+    let gone = sent is .Some(_)
+    Asked { method: r.method.clone(), url: url.clone(), query: if gone { [] } else { names_in(r.query) }, headers: names_in(sent ?? r.headers.clone()), mode, raw, form }
+}
+
+priv fn reason_in(head: str) -> str {
+    let words = (head.split("\n")[0]).trim().split(" ")
+    let out: Vec<str> = []
+    for i in 2..words.len() { out.push(words[i].clone()) }
+    std.text.join(out, " ")
+}
+
+priv fn headers_in(head: str) -> Vec<Named> {
+    let out: Vec<Named> = []
+    for line in head.split("\n") {
+        if (try std.text.split_once(line, ":")) is .Ok(h) && !h.before.contains(" ") { out.push(Named { key: h.before.trim().clone(), value: h.after.trim().clone() }) }
+    }
+    out
+}
+
+priv fn cookies_in(head: str) -> Vec<Named> {
+    let out: Vec<Named> = []
+    for h in headers_in(head) {
+        if std.text.ascii_lower_str(h.key) != "set-cookie" { continue }
+        if (try std.text.split_once(h.value.split(";")[0], "=")) is .Ok(c) { out.push(Named { key: c.before.trim().clone(), value: c.after.trim().clone() }) }
+    }
+    out
+}

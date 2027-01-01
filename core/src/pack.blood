@@ -1,0 +1,357 @@
+/// Sharing a look: a folder with plugins, layouts and themes, fetched from GitHub or from disk.
+///
+/// A pack is a stranger's. It is read into a folder of its own, checked whole, shown to the person,
+/// and only then copied into the home folder. Nothing in it is run on the way.
+namespace doe.core
+
+@derive(Copy, std.Eq)
+pub enum FoundKind { Plugin, Layout, Theme, Look, Picture }
+
+/// One thing a pack brings.
+@derive(std.Eq)
+pub struct Found {
+    pub kind: FoundKind
+    pub name: str
+    /// Where the fetched copy is.
+    pub path: str
+    /// What to show before asking for approval.
+    pub what_it_runs: str
+    /// Of the files as they were shown.
+    pub hash: str
+}
+
+@derive(std.Eq)
+enum PackSource {
+    GitHub { owner: str, repo: str, sub: str, git_ref: str }
+    Folder { path: str }
+}
+
+/// `owner/repo`, `owner/repo/folder`, either with `@branch-or-tag`, or a path that starts with `/`, `./`, `../` or `~/`.
+fn pack_source(source: str) -> PackSource fails { Problem } {
+    let text = source.trim().clone()
+    for lead in ["/", "./", "../", "~/"] { if text.starts_with(lead) { return .Folder { path: text } } }
+    if text == "." { return .Folder { path: "." } }
+    for lead in ["https://github.com/", "github.com/"] { if text.starts_with(lead) { text = text[lead.len()..].clone() } }
+    let git_ref = ""
+    if (try text.find("@")) is .Ok(at) {
+        git_ref = text[at + 1..].clone()
+        text = text[..at].clone()
+        if !is_git_ref(git_ref) { fail problem("${in_quotes(clipped(git_ref))} is not a branch or a tag.") }
+    }
+    let parts = text.split("/")
+    let usual = parts.len() >= 2 && !parts.any({ p => !is_repo_word(p) })
+    if !usual { fail problem("${in_quotes(clipped(source))} is not a pack. Use owner/repo, owner/repo/folder@tag, or a folder such as ./my-look.") }
+    let repo = if parts[1].ends_with(".git") { parts[1][..parts[1].len() - 4].clone() } else { parts[1].clone() }
+    .GitHub { owner: parts[0].clone(), repo, sub: std.text.join(parts.slice(2, parts.len()), "/"), git_ref }
+}
+
+priv fn is_repo_word(word: str) -> bool {
+    if word.is_empty() || word.starts_with(".") || word.starts_with("-") { return false }
+    for b in std.bytes.of_str(word) { if !is_alnum(b) && b != '.' && b != '_' && b != '-' { return false } }
+    true
+}
+
+priv fn is_git_ref(word: str) -> bool {
+    !word.contains("..") && !word.split("/").any({ p => !is_repo_word(p) })
+}
+
+/// Fetches a pack into `into`, a new folder, and lists what it brings. Nothing is installed or run.
+pub fn fetch_pack(source: str, into: str) -> Vec<Found> needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Problem } {
+    std.sys.Fs.make_dir_all(into) catch { e => fail disk_problem("make a folder for the pack", into, e) }
+    if !(std.sys.Fs.list(into) catch { e => fail disk_problem("look into this folder", into, e) }).is_empty() { fail problem("$into is not empty, so nothing was fetched into it.") }
+    match pack_source(source)? {
+        .Folder { path } => {
+            let full = if path.starts_with("~/") { "${std.sys.home_dir() ?? ""}${path[1..]}" } else { path.clone() }
+            copy_pack(real_folder(full)?, into)?
+        },
+        .GitHub { owner, repo, sub, git_ref } => {
+            let clone = "$into/.clone"
+            clone_repo("https://github.com/$owner/$repo.git", git_ref, clone)?
+            let found = try copy_pack(if sub == "" { clone.clone() } else { inside(clone, sub)? }, into)
+            std.sys.Fs.remove_tree(clone) catch { e => fail disk_problem("remove the fetched copy", clone, e) }
+            found?
+        },
+    }
+}
+
+/// A shallow clone that can run nothing: no hooks, no filters, no settings or logins of the person,
+/// no submodules, and no way of fetching but the one of `url`.
+fn clone_repo(url: str, git_ref: str, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Problem } {
+    let .Some(git) = program_named("git") else { fail problem("Doe needs git to fetch a pack. Install it with: xcode-select --install") }
+    let way = if url.starts_with("file://") { "file" } else { "https" }
+    let args: Vec<str> = []
+    for c in ["core.hooksPath=/dev/null", "core.fsmonitor=false", "credential.helper=", "protocol.allow=never", "protocol.$way.allow=always", "core.protectHFS=true", "core.protectNTFS=true"] {
+        args.push("-c")
+        args.push(c.clone())
+    }
+    for a in ["clone", "--quiet", "--depth", "1", "--single-branch", "--no-tags", "--template="] { args.push(a.clone()) }
+    if git_ref != "" {
+        args.push("--branch")
+        args.push(git_ref.clone())
+    }
+    for a in ["--", url.clone(), to.clone()] { args.push(a.clone()) }
+    let env: Vec<str> = ["PATH=/usr/bin:/bin", "HOME=/var/empty", "LANG=C", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=/usr/bin/false"]
+    for name in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"] { if std.sys.Env.var(name) is .Some(v) { env.push("$name=$v") } }
+    let got = std.sys.run_bytes(std.sys.Command { args, cwd: "/", env: .Some(env), timeout_ns: 120_000_000_000, ..std.sys.command(git) }, 65_536) catch {
+        std.sys.IoError { kind, .. } if kind is .TimedOut => fail problem("$url did not arrive within two minutes. Try again."),
+        e => fail problem("git could not be started (${e.kind})."),
+    }
+    if got.status != std.sys.Exit.Code(0) {
+        let said = clean_line(std.text.from_utf8_lossy(got.stderr).trim().replace("\n", " "), 300)
+        fail problem("$url${if git_ref == "" { "" } else { " at $git_ref" }} could not be fetched. Git says: $said")
+    }
+}
+
+/// Checks the pack in `from` and copies what Doe knows into `into`.
+fn copy_pack(from: str, into: str) -> Vec<Found> needs { std.sys.Fs } fails { Problem } {
+    let out: Vec<Found> = []
+    let top = std.sys.Fs.list(from) catch { e => fail disk_problem("list the pack", from, e) }
+    if top.any({ e => e.name == "plugin.toml" }) {
+        out.push(copy_plugin(from, into)?)
+        return out
+    }
+    for e in top {
+        if !["plugins", "layouts", "themes"].to_vec().contains(e.name) { continue }
+        if !(e.kind is .Dir) { fail problem("${e.name} in this pack is not a folder, so nothing was taken from it.") }
+        for item in std.sys.Fs.list("$from/${e.name}") catch { why => fail disk_problem("list the pack", from, why) } {
+            if item.name.starts_with(".") { continue }
+            let path = "$from/${e.name}/${item.name}"
+            if item.kind is .Symlink { fail problem("$path is a link. A plugin or pack must hold its own files.") }
+            if e.name == "plugins" {
+                if item.kind is .Dir { out.push(copy_plugin(path, into)?) }
+            } else if item.name.ends_with(".toml") {
+                let found = copy_look_file(path, e.name, item.name[..item.name.len() - 5].clone(), into)?
+                let theme = found.kind is .Theme
+                out.push(found)
+                if theme { copy_pictures(from, path, into, mut out)? }
+            }
+        }
+    }
+    if top.any({ e => e.name == "look.toml" }) { out.push(copy_look_file("$from/look.toml", "", "look", into)?) }
+    if out.is_empty() { fail problem("There is nothing for Doe here: no plugin.toml, and no plugins, layouts or themes folder.") }
+    out
+}
+
+priv fn copy_plugin(from: str, into: str) -> Found needs { std.sys.Fs } fails { Problem } {
+    let files = files_below(from, true, mut [])?
+    let text: Option<str> = .None
+    for f in files { if f.path == "plugin.toml" { text = .Some(std.text.from_utf8(f.bytes) catch { _ => fail problem("$from/plugin.toml is not UTF-8 text.") }) } }
+    let .Some(toml_text) = text else { fail problem("$from has no plugin.toml.") }
+    let p = parse_plugin(toml_text) catch { b => fail broken_pack("$from/plugin.toml", b) }
+    p.folder = "$into/plugins/${p.id}"
+    put_files(p.folder, files)?
+    Found { kind: .Plugin, name: p.id.clone(), path: p.folder.clone(), what_it_runs: what_it_runs(p), hash: hash_of_files(files) }
+}
+
+priv fn copy_look_file(from: str, folder: str, name: str, into: str) -> Found needs { std.sys.Fs } fails { Problem } {
+    if !is_plain_name(name) { fail problem("${in_quotes(name)} cannot name a file in $folder. Use lower-case letters, digits and dashes.") }
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(from, 1_048_576) catch { _ => fail problem("$from is a link, is larger than 1 MB, or cannot be read.") }
+    let text = bytes.to_str() catch { _ => fail problem("$from is not UTF-8 text.") }
+    let (kind, says): (FoundKind, str) = match folder {
+        "layouts" => (.Layout, "A layout called ${in_quotes((parse_layout(text) catch { b => fail broken_pack(from, b) }).name)}. It runs nothing.\n"),
+        "themes" => (.Theme, "A theme called ${in_quotes(clean_line((parse_theme(text) catch { Problem { message } => fail problem("$from: $message") }).name, 80))}. It runs nothing.\n"),
+        _ => {
+            let l = parse_look(text) catch { b => fail broken_pack(from, b) }
+            (.Look, "Chooses the layout ${l.layout}, the theme ${l.theme}${if l.plugins.is_empty() { "" } else { " and the plugins ${std.text.join(l.plugins, ", ")}" }}.\n")
+        },
+    }
+    let file = KeptFile { path: "$name.toml", runs: false, bytes: std.bytes.of_str(text) }
+    let to = if folder == "" { into.clone() } else { "$into/$folder" }
+    put_files(to, [file])?
+    Found { kind, name: name.clone(), path: "$to/$name.toml", what_it_runs: says, hash: hash_of_files([KeptFile { path: "$name.toml", runs: false, bytes: std.bytes.of_str(text) }]) }
+}
+
+/// The pictures a theme names, when they are beside it. Those that come with Doe are not in a pack.
+priv fn copy_pictures(from: str, theme: str, into: str, mut out: Vec<Found>) needs { std.sys.Fs } fails { Problem } {
+    for name in pictures_of(theme)? {
+        let path = "$from/themes/$name"
+        if out.any({ f => f.kind is .Picture && f.name == name }) || kind_at(path)? is .None { continue }
+        let file = picture_at(path)?
+        let hash = hash_of_files([KeptFile { path: file.path.clone(), runs: false, bytes: file.bytes.clone() }])
+        put_files("$into/themes", [file])?
+        out.push(Found { kind: .Picture, name: name.clone(), path: "$into/themes/$name", what_it_runs: "A picture called ${in_quotes(name)}. It runs nothing.\n", hash })
+    }
+}
+
+priv fn pictures_of(theme: str) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
+    let text = std.text.from_utf8_lossy(one_file(theme)?.bytes)
+    let t = parse_theme(text) catch { Problem { message } => fail problem("$theme: $message") }
+    let out: Vec<str> = []
+    for name in [t.picture.clone(), t.header.clone()] { if name != "" { add_once(mut out, name) } }
+    out
+}
+
+priv fn picture_at(path: str) -> KeptFile needs { std.sys.Fs } fails { Problem } {
+    let name = std.path.file_name(path) ?? ""
+    if !is_picture_name(name) { fail problem("${in_quotes(name)} cannot be a picture in a pack. Use a plain name that ends in .jpg, .jpeg or .png.") }
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, FILE_MOST) catch { _ => fail problem("$path is a link, is larger than 8 MB, or cannot be read.") }
+    KeptFile { path: name.clone(), runs: false, bytes: std.bytes.Bytes.into_vec(move bytes) }
+}
+
+/// Letters, digits, dashes, dots and underscores, as `keep_picture` names a file.
+priv fn is_picture_name(name: str) -> bool {
+    let low = std.text.ascii_lower_str(name)
+    if name.len() > 100 || name.starts_with(".") || name.starts_with("-") { return false }
+    if !(low.ends_with(".jpg") || low.ends_with(".jpeg") || low.ends_with(".png")) { return false }
+    for c in name.chars() {
+        let n: u32 = c
+        if !(std.text.is_alphanumeric(c) || (n >= 0x300 && n <= 0x36F) || n == '-' || n == '_' || n == '.') { return false }
+    }
+    true
+}
+
+priv fn broken_pack(path: str, b: Broken) -> Problem { problem("$path${if b.line == 0 { "" } else { " line ${b.line}" }}: ${b.why}") }
+
+/// Writes files that are not there yet.
+priv fn put_files(folder: str, files: Vec<KeptFile>) needs { std.sys.Fs } fails { Problem } {
+    for f in files {
+        let path = "$folder/${f.path}"
+        make_parent(path)?
+        try {
+            let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, if f.runs { 0o755 } else { 0o644 })?
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.write_all(fd, f.bytes)?
+        } catch { e => fail disk_problem("write this file", path, e) }
+    }
+}
+
+// ---- installing
+
+@derive(std.Json)
+struct Installed { path: str, hash: str }
+
+/// Copies what was fetched into the home folder. All of it is checked first: when one thing there was
+/// changed by hand, nothing is written. A plugin still has to be approved before it runs. A `look.toml`
+/// in `found` replaces the one in use, which is kept as `look.before.toml`; leave it out to keep yours.
+pub fn install_pack(home: str, found: Vec<Found>) needs { std.sys.Fs } fails { Problem } {
+    let known = installed_in(home)?
+    let sets: Vec<Vec<KeptFile>> = []
+    for f in found {
+        let files = found_files(f)?
+        if hash_of_files(files) != f.hash { fail problem("${f.path} changed after it was shown, so nothing was installed. Fetch it again.") }
+        sets.push(files)
+        if f.kind is .Look { continue }
+        let place = home_place(f)
+        let there = there_hash(home, place, f.kind)?
+        if there != "" && there != f.hash && !known.any({ k => k.path == place && k.hash == there }) {
+            fail problem("$home/$place is yours or was changed by hand, so nothing was installed. Rename it to keep it, or delete it, then try again.")
+        }
+    }
+    for i in 0..found.len() { install_one(home, found[i], sets[i])? }
+    let now: Vec<Installed> = []
+    for k in known { if !found.any({ f => home_place(f) == k.path }) { now.push(Installed { path: k.path.clone(), hash: k.hash.clone() }) } }
+    for f in found { if !(f.kind is .Look) { now.push(Installed { path: home_place(f), hash: f.hash.clone() }) } }
+    write(inside(home, "installed.json")?, std.json.encode(now))?
+}
+
+priv fn installed_in(home: str) -> Vec<Installed> needs { std.sys.Fs } fails { Problem } {
+    let path = inside(home, "installed.json")?
+    if kind_at(path)? is .None { return [] }
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, 1_048_576) catch { e => fail disk_problem("read what was installed", path, e) }
+    std.json.decode_bytes<Vec<Installed>>(bytes) catch { _ => fail problem("$path is damaged. Delete it; Doe will then treat what is installed as yours.") }
+}
+
+fn home_place(f: Found) -> str {
+    match f.kind { .Plugin => "plugins/${f.name}", .Layout => "layouts/${f.name}.toml", .Theme => "themes/${f.name}.toml", .Look => "look.toml", .Picture => "themes/${f.name}" }
+}
+
+priv fn found_files(f: Found) -> Vec<KeptFile> needs { std.sys.Fs } fails { Problem } {
+    match f.kind {
+        .Plugin => files_below(f.path, false, mut [])?,
+        .Picture => [picture_at(f.path)?],
+        _ => [one_file(f.path)?],
+    }
+}
+
+priv fn one_file(path: str) -> KeptFile needs { std.sys.Fs } fails { Problem } {
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, 1_048_576) catch { e => fail disk_problem("read this file", path, e) }
+    KeptFile { path: std.path.file_name(path) ?? "", runs: false, bytes: std.bytes.Bytes.into_vec(move bytes) }
+}
+
+/// The hash of what stands at `place` now, or "" when nothing does.
+priv fn there_hash(home: str, place: str, kind: FoundKind) -> str needs { std.sys.Fs } fails { Problem } {
+    let path = inside(home, place)?
+    match kind_at(path)? {
+        .None => "",
+        .Some(there) if there == (if kind is .Plugin { std.sys.FileKind.Dir } else { std.sys.FileKind.File }) => {
+            match kind {
+                .Plugin => folder_hash(path)?,
+                .Picture => hash_of_files([picture_at(path)?]),
+                _ => hash_of_files([one_file(path)?]),
+            }
+        },
+        .Some(_) => fail problem("$path is in the way. Move it, then try again."),
+    }
+}
+
+/// Puts the new files beside the old ones first, so that a crash leaves one of the two whole.
+priv fn install_one(home: str, f: Found, files: Vec<KeptFile>) needs { std.sys.Fs } fails { Problem } {
+    let place = inside(home, home_place(f))?
+    if f.kind is .Picture {
+        make_parent(place)?
+        std.sys.Fs.write_atomic(place, files[0].bytes.clone()) catch { e => fail disk_problem("install this picture", place, e) }
+        return
+    }
+    if !(f.kind is .Plugin) {
+        if f.kind is .Look && kind_at(place)? is .Some(_) { write(inside(home, "look.before.toml")?, std.text.from_utf8_lossy(one_file(place)?.bytes))? }
+        write(place, std.text.from_utf8_lossy(files[0].bytes))?
+        return
+    }
+    let fresh = "$home/plugins/.new-${f.name}"
+    let old = "$home/plugins/.old-${f.name}"
+    try {
+        for left in [fresh.clone(), old.clone()] { if std.sys.Fs.exists(left)? { std.sys.Fs.remove_tree(left)? } }
+        put_files(fresh, files)?
+        if std.sys.Fs.exists(place)? { std.sys.Fs.rename(place, old)? }
+        std.sys.Fs.rename(fresh, place)?
+        if std.sys.Fs.exists(old)? { std.sys.Fs.remove_tree(old)? }
+    } catch {
+        Problem { message } => fail problem(message),
+        std.sys.IoError { kind, path } => fail disk_problem("install this plugin", place, std.sys.IoError { kind, path }),
+    }
+}
+
+// ---- making one
+
+/// Writes the look in use to `into`, a new folder, ready to push. Answers the files that were left
+/// out because their names start with a dot: `.env` and `.git` are nobody else's business.
+pub fn make_pack(home: str, into: str) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
+    if kind_at(into)? is .Some(_) && !(std.sys.Fs.list(into) catch { e => fail disk_problem("look into this folder", into, e) }).is_empty() {
+        fail problem("$into is not empty. Choose a new folder for your pack.")
+    }
+    let look = load_look(home) catch { b => fail broken_pack("$home/look.toml", b) }
+    let left_out: Vec<str> = []
+    for named in [("layouts", look.layout.clone()), ("themes", look.theme.clone())] {
+        let path = "$home/${named.0}/${named.1}.toml"
+        if kind_at(path)? is .Some(_) { put_files("$into/${named.0}", [one_file(path)?])? }
+    }
+    load_layout(home, look.layout) catch { b => fail broken_pack("$home/${b.path}", b) }
+    load_theme(home, look.theme) catch { b => fail broken_pack("$home/${b.path}", b) }
+    let theme = "$home/themes/${look.theme}.toml"
+    if kind_at(theme)? is .Some(_) { share_pictures(home, theme, into)? }
+    for id in look.plugins {
+        let folder = inside(home, "plugins/$id")?
+        if kind_at(folder)? is .None { fail problem("look.toml uses the plugin $id, which is not in $home/plugins. Take it out of look.toml, or install it.") }
+        plugin_at(folder) catch { b => fail broken_pack("$home/${b.path}", b) }
+        let hidden: Vec<str> = []
+        put_files("$into/plugins/$id", files_below(folder, true, mut hidden)?)?
+        for h in hidden { left_out.push("plugins/$id/$h") }
+    }
+    write("$into/look.toml", format_look(look))?
+    write("$into/README.md", "# A look for Doe\n\nInstall it with:\n\n    doe add OWNER/REPO\n\nDoe shows what the plugins would run, and asks before anything does.\n")?
+    left_out
+}
+
+priv fn share_pictures(home: str, theme: str, into: str) needs { std.sys.Fs } fails { Problem } {
+    let came_with: Vec<str> = []
+    for text in bundled() {
+        let t = parse_theme(text)?
+        came_with.push(t.picture.clone())
+        came_with.push(t.header.clone())
+    }
+    for name in pictures_of(theme)? {
+        let path = inside(home, "themes/$name")?
+        if kind_at(path)? is .Some(_) { put_files("$into/themes", [picture_at(path)?])? }
+        else if !came_with.contains(name) { fail problem("$theme names the picture ${in_quotes(name)}, which is not beside it. Put it in $home/themes, or take it out of the theme.") }
+    }
+}

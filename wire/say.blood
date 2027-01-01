@@ -1,0 +1,123 @@
+/// What a person reads: why a request failed, and heads without what must stay secret.
+namespace doe.wire
+
+priv const CANCELLED: i64 = 42
+priv const REFUSED: i64 = 61 // ECONNREFUSED of macOS
+
+priv fn sentence(h: Handle, o: doe.core.Options) -> str needs { Sys } {
+    let why = text(h, R_ERR, LEN_ERR)
+    let place = place_of(text(h, R_URL, LEN_URL))
+    let host = host_of(place)
+    let refused = Sys.stat(h, ERRNO) == REFUSED
+    let connected = Sys.stat(h, T_TCP) != 0
+    match Sys.stat(h, ERR) {
+        1 => "Doe speaks only http and https, and ${place} is neither.",
+        3 => "The URL cannot be read: ${why}.",
+        5 => "The proxy ${place_of(o.proxy)} is not known. Check its name.",
+        6 => "No host is called ${host}. Check the name, or your connection.",
+        7 if o.proxy != "" => "The proxy ${place_of(o.proxy)} does not answer.",
+        7 if refused => "Nothing is listening on ${place}.",
+        7 => "No connection to ${place}: ${why}.",
+        8 => "${place} answered with something that is not HTTP.",
+        16 | 92 => "${place} broke off the HTTP/2 connection: ${why}.",
+        18 => "${place} closed the connection before the whole body was here.",
+        26 | 61 => why,
+        28 if !connected => "No connection to ${place} within ${length(std.num.min(nonzero(o.timeout_ms), 15_000))}.",
+        28 => "${place} did not finish within ${length(o.timeout_ms)}. Raise timeout_ms for this request to wait longer.",
+        35 => "No secure connection to ${place}: ${why}. Check that this port speaks https.",
+        CANCELLED => "Cancelled.",
+        47 => "Stopped after ${o.follow} redirects. The last one led to ${place}.",
+        52 => "${place} closed the connection without an answer.",
+        55 | 56 => "${place} closed the connection: ${why}.",
+        58 => "The client certificate cannot be used: ${why}.",
+        60 => "The certificate of ${place} is not trusted: ${why}. If you trust this server, turn off verify for this request.",
+        _ => "${place} could not be asked: ${why}.",
+    }
+}
+
+priv fn nonzero(ms: u64) -> u64 { if ms == 0 { std.u64.MAX } else { ms } }
+
+priv fn length(ms: u64) -> str {
+    if ms % 1000 == 0 { "${ms / 1000} s" } else if ms < 1000 { "${ms} ms" } else { "${ms / 1000}.${ms % 1000 / 100} s" }
+}
+
+/// The part of a URL between its scheme and its path, as (login, place).
+priv fn authority(url: str) -> (str, str) {
+    let rest = url.clone()
+    if (try url.find("://")) is .Ok(at) { rest = url[at + 3..].clone() }
+    for stop in ["/", "?", "#"] { if (try rest.find(stop)) is .Ok(at) { rest = rest[0..at].clone() } }
+    match std.bytes.rfind_byte(rest, '@') {
+        .Some(at) => {
+            let login = rest[0..at].clone()
+            let place = rest[at + 1..].clone()
+            (login, place)
+        },
+        .None => ("", rest.clone()),
+    }
+}
+
+/// `host:port` of a URL, with the port its scheme implies.
+priv fn place_of(url: str) -> str {
+    let (_, place) = authority(url)
+    let port = if url.starts_with("https:") { ":443" } else if url.starts_with("http:") { ":80" } else { "" }
+    if host_of(place) == place { "${place}${port}" } else { place }
+}
+
+priv fn host_of(place: str) -> str {
+    match std.bytes.rfind_byte(place, ':') {
+        .Some(at) if !place.ends_with("]") => place[0..at].clone(),
+        _ => place.clone(),
+    }
+}
+
+priv const HIDDEN: str = "••••"
+
+/// Authorization, Proxy-Authorization and Cookie without their values.
+priv fn hide_logins(head: str) -> str {
+    let out = ""
+    for line in head.split("\n") {
+        if !out.is_empty() { out.push("\n") }
+        match try line.find(":") {
+            .Ok(at) if is_login(line[0..at]) => {
+                out.push("${line[0..at]}: ${HIDDEN}")
+                if line.ends_with("\r") { out.push("\r") }
+            },
+            _ => { out.push(line) },
+        }
+    }
+    out
+}
+
+priv fn header_value(head: str, name: str) -> str {
+    for line in head.lines() {
+        if (try line.find(":")) is .Ok(at) && std.text.eq_ignore_ascii_case(line[0..at], name) { return line[at + 1..].trim().clone() }
+    }
+    ""
+}
+
+/// Every value that must not be shown. `core.mask` also finds them encoded.
+priv fn hidden(r: doe.core.Ready) -> Vec<str> {
+    let out = r.secrets.clone()
+    match r.auth {
+        .Inherit | .None => {},
+        .Bearer { token } => { out.push(token.clone()) },
+        .Basic { password, .. } | .Digest { password, .. } | .Ntlm { password, .. } => { out.push(password.clone()) },
+        .ApiKey { value, .. } => { out.push(value.clone()) },
+        .OAuth2 { client_secret, password, .. } => {
+            out.push(client_secret.clone())
+            out.push(password.clone())
+        },
+        .AwsSigV4 { secret_key, session_token, .. } => {
+            out.push(secret_key.clone())
+            out.push(session_token.clone())
+        },
+    }
+    if password_in(r.url) is .Some(p) { out.push(p) }
+    if password_in(r.options.proxy) is .Some(p) { out.push(p) }
+    out
+}
+
+priv fn password_in(url: str) -> Option<str> {
+    let (login, _) = authority(url)
+    if (try login.find(":")) is .Ok(at) { .Some(login[at + 1..].clone()) } else { .None }
+}

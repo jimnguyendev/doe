@@ -1,0 +1,216 @@
+/// Plugins that behave, and plugins that hang, flood, lie and die. All are real programs.
+namespace doe.core
+
+const AWKWARD: str = r##"
+import json, sys, time
+mode = sys.argv[1]
+if mode == 'deaf': time.sleep(300)
+if mode == 'crash at start': sys.exit('made-up-secret is wrong')
+if mode == 'long line':
+    for _ in range(1600): sys.stdout.write('x' * 65536)
+    sys.stdout.flush()
+if mode == 'flood':
+    while True: print('{"id":1,"notes":[]}' if False else 'x' * 200)
+for line in sys.stdin:
+    call = json.loads(line)
+    notes = json.dumps({'id': call['id'], 'notes': [{'line': 1, 'text': 'hi'}]})
+    if mode == 'hang': time.sleep(300)
+    if mode == 'spin':
+        while True: pass
+    if mode == 'half a line':
+        sys.stdout.write(notes[:9]); sys.stdout.flush(); time.sleep(300)
+    if mode == 'die': sys.exit('no such thing: made-up-secret')
+    if mode == 'chatty': print('debug: hello', flush=True)
+    if mode == 'wrong id': notes = notes.replace('"id": %d' % call['id'], '"id": 999')
+    if mode == 'late': time.sleep(0.6)
+    if mode == 'noisy':
+        for _ in range(40): sys.stderr.write('made-up-secret ' * 1000 + '\n')
+        sys.stderr.flush()
+    print(notes, flush=True)
+"##
+
+priv fn awkward(home: str, mode: str) -> Running needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { Problem, std.sys.IoError } {
+    let p = plugin_made(home, "awkward", "id = \"awkward\"\nrun = [\"python3\", \"main.py\", \"$mode\"]\nhooks = [\"annotate\", \"before_send\"]\n", [("main.py", AWKWARD)])?
+    approve("$home/state", p)?
+    start_plugin(p, "$home/state")?
+}
+
+priv fn notes_call() -> Call { .Annotate { run: Run {}, body: "{}" } }
+
+/// Asks for notes until they come, and polls as the window would. Answers how it ended, and the longest poll in ms.
+priv fn watched(mut r: Running, calls: u64) -> (str, u64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let longest: u64 = 0
+    let said = ""
+    for _ in 0..calls {
+        let begun = std.sys.Clock.now()
+        let id = r.ask(notes_call(), ["made-up-secret"])
+        longest = std.num.max(longest, std.sys.Clock.now() - begun)
+        let open = true
+        while open {
+            let at = std.sys.Clock.now()
+            for a in r.poll() {
+                if a.id == id { open = false }
+                if a.reply is .Notes { notes } { said = if notes.is_empty() { "none" } else { "${notes[0].line}:${notes[0].text}" } }
+            }
+            longest = std.num.max(longest, std.sys.Clock.now() - at)
+            std.sys.Clock.sleep(std.time.millis(2))
+        }
+        if r.fault() != "" { break }
+    }
+    (if r.fault() == "" { said } else { r.fault() }, longest / 1_000_000)
+}
+
+priv fn resident_kb() -> u64 needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command("/bin/ps")
+    for a in ["-o", "rss=", "-p", "${std.sys.Process.pid()}"] { std.sys.arg(mut cmd, a) }
+    std.num.parse_u64(std.sys.Process.run(cmd)?.stdout.trim()) ?? 0
+}
+
+test "a plugin that misbehaves is stopped, named, and never waited for" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("run")?
+        defer tmp.close_quiet()
+        let home = std.path.resolve(tmp.path())?
+        for trial in [
+            ("hang", 12u64, "did not answer 10 times in a row"), ("spin", 12, "did not answer 10 times in a row"), ("deaf", 12, "did not answer 10 times in a row"), ("half a line", 12, "did not answer 10 times in a row"),
+            ("die", 1, "stopped by itself. Its last words: no such thing: ••••"), ("crash at start", 1, "stopped by itself. Its last words: •••• is wrong"),
+            ("chatty", 1, "not an answer: \"debug: hello\""), ("wrong id", 1, "answered call 999, which nobody made"),
+            ("flood", 1, "not an answer"), ("long line", 1, "wrote more than it was asked for"),
+        ] {
+            let before = resident_kb()?
+            let r = awkward(home, trial.0)?
+            defer Running.stop(move r)
+            let pid = r.child.view_linear()[0].pid().to_u64()
+            let (said, longest) = watched(mut r, trial.1)
+            let grown = resident_kb()?
+            if !said.contains(trial.2) || longest > 150 { dbg("${trial.0}: $said, longest poll $longest ms") }
+            assert (try std.sys.Process.kill(pid, 0)).is_err()
+            assert said.starts_with("The plugin awkward ") && said.contains(trial.2)
+            assert longest <= 150
+            assert grown < before + 40_000
+        }
+    }
+}
+
+test "late notes are left out, and the plugin keeps working" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("run")?
+        defer tmp.close_quiet()
+        let r = awkward(std.path.resolve(tmp.path())?, "late")?
+        assert watched(mut r, 1).0 == "1:hi"
+        assert watched(mut r, 3).0 == "none"
+        r.stop()
+    }
+}
+
+test "what a plugin says on stderr is kept short and without secrets" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("run")?
+        defer tmp.close_quiet()
+        let home = std.path.resolve(tmp.path())?
+        let r = awkward(home, "noisy")?
+        assert watched(mut r, 3).0 == "1:hi"
+        r.stop()
+        let log = plugin_log("$home/state", "awkward")
+        let text = std.sys.Fs.read_text(log)?
+        assert text.len() > 100_000 && text.len() <= 262_144 && !text.contains("made-up-secret")
+        assert file_mode(log)? == "600"
+    }
+}
+
+test "a request is not sent when the plugin that had to see it fails" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("run")?
+        defer tmp.close_quiet()
+        let home = std.path.resolve(tmp.path())?
+        for trial in [("hang", "did not answer within 5 seconds"), ("die", "stopped by itself"), ("half a line", "did not answer within 5 seconds"), ("fine", "answered without `request` or `stop`")] {
+            let r = awkward(home, trial.0)?
+            let begun = std.sys.Clock.now()
+            let reply = r.wait_for(r.ask(.BeforeSend { ready: paid_order() }, []))
+            let after = r.wait_for(r.ask(.BeforeSend { ready: paid_order() }, []))
+            r.stop()
+            let said = if reply is .Failed { why } { why.clone() } else { "answered" }
+            assert said.contains("awkward") && said.contains(trial.1)
+            assert after is .Failed { .. } && std.sys.Clock.now() - begun < 7_000_000_000
+        }
+    }
+}
+
+// ---- the examples, doing their real job
+
+priv fn example(home: str, id: str) -> Running needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { Problem } {
+    let found = fetch_pack("./examples/plugins/$id", "$home/fetched-$id")?
+    install_pack("$home/doe", found)?
+    for p in plugins_in("$home/doe")?.0 {
+        if p.id != id { continue }
+        approve("$home/state", p)?
+        return start_plugin(p, "$home/state")?
+    }
+    fail problem("$id was not installed")
+}
+
+priv fn notes_from(mut r: Running, body: str) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let reply = r.wait_for(r.ask(.Annotate { run: Run {}, body: body.clone() }, []))
+    let out: Vec<str> = []
+    if reply is .Notes { notes } { for n in notes { out.push("${n.line}:${n.text}") } }
+    if r.fault() == "" { std.text.join(out, "|") } else { r.fault() }
+}
+
+test "human-times and token-reader write beside the line" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("run")?
+        defer tmp.close_quiet()
+        let home = std.path.resolve(tmp.path())?
+        let now = std.sys.Clock.wall().ns / 1_000_000_000
+        let times = example(home, "human-times")?
+        assert notes_from(mut times, "{\n  \"created_at\": ${now - 3 * 86400},\n  \"id\": 1767225600,\n  \"due\": \"${std.time.format_rfc3339(std.time.Timestamp { ns: (now + 7205) * 1_000_000_000 })}\"\n}") == "2:3 days ago|4:in 2 hours"
+        times.stop()
+
+        let claims = std.enc.base64_str("{\"sub\":\"an\",\"role\":\"admin\",\"exp\":${now - 3600}}", .Url).replace("=", "")
+        let tokens = example(home, "token-reader")?
+        assert notes_from(mut tokens, "{\n\"token\": \"eyJhbGciOiJIUzI1NiJ9.$claims.c2ln\"\n}") == "2:sub an, role admin, expired 60 min ago"
+        let copied = tokens.wait_for(tokens.ask(.Command { command: "copy-claims", run: Run {}, request: Request {} }, []))
+        assert copied is .Copy { text } && text.contains("\"role\": \"admin\"")
+        assert notes_from(mut tokens, "{}") == ""
+        let none = tokens.wait_for(tokens.ask(.Command { command: "copy-claims", run: Run {}, request: Request {} }, []))
+        assert none is .Say { .. }
+        tokens.stop()
+    }
+}
+
+test "sign-request signs, and the key itself is not sent" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("run")?
+        defer tmp.close_quiet()
+        let home = std.path.resolve(tmp.path())?
+        example(home, "sign-request")?.stop()
+        let plugins = plugins_in("$home/doe")?.0
+        let asked = Ready { url: "https://api.shop.test/pay?a=1", method: "POST", body: .Json { text: "{\"n\":1}" }, headers: [named("X-Signing-Key", "made-up-key"), named("A", "b")], secrets: ["made-up-key"] }
+        let sent = ask_before_send(plugins, "$home/state", asked)?
+        assert header_in(sent, "X-Signing-Key") == "none" && header_in(sent, "A") == "b"
+        let stamp = header_in(sent, "X-Timestamp")
+        let mac = std.crypto.HmacSha256.new(std.bytes.of_str("made-up-key"))
+        mac.update("$stamp.POST./pay?a=1.{\"n\":1}")
+        assert header_in(sent, "X-Signature") == std.enc.hex_str(mac.finish())
+        assert ask_before_send(plugins, "$home/state", Ready { headers: [], ..asked.clone() })?.headers == []
+        let said = match try ask_before_send(plugins, "$home/state", Ready { body: .Form { rows: [] }, ..asked.clone() }) { .Ok(_) => "sent", .Err(e) => e.message.clone() }
+        assert said.starts_with("Sign request stopped this request: A body of type form")
+    }
+}
+
+test "latency-budget draws its panel, and keeps the budget in its own folder" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("run")?
+        defer tmp.close_quiet()
+        let home = std.path.resolve(tmp.path())?
+        let r = example(home, "latency-budget")?
+        let run = Run { status: 200, timing: Timing { dns: 10_000, tcp: 30_000, tls: 0, sent: 31_000, first: 131_500, total: 140_000 } }
+        let first = r.wait_for(r.ask(.Panel { run, request: Request {} }, []))
+        assert first is .Panel { panel: .Col { items } } && items[1] == PanelNode.Text { text: "360 ms to spare", tone: .Good }
+            && items[2] == PanelNode.Bars { values: [10.0, 20.0, 0.0, 1.0, 100.5, 8.5], labels: ["Find host 10 ms", "Connect 20 ms", "Secure 0 ms", "Send 1 ms", "Wait 100.5 ms", "Download 8.5 ms"] }
+        let second = r.wait_for(r.ask(.Event { name: "budget", value: "100" }, []))
+        assert second is .Panel { panel: .Col { items } } && items[1] == PanelNode.Text { text: "40 ms over", tone: .Bad }
+        r.stop()
+        assert std.sys.Fs.read_text("$home/state/plugins/latency-budget/data/budget.json")? == "100"
+    }
+}

@@ -1,0 +1,120 @@
+/// `run`: every request of a folder, in order, once for each row of data.
+namespace doe.cli
+
+pub fn run_folder(ask: Ask, mut r: Reply) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { doe.core.Problem } {
+    let s = open_space(ask)?
+    let folder = ask.args.word(0)
+    let requests = s.w.below(folder)
+    for b in s.w.broken {
+        if folder.is_empty() || b.id == folder || b.id.starts_with("$folder/") {
+            r.note(broken_line(b))
+            r.failing(CODE_SETUP)
+        }
+    }
+    if requests.is_empty() {
+        fail_broken(s, folder)?
+        fail doe.core.problem(if folder.is_empty() { "There are no requests to run." } else { "There are no requests in `$folder`." })
+    }
+    // Everything asked for is checked before the first request goes out.
+    let rows: Vec<Vec<doe.core.Pair>> = []
+    if ask.args.has("data") {
+        let path = ask.args.one("data")
+        let bytes = std.sys.Fs.read(path) catch { e => fail doe.core.problem("Could not read $path: ${e}") }
+        rows = doe.script.rows_from(path, bytes)?
+    }
+    let iterations: Option<u64> = .None
+    if ask.args.has("iterations") {
+        let n = number(ask.args.one("iterations"), "--iterations")?
+        if n == 0 { fail doe.core.problem("--iterations takes 1 or more.") }
+        iterations = .Some(n)
+    }
+    let delay = if ask.args.has("delay") { number(ask.args.one("delay"), "--delay")? } else { 0 }
+    let reports = ask.args.all("report")
+    for path in reports {
+        let low = std.text.ascii_lower_str(path)
+        if !low.ends_with(".xml") && !low.ends_with(".html") { fail doe.core.problem("--report takes a file ending in .xml or .html, not `$path`.") }
+        report_allowed(s, ask, path)?
+    }
+    confirm(s, ask, requests)?
+    let json = ask.args.has("json")
+    let results: Vec<str> = []
+    let entries: Vec<doe.script.Entry> = []
+    let took: u64 = 0
+    let shown: Option<u64> = .None
+    let walk = doe.script.Walk.new(requests.clone(), move rows, iterations, ask.args.has("bail"))
+    while walk.next() is .Some(step) {
+        let q = request_of(s, step.request_id)?
+        if !entries.is_empty() && delay > 0 { std.time.sleep(std.time.millis(delay.to_i64())) }
+        let at = step.pass.at
+        if !json && step.pass.of > 1 && shown != .Some(at) {
+            shown = .Some(at)
+            r.say("iteration ${at + 1} of ${step.pass.of}")
+        }
+        let entry = doe.script.Entry { iteration: at, id: q.id.clone(), method: q.method.clone(), url: q.url.clone() }
+        let jump: Option<str> = .None
+        let code: u8 = 0
+        let line = ""
+        match try shoot(s, ask, q, false, step.pass.clone()) {
+            .Ok(shot) => {
+                code = shot_code(shot)
+                jump = shot.next.clone()
+                took += shot.run.timing.total
+                entry.method = shot.run.method.clone()
+                entry.url = shot.run.url.clone()
+                entry.status = shot.run.status
+                entry.micros = shot.run.timing.total
+                entry.checks = shot.run.checks.clone()
+                entry.logs = shot.run.logs.clone()
+                entry.error = shot.run.error.clone()
+                entry.skipped = shot.skipped
+                if json { line = run_json(shot.run, [], false, shot.captured, shot.skipped) }
+            },
+            .Err(why) => {
+                code = CODE_SETUP
+                entry.error = why.message.clone()
+                if json { line = "{\"id\":${quoted(q.id)},\"error\":${quoted(why.message)}}" }
+            },
+        }
+        if (try walk.came(jump, code != 0, entry.skipped)) is .Err(why) {
+            r.failing(CODE_FAILED)
+            if code == 0 { code = CODE_FAILED }
+            entry.checks.push(doe.core.Check { text: "setNextRequest", ok: false, got: why.message.clone(), scripted: true })
+            if json { results.push("{\"id\":${quoted(q.id)},\"error\":${quoted(why.message)}}") }
+        }
+        r.failing(code)
+        if json { results.push("${line[..line.len() - 1]},\"iteration\":$at}") }
+        else { say_entry(mut r, entry, code) }
+        entries.push(move entry)
+    }
+    let (passed, failed, skipped, ran) = (walk.passed, walk.failed, walk.skipped, walk.iterations())
+    let sent = passed + failed
+    let total = "$sent sent: $passed passed, $failed failed, $skipped skipped, $ran ${if ran == 1 { "iteration" } else { "iterations" }}, ${time_text(took)}"
+    if json { r.say("{\"results\":[${std.text.join(results, ",")}],\"sent\":$sent,\"passed\":$passed,\"failed\":$failed,\"skipped\":$skipped,\"iterations\":$ran,\"us\":$took}") }
+    else { r.say(total) }
+    let title = if folder.is_empty() { s.w.name.clone() } else { folder.clone() }
+    for path in reports {
+        let text = if std.text.ascii_lower_str(path).ends_with(".xml") { doe.script.junit(title, entries.clone()) } else { doe.script.html(title, total, entries.clone()) }
+        if (try std.sys.Fs.write(path, std.bytes.of_str(text))) is .Err(e) { fail doe.core.problem("Could not write the report $path: ${e}") }
+    }
+}
+
+/// An agent writes reports inside the workspace, and over nothing but an older report.
+priv fn report_allowed(s: Space, ask: Ask, path: str) needs { std.sys.Fs } fails { doe.core.Problem } {
+    if ask.source != .Agent { return }
+    let at = doe.core.real_path(path)
+    let home = doe.core.real_path(s.root)
+    if !at.starts_with("$home/") { fail doe.core.problem("$path is outside the workspace. Write the report inside ${s.root}.") }
+    if !(std.sys.Fs.exists(at) ?? false) { return }
+    let text = match try std.sys.Fs.read_regular_bounded_nofollow(at, 64_000_000) { .Ok(b) => std.text.from_utf8_lossy(b), .Err(_) => "" }
+    if !doe.script.is_report(text) { fail doe.core.problem("$path is there already and is not a report of Doe. Choose another name.") }
+}
+
+priv fn say_entry(mut r: Reply, e: doe.script.Entry, code: u8) {
+    let mark = if code != 0 { "✗" } else if e.skipped { "-" } else { "✓" }
+    let status = if e.skipped { "skip" } else if e.status == 0 { "---" } else { "${e.status}" }
+    let time = if e.status == 0 { "" } else { time_text(e.micros) }
+    r.say("$mark ${padded(status, 4)} ${padded(time, 7)}  ${e.method} ${e.id}")
+    if !e.error.is_empty() { r.say("    ${e.error}") }
+    for c in e.checks { if !c.ok { r.say("    ${check_line(c)}") } }
+    for log in e.logs { for line in log.split("\n") { r.say("    console: $line") } }
+}

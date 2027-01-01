@@ -1,0 +1,780 @@
+/// Fills `{{names}}`, builds what is sent, and hides secrets from any text.
+namespace doe.core
+
+/// What a request may use. `names` holds each name once, with the value that wins.
+pub struct Scope {
+    pub names: Vec<Pair> = []
+    /// Values to hide from any text shown, logged or stored.
+    pub secrets: Vec<str> = []
+    /// Names whose value came from the Keychain or from a response. It is sent as it is, so a
+    /// server that answers `{{$env.AWS_SECRET}}` does not get it filled in.
+    pub literal: Vec<str> = []
+    /// What the person lets this workspace use beyond its own folder.
+    pub allowed: Vec<Reach> = []
+}
+
+pub fn scope_for(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, captured: Vec<Pair>, secret_values: Vec<Pair>) -> Scope {
+    let s = Scope {}
+    add_names(mut s, overrides, false)
+    add_names(mut s, captured, true)
+    add_names(mut s, secret_values, true)
+    let declared: Vec<str> = []
+    for e in w.envs {
+        if e.name != env { continue }
+        add_names(mut s, e.vars, false)
+        declared = e.secrets.clone()
+    }
+    for f in folders_above(w, r.id) { add_names(mut s, f.vars, false) }
+    add_names(mut s, w.vars, false)
+    for p in secret_values { add_once(mut s.secrets, p.value) }
+    for p in s.names { if looks_secret(p.name) || declared.contains(p.name) { add_once(mut s.secrets, p.value) } }
+    s
+}
+
+fn add_names(mut s: Scope, rows: Vec<Pair>, literal: bool) {
+    for p in rows {
+        if !p.on || p.name.is_empty() || value_of(s, p.name).is_some() { continue }
+        s.names.push(p.clone())
+        if literal { s.literal.push(p.name.clone()) }
+    }
+}
+
+fn add_once(mut list: Vec<str>, text: str) {
+    if !text.is_empty() && !list.contains(text) { list.push(text.clone()) }
+}
+
+fn value_of(s: Scope, name: str) -> Option<str> {
+    for p in s.names { if p.name == name { return .Some(p.value.clone()) } }
+    .None
+}
+
+/// The folders holding `id`, nearest first, the workspace's own `folder.toml` last.
+fn folders_above(w: Workspace, id: str) -> Vec<Folder> {
+    let found: Vec<Folder> = []
+    let end = id.len()
+    while end > 0 {
+        end = std.bytes.rfind_byte(id[..end], '/') ?? 0
+        for f in w.folders { if f.id == id[..end] && end > 0 { found.push(f.clone()) } }
+    }
+    for f in w.folders { if f.id.is_empty() { found.push(f.clone()) } }
+    found
+}
+
+/// Whether a value under this name is a credential, so that it is hidden even when nobody said so.
+pub fn looks_secret(name: str) -> bool {
+    let plain = ""
+    for b in std.bytes.of_str(std.text.ascii_lower_str(name)) {
+        if is_alnum(b) { plain.push("${std.text.from_utf8([b]) ?? ""}") }
+    }
+    for tail in ["url", "uri", "type", "expiresin", "expiresat", "ttl", "count", "limit", "name", "maxtokens"] {
+        if plain.ends_with(tail) { return false }
+    }
+    for part in ["token", "secret", "password", "passwd", "apikey", "authorization", "credential", "privatekey", "accesskey", "cookie", "sessionid", "jwt"] {
+        if plain.contains(part) { return true }
+    }
+    false
+}
+
+pub fn is_write(method: str) -> bool {
+    match std.text.ascii_lower_str(method.trim()) {
+        "get" | "head" | "options" => false,
+        _ => true,
+    }
+}
+
+// ---- names inside text
+
+struct NameRef { start: u64, end: u64, name: str }
+
+/// The next `{{name}}` at or after `from`. Anything else between braces is ordinary text.
+fn next_ref(text: str, from: u64) -> Option<NameRef> {
+    let at = from
+    while at < text.len() {
+        at = text.find_from("{{", at) ?? text.len()
+        if at == text.len() { break }
+        let end = at + 2
+        while end < text.len() && is_name_byte(text.byte(end)) { end += 1 }
+        let name = text[at + 2..end].trim()
+        if end + 1 < text.len() && text.byte(end) == '}' && text.byte(end + 1) == '}' && !name.is_empty() {
+            return .Some(NameRef { start: at, end: end + 2, name: name.clone() })
+        }
+        at += 1
+    }
+    .None
+}
+
+fn is_alnum(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') }
+
+fn is_name_byte(b: u8) -> bool {
+    is_alnum(b) || b >= 0x80 || b == '_' || b == '-' || b == '.' || b == '$' || b == ' ' || b == '\t'
+}
+
+const ENV_PREFIX: str = "$$env."
+/// Shell values that are no secret. Hiding them would only black out half of a response.
+fn is_everyday(name: str) -> bool { match name { "HOME" | "USER" | "LOGNAME" | "LANG" | "PWD" | "SHELL" => true, _ => false } }
+
+fn is_built_in(name: str) -> bool {
+    match name {
+        "$$uuid" | "$$timestamp" | "$$timestamp_ms" | "$$iso" | "$$random" => true,
+        _ => name.starts_with(ENV_PREFIX) && name.len() > ENV_PREFIX.len(),
+    }
+}
+
+/// Every name a request reaches, also through other values.
+struct NameTrace { used: Vec<str> = [], missing: Vec<str> = [], cycle: str = "" }
+
+fn trace_names(text: str, scope: Scope, mut trail: Vec<str>, mut seen: NameTrace) {
+    let at: u64 = 0
+    while next_ref(text, at) is .Some(r) {
+        at = r.end
+        if trail.contains(r.name) {
+            if seen.cycle.is_empty() { seen.cycle = "${std.text.join(trail, " uses ")} uses ${r.name}" }
+            continue
+        }
+        if seen.used.contains(r.name) { continue }
+        seen.used.push(r.name.clone())
+        if r.name.starts_with("$$") {
+            if !is_built_in(r.name) { seen.missing.push(r.name.clone()) }
+            continue
+        }
+        let .Some(value) = value_of(scope, r.name) else {
+            seen.missing.push(r.name.clone())
+            continue
+        }
+        if scope.literal.contains(r.name) { continue }
+        trail.push(r.name.clone())
+        trace_names(value, scope, mut trail, mut seen)
+        trail.pop() ?? ""
+    }
+}
+
+fn trace_request(sent: Request, scope: Scope) -> NameTrace {
+    let seen = NameTrace {}
+    for t in texts_of(sent) { trace_names(t, scope, mut [], mut seen) }
+    seen
+}
+
+/// The names with no value. `$env.NAME` is only known when the request is resolved.
+pub fn missing(w: Workspace, r: Request, scope: Scope) -> Vec<str> { trace_request(effective(w, r), scope).missing }
+
+/// Every name the request reaches, with a value or without.
+pub fn names_used(w: Workspace, r: Request, scope: Scope) -> Vec<str> { trace_request(effective(w, r), scope).used }
+
+fn fill_names(text: str, scope: Scope, now: std.time.Timestamp) -> str needs { std.sys.Random, std.sys.Env } fails { Problem } {
+    let out = ""
+    let at: u64 = 0
+    while next_ref(text, at) is .Some(r) {
+        out.push(text[at..r.start])
+        out.push(fill_name(r.name, scope, now)?)
+        at = r.end
+    }
+    out.push(text[at..])
+    out
+}
+
+fn fill_name(name: str, scope: Scope, now: std.time.Timestamp) -> str needs { std.sys.Random, std.sys.Env } fails { Problem } {
+    let ms = now.ns / 1_000_000
+    match name {
+        "$$timestamp" => "${ms / 1000}",
+        "$$timestamp_ms" => "$ms",
+        "$$iso" => std.time.format_rfc3339(std.time.Timestamp { ns: ms * 1_000_000 }),
+        "$$uuid" => uuid_of(random_bytes(16)?),
+        "$$random" => {
+            let b = random_bytes(4)?
+            "${std.bytes.load_u32_le(b, 0) % 1001}"
+        },
+        _ if name.starts_with(ENV_PREFIX) => std.sys.Env.var(name[ENV_PREFIX.len()..].clone()) ?? "",
+        _ => {
+            let value = value_of(scope, name) ?? ""
+            if scope.literal.contains(name) { value } else { fill_names(value, scope, now)? }
+        },
+    }
+}
+
+fn random_bytes(n: u64) -> Vec<u8> needs { std.sys.Random } fails { Problem } {
+    std.sys.Random.bytes(n) catch { _ => fail problem("macOS gave no random bytes, so the request was not built. Try again.") }
+}
+
+fn uuid_of(move b: Vec<u8>) -> str {
+    b[6] = (b[6] & 0x0f) | 0x40
+    b[8] = (b[8] & 0x3f) | 0x80
+    let hex = std.enc.hex_str(b)
+    "${hex[0..8]}-${hex[8..12]}-${hex[12..16]}-${hex[16..20]}-${hex[20..]}"
+}
+
+// ---- what is sent
+
+/// The request with its folders' headers and auth, and without rows that are off.
+pub fn effective(w: Workspace, r: Request) -> Request {
+    let headers = rows_on(r.headers)
+    let auth = r.auth.clone()
+    for f in folders_above(w, r.id) {
+        let nearer = headers.clone()
+        for h in rows_on(f.headers) {
+            let refused = is_authorization(h.name) && !(auth is .Inherit) && !(auth is .ApiKey { .. })
+            if !refused && !has_header(nearer, h.name) { headers.push(h.clone()) }
+        }
+        if auth is .Inherit && !has_header(headers, "authorization") { auth = f.auth.clone() }
+    }
+    let written = has_header(headers, "authorization") && !(auth is .ApiKey { .. })
+    if auth is .Inherit || written { auth = .None }
+    let body = match r.body {
+        .Form { rows } => Body.Form { rows: rows_on(rows) },
+        .Multipart { rows } => {
+            let kept: Vec<Part> = []
+            for p in rows { if p.on && !p.name.is_empty() { kept.push(p.clone()) } }
+            Body.Multipart { rows: move kept }
+        },
+        _ => r.body.clone(),
+    }
+    Request { query: rows_on(r.query), headers: move headers, auth: move auth, body: move body, ..r.clone() }
+}
+
+/// Rows that are on and not blank.
+fn rows_on(rows: Vec<Pair>) -> Vec<Pair> {
+    let kept: Vec<Pair> = []
+    for p in rows { if p.on && !(p.name.is_empty() && p.value.is_empty()) { kept.push(p.clone()) } }
+    kept
+}
+
+fn is_authorization(name: str) -> bool { std.text.eq_ignore_ascii_case(name.trim(), "authorization") }
+
+fn has_header(rows: Vec<Pair>, name: str) -> bool {
+    for h in rows { if std.text.eq_ignore_ascii_case(h.name.trim(), name.trim()) { return true } }
+    false
+}
+
+/// The request with `f` applied to every text that may hold names, except the query rows, which
+/// are encoded on the way.
+fn rewrite_texts(r: Request, f: str -> str fails E) -> Request fails E {
+    Request {
+        url: f(r.url)?,
+        headers: rewrite_rows(r.headers, f)?,
+        auth: rewrite_auth(r.auth, f)?,
+        body: rewrite_body(r.body, f)?,
+        options: Options { proxy: f(r.options.proxy)?, cert: f(r.options.cert)?, key: f(r.options.key)?, ..r.options.clone() },
+        ..r.clone()
+    }
+}
+
+fn rewrite_rows(rows: Vec<Pair>, f: str -> str fails E) -> Vec<Pair> fails E {
+    let out: Vec<Pair> = []
+    for p in rows { out.push(Pair { name: f(p.name)?, value: f(p.value)?, on: p.on }) }
+    out
+}
+
+fn rewrite_auth(a: Auth, f: str -> str fails E) -> Auth fails E {
+    match a {
+        .Inherit => .Inherit,
+        .None => .None,
+        .Bearer { token } => .Bearer { token: f(token)? },
+        .Basic { user, password } => .Basic { user: f(user)?, password: f(password)? },
+        .Digest { user, password } => .Digest { user: f(user)?, password: f(password)? },
+        .Ntlm { user, password } => .Ntlm { user: f(user)?, password: f(password)? },
+        .ApiKey { name, value, in_query } => .ApiKey { name: f(name)?, value: f(value)?, in_query },
+        .OAuth2 { token_url, client_id, client_secret, scope, user, password } => .OAuth2 {
+            token_url: f(token_url)?, client_id: f(client_id)?, client_secret: f(client_secret)?,
+            scope: f(scope)?, user: f(user)?, password: f(password)?,
+        },
+        .AwsSigV4 { access_key, secret_key, session_token, aws_region, service } => .AwsSigV4 {
+            access_key: f(access_key)?, secret_key: f(secret_key)?, session_token: f(session_token)?,
+            aws_region: f(aws_region)?, service: f(service)?,
+        },
+    }
+}
+
+fn rewrite_body(b: Body, f: str -> str fails E) -> Body fails E {
+    match b {
+        .Empty => .Empty,
+        .Json { text } => .Json { text: f(text)? },
+        .Text { text, mime } => .Text { text: f(text)?, mime: f(mime)? },
+        .Form { rows } => .Form { rows: rewrite_rows(rows, f)? },
+        .Multipart { rows } => {
+            let out: Vec<Part> = []
+            for p in rows { out.push(Part { name: f(p.name)?, value: f(p.value)?, file: p.file, on: p.on }) }
+            .Multipart { rows: move out }
+        },
+        .File { path, mime } => .File { path: f(path)?, mime: f(mime)? },
+        .GraphQL { query, variables } => .GraphQL { query: f(query)?, variables: f(variables)? },
+    }
+}
+
+fn texts_of(r: Request) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in r.query {
+        out.push(p.name.clone())
+        out.push(p.value.clone())
+    }
+    out.append_cloned(r.expect)
+    for c in r.capture { if c.on { out.push(c.value.clone()) } }
+    rewrite_texts(r) { t =>
+        if t.contains("{{") { out.push(t.clone()) }
+        ""
+    }
+    out
+}
+
+pub fn resolve(w: Workspace, r: Request, env: str, scope: Scope) -> Ready
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } fails { Problem } {
+    resolve_at(w, r, env, scope, std.sys.Clock.wall())?
+}
+
+fn resolve_at(w: Workspace, r: Request, env: str, scope: Scope, now: std.time.Timestamp) -> Ready
+    needs { std.sys.Fs, std.sys.Random, std.sys.Env } fails { Problem } {
+    let sent = effective(w, r)
+    let seen = trace_request(sent, scope)
+    if !seen.cycle.is_empty() { fail problem("These variables use each other in a circle: ${seen.cycle}. Give one of them a plain value.") }
+    let secrets = scope.secrets.clone()
+    let absent = seen.missing.clone()
+    for name in seen.used {
+        if !name.starts_with(ENV_PREFIX) { continue }
+        match std.sys.Env.var(name[ENV_PREFIX.len()..].clone()) {
+            .Some(value) => if !is_everyday(name[ENV_PREFIX.len()..]) { add_once(mut secrets, value) },
+            .None => absent.push(name.clone()),
+        }
+    }
+    if !absent.is_empty() { fail problem(missing_sentence(absent, env)) }
+
+    let full = rewrite_texts(sent) { t => fill_names(t, scope, now)? }?
+    let asked = beyond(w.root, full, seen.used, scope.allowed)
+    if !asked.is_empty() { fail problem(mask(ask_sentence(asked), secrets)) }
+    let rows: Vec<str> = []
+    for p in sent.query {
+        rows.push("${fill_encoded(p.name, scope, now)?}=${fill_encoded(p.value, scope, now)?}")
+        if looks_secret(p.name) { add_once(mut secrets, fill_names(p.value, scope, now)?) }
+    }
+    let headers = full.headers.clone()
+    add_auth_secrets(mut secrets, full.auth)
+    let auth: Auth = match full.auth {
+        .Bearer { token } => {
+            headers.push(Pair { name: "Authorization", value: "Bearer $token" })
+            .None
+        },
+        .ApiKey { name, value, in_query } => {
+            if in_query { rows.push("${percent(name)}=${percent(value)}") } else { headers.push(Pair { name: name.clone(), value: value.clone() }) }
+            .None
+        },
+        other => other.clone(),
+    }
+    let body = ready_body(w.root, full.body)?
+    let mime = mime_of(full.body)
+    if !mime.is_empty() && !has_header(headers, "content-type") { headers.push(Pair { name: "Content-Type", value: move mime }) }
+    for h in headers {
+        check_header(h)?
+        if looks_secret(h.name) {
+            add_once(mut secrets, h.value)
+            add_once(mut secrets, h.value[(h.value.find(" ") ?? 0)..].trim())
+        }
+    }
+    let options = Options { cert: workspace_path(w.root, full.options.cert), key: workspace_path(w.root, full.options.key), ..full.options.clone() }
+    let url = build_url(full.url, rows) catch { Problem { message } => fail problem(mask(message, secrets)) }
+    Ready {
+        id: r.id.clone(), env: env.clone(), method: clean_method(r.method)?, url: move url,
+        headers: move headers, auth: move auth, body: move body, options: move options, secrets: move secrets,
+    }
+}
+
+/// The request with its checks and captures filled in, once `resolve_at` has found every name.
+fn fill_rules(r: Request, scope: Scope, now: std.time.Timestamp) -> Request needs { std.sys.Random, std.sys.Env } fails { Problem } {
+    let expect: Vec<str> = []
+    for line in r.expect { expect.push(fill_rule(line.trim().clone(), scope, now)?) }
+    let capture: Vec<Pair> = []
+    for c in r.capture { capture.push(if c.on { Pair { value: fill_names(c.value, scope, now)?, ..c.clone() } } else { c.clone() }) }
+    Request { expect: move expect, capture: move capture, ..r.clone() }
+}
+
+/// One check, filled so that it still reads as one: a value inside quotes is escaped, and one that
+/// a bare word cannot hold gets quotes. A regular expression takes the value as it is.
+fn fill_rule(line: str, scope: Scope, now: std.time.Timestamp) -> str needs { std.sys.Random, std.sys.Env } fails { Problem } {
+    let pattern = line.find(" matches ") ?? line.len()
+    let is_pattern = pattern < line.len() && !ends_inside_quotes(line[..pattern])
+    let out = ""
+    let at: u64 = 0
+    while next_ref(line, at) is .Some(r) {
+        out.push(line[at..r.start])
+        let value = fill_name(r.name, scope, now)?
+        if !is_pattern && ends_inside_quotes(line[..r.start]) {
+            let json = std.json.encode(value)
+            value = json[1..json.len() - 1].clone()
+        } else if !is_pattern && r.end == line.len() && follows_operator(line[..r.start]) && !is_bare(value) {
+            value = std.json.encode(value)
+        }
+        out.push(value)
+        at = r.end
+    }
+    out.push(line[at..])
+    out
+}
+
+fn ends_inside_quotes(text: str) -> bool {
+    let inside = false
+    let escaped = false
+    for b in std.bytes.of_str(text) {
+        if b == '"' && !escaped { inside = !inside }
+        escaped = inside && b == '\\' && !escaped
+    }
+    inside
+}
+
+fn follows_operator(before: str) -> bool {
+    let b = before.trim()
+    b.ends_with("=") || b.ends_with("<") || b.ends_with(">") || b.ends_with(" contains")
+}
+
+fn is_bare(value: str) -> bool { !value.is_empty() && !value.starts_with("\"") && value.trim().len() == value.len() }
+
+fn missing_sentence(names: Vec<str>, env: str) -> str {
+    let plain: Vec<str> = []
+    let shell: Vec<str> = []
+    let unknown: Vec<str> = []
+    for n in names {
+        if n.starts_with(ENV_PREFIX) { shell.push(n[ENV_PREFIX.len()..].clone()) }
+        else if n.starts_with("$$") { unknown.push(n.clone()) }
+        else { plain.push(n.clone()) }
+    }
+    let parts: Vec<str> = []
+    if !plain.is_empty() {
+        let (verb, them, what) = if plain.len() == 1 { ("has", "it", plain[0].clone()) } else { ("have", "them", "NAME") }
+        let place = if env.is_empty() { "" } else { " in $env" }
+        let flag = if env.is_empty() { "" } else { " -e $env" }
+        parts.push("${name_list(plain)} $verb no value$place. Add $them with: doe env set $what VALUE$flag")
+    }
+    if !shell.is_empty() { parts.push("${name_list(shell)} ${if shell.len() == 1 { "is" } else { "are" }} not set in the shell that started Doe") }
+    if !unknown.is_empty() {
+        parts.push("${name_list(unknown)} is not built in; use $$uuid, $$timestamp, $$timestamp_ms, $$iso, $$random or $$env.NAME")
+    }
+    std.text.join(parts, "; ")
+}
+
+fn name_list(names: Vec<str>) -> str {
+    if names.len() < 2 { return names[0].clone() }
+    "${std.text.join(names.slice(0, names.len() - 1), ", ")} and ${names[names.len() - 1]}"
+}
+
+fn clean_method(method: str) -> str fails { Problem } {
+    let m = method.trim().clone()
+    if m.is_empty() { return "GET" }
+    if !is_http_token(m) { fail problem("The method ${in_quotes(m)} is not one word. Use one such as GET or POST.") }
+    std.text.ascii_upper_str(m)
+}
+
+/// A token as HTTP defines it: what a method or a header name is made of.
+fn is_http_token(text: str) -> bool {
+    for b in std.bytes.of_str(text) {
+        if !is_alnum(b) && !"!#$$%&'*+-.^_`|~".contains(std.text.from_utf8([b]) ?? " ") { return false }
+    }
+    !text.is_empty()
+}
+
+fn in_quotes(text: str) -> str { std.json.encode(text) }
+
+fn check_header(h: Pair) fails { Problem } {
+    let bad: u8 = 0
+    for b in std.bytes.of_str(h.name) { if b == '\r' || b == '\n' { fail problem("A header name has a line break in it. Remove it from the name or from the variable it uses.") } }
+    if h.name.is_empty() { fail problem("A header has a value and no name. Give it a name or turn it off.") }
+    if !is_http_token(h.name) { fail problem("${in_quotes(h.name)} cannot be a header name. Use letters, digits and dashes.") }
+    for b in std.bytes.of_str(h.value) {
+        if b == '\r' || b == '\n' || b == bad {
+            fail problem("The header ${h.name} has a line break or a NUL in its value. Remove it from the value or from the variable it uses.")
+        }
+    }
+}
+
+fn add_auth_secrets(mut secrets: Vec<str>, a: Auth) {
+    match a {
+        .Inherit | .None => {},
+        .Bearer { token } => add_once(mut secrets, token),
+        .Basic { user, password } | .Digest { user, password } | .Ntlm { user, password } => add_login(mut secrets, user, password),
+        .ApiKey { value, .. } => add_once(mut secrets, value),
+        .OAuth2 { client_id, client_secret, user, password, .. } => {
+            add_login(mut secrets, client_id, client_secret)
+            add_login(mut secrets, user, password)
+        },
+        .AwsSigV4 { secret_key, session_token, .. } => {
+            add_once(mut secrets, secret_key)
+            add_once(mut secrets, session_token)
+        },
+    }
+}
+
+fn add_login(mut secrets: Vec<str>, user: str, password: str) {
+    if password.is_empty() { return }
+    add_once(mut secrets, password)
+    add_once(mut secrets, std.enc.base64_str("$user:$password", .Standard))
+}
+
+fn mime_of(b: Body) -> str {
+    match b {
+        .Json { .. } | .GraphQL { .. } => "application/json",
+        .Form { .. } => "application/x-www-form-urlencoded",
+        .Text { mime, .. } | .File { mime, .. } => mime.clone(),
+        .Empty | .Multipart { .. } => "",
+    }
+}
+
+fn ready_body(root: str, b: Body) -> Body needs { std.sys.Env } fails { Problem } {
+    match b {
+        .GraphQL { query, variables } => .Json { text: graphql_json(query, variables)? },
+        .File { path, mime } => .File { path: workspace_path(root, path), mime: mime.clone() },
+        .Multipart { rows } => {
+            let out: Vec<Part> = []
+            for p in rows { out.push(if p.file { Part { value: workspace_path(root, p.value), ..p.clone() } } else { p.clone() }) }
+            .Multipart { rows: move out }
+        },
+        _ => b.clone(),
+    }
+}
+
+/// A path as the wire needs it: below the workspace unless it is absolute or starts with `~/`.
+fn workspace_path(root: str, path: str) -> str needs { std.sys.Env } {
+    if path.is_empty() { return "" }
+    if path.starts_with("~/") { return std.path.join(std.sys.home_dir() ?? "", path[2..].clone()) }
+    std.path.join(root, path)
+}
+
+fn graphql_json(query: str, variables: str) -> str fails { Problem } {
+    let vars = if variables.trim().is_empty() { "{}" } else { variables.trim().clone() }
+    let c = std.json.Cursor.new(vars)
+    c.skip_value() catch { std.json.Bad { at, .. } => fail problem("The GraphQL variables are not JSON: look at character ${at + 1}.") }
+    if !vars.starts_with("{") || !vars[c.offset()..].trim().is_empty() { fail problem("The GraphQL variables must be one JSON object, such as {\"id\": 1}.") }
+    "{\"query\":${std.json.encode(query)},\"variables\":$vars}"
+}
+
+// ---- the address
+
+fn percent(text: str) -> str {
+    let out = ""
+    std.url.encode_component(mut out, text)
+    out
+}
+
+/// A query cell, encoded. `%20` typed by hand stays as it is; a variable's value is encoded whole.
+fn fill_encoded(text: str, scope: Scope, now: std.time.Timestamp) -> str needs { std.sys.Random, std.sys.Env } fails { Problem } {
+    let out = ""
+    let at: u64 = 0
+    while next_ref(text, at) is .Some(r) {
+        push_typed(mut out, text[at..r.start])
+        std.url.encode_component(mut out, fill_name(r.name, scope, now)?)
+        at = r.end
+    }
+    push_typed(mut out, text[at..])
+    out
+}
+
+fn push_typed(mut out: str, text: str) {
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        if is_escape(text, at) {
+            std.url.encode_component(mut out, text[from..at])
+            out.push(text[at..at + 3])
+            from = at + 3
+            at += 3
+        } else {
+            at += 1
+        }
+    }
+    std.url.encode_component(mut out, text[from..])
+}
+
+fn is_escape(text: str, at: u64) -> bool {
+    at + 2 < text.len() && text.byte(at) == '%' && std.enc.hex_nibble(text.byte(at + 1)).is_some() && std.enc.hex_nibble(text.byte(at + 2)).is_some()
+}
+
+fn build_url(typed: str, rows: Vec<str>) -> str fails { Problem } {
+    let url = typed.trim().clone()
+    url = url[..url.find("#") ?? url.len()].clone()
+    if url.is_empty() { fail problem("This request has no address. Type one such as https://example.com/users.") }
+    url = ascii_host(with_scheme(url)?)?
+    let out = ""
+    push_legal(mut out, url)
+    for row in rows {
+        if !out.contains("?") { out.push("?") } else if !out.ends_with("?") && !out.ends_with("&") { out.push("&") }
+        out.push(row)
+    }
+    out
+}
+
+fn with_scheme(url: str) -> str fails { Problem } {
+    let at: u64 = 0
+    while at < url.len() && is_scheme_byte(url.byte(at)) { at += 1 }
+    if at > 0 && url[at..].starts_with("://") {
+        let scheme = std.text.ascii_lower_str(url[..at].clone())
+        if scheme != "http" && scheme != "https" { fail problem("Doe sends http and https, not ${in_quotes(scheme)}. Change the start of the address.") }
+        return url.clone()
+    }
+    let bare = if url.starts_with("//") { url[2..].clone() } else { url.clone() }
+    let host = host_of(bare)
+    if host.is_empty() { fail problem("The address ${in_quotes(url)} has no host. Put one in front, such as {{base_url}}.") }
+    "${if is_local_host(host) { "http" } else { "https" }}://$bare"
+}
+
+fn is_scheme_byte(b: u8) -> bool { is_alnum(b) || b == '+' || b == '-' || b == '.' }
+
+/// The host in `user@host:port/path`, without brackets or port.
+fn host_of(rest: str) -> str {
+    let (from, to) = host_span(rest)
+    if rest[from..to].starts_with("[") { return rest[from + 1..to - 1].clone() }
+    rest[from..to].clone()
+}
+
+fn host_span(rest: str) -> (u64, u64) {
+    let end = std.bytes.find_byte3(rest, 0, rest.len(), '/', '?', '#')
+    let from: u64 = 0
+    for i in 0..end { if rest.byte(i) == '@' { from = i + 1 } }
+    if from < end && rest.byte(from) == '[' {
+        let close = std.bytes.find_byte(rest, from, end, ']')
+        if close < end { return (from, close + 1) }
+    }
+    (from, std.bytes.find_byte(rest, from, end, ':'))
+}
+
+fn is_local_host(host: str) -> bool {
+    let h = std.text.ascii_lower_str(host)
+    if h == "localhost" || h.ends_with(".localhost") || h.ends_with(".local") || h.contains(":") { return true }
+    let parts = h.split(".")
+    if parts.len() != 4 { return false }
+    for p in parts { if (std.num.parse_u64(p) ?? 256) > 255 { return false } }
+    true
+}
+
+fn ascii_host(url: str) -> str fails { Problem } {
+    let start = (url.find("://") ?? 0) + 3
+    let rest = url[start..].clone()
+    let (from, to) = host_span(rest)
+    let host = rest[from..to].clone()
+    if host.is_empty() { fail problem("The address ${in_quotes(url)} has no host.") }
+    if std.bytes.find_non_ascii(host, 0, host.len()) == host.len() { return url.clone() }
+    let plain = std.url.domain_to_ascii(host) catch { _ => fail problem("${in_quotes(host)} is not a host name.") }
+    "${url[..start]}${rest[..from]}$plain${rest[to..]}"
+}
+
+/// Encodes only what may never stand in an address, so `%20` and `?a=b` keep their form.
+fn push_legal(mut out: str, url: str) {
+    for b in std.bytes.of_str(url) {
+        let legal = b > ' ' && b < 0x7f && b != '"' && b != '<' && b != '>' && b != '\\' && b != '^' && b != '`' && b != '{' && b != '|' && b != '}'
+        if legal { out.push(std.text.from_utf8([b]) ?? "") } else { std.url.encode_component_bytes(mut out, [b]) }
+    }
+}
+
+// ---- hiding secrets
+
+const HIDDEN: str = "••••"
+
+/// `text` with each secret of 4 bytes or more replaced, also where it stands percent-encoded,
+/// escaped for JSON, or inside the base64 of `user:password`.
+pub fn mask(text: str, secrets: Vec<str>) -> str { std.text.from_utf8_lossy(mask_bytes(text, secrets)) }
+
+pub fn mask_bytes(body: [u8], secrets: Vec<str>) -> Vec<u8> { masked(body, secrets) ?? body.to_vec() }
+
+/// Nothing when there is nothing to hide, so that a large body need not be copied to find that out.
+pub fn masked(body: [u8], secrets: Vec<str>) -> Option<Vec<u8>> {
+    let spans: Vec<(u64, u64)> = []
+    for s in secrets {
+        if s.len() < 4 { continue }
+        for form in forms_of(s) { find_spans(body, form, false, mut spans) }
+        for core in base64_cores(s) { find_spans(body, core, true, mut spans) }
+    }
+    if spans.is_empty() { return .None }
+    spans.sort_by { a, b => a.0.cmp(b.0) }
+    let out = std.bytes.Bytes.with_capacity(body.len)
+    let at: u64 = 0
+    let i: u64 = 0
+    while i < spans.len() {
+        let (from, to) = spans[i]
+        i += 1
+        while i < spans.len() && spans[i].0 < to {
+            to = std.num.max(to, spans[i].1)
+            i += 1
+        }
+        out.push_bytes(body[at..from])
+        out.push_str(HIDDEN)
+        at = to
+    }
+    out.push_bytes(body[at..])
+    .Some(std.bytes.Bytes.into_vec(move out))
+}
+
+fn find_spans(body: [u8], needle: str, widen: bool, mut spans: Vec<(u64, u64)>) {
+    let at: u64 = 0
+    while at < body.len {
+        let from = std.bytes.find(body, at, body.len, needle)
+        if from == body.len { return }
+        let to = from + needle.len()
+        if widen {
+            while from > at && is_base64(body[from - 1]) { from -= 1 }
+            while to < body.len && is_base64(body[to]) { to += 1 }
+        }
+        spans.push((from, to))
+        at = to
+    }
+}
+
+fn is_base64(b: u8) -> bool { is_alnum(b) || b == '+' || b == '/' || b == '-' || b == '_' || b == '=' }
+
+/// The ways one secret is written in an address, a form or JSON.
+fn forms_of(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    add_once(mut out, s)
+    let percent = percent(s)
+    add_once(mut out, percent)
+    add_once(mut out, lower_escapes(percent))
+    let legal = ""
+    push_legal(mut legal, s)
+    add_once(mut out, legal)
+    let form = ""
+    std.url.encode_form(mut form, s)
+    add_once(mut out, form)
+    let json = std.json.encode(s)
+    let inner = json[1..json.len() - 1].clone()
+    add_once(mut out, inner)
+    add_once(mut out, inner.replace("/", "\\/"))
+    let twice = std.json.encode(inner)
+    add_once(mut out, twice[1..twice.len() - 1].clone())
+    add_once(mut out, ascii_json(inner))
+    add_once(mut out, ascii_json(inner.replace("/", "\\/")))
+    out
+}
+
+fn lower_escapes(percent: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < percent.len() {
+        let to = if is_escape(percent, at) { at + 3 } else { at + 1 }
+        out.push(if to == at + 3 { std.text.ascii_lower_str(percent[at..to].clone()) } else { percent[at..to].clone() })
+        at = to
+    }
+    out
+}
+
+/// JSON text with everything beyond ASCII written as `\u1234`, as Python and PHP write it.
+fn ascii_json(inner: str) -> str {
+    let out = ""
+    for c in inner.chars() {
+        let u: u32 = c
+        if u < 0x80 { out.push_char(c) } else if u < 0x10000 { push_u16(mut out, u) } else {
+            push_u16(mut out, 0xd800 + ((u - 0x10000) >> 10))
+            push_u16(mut out, 0xdc00 + ((u - 0x10000) & 0x3ff))
+        }
+    }
+    out
+}
+
+fn push_u16(mut out: str, u: u32) { out.push("\\u${std.enc.hex_str([(u >> 8).to_u8(), u.to_u8()])}") }
+
+/// What a secret looks like inside longer base64, at each of the three places it can start.
+/// Short secrets are left out: their trace would match by chance.
+fn base64_cores(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.len() < 8 { return out }
+    for lead in 0..3 {
+        let padded: Vec<u8> = Vec.filled(lead, 0)
+        padded.append_copy(std.bytes.of_str(s))
+        let whole = padded.len() / 3 * 4
+        let from: u64 = if lead == 0 { 0 } else { lead + 1 }
+        for alphabet in [std.enc.Base64.Standard, std.enc.Base64.Url] {
+            add_once(mut out, std.enc.base64_str(padded, alphabet)[from..whole].clone())
+        }
+    }
+    out
+}

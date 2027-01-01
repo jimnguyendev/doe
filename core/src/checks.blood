@@ -1,0 +1,544 @@
+/// Checks on a response, one line each: `status == 201`, `json.items[0].id exists`.
+namespace doe.core
+
+pub fn check_all(expect: Vec<str>, run: Run, body: [u8]) -> Vec<Check> { judge_all(expect, run, body, []) }
+
+/// `check_all` with secrets hidden in what was found. That comes before shortening it, since half a
+/// secret would no longer be recognised.
+fn judge_all(expect: Vec<str>, run: Run, body: [u8], secrets: Vec<str>) -> Vec<Check> {
+    let out: Vec<Check> = []
+    for text in expect {
+        if text.trim().is_empty() { continue }
+        let got = match try read_rule(text) {
+            .Ok(rule) => found_wrong(rule, run, body, secrets),
+            .Err(p) => Option.Some(p.message.clone()),
+        }
+        out.push(Check { text: text.clone(), ok: got.is_none(), got: got.unwrap_or("") })
+    }
+    out
+}
+
+/// Why `text` cannot be read, or nothing when it can.
+pub fn check_syntax(text: str) -> Option<str> {
+    match try read_rule(text) { .Ok(_) => .None, .Err(p) => .Some(p.message.clone()) }
+}
+
+/// Takes each `name` from the place in its `value`. One that is not there fails the whole call.
+pub fn capture_all(capture: Vec<Pair>, run: Run, body: [u8]) -> Vec<Pair> fails { Problem } {
+    let out: Vec<Pair> = []
+    for c in capture {
+        if !c.on { continue }
+        let s = RuleText { text: c.value.trim().clone() }
+        let subject = read_subject(mut s)?
+        if s.at < s.text.len() { fail problem("${in_quotes(c.value)} is not one place in a response. Use one such as json.id or header.Location.") }
+        let .Some(v) = place_in(subject, run, body)? else {
+            fail problem("${c.name} was not captured: the response has no ${c.value.trim()}.")
+        }
+        out.push(Pair { name: c.name.clone(), value: plain_text(v)? })
+    }
+    out
+}
+
+// ---- reading a rule
+
+enum CheckPlace { Status, Time, Size, Body, Header { name: str }, Json { steps: Vec<JsonStep> } }
+
+enum JsonStep { Key { name: str }, Index { at: u64, from_end: bool } }
+
+@derive(std.Eq)
+enum CheckOp { Equal, NotEqual, Less, LessEqual, More, MoreEqual, Contains, Matches, Exists, Missing, Is }
+
+/// What a rule compares with. A bare word is text, a number or `true`, `false`, `null`, whichever the other side is.
+struct CheckWant { text: str = "", is_quoted: bool = false }
+
+struct CheckRule { subject: CheckPlace, op: CheckOp, want: CheckWant }
+
+struct RuleText { text: str, at: u64 = 0 }
+
+fn next_byte(s: RuleText) -> u8 { if s.at < s.text.len() { s.text.byte(s.at) } else { 0 } }
+
+fn skip_spaces(mut s: RuleText) { while next_byte(s) == ' ' || next_byte(s) == '\t' { s.at += 1 } }
+
+/// The bytes up to a space or an operator.
+fn take_word(mut s: RuleText, stops: str) -> str {
+    let from = s.at
+    while s.at < s.text.len() {
+        let b = s.text.byte(s.at)
+        if b == ' ' || b == '\t' || b == '=' || b == '!' || b == '<' || b == '>' || std.bytes.find_byte(stops, 0, stops.len(), b) < stops.len() { break }
+        s.at += 1
+    }
+    s.text[from..s.at].clone()
+}
+
+fn read_rule(text: str) -> CheckRule fails { Problem } {
+    let s = RuleText { text: text.trim().clone() }
+    let subject = read_subject(mut s)?
+    skip_spaces(mut s)
+    let op = read_op(mut s)?
+    skip_spaces(mut s)
+    if op == .Exists || op == .Missing {
+        if s.at < s.text.len() { fail problem("Nothing may follow ${in_quotes(s.text[..s.at].trim())}.") }
+        return CheckRule { subject: move subject, op, want: CheckWant {} }
+    }
+    let want = if op == .Matches { read_pattern(s.text[s.at..].trim().clone()) } else { read_want(s.text[s.at..].clone())? }
+    if want.text.is_empty() && !want.is_quoted { fail problem("Write what to compare with after ${in_quotes(s.text.trim())}.") }
+    match op {
+        .Is => {
+            if !(subject is .Json { .. }) { fail problem("Only a json value has a type. Use it as in: json.id is number") }
+            match want.text {
+                "string" | "number" | "integer" | "boolean" | "array" | "object" | "null" => {},
+                _ => fail problem("${in_quotes(want.text)} is not a type. Use string, number, integer, boolean, array, object or null."),
+            }
+        },
+        .Matches => { pattern_of(want.text)? },
+        .Less | .LessEqual | .More | .MoreEqual => if number_of(want.text, subject).is_none() {
+            fail problem("${in_quotes(want.text)} is not a number, so nothing can be more or less than it.")
+        },
+        _ => if (subject is .Status || subject is .Time || subject is .Size) && op != .Contains && number_of(want.text, subject).is_none() {
+            fail problem("${in_quotes(want.text)} is not a number${unit_hint(subject)}.")
+        },
+    }
+    CheckRule { subject: move subject, op, want: move want }
+}
+
+fn unit_hint(s: CheckPlace) -> str {
+    match s {
+        .Time => "; write a time such as 500ms or 2s",
+        .Size => "; write a size such as 800, 20kb or 1mb",
+        _ => "",
+    }
+}
+
+fn read_subject(mut s: RuleText) -> CheckPlace fails { Problem } {
+    let word = take_word(mut s, ".[")
+    let more = next_byte(s) == '.' || next_byte(s) == '['
+    match word {
+        "json" => return .Json { steps: read_steps(mut s)? },
+        "header" if next_byte(s) == '.' => {
+            s.at += 1
+            let name = take_word(mut s, "")
+            if !is_http_token(name) { fail problem("Write a header's name after header. as in: header.Content-Type") }
+            return .Header { name }
+        },
+        "status" if !more => return .Status,
+        "time" if !more => return .Time,
+        "size" if !more => return .Size,
+        "body" if !more => return .Body,
+        _ => fail problem("A check starts with status, time, size, body, header.NAME or json.PATH, not ${in_quotes(s.text)}."),
+    }
+}
+
+/// `.name`, `["any name"]`, `[0]`, `[-1]`, as many as follow.
+fn read_steps(mut s: RuleText) -> Vec<JsonStep> fails { Problem } {
+    let steps: Vec<JsonStep> = []
+    while next_byte(s) == '.' || next_byte(s) == '[' {
+        let open = next_byte(s)
+        s.at += 1
+        if open == '.' {
+            let name = take_word(mut s, ".[")
+            if name.is_empty() { fail problem("A name is missing after the dot in ${in_quotes(s.text)}.") }
+            steps.push(.Key { name })
+            continue
+        }
+        if next_byte(s) == '"' {
+            steps.push(.Key { name: read_quoted(mut s)? })
+        } else {
+            let from_end = next_byte(s) == '-'
+            if from_end { s.at += 1 }
+            let at = std.num.parse_u64(take_word(mut s, "]")) catch { _ => fail bad_bracket(s.text) }
+            if from_end && at == 0 { fail bad_bracket(s.text) }
+            steps.push(.Index { at, from_end })
+        }
+        if next_byte(s) != ']' { fail bad_bracket(s.text) }
+        s.at += 1
+    }
+    steps
+}
+
+fn bad_bracket(text: str) -> Problem { problem("The brackets in ${in_quotes(text)} must hold a place such as [0] or [-1], or a name such as [\"x y\"].") }
+
+/// A JSON string standing at the cursor.
+fn read_quoted(mut s: RuleText) -> str fails { Problem } {
+    let c = std.json.Cursor.new(s.text[s.at..])
+    let text = c.as_str() catch { _ => fail problem("The quotes in ${in_quotes(s.text)} are not closed, or hold a bad escape.") }
+    c.skip_value() catch { _ => fail problem("The quotes in ${in_quotes(s.text)} are not closed.") }
+    s.at += c.offset()
+    text
+}
+
+fn read_op(mut s: RuleText) -> CheckOp fails { Problem } {
+    for (sign, op) in [("==", CheckOp.Equal), ("!=", CheckOp.NotEqual), ("<=", CheckOp.LessEqual), (">=", CheckOp.MoreEqual), ("<", CheckOp.Less), (">", CheckOp.More)] {
+        if s.text[s.at..].starts_with(sign) {
+            s.at += sign.len()
+            return op
+        }
+    }
+    let word = take_word(mut s, "")
+    match word {
+        "contains" => .Contains,
+        "matches" => .Matches,
+        "exists" => .Exists,
+        "missing" => .Missing,
+        "is" => .Is,
+        _ => fail problem("Write ==, !=, <, <=, >, >=, contains, matches, exists, missing or is after the place to look, as in: status == 200"),
+    }
+}
+
+fn read_want(text: str) -> CheckWant fails { Problem } {
+    if !text.starts_with("\"") { return CheckWant { text: text.trim().clone() } }
+    let s = RuleText { text: text.clone() }
+    let inner = read_quoted(mut s)?
+    if !text[s.at..].trim().is_empty() { fail problem("Nothing may follow the closing quote in ${in_quotes(text)}.") }
+    CheckWant { text: inner, is_quoted: true }
+}
+
+/// A regular expression keeps its backslashes, so quotes around it only mark its ends.
+fn read_pattern(text: str) -> CheckWant {
+    let is_quoted = text.len() > 1 && text.starts_with("\"") && text.ends_with("\"")
+    CheckWant { text: if is_quoted { text[1..text.len() - 1].clone() } else { text.clone() }, is_quoted }
+}
+
+// ---- finding a value
+
+/// A value in the response: one JSON value as the server wrote it, a measure, a header or the body.
+enum Finding {
+    Json { raw: [u8] }
+    Measure { text: str, unit: str }
+    Text { text: str }
+    Bytes { bytes: [u8] }
+}
+
+fn place_in(s: CheckPlace, run: Run, body: [u8]) -> Option<Finding> from { body } fails { Problem } {
+    match s {
+        .Status => .Some(.Measure { text: "${run.status}", unit: "" }),
+        .Time => .Some(.Measure { text: milliseconds(run.timing.total), unit: " ms" }),
+        .Size => .Some(.Measure { text: "${run.size}", unit: " bytes" }),
+        .Body => .Some(.Bytes { bytes: body }),
+        .Header { name } => match header_value(run.response_head, name) { .Some(text) => .Some(.Text { text }), .None => .None },
+        .Json { steps } => json_walk(body, steps)?,
+    }
+}
+
+fn milliseconds(us: u64) -> str {
+    let rest = us % 1000
+    if rest == 0 { return "${us / 1000}" }
+    let digits = "${rest + 1000}"
+    "${us / 1000}.${digits[1..]}"
+}
+
+/// A header of the last response in `head`, its values joined when it comes more than once.
+fn header_value(head: str, name: str) -> Option<str> {
+    let values: Vec<str> = []
+    for line in head.lines() {
+        if line.starts_with("HTTP/") { values.clear() }
+        let colon = line.find(":") ?? 0
+        if colon > 0 && std.text.eq_ignore_ascii_case(line[..colon].trim(), name) { values.push(line[colon + 1..].trim().clone()) }
+    }
+    if values.is_empty() { .None } else { .Some(std.text.join(values, ", ")) }
+}
+
+fn json_walk(body: [u8], steps: Vec<JsonStep>) -> Option<Finding> from { body } fails { Problem } {
+    let from: u64 = if body.len >= 3 && body[0] == 0xef && body[1] == 0xbb && body[2] == 0xbf { 3 } else { 0 }
+    if std.bytes.trim_ascii(body[from..]).len == 0 { fail problem("The body is empty, so it holds no JSON.") }
+    walk_json(std.json.Cursor.new(body[from..]), steps) catch {
+        std.json.Bad { at, .. } => fail problem("The body is not JSON from byte ${at + from} on."),
+    }
+}
+
+fn walk_json(start: std.json.Cursor, steps: Vec<JsonStep>) -> Option<Finding> from { start } fails { std.json.Bad } {
+    let c = start
+    for i in 0..steps.len() {
+        let .Some(next) = json_enter(c, steps[i])? else { return if i + 1 == steps.len() { length_of(c, steps[i])? } else { .None } }
+        c = next
+    }
+    .Some(.Json { raw: c.raw()? })
+}
+
+fn json_enter(c: std.json.Cursor, step: JsonStep) -> Option<std.json.Cursor> from { c } fails { std.json.Bad } {
+    let kind = c.kind()?
+    match step {
+        .Key { name } => if kind is .Object { c.get_field(name)? } else { .None },
+        .Index { at, from_end } => {
+            if !(kind is .Array) { return .None }
+            let n = entries_in(c)?
+            if at > n || (at == n && !from_end) { return .None }
+            .Some(c.index(if from_end { n - at } else { at })?)
+        },
+    }
+}
+
+/// `.length` at the end of a path, where no key has that name: entries of an array, characters of a string.
+fn length_of(c: std.json.Cursor, step: JsonStep) -> Option<Finding> from {} fails { std.json.Bad } {
+    if !(step is .Key { name } && name == "length") { return .None }
+    match c.kind()? {
+        .Array => .Some(.Measure { text: "${entries_in(c)?}", unit: "" }),
+        .Str => .Some(.Measure { text: "${characters_in(c.as_str()?)}", unit: "" }),
+        _ => .None,
+    }
+}
+
+fn characters_in(text: str) -> u64 {
+    let n: u64 = 0
+    for _ in text.chars() { n += 1 }
+    n
+}
+
+fn entries_in(c: std.json.Cursor) -> u64 fails { std.json.Bad } {
+    let n: u64 = 0
+    let it = c
+    while it.next_elem()? is .Some(_) { n += 1 }
+    n
+}
+
+/// The raw JSON at `path`: `a.b[0]["x y"]`, with or without `json.` in front. A string keeps its quotes.
+pub fn json_at(body: [u8], path: str) -> Option<str> fails { Problem } {
+    match json_walk(body, read_path(path)?)? {
+        .None => .None,
+        .Some(.Json { raw }) => .Some(std.text.from_utf8_lossy(raw)),
+        .Some(f) => .Some(plain_text(f)?),
+    }
+}
+
+/// The same, with a string's quotes and escapes taken off.
+pub fn json_text(body: [u8], path: str) -> Option<str> fails { Problem } {
+    match json_walk(body, read_path(path)?)? { .None => .None, .Some(f) => .Some(plain_text(f)?) }
+}
+
+fn read_path(path: str) -> Vec<JsonStep> fails { Problem } {
+    let p = path.trim()
+    let rooted = p == "json" || p.starts_with("json.") || p.starts_with("json[")
+    let text = if rooted { p.clone() } else if p.is_empty() || p.starts_with("[") || p.starts_with(".") { "json$p" } else { "json.$p" }
+    let s = RuleText { text: if text == "json." { "json" } else { text }, at: 4 }
+    let steps = read_steps(mut s)?
+    if s.at < s.text.len() { fail problem("${in_quotes(path)} is not a path. Write one such as items[0].id or [\"a name\"].") }
+    steps
+}
+
+fn plain_text(f: Finding) -> str fails { Problem } {
+    match f {
+        .Json { raw } => if raw[0] == '"' { string_of(raw)? } else { std.text.from_utf8_lossy(raw) },
+        .Measure { text, .. } | .Text { text } => text.clone(),
+        .Bytes { bytes } => std.text.from_utf8_lossy(bytes),
+    }
+}
+
+fn string_of(raw: [u8]) -> str fails { Problem } {
+    std.json.Cursor.new(raw).as_str() catch { _ => fail problem("The response holds text with a bad escape.") }
+}
+
+// ---- judging
+
+/// What was found when the rule does not hold, or nothing when it holds.
+fn found_wrong(rule: CheckRule, run: Run, body: [u8], secrets: Vec<str>) -> Option<str> {
+    if run.status == 0 { return .Some(if run.error.is_empty() { "nothing came back" } else { "nothing came back: ${run.error}" }) }
+    let found = place_in(rule.subject, run, body) catch { Problem { message } => return .Some(message) }
+    let .Some(f) = found else { return if rule.op == .Missing { Option<str>.None } else { .Some("it is not there") } }
+    let ok = rule_holds(rule, f, secrets) catch { Problem { message } => return .Some(message) }
+    if ok { return .None }
+    if rule.op == .Is { return .Some("it is ${type_of(f)}") }
+    .Some(show_found(f, secrets))
+}
+
+fn rule_holds(rule: CheckRule, f: Finding, secrets: Vec<str>) -> bool fails { Problem } {
+    match rule.op {
+        .Exists => true,
+        .Missing => false,
+        .Equal => is_equal_to(f, rule.want, rule.subject)?,
+        .NotEqual => !is_equal_to(f, rule.want, rule.subject)?,
+        .Contains => has_part(f, rule.want, rule.subject)?,
+        .Matches => {
+            let m = pattern_of(rule.want.text)?
+            match f { .Bytes { bytes } => m.is_match_bytes_at(bytes, 0), _ => m.is_match_bytes_at(plain_text(f)?, 0) }
+        },
+        .Is => is_type(f, rule.want.text),
+        .Less | .LessEqual | .More | .MoreEqual => {
+            let .Some(a) = number_found(f) else { fail problem("${show_found(f, secrets)} is not a number") }
+            let .Some(b) = number_of(rule.want.text, rule.subject) else { fail problem("${in_quotes(rule.want.text)} is not a number") }
+            let order = compare_decimals(a, b)
+            match rule.op {
+                .Less => order is .Less,
+                .LessEqual => !(order is .Greater),
+                .More => order is .Greater,
+                _ => !(order is .Less),
+            }
+        },
+    }
+}
+
+fn is_equal_to(f: Finding, want: CheckWant, subject: CheckPlace) -> bool fails { Problem } {
+    let wanted = if want.is_quoted { Option<Decimal>.None } else { number_of(want.text, subject) }
+    match f {
+        .Measure { text, .. } => same_number(parse_number(text), wanted),
+        .Text { text } => text == want.text || same_number(parse_number(text), wanted),
+        .Bytes { bytes } => bytes.eq(std.bytes.of_str(want.text)),
+        .Json { raw } => match raw[0] {
+            '"' => string_of(raw)? == want.text && (want.is_quoted || !is_json_word(want.text)),
+            '[' | '{' => !want.is_quoted && packed_json(raw) == packed_json(want.text),
+            't' | 'f' | 'n' => !want.is_quoted && std.text.from_utf8_lossy(raw) == want.text,
+            _ => same_number(number_found(f), wanted),
+        },
+    }
+}
+
+fn is_json_word(text: str) -> bool { text == "true" || text == "false" || text == "null" }
+
+fn has_part(f: Finding, want: CheckWant, subject: CheckPlace) -> bool fails { Problem } {
+    match f {
+        .Bytes { bytes } => has_bytes(bytes, want.text),
+        .Json { raw } if raw[0] == '[' || raw[0] == '{' => {
+            let c = std.json.Cursor.new(raw)
+            let bad = problem("The body is not JSON.")
+            if raw[0] == '{' { return (c.get_field(want.text) catch { _ => fail bad }) is .Some(_) }
+            while (c.next_elem() catch { _ => fail bad }) is .Some(e) {
+                let item = e.raw() catch { _ => fail bad }
+                if is_equal_to(.Json { raw: item }, want, subject)? { return true }
+            }
+            false
+        },
+        _ => has_bytes(plain_text(f)?, want.text),
+    }
+}
+
+fn has_bytes(hay: [u8], needle: str) -> bool { needle.is_empty() || std.bytes.find(hay, 0, hay.len, needle) < hay.len }
+
+fn is_type(f: Finding, want: str) -> bool {
+    if want == "integer" {
+        let .Some(n) = number_found(f) else { return false }
+        return n.point >= n.digits.len().to_i64()
+    }
+    type_of(f) == want
+}
+
+fn type_of(f: Finding) -> str {
+    match f {
+        .Json { raw } => match raw[0] { '"' => "string", '[' => "array", '{' => "object", 't' | 'f' => "boolean", 'n' => "null", _ => "number" },
+        .Measure { .. } => "number",
+        .Text { .. } | .Bytes { .. } => "string",
+    }
+}
+
+fn pattern_of(pattern: str) -> regex.Matcher fails { Problem } {
+    regex.Matcher.compile(pattern, regex.CompileOptions { budget: .Runtime }) catch {
+        _ => fail problem("${in_quotes(pattern)} is not a regular expression."),
+    }
+}
+
+/// JSON without the white space between its parts.
+fn packed_json(json: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(json.len)
+    let inside = false
+    let escaped = false
+    for b in json {
+        if inside || !(b == ' ' || b == '\n' || b == '\t' || b == '\r') { out.push_byte(b) }
+        if b == '"' && !escaped { inside = !inside }
+        escaped = b == '\\' && !escaped
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+const SHOWN_BYTES: u64 = 80
+
+fn show_found(f: Finding, secrets: Vec<str>) -> str {
+    match f {
+        .Measure { text, unit } => "$text$unit",
+        .Text { text } => clipped_bytes(text, secrets),
+        .Json { raw } => clipped_bytes(raw, secrets),
+        .Bytes { bytes } => if bytes.len == 0 { "an empty body" } else { clipped_bytes(bytes, secrets) },
+    }
+}
+
+/// The start of a value. What is masked reaches past the part shown, by enough for every mask that
+/// fits there and one secret cut off at the end.
+fn clipped_bytes(b: [u8], secrets: Vec<str>) -> str {
+    let longest: u64 = 0
+    for s in secrets { longest = std.num.max(longest, s.len()) }
+    let reach = SHOWN_BYTES + 4 + longest * 48
+    clipped(std.text.from_utf8_lossy(mask_bytes(b[..std.num.min(b.len, reach)], secrets)))
+}
+
+fn clipped(text: str) -> str {
+    let line = text.replace("\n", " ").replace("\r", "")
+    if line.len() <= SHOWN_BYTES { return line }
+    "${line[..line.floor_char_boundary(SHOWN_BYTES)]}…"
+}
+
+// ---- numbers, compared digit by digit so that none is rounded
+
+/// 0.`digits` × 10^`point`, without zeros at either end. Zero has no digits.
+struct Decimal { negative: bool, digits: str, point: i64 }
+
+fn same_number(a: Option<Decimal>, b: Option<Decimal>) -> bool {
+    let .Some(x) = a else { return false }
+    let .Some(y) = b else { return false }
+    compare_decimals(x, y) is .Equal
+}
+
+fn compare_decimals(a: Decimal, b: Decimal) -> Ordering {
+    let (sa, sb) = (sign_of(a), sign_of(b))
+    if sa != sb { return sa.cmp(sb) }
+    let size = if a.point != b.point { a.point.cmp(b.point) } else { a.digits.cmp(b.digits) }
+    if sa >= 0 { size } else { match size { .Less => .Greater, .Greater => .Less, .Equal => .Equal } }
+}
+
+fn sign_of(n: Decimal) -> i64 { if n.digits.is_empty() { 0 } else if n.negative { -1 } else { 1 } }
+
+fn number_found(f: Finding) -> Option<Decimal> {
+    match f {
+        .Measure { text, .. } | .Text { text } => parse_number(text),
+        .Json { raw } if raw[0] == '-' || (raw[0] >= '0' && raw[0] <= '9') => parse_number(std.text.from_utf8_lossy(raw)),
+        _ => .None,
+    }
+}
+
+/// The number a rule names, with its unit taken into account: `2s` is 2000, `1.5kb` is 1500.
+fn number_of(text: str, subject: CheckPlace) -> Option<Decimal> {
+    let units: Vec<(str, i64)> = match subject {
+        .Time => [("ms", 0), ("s", 3)],
+        .Size => [("kb", 3), ("mb", 6), ("b", 0)],
+        _ => [],
+    }
+    let low = std.text.ascii_lower_str(text)
+    for (unit, power) in units {
+        if !low.ends_with(unit) { continue }
+        let .Some(n) = parse_number(low[..low.len() - unit.len()].trim()) else { return .None }
+        return .Some(Decimal { point: if n.digits.is_empty() { 0 } else { n.point + power }, ..n })
+    }
+    parse_number(text)
+}
+
+fn parse_number(text: str) -> Option<Decimal> {
+    let digits = ""
+    let point: i64 = 0
+    let at: u64 = 0
+    let seen = false
+    let negative = text.starts_with("-")
+    if negative || text.starts_with("+") { at = 1 }
+    let past_dot = false
+    while at < text.len() {
+        let b = text.byte(at)
+        if b == '.' && !past_dot && seen {
+            past_dot = true
+        } else if b >= '0' && b <= '9' {
+            seen = true
+            if b != '0' || !digits.is_empty() {
+                digits.push(text[at..at + 1])
+                if !past_dot { point += 1 }
+            } else if past_dot {
+                point -= 1
+            }
+        } else {
+            break
+        }
+        at += 1
+    }
+    if !seen { return .None }
+    if at < text.len() {
+        if text.byte(at) != 'e' && text.byte(at) != 'E' { return .None }
+        let power = std.num.parse_i64(text[at + 1..].clone().replace("+", "")) catch { _ => return .None }
+        if power > 1_000_000_000 || power < -1_000_000_000 { return .None }
+        point += power
+    }
+    let end = digits.len()
+    while end > 0 && digits.byte(end - 1) == '0' { end -= 1 }
+    .Some(Decimal { negative, digits: digits[..end].clone(), point: if end == 0 { 0 } else { point } })
+}

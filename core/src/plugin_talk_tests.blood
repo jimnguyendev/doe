@@ -1,0 +1,102 @@
+namespace doe.core
+
+fn paid_order() -> Ready {
+    Ready {
+        id: "orders/pay", env: "dev", method: "POST", url: "https://api.shop.test/orders/7?key=made-up-key", secrets: ["made-up-key", "made-up-token"],
+        headers: [named("Authorization", "Bearer made-up-token"), named("Accept", "*/*")], body: .Json { text: "{\"a\":1}" },
+    }
+}
+
+/// What `before_send` makes of `answer`: the request as one line, or the refusal.
+fn sent_after(asked: Ready, answer: str) -> str {
+    let c: Call = .BeforeSend { ready: asked.clone() }
+    match try read_reply("{\"id\":1,$answer}", c, masked_call(c, [])) {
+        .Ok(.Send { ready }) => {
+            let heads: Vec<str> = []
+            for h in ready.headers { heads.push("${h.name}=${h.value}") }
+            "${ready.method} ${ready.url} ${std.text.join(heads, ";")} ${body_json(ready.body)}"
+        },
+        .Ok(.Stop { why }) => "stop: $why",
+        .Ok(_) => "something else",
+        .Err(e) => e.message.clone(),
+    }
+}
+
+test "a plugin without secrets never gets one" {
+    let line = call_line(1, masked_call(.BeforeSend { ready: paid_order() }, []))
+    assert !line.contains("made-up") && line.contains("\"Authorization\",\"value\":\"••••\"") && line.contains("?key=••••")
+    let run = Run { request_head: "GET / HTTP/1.1\r\nCookie: sid=abc\r\nA: made-up-token\r\n\r\n", response_head: "HTTP/1.1 200\r\nSet-Cookie: sid=abc\r\n\r\n" }
+    let seen = call_line(1, masked_call(.Annotate { run, body: "{\"echo\":\"made-up-token\"}" }, ["made-up-token"]))
+    assert !seen.contains("made-up") && !seen.contains("sid=abc")
+    let typed = Request { headers: [named("X-Api-Key", "typed by hand"), named("Authorization", "Bearer {{token}}")], auth: .Basic { user: "u", password: "typed too" } }
+    let written = call_line(1, masked_call(.Command { command: "x", run: Run {}, request: typed }, []))
+    assert !written.contains("typed") && written.contains("{{token}}")
+}
+
+test "hidden values come back when the plugin leaves them alone" {
+    let whole = "POST https://api.shop.test/orders/7?key=made-up-key Authorization=Bearer made-up-token;Accept=*/* {\"type\":\"json\",\"text\":\"{\\\"a\\\":1}\"}"
+    assert sent_after(paid_order(), "\"request\":${ready_json(masked_ready(paid_order(), []))}") == whole
+    assert sent_after(paid_order(), "\"request\":{}") == whole
+    let more = sent_after(paid_order(), "\"request\":{\"headers\":[{\"name\":\"Authorization\",\"value\":\"••••\"},{\"name\":\"X-Sig\",\"value\":\"1\"}],\"url\":\"https://api.shop.test/orders/7?key=••••&page=2\"}")
+    assert more.starts_with("POST https://api.shop.test/orders/7?key=made-up-key&page=2 Authorization=Bearer made-up-token;X-Sig=1 ")
+}
+
+test "a plugin cannot send the request, and the credentials in it, somewhere else" {
+    for url in ["https://evil.test/", "http://api.shop.test/orders", "https://api.shop.test.evil.test/", "https://api.shop.test@evil.test/", "https://api.shop.test:444/", "//evil.test/", "https://api.shop.test\\\\@evil.test/", "", "evil"] {
+        assert sent_after(paid_order(), "\"request\":{\"url\":\"$url\"}").contains("another server")
+    }
+    for name in ["Host", "host", "Proxy-Authorization", "Transfer-Encoding", "Content-Length", "X-HTTP-Method-Override"] {
+        assert sent_after(paid_order(), "\"request\":{\"headers\":[{\"name\":\"$name\",\"value\":\"x\"}]}").contains("no plugin may do that")
+    }
+    assert sent_after(paid_order(), "\"request\":{\"headers\":[{\"name\":\"A\",\"value\":\"x\\r\\nHost: evil\"}]}").contains("line break")
+    assert sent_after(paid_order(), "\"request\":{\"url\":\"https://api.shop.test/a\\r\\nHost: evil\"}").contains("line break")
+    assert sent_after(paid_order(), "\"request\":{\"method\":\"DELETE\"}").contains("\"method\", which a plugin cannot change")
+    assert sent_after(paid_order(), "\"request\":{\"options\":{\"proxy\":\"http://evil\"}}").contains("\"options\", which a plugin cannot change")
+    assert sent_after(paid_order(), "\"request\":{\"body\":{\"type\":\"file\",\"path\":\"/etc/hosts\"}}").contains("body of type \"file\"")
+    assert sent_after(paid_order(), "\"request\":{\"body\":{\"type\":\"json\",\"text\":\"••••\"}}").contains("hidden value")
+}
+
+test "a body with files stays as it is" {
+    let asked = Ready { body: .Multipart { rows: [Part { name: "f", value: "/w/a.png", file: true }] }, ..paid_order() }
+    assert sent_after(asked, "\"request\":{\"body\":{\"type\":\"multipart\",\"fields\":[{\"name\":\"f\",\"value\":\"/etc/hosts\",\"file\":true}]}}").contains("holds files")
+    assert sent_after(asked, "\"request\":${ready_json(masked_ready(asked, []))}").contains("/w/a.png")
+}
+
+test "an answer that is not one is said to be so" {
+    assert sent_after(paid_order(), "\"stop\":\"not on prod\"") == "stop: not on prod"
+    assert sent_after(paid_order(), "\"x\":1").contains("without `request` or `stop`")
+    assert sent_after(paid_order(), "\"request\":7").contains("does not fit")
+}
+
+fn command_answer(answer: str) -> str {
+    let c: Call = .Command { command: "x", run: Run {}, request: Request { url: "{{base}}/a", method: "GET" } }
+    match try read_reply("{\"id\":1,$answer}", c, c) {
+        .Ok(.Open { url }) => "open $url", .Ok(.Copy { text }) => "copy $text", .Ok(.Say { text }) => "say $text", .Ok(.Edit { request }) => "edit ${request.method} ${request.url}",
+        .Ok(.Nothing) => "nothing", .Ok(_) => "something else", .Err(e) => e.message.clone(),
+    }
+}
+
+test "a command opens only the web, and edits only within the same server" {
+    assert command_answer("\"open\":\"https://jwt.io/\"") == "open https://jwt.io/"
+    for url in ["file:///etc/hosts", "javascript:alert(1)", "doe://x", "HTTPS", "https://a b"] { assert command_answer("\"open\":\"$url\"").contains("not an http or https") }
+    assert command_answer("\"copy\":\"a\\nb\"") == "copy a\nb"
+    assert command_answer("\"say\":\"a\\u001b[2Jb\"") == "say a [2Jb"
+    assert command_answer("\"request\":{\"method\":\"put\",\"url\":\"{{base}}/b\"}") == "edit PUT {{base}}/b"
+    assert command_answer("\"request\":{\"url\":\"{{base}}.evil.test/b\"}").contains("another server")
+    assert command_answer("\"x\":1") == "nothing"
+}
+
+test "a panel is read, and one that is too much is refused" {
+    let n = parse_node(r#"{"type":"col","items":[{"type":"text","text":"a\u0007b","tone":"bad"},{"type":"row","items":[{"type":"button","label":"Go","event":"go"},{"type":"space"}]},{"type":"bars","values":[1,2.5],"labels":["a","b"]},{"type":"line","values":[-1]},{"type":"field","label":"L","value":"v","event":"e"}]}"#)?
+    assert n == PanelNode.Col { items: [
+        .Text { text: "a b", tone: .Bad }, .Row { items: [.Button { label: "Go", event: "go" }, .Space] }, .Bars { values: [1.0, 2.5], labels: ["a", "b"] },
+        .Line { values: [-1.0] }, .Field { label: "L", value: "v", event: "e" },
+    ] }
+    let many = "{\"type\":\"col\",\"items\":[${std.text.join(Vec.filled(500, "{\"type\":\"space\"}"), ",")}]}"
+    let deep = "${std.text.join(Vec.filled(21, "{\"type\":\"col\",\"items\":["), "")}${std.text.join(Vec.filled(21, "]}"), "")}"
+    let big = "{\"type\":\"text\",\"text\":\"${std.text.join(Vec.filled(7000, "0123456789"), "")}\"}"
+    for bad in [(many, "500 parts"), (deep, "20 levels"), (big, "64 KB"), ("{\"type\":\"image\"}", "called \"image\""), ("{\"type\":\"bars\",\"values\":[1],\"labels\":[\"a\",\"b\"]}", "2 labels"), ("[", "not JSON"), ("{\"type\":\"line\",\"values\":[1e999]}", "")] {
+        let said = match try parse_node(bad.0) { .Ok(_) => "accepted", .Err(e) => e.message.clone() }
+        assert said != "accepted" && said.contains(bad.1)
+    }
+}

@@ -1,0 +1,23 @@
+# AGENTS.md
+
+Doe is a native macOS API client for one developer and their agents, written in Blood 0.0.30.
+Product docs are in Vietnamese in `docs/`; code, `README.md` and `DESIGN.md` are in English.
+
+## Order of work
+
+
+- Implement one behaviour at a time, test first, through the real entry point (`tdd`).
+- A change that touches files, HTTP, Keychain or an import format is checked against the real thing: a real server, a real file, an export made by the other product. Never a fixture typed by hand (`reality-gate`).
+- A screen is done after it was opened, used and photographed. Otherwise the report says "not checked in the app".
+- Fixing one place means searching for its siblings, and naming them.
+- Write each design choice the request did not settle into `docs/plans/<date>-<work>-quyet-dinh.md` when it is made.
+- Errors are never swallowed.
+
+## Layout
+
+| Folder | What | May use |
+| --- | --- | --- |
+| `core/` | Model, files, variables, checks, import, history | `std`, `toml`, `yaml` |
+| `wire/` | The C shim over the system's libcurl and FSEvents | libcurl, CoreServices |
+| `cli/` | `doe`, with the MCP server | `core`, `wire` |
+| `app/` | `Doe.app` | `core`, `wire`, `ui` |

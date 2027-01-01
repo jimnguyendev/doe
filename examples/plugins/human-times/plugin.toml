@@ -1,0 +1,6 @@
+id = "human-times"
+name = "Human times"
+version = "0.1.0"
+about = "Says how long ago a date was"
+run = ["node", "main.js"]
+hooks = ["annotate"]

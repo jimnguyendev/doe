@@ -1,0 +1,75 @@
+namespace doe.script
+
+priv fn order() -> Vec<doe.core.Request> { [doe.core.Request { id: "f/a" }, doe.core.Request { id: "f/b", name: "Second" }, doe.core.Request { id: "f/c" }] }
+
+/// The ids gone through, each answered with the jump that `jumps` gives its turn.
+priv fn gone(mut w: Walk, jumps: Vec<(u64, str)>) -> (str, str) {
+    let seen = ""
+    let wrong = ""
+    let turn: u64 = 0
+    while w.next() is .Some(s) {
+        seen.push("${s.request_id[2..]}${s.pass.at} ")
+        let jump: Option<str> = .None
+        for j in jumps { if j.0 == turn { jump = .Some(j.1.clone()) } }
+        turn += 1
+        if (try w.came(jump, false, false)) is .Err(why) { wrong.push(why.message) }
+    }
+    (move seen, move wrong)
+}
+
+test "a folder runs in order, once for each row" {
+    let rows: Vec<Vec<doe.core.Pair>> = [[doe.core.Pair { name: "u", value: "1" }], [doe.core.Pair { name: "u", value: "2" }]]
+    let w = Walk.new(order(), move rows, .None, false)
+    let (seen, wrong) = gone(mut w, [])
+    assert seen == "a0 b0 c0 a1 b1 c1 " && wrong == ""
+    assert w.passed == 6 && w.failed == 0 && w.iterations() == 2
+}
+
+test "setNextRequest jumps by id or name, and stops" {
+    let w = Walk.new(order(), [], .Some(2), false)
+    let (seen, _) = gone(mut w, [(0, "f/c"), (2, "Second"), (3, "")])
+    assert seen == "a0 c0 a1 b1 " && w.iterations() == 2
+}
+
+test "an unknown name is said and a loop ends" {
+    let w = Walk.new(order(), [], .Some(2), false)
+    let (seen, wrong) = gone(mut w, [(0, "nowhere")])
+    assert seen == "a0 a1 b1 c1 " && wrong.contains("`nowhere`") && w.failed == 1
+    let loops = Walk.new(order(), [], .None, false)
+    let sent: u64 = 0
+    let why = ""
+    while loops.next() is .Some(_) {
+        sent += 1
+        assert sent <= MOST_SENDS
+        if (try loops.came(.Some("f/a"), false, false)) is .Err(e) { why = e.message.clone() }
+    }
+    assert sent == MOST_SENDS && why.contains("1000")
+}
+
+test "bail ends at the first failure" {
+    let w = Walk.new(order(), [], .Some(3), true)
+    let _ = w.next()
+    let _ = try w.came(.None, false, true)
+    let _ = w.next()
+    let _ = try w.came(.None, true, false)
+    assert w.next().is_none() && w.skipped == 1 && w.failed == 1 && w.iterations() == 1
+}
+
+test "data rows are read from csv and json" {
+    let csv = rows_from("d.csv", std.bytes.of_str("\u{FEFF}name,note\r\n\"Nguyễn, An\",\"say \"\"hi\"\"\nthen go\"\r\n\r\nb,\r\n"))?
+    assert csv.len() == 2 && csv[0][0].name == "name" && csv[0][0].value == "Nguyễn, An"
+    assert csv[0][1].value == "say \"hi\"\nthen go" && csv[1][1].value == ""
+    let json = rows_from("d.json", std.bytes.of_str("[{\"id\":9007199254740993,\"ok\":true,\"x\":null,\"s\":\"a\\nb\"}]"))?
+    assert json[0][0].value == "9007199254740993" && json[0][1].value == "true" && json[0][2].value == "" && json[0][3].value == "a\nb"
+    for (name, text) in [("d.csv", "a,b\n1\n"), ("d.csv", "a,a\n1,2\n"), ("d.csv", "a\n\"open\n"), ("d.csv", "a\n"), ("d.json", "{}"), ("d.json", "[{\"a\":[1]}]"), ("d.txt", "a")] {
+        assert (try rows_from(name, std.bytes.of_str(text))) is .Err(_)
+    }
+}
+
+test "reports escape what they are given" {
+    let entry = Entry { id: "a<b", method: "GET", url: "http://x/?a=1&b=2", status: 200, micros: 1_500_000, checks: [doe.core.Check { text: "<script>\"&'", ok: false, got: "line\nbreak\u{1}", scripted: true }], logs: ["</pre><b>"] }
+    let xml = junit("shop", [entry.clone()])
+    assert xml.contains("name=\"&lt;script&gt;&quot;&amp;&#39;\"") && xml.contains("line&#10;break\"") && xml.contains("time=\"1.500\"") && !xml.contains("<script>")
+    let page = html("shop", "1 sent", [entry.clone()])
+    assert page.contains("&lt;/pre&gt;&lt;b&gt;") && page.contains("a=1&amp;b=2") && !page.contains("<script")
+}

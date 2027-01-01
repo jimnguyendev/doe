@@ -1,0 +1,22 @@
+namespace doe.core
+
+test "a sentence is found whole, or by its shape" {
+    let t = read_talk("\"Save\" = \"Lưu\"\n\"Deleted {}\" = \"Đã xoá {}\"\n\"Deleted {} and {} requests\" = \"Đã xoá {} và {} request\"\n\"{} min ago\" = \"{} phút trước\"\n\"Written as {{name}}.\" = \"Viết là {{tên}}.\"")?
+    assert t.say("Save") == "Lưu"
+    assert t.say("Deleted Orders and 5 requests") == "Đã xoá Orders và 5 request"
+    assert t.say("Deleted Orders") == "Đã xoá Orders" && t.say("5 min ago") == "5 phút trước"
+    assert t.say("Written as {{name}}.") == "Viết là {{tên}}."
+    assert t.say("Save it") == "Save it" && t.say("") == "" && t.say("Deleted") == "Deleted"
+}
+
+test "English needs no file, and a line that lost a value is left out" {
+    assert Talk {}.say("Deleted Orders") == "Deleted Orders"
+    assert read_talk("\"Saved {}\" = \"Đã lưu\"")?.say("Saved dev") == "Saved dev"
+    assert (try read_talk("\"Save\" = ")) is .Err(_)
+}
+
+test "values that touch, overlap or are empty never read past the end" {
+    let t = read_talk("\"a{}b{}b\" = \"{}|{}\"\n\"x{}x\" = \"<{}>\"")?
+    assert t.say("ab") == "ab" && t.say("abb") == "|" && t.say("a1b2b") == "1|2"
+    assert t.say("x") == "x" && t.say("xx") == "<>" && t.say("xộx") == "<ộ>"
+}

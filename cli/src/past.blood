@@ -1,0 +1,107 @@
+/// `history`, `last`, `diff` and `open`: what was run before.
+namespace doe.cli
+
+const HISTORY_SHOWN: u64 = 20
+
+priv fn request_id(s: Space, typed: str) -> str {
+    if typed.is_empty() { return "" }
+    match try request_of(s, typed) {
+        .Ok(q) => q.id.clone(),
+        // The history of a request outlives its file.
+        .Err(_) => typed.clone(),
+    }
+}
+
+priv fn local_time(at_ms: u64) -> str needs { std.sys.Clock } {
+    let at = std.time.Timestamp { ns: at_ms.to_i64() * 1_000_000 }
+    let when = (try std.time.local(at)).ok() ?? std.time.utc(at)
+    "${std.time.format_date(when.date)} ${std.time.format_time(when.time)[..8]}"
+}
+
+priv fn source_name(source: doe.core.Source) -> str {
+    match source { .App => "app", .Cli => "cli", .Agent => "agent" }
+}
+
+pub fn past(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { doe.core.Problem } {
+    let s = open_space(ask)?
+    let limit = if ask.args.has("limit") { number(ask.args.one("limit"), "--limit")? } else { HISTORY_SHOWN }
+    let runs = doe.core.history_list(s.state, s.root, request_id(s, ask.args.word(0)), limit)?
+    if ask.args.has("json") {
+        let rows: Vec<str> = []
+        for run in runs { rows.push("{\"run\":${quoted(run.key)},\"id\":${quoted(run.request)},\"env\":${quoted(run.env)},\"by\":${quoted(source_name(run.source))},\"who\":${quoted(run.who)},\"at_ms\":${run.at_ms},\"status\":${run.status},\"us\":${run.timing.total},\"bytes\":${run.size},\"ok\":${run_code(run) == 0}}") }
+        r.say("[${std.text.join(rows, ",")}]")
+        return
+    }
+    if runs.is_empty() { r.note("Nothing has been sent yet.") }
+    for run in runs {
+        let status = if run.status == 0 { "---" } else { "${run.status}" }
+        r.say("${run.key}  ${local_time(run.at_ms)}  ${padded(source_name(run.source), 5)}  ${padded(run.env, 5)}  ${if run_code(run) == 0 { "✓" } else { "✗" }} $status  ${padded(time_text(run.timing.total), 7)}  ${run.method} ${run.request}")
+    }
+}
+
+priv fn run_by_key(runs: Vec<doe.core.Run>, key: str) -> doe.core.Run fails { doe.core.Problem } {
+    for run in runs { if run.key == key { return run.clone() } }
+    fail doe.core.problem("There is no run $key. doe history lists them.")
+}
+
+pub fn last(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
+    let s = open_space(ask)?
+    let id = request_id(s, ask.args.word(0))
+    let key = ask.args.one("run")
+    let runs = doe.core.history_list(s.state, s.root, id, if key.is_empty() { 1 } else { std.u64.MAX })?
+    if runs.is_empty() { fail doe.core.problem("Nothing has been sent yet${if id.is_empty() { "" } else { " for $id" }}.") }
+    let run = if key.is_empty() { runs[0].clone() } else { run_by_key(runs, key)? }
+    let body = doe.core.history_body(s.state, s.root, run.key)?
+    r.failing(run_code(run))
+    if ask.args.has("json") && !ask.args.has("pick") {
+        r.say(run_json(run, body, ask.args.has("full"), [], false))
+        return
+    }
+    report(s, ask, mut r, Shot { run: move run, body: move body, captured: [] })?
+}
+
+/// Two runs of one request, the newest two unless keys are given.
+pub fn compare(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
+    let s = open_space(ask)?
+    let id = request_id(s, ask.args.word(0))
+    if id.is_empty() { fail doe.core.problem("Write it as: doe diff users/create") }
+    let runs = doe.core.history_list(s.state, s.root, id, std.u64.MAX)?
+    if runs.len() < 2 { fail doe.core.problem("$id has been sent ${runs.len()} times. A diff takes two.") }
+    let older = if ask.args.words.len() > 1 { run_by_key(runs, ask.args.word(1))? } else { runs[1].clone() }
+    let newer = if ask.args.words.len() > 2 { run_by_key(runs, ask.args.word(2))? } else { runs[0].clone() }
+    r.say("--- ${older.key}  ${older.status}  ${older.env}")
+    r.say("+++ ${newer.key}  ${newer.status}  ${newer.env}")
+    let before = doe.core.history_body(s.state, s.root, older.key)?
+    let after = doe.core.history_body(s.state, s.root, newer.key)?
+    let lines = doe.core.diff_lines(doe.core.lay_out(before, older.mime), doe.core.lay_out(after, newer.mime), 3)
+    if lines.is_empty() {
+        r.say("Same body.")
+        return
+    }
+    let text = ""
+    for line in lines {
+        let mark = match line.kind { .Same => "  ", .Gone => "- ", .New => "+ " }
+        text.push("$mark${line.text}\n")
+    }
+    put_body(mut r, std.bytes.of_str(text), ask.args.has("full"), "doe diff $id ${older.key} ${newer.key}")
+}
+
+/// Writes `open.json` for the window, then brings the app up.
+pub fn open_app(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let s = open_space(ask)?
+    let typed = ask.args.word(0)
+    let id = if typed.is_empty() { "" } else { request_of(s, typed)?.id.clone() }
+    let key = ask.args.one("run")
+    if !key.is_empty() {
+        let _ = run_by_key(doe.core.history_list(s.state, s.root, id, std.u64.MAX)?, key)?
+    }
+    let path = std.path.join(s.state, "open.json")
+    try {
+        std.sys.Fs.make_dir_all(s.state)?
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("{\"root\":${quoted(s.root)},\"id\":${quoted(id)},\"run\":${quoted(key)}}\n"))?
+    } catch { e => fail doe.core.problem("Could not write $path: ${e}") }
+    let opener = std.sys.Env.var("DOE_OPEN") ?? "/usr/bin/open"
+    let launch = std.sys.Command { args: ["-b", "dev.doe.app"], ..std.sys.command(opener) }
+    std.sys.Process.run(launch) catch { _ => fail doe.core.problem("Doe.app did not open. Install it, then open it yourself: it will show what you asked for.") }
+    r.note("Opening Doe${if id.is_empty() { "" } else { " at $id" }}.")
+}

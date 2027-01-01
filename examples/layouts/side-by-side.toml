@@ -1,0 +1,8 @@
+name = "Side by side"
+kind = "side-by-side"
+side = "left"
+side_w = 248
+split = 40
+header_h = 44
+parts = ["notes", "query", "headers", "auth", "body", "expect", "capture", "options"]
+panels = []

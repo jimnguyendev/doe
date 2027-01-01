@@ -1,0 +1,8 @@
+name = "Auth"
+
+[auth]
+type = "bearer"
+token = "{{token}}"
+
+[vars]
+token = "demo-token"

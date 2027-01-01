@@ -1,0 +1,10 @@
+name = "Change the address"
+method = "PATCH"
+url = "{{base}}/v1/orders/{{order}}"
+expect = ["status == 200"]
+
+[body]
+type = "json"
+text = '''
+{ "address": { "city": "Hà Nội" } }
+'''

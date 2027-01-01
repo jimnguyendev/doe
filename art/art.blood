@@ -1,0 +1,24 @@
+/// Pictures by file name, as the themes in `doe.core` ask for them.
+namespace doe.art
+
+pub shareable extern service Shelf {
+    fn size(name: [u8]) -> u64 = "doe_art_size"
+    fn read(name: [u8], mut out: [u8]) -> () = "doe_art_read"
+    fn language(mut out: [u8]) -> u64 = "doe_art_language"
+}
+
+/// The language the Mac is set to, such as "vi-VN".
+pub fn mac_language() -> str needs { Shelf } {
+    let out: Vec<u8> = std.Vec.zeroed_u8(63)
+    let n = Shelf.language(mut out)
+    std.text.from_utf8_lossy(out[0..n])
+}
+
+/// The bytes of a picture or language that comes with Doe, or nothing when there is none of that name.
+pub fn file(name: str) -> Option<Vec<u8>> needs { Shelf } {
+    let n = Shelf.size(name)
+    if n == 0 { return .None }
+    let out: Vec<u8> = std.Vec.zeroed_u8(n)
+    Shelf.read(name, mut out)
+    .Some(out)
+}

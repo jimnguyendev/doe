@@ -1,0 +1,24 @@
+/// The open requests, along the top. Closing one never loses what was typed in it.
+namespace doe.blocks
+
+pub struct Opened { pub name: str, pub method: str, pub on: bool = false, pub edited: bool = false, pub bad: bool = false }
+
+pub fn strip<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, tabs: Vec<Opened>, open: |u64| -> Msg, close: |u64| -> Msg) {
+    for i in 0..tabs.len() {
+        let t = tabs[i]
+        let st = v.style(ui.Style {
+            radius: l.corner_l() - 1.0, bg: .Some(if t.on { l.chosen() } else { ui.Color.clear() }), hover_bg: .Some(if t.on { l.chosen() } else { l.hover }), pressed_bg: .Some(l.press)
+            border_w: 1.0, border: .Some(if t.on { l.edge } else { ui.Color.clear() }), clip_children: true
+        })
+        v.row_at("tab", i, ui.Box { w: .Hug, max_w: 210.0, h: .Fixed { pt: 28.0 }, align: .Center, gap: 7.0, pad: ui.Insets { left: 10.0, right: 5.0 }, style: st }) { mut v =>
+            v.on_click(open(i))
+            v.cursor(.Pointer)
+            v.describe_radio(t.on)
+            v.describe_label(t.name)
+            v.text("m", match t.method { "DELETE" => "DEL", "OPTIONS" => "OPT", "PATCH" => "PAT", m => m.clone() }, v.style(ui.Style { font: l.tag(), color: .Some(l.method(t.method)) }))
+            v.row("n", ui.Box { w: .Hug, max_w: 128.0, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v => doe.parts.text(mut v, l, "t", t.name, if t.on { .Body } else { .Quiet }) }
+            if t.edited { doe.parts.dot(mut v, "e", l.warn) } else if t.bad { doe.parts.dot(mut v, "b", l.bad) }
+            doe.parts.icon_small(mut v, l, "x", "xmark", l.say("Close ${t.name}"), close(i))
+        }
+    }
+}

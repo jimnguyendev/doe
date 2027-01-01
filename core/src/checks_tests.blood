@@ -1,0 +1,94 @@
+namespace doe.core
+
+const ORDER_JSON: str = "{\"id\": 9007199254740993, \"n\": 1.50, \"neg\": -2, \"name\": \"Lê \\\"A\\\"\", \"zip\": \"00501\", \"ok\": true, \"no\": null, \"items\": [{\"sku\": \"a\"}, {\"sku\": \"b\", \"q\": [1, 2]}], \"x y\": {\"length\": 7}, \"tags\": [\"new\", 3, null], \"word\": \"null\", \"e\": []}"
+
+fn answer_run() -> Run {
+    Run {
+        status: 201, size: 2048, timing: Timing { total: 1_500_250 },
+        response_head: "HTTP/1.1 302 Finding\r\nLocation: /old\r\n\r\nHTTP/2 201\r\nContent-Type: application/json; charset=utf-8\r\nSet-Cookie: a=1\r\nset-cookie: b=2\r\nContent-Length: 2048\r\nX-Decimal: 0010\r\n\r\n",
+    }
+}
+
+fn judged(rule: str) -> str { judged_on(rule, ORDER_JSON) }
+
+fn judged_on(rule: str, body: str) -> str {
+    let c = check_all([rule.clone()], answer_run(), body)[0].clone()
+    if c.ok { "ok" } else { c.got }
+}
+
+test "rules that hold" {
+    for rule in [
+        "status == 201", "status==201", "status != 200", "status >= 200", "status < 300", "status == 201.0",
+        "time < 2s", "time > 1500ms", "time >= 1500.25", "time < 1.6 s", "size == 2048", "size < 3kb", "size > 2KB", "size < 1mb",
+        "header.content-type contains json", "header.Set-Cookie == a=1, b=2", "header.Content-Length > 2047", "header.X-Decimal == 10", "header.Location missing",
+        "header.Content-Type matches ^application/(json|xml)", "body contains \"items\\\"\"", "body matches \"sku\":\\s*\"b\"", "body exists", "json.zip matches \"^\\d{5}$\"",
+        "json.id == 9007199254740993", "json.id != 9007199254740992", "json.id > 9007199254740992", "json.id is integer", "json.id is number",
+        "json.n == 1.5", "json.n == 15e-1", "json.n is number", "json.neg < -1.5", "json.neg > -3", "json.neg == -2.0",
+        "json.name == Lê \"A\"", "json.name == \"Lê \\\"A\\\"\"", "json.name.length == 6", "json.name contains A", "json.name is string",
+        "json.zip == 00501", "json.zip == \"00501\"", "json.ok == true", "json.ok is boolean", "json.no == null", "json.no exists", "json.no is null",
+        "json.items.length == 2", "json.items[0].sku == a", "json.items[-1].sku == \"b\"", "json.items[1].q[-2] == 1", "json.items[2] missing", "json.items[-3] missing",
+        "json[\"x y\"].length == 7", "json[\"x y\"][\"length\"] == 7", "json.items[1].q == [1,2]", "json.tags contains new", "json.tags contains 3", "json.tags contains null",
+        "json[\"x y\"] contains length", "json.e == []", "json.e.length == 0", "json exists", "json is object", "json.zip[0] missing", "json.word == \"null\"",
+    ] {
+        std.r#test.assert_eq_str(rule, judged(rule), "ok")
+    }
+}
+
+test "rules that do not hold say what was found" {
+    for (rule, found) in [
+        ("status == 200", "201"), ("time < 1s", "1500.250 ms"), ("size > 1mb", "2048 bytes"), ("header.X-None exists", "it is not there"),
+        ("json.id == 9007199254740992", "9007199254740993"), ("json.id == \"9007199254740993\"", "9007199254740993"), ("json.zip == 501", "\"00501\""),
+        ("json.zip > 5", "\"00501\" is not a number"), ("json.nope.deep == 1", "it is not there"), ("json.no missing", "null"), ("json.word == null", "\"null\""),
+        ("json.n is integer", "it is number"), ("json.id is string", "it is number"), ("json.tags contains old", "[\"new\", 3, null]"), ("json.ok == \"true\"", "true"),
+    ] {
+        std.r#test.assert_eq_str(rule, judged(rule), found)
+    }
+    let long = ""
+    for _ in 0..100 { long.push("é\n") }
+    let said = judged_on("body == x", long)
+    assert said.ends_with("…") && said.len() < 90
+}
+
+test "a rule that cannot be read fails and says why" {
+    for rule in [
+        "", "statu == 200", "status", "status = 200", "status == abc", "status ==", "status exists now", "time < soon", "json.a[x] == 1", "json.a[-0] exists",
+        "json. == 1", "json.a[\"x] == 1", "json.a is thing", "status is number", "body matches (", "json.a == \"x\" y", "header. exists", "json.a > b", "json.a[0 exists", "statusé == 1",
+    ] {
+        let why = check_syntax(rule) ?? ""
+        assert !why.is_empty()
+        if !rule.is_empty() { assert judged(rule) == why }
+    }
+    assert check_syntax("json.a == 1").is_none()
+}
+
+test "a check on a body that is not JSON says where" {
+    assert judged_on("json.a == 1", "<html>") == "The body is not JSON from byte 0 on."
+    assert judged_on("json.a == 1", "{\"b\":1,}") == "The body is not JSON from byte 7 on."
+    assert judged_on("json.a == 1", " \n") == "The body is empty, so it holds no JSON."
+    assert judged_on("json.a == 1", "\u{feff}{\"a\":1}") == "ok"
+}
+
+test "nothing came back" {
+    let c = check_all(["status == 200", "json.a missing"], Run { error: "Could not find host x." }, [])
+    assert !c[0].ok && !c[1].ok && c[1].got == "nothing came back: Could not find host x."
+}
+
+test "one value of a JSON body" {
+    assert json_at(ORDER_JSON, "items[-1].q")? == Option.Some("[1, 2]")
+    assert json_at(ORDER_JSON, "json.items[0].sku")? == Option.Some("\"a\"")
+    assert json_text(ORDER_JSON, "items[0].sku")? == Option.Some("a")
+    assert json_text(ORDER_JSON, "name")? == Option.Some("Lê \"A\"")
+    assert json_at(ORDER_JSON, "[\"x y\"]")? == Option.Some("{\"length\": 7}")
+    assert json_at("[1,2]", "")? == Option.Some("[1,2]")
+    assert json_at("[1,2]", ".length")? == Option.Some("2")
+    assert json_at(ORDER_JSON, "gone")? == Option<str>.None
+    assert (try json_at(ORDER_JSON, "a b")).is_err()
+}
+
+test "captures take text, numbers and headers" {
+    let taken = capture_all([named("id", "json.id"), named("name", "json.name"), named("type", "header.content-length"), Pair { name: "off", value: "json.gone", on: false }], answer_run(), ORDER_JSON)?
+    assert taken == [named("id", "9007199254740993"), named("name", "Lê \"A\""), named("type", "2048")]
+    let said = match try capture_all([named("t", "json.gone")], answer_run(), ORDER_JSON) { .Ok(_) => "", .Err(p) => p.message.clone() }
+    assert said == "t was not captured: the response has no json.gone."
+    assert (try capture_all([named("t", "json.id == 1")], answer_run(), ORDER_JSON)).is_err()
+}

@@ -1,0 +1,10 @@
+id = "token-reader"
+name = "Token reader"
+version = "0.1.0"
+about = "Opens a JWT beside the line"
+run = ["node", "main.js"]
+hooks = ["annotate", "command"]
+
+[[commands]]
+id = "copy-claims"
+title = "Copy the claims"

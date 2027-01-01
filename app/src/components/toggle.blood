@@ -1,0 +1,34 @@
+/// Check and switch. A check for one row among many. A switch for a setting that acts at once.
+namespace doe.parts
+
+pub fn check<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, on: bool, move msg: Msg) {
+    let side: ui.Sizing = .Fixed { pt: doe.tokens.CONTROL }
+    v.row(key, ui.Box { w: side, h: side, align: .Center, justify: .Center, style: v.style(ui.Style { radius: l.corner(), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) }) }) { mut v =>
+        v.on_click(move msg)
+        v.cursor(.Pointer)
+        v.describe_switch(on)
+        v.describe_label(label)
+        let box: ui.Sizing = .Fixed { pt: 15.0 }
+        let st = v.style(ui.Style {
+            radius: if l.radius < 1.0 { 0.0 } else { 4.0 }, border_w: if on { 0.0 } else { 1.25 }, border: .Some(l.faint)
+            bg: .Some(if on { l.ink } else { ui.Color.clear() })
+        })
+        v.row("b", ui.Box { w: box, h: box, align: .Center, justify: .Center, style: st }) { mut v =>
+            if on { v.system_symbol("c", "checkmark", 15.0, 9.0, ui.FACE_BOLD, .Color { color: l.panel }) }
+        }
+    }
+}
+
+pub fn switch<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, on: bool, move msg: Msg) {
+    let st = v.style(ui.Style { radius: if l.radius < 1.0 { 0.0 } else { 9.0 }, bg: .Some(if on { l.ink } else { l.thin(l.ink, 0.2) }), hover_bg: .Some(l.thin(l.ink, if on { 0.85 } else { 0.3 })), pressed_bg: .Some(l.thin(l.ink, if on { 0.7 } else { 0.4 })) })
+    v.row(key, ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 18.0 }, align: .Center, pad: ui.Insets.all(2.0), justify: if on { .End } else { .Start }, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.cursor(.Pointer)
+        v.describe_switch(on)
+        v.describe_label(label)
+        let knob: ui.Sizing = .Fixed { pt: 14.0 }
+        v.rect("k", ui.Box { w: knob, h: knob, style: v.style(ui.Style {
+            radius: if l.radius < 1.0 { 0.0 } else { 7.0 }, bg: .Some(l.panel), shadow_blur: 2.0, shadow_dy: 0.5, shadow_alpha: 0.3, animate: true
+        }) })
+    }
+}

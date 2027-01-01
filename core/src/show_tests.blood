@@ -1,0 +1,136 @@
+namespace doe.core
+
+fn laid(text: str, mime: str) -> Lines { lay_out(std.bytes.of_str(text), mime) }
+fn raw(text: str) -> Lines { raw_lines(std.bytes.of_str(text)) }
+
+fn shown(l: Lines) -> str {
+    let out = ""
+    for i in 0..l.len() {
+        if i > 0 { out.push("\n") }
+        out.push(std.text.from_utf8_lossy(l.at(i)))
+    }
+    out
+}
+
+test "pretty json keeps digits and empty containers" {
+    let l = laid("{\"a\":1.50e+10,\"b\":[],\"c\":{},\"d\":[true,null,\"x\\\"y\"],\"n\":12345678901234567890}", "application/json")
+    assert shown(l) == "{\n  \"a\": 1.50e+10,\n  \"b\": [],\n  \"c\": {},\n  \"d\": [\n    true,\n    null,\n    \"x\\\"y\"\n  ],\n  \"n\": 12345678901234567890\n}"
+}
+
+test "invalid json falls back to the bytes as they came" {
+    for bad in ["{\"a\":", "{\"a\" 1}", "[1,]", "{} {}", "[01]", "\"ab", "{]", "[tru]", "[1.]", "\"\\q\""] {
+        assert shown(laid(bad, "application/json")) == bad
+    }
+    assert shown(laid("a\r\nb\n\nc", "text/plain")) == "a\r\nb\n\nc"
+    assert laid("", "application/json").len() == 0
+}
+
+test "deep nesting is indented only so far" {
+    let text = ""
+    for _ in 0..20_000 { text.push("[") }
+    for _ in 0..20_000 { text.push("]") }
+    let l = laid(text, "application/json")
+    assert l.len() == 39_999
+    assert l.at(19_999).len() < 200
+}
+
+test "long lines are wrapped between characters" {
+    let text = "a"
+    for _ in 0..3000 { text.push("é") }
+    let l = raw(text)
+    assert l.len() == 2
+    assert l.at(0).len() == 3999
+    assert l.at(0).len() + l.at(1).len() == 6001
+}
+
+test "inks colour one json line" {
+    let line = "  \"k\": [\"v\", -1.5, null]"
+    let seen: Vec<str> = []
+    for (a, b, ink) in inks(line, "application/json") {
+        if ink is .Plain { continue }
+        seen.push("${line[a..b]}=${ink_name(ink)}")
+    }
+    assert std.text.join(seen, " ") == "\"k\"=Key :=Punct [=Punct \"v\"=Str ,=Punct -1.5=Num ,=Punct null=Word ]=Punct"
+}
+
+test "inks colour markup and leave other text plain" {
+    let line = "<a href=\"x\">hi</a><!-- c -->"
+    let seen: Vec<str> = []
+    for (a, b, ink) in inks(line, "text/html") {
+        if ink is .Plain { continue }
+        seen.push("${line[a..b]}=${ink_name(ink)}")
+    }
+    assert std.text.join(seen, " ") == "<=Punct a=Tag href=Key ==Punct \"x\"=Str >=Punct </=Punct a=Tag >=Punct <!-- c -->=Comment"
+    let plain = inks("{1}", "text/plain")
+    assert plain.len() == 1
+    let (from, to, ink) = plain[0]
+    assert from == 0 && to == 3 && ink is .Plain
+}
+
+fn ink_name(i: Ink) -> str {
+    match i {
+        .Plain => "Plain",
+        .Key => "Key",
+        .Str => "Str",
+        .Num => "Num",
+        .Word => "Word",
+        .Punct => "Punct",
+        .Tag => "Tag",
+        .Comment => "Comment",
+    }
+}
+
+test "find is blind to ascii case and stops at the limit" {
+    let l = raw("Abc abc\nxx\nzABC")
+    let hits = find_lines(l, "aBc", 10)
+    assert hits.len() == 3
+    let (line, col) = hits[2]
+    assert line == 2 && col == 1
+    assert find_lines(l, "abc", 2).len() == 2
+    assert find_lines(l, "", 2).len() == 0
+    assert find_lines(l, "cx", 2).len() == 0
+}
+
+fn told(d: Vec<DiffLine>) -> str {
+    let out = ""
+    for x in d {
+        out.push(match x.kind { .Same => " ", .Gone => "-", .New => "+" })
+        out.push(x.text)
+        out.push("\n")
+    }
+    out
+}
+
+test "diff marks what changed and keeps context" {
+    let a = raw("1\n2\n3\n4\n5\n6\n7")
+    let b = raw("1\n2\n3\nfour\n5\n6\n7")
+    assert told(diff_lines(a, b, 1)) == " ⋯ 2 lines the same\n 3\n-4\n+four\n 5\n ⋯ 2 lines the same\n"
+    assert told(diff_lines(a, b, 100)) == " 1\n 2\n 3\n-4\n+four\n 5\n 6\n 7\n"
+    assert diff_lines(a, a, 3).len() == 0
+}
+
+test "diff of two large bodies with nothing in common finishes" {
+    let a = std.bytes.Bytes.new()
+    let b = std.bytes.Bytes.new()
+    for i in 0..60_000 {
+        a.push_str("left line ")
+        a.push_u64(i)
+        a.push_str("\n")
+        b.push_str("right line ")
+        b.push_u64(i)
+        b.push_str("\n")
+    }
+    assert diff_lines(raw_lines(a.view_of().to_vec()), raw_lines(b.view_of().to_vec()), 3).len() == 120_000
+}
+
+test "diff of the same lines in another order stays bounded" {
+    let a = std.bytes.Bytes.new()
+    let b = std.bytes.Bytes.new()
+    for i in 0..60_000 {
+        a.push_u64(i)
+        a.push_str("\n")
+        b.push_u64(59_999 - i)
+        b.push_str("\n")
+    }
+    assert diff_lines(raw_lines(a.view_of().to_vec()), raw_lines(b.view_of().to_vec()), 0).len() >= 119_998
+}

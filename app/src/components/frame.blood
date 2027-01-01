@@ -1,0 +1,68 @@
+/// Frames. `pane` is where work happens; give it the editor inside, so that it is ringed while
+/// typing. `boxed` groups rows that share lines.
+namespace doe.parts
+
+pub fn pane<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, h: ui.Sizing, typing: ui.Id, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style { bg: .Some(l.pane), radius: l.radius, border_w: 1.0, border: .Some(l.line), clip_children: true, focus_for: typing })
+    v.col(key, ui.Box { w: .Fill, h, style: st }) { mut v => body(mut v) }
+}
+
+pub fn boxed<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style { radius: l.corner_l(), border_w: 1.0, border: .Some(l.edge), clip_children: true })
+    v.col(key, ui.Box { style: st }) { mut v => body(mut v) }
+}
+
+/// `boxed` only when `framed`, for rows that may also fill a pane.
+pub fn grouped<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, framed: bool, body: |mut ui.View<Msg>| -> ()) {
+    if framed { boxed(mut v, l, key, body) } else { v.col(key, ui.Box {}) { mut v => body(mut v) } }
+}
+
+/// A bar whose length is a share of something, `strong` for the one to look at.
+pub fn meter<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, w: f32, strong: bool) {
+    v.rect(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 8.0 }, style: v.style(ui.Style { radius: 2.0, bg: .Some(if strong { l.ink } else { l.faint }) }) })
+}
+
+/// A theme's picture, already on the graphics card, and its size in pixels.
+@derive(Copy)
+pub struct Backdrop { pub image: ui.ImageId, pub w: f32, pub h: f32 }
+
+/// The ground of the whole window: a colour, or a picture that fills it and is cut at the left, where
+/// the list covers it anyway. `top` runs along its upper edge, `band` points tall.
+pub fn ground<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, back: Option<Backdrop>, top: Option<Backdrop>, size: ui.Size, band: f32, body: |mut ui.View<Msg>| -> ()) {
+    v.stack(key, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(l.chrome), clip_children: true }) }) { mut v =>
+        if back is .Some(b) {
+            let scale = std.num.max<f32>(size.w / b.w, size.h / b.h)
+            v.row("back", ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h }, justify: .End, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                v.decorative()
+                v.image("picture", ui.Size { w: b.w * scale, h: b.h * scale }, b.image)
+            }
+        }
+        if top is .Some(b) {
+            // Its foot is the faded part, so it hangs from there.
+            let scale = std.num.max<f32>(size.w / b.w, band / b.h)
+            v.col("top", ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: band }, align: .Center, justify: .End, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                v.decorative()
+                v.image("picture", ui.Size { w: b.w * scale, h: b.h * scale }, b.image)
+            }
+        }
+        body(mut v)
+    }
+}
+
+/// Space whose content is cut at its edge, for what draws only the part on screen.
+pub fn clipped<Msg>(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    v.stack(key, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v => body(mut v) }
+}
+
+/// The gap between two panes, which can be dragged. Tells where its near edge should be in the
+/// window, so that it stays under the pointer where it was taken, and whether it was let go.
+pub fn splitter<Msg>(mut v: ui.View<Msg>, key: str, label: str, across: bool, size: f32, moved: |f32, bool| -> Msg) {
+    let thin: ui.Sizing = .Fixed { pt: size }
+    v.rect(key, ui.Box { w: if across { thin } else { .Fill }, h: if across { .Fill } else { thin } })
+    v.cursor(if across { .ResizeEW } else { .ResizeNS })
+    v.describe_label(label)
+    v.on_drag { e =>
+        let to = if across { e.rect.x + e.x - e.start_x } else { e.rect.y + e.y - e.start_y }
+        match e.kind { .Start => .None, .Move => .Some(moved(to, false)), .End | .Cancel => .Some(moved(to, true)) }
+    }
+}
