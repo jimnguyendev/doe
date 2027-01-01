@@ -1,11 +1,9 @@
-/// What each message does. Pure: it changes the state and asks for work, and never touches a file,
-/// the network or the screen, so a test can play a whole session without a window.
 namespace doe.app
 
 pub fn update(mut s: App, move m: Msg) {
     match m {
         .None => {}
-        .Landed => s.landed = true
+        .Landed => s.on_pipe_ready = true
         .Picked => s.picked = true
         .Changed => s.changed = true
         .Plugged => {}
@@ -20,7 +18,7 @@ pub fn update(mut s: App, move m: Msg) {
         .LinkNo => s.link = ""
         .Frame(act) => s.frame_asks.push(act)
         .Quit => {}
-        .Tick => { s.landed = s.landed || !s.flying.is_empty(); if !s.toast.is_empty() && s.now_ms >= s.toast_until { s.toast = ""; s.undo_env = .None } }
+        .Tick => { s.on_pipe_ready = s.on_pipe_ready || !s.flying.is_empty(); if !s.toast.is_empty() && s.now_ms >= s.toast_until { s.toast = ""; s.undo_env = .None } }
         .Sized { w, h } => { s.w_pt = w; s.h_pt = h }
         .Type { slot, text } => typed(mut s, slot, text)
         .Pairs { table, edit } => { if s.menu is .Pair { .. } { s.menu = .None }; with_rows(mut s, table) { mut rows => edit_pairs(mut rows, edit) } }
@@ -364,7 +362,6 @@ pub fn update(mut s: App, move m: Msg) {
     }
 }
 
-/// Says how to get back what a key just took away.
 priv fn hidden(mut s: App, act: str, words: str) {
     let sign = s.sign(act)
     s.say(if sign.is_empty() { words.clone() } else { "$words. $sign brings it back." }, false)
@@ -374,7 +371,6 @@ priv fn typed(mut s: App, slot: Slot, text: str) {
     let t = text.clone()
     match slot {
         .Url => {
-            // Pasted, not typed: a command being written letter by letter is not ready to be read.
             let pasted = t.len() > s.draft.url.len() + 6 && doe.core.looks_like_curl(t)
             s.draft.url = t
             if pasted { s.problem = ""; s.ask(.Import) }
@@ -442,7 +438,6 @@ pub fn free_theme(s: App, name: str) -> str {
     }
 }
 
-/// Keeps an edited request aside before another takes the screen.
 pub fn keep(mut s: App) {
     if s.page is .Request && !s.open.is_empty() && dirty(s) {
         s.drafts.retain() { d => d.id != s.open }
@@ -467,7 +462,6 @@ pub fn open_request(mut s: App, id: str) {
     s.draft = saved(s, id)
     for d in s.drafts { if d.id == id { s.draft = d.clone(); s.theirs = !is_new(id) && s.based.lookup(id) is .Some(was) && was != saved(s, id) } }
     s.drafts.retain() { d => d.id != id }
-    // Show a part that has something in it, unless the one already open does.
     let held = match s.tab { .Body => !(s.draft.body is .Empty), .Params => !s.draft.query.is_empty(), .Headers => !s.draft.headers.is_empty(), _ => false }
     if !held { s.tab = if !(s.draft.body is .Empty) { .Body } else { .Params } }
     s.desk = if s.draft.script.after.is_empty() && !(s.draft.expect.is_empty() && s.draft.capture.is_empty()) { .Checks } else { .After }
@@ -475,7 +469,6 @@ pub fn open_request(mut s: App, id: str) {
     s.ask(.Runs { id: id.clone() })
 }
 
-/// Puts the draft on screen: fresh editors, nothing left of the last response.
 pub fn show_draft(mut s: App) {
     s.page = .Request
     s.runs = []
@@ -491,7 +484,6 @@ pub fn show_draft(mut s: App) {
     lay_texts(mut s)
 }
 
-/// Editors own their text, so each request gets new ones: body or query, variables, notes.
 pub fn lay_texts(mut s: App) {
     let (a, b) = match s.draft.body {
         .Json(text) => (text.clone(), "")
@@ -520,8 +512,8 @@ pub fn wrote(mut s: App, which: u64, change: ui.EditorChange) {
     match which { 2 => { s.draft.notes = text; return }, 3 => { s.draft.script.after = text; return }, 4 => { s.draft.script.before = text; return }, _ => {} }
     match s.draft.body {
         .Json { text: before } => {
-            let typing = s.now_ms < s.patient_until || json_trouble(before).is_empty()
-            if typing && !json_trouble(text).is_empty() { s.patient_until = s.now_ms + PATIENCE_MS }
+            let typing = s.now_ms < s.json_error_quiet_until_ms || json_trouble(before).is_empty()
+            if typing && !json_trouble(text).is_empty() { s.json_error_quiet_until_ms = s.now_ms + PATIENCE_MS }
             s.draft.body = .Json { text }
         }
         .Text { mime, .. } => s.draft.body = .Text { text, mime: mime.clone() }
@@ -530,7 +522,6 @@ pub fn wrote(mut s: App, which: u64, change: ui.EditorChange) {
     }
 }
 
-/// This method changes data, and the environment in use asks before that.
 pub fn asks_first(s: App, method: str) -> bool { s.w.env(s.env) is .Some(e) && e.careful && doe.core.is_write(method) }
 
 pub fn send(mut s: App, sure: bool) {
@@ -555,7 +546,6 @@ pub fn save(mut s: App, then_send: bool) {
         s.draft.name = name
         s.open = s.draft.id.clone()
         for i in 0..s.tabs.len() { if s.tabs[i] == was { s.tabs[i] = s.open.clone() } }
-        // The name is a guess from the address, so it can be typed over at once.
         s.renaming = s.open.clone()
         s.rename_text = s.draft.name.clone()
         s.focus = .Rename
@@ -565,7 +555,6 @@ pub fn save(mut s: App, then_send: bool) {
     s.say("Saved", false)
 }
 
-/// "users" from `{{base}}/users?page=2`.
 priv fn name_from(url: str) -> str {
     let path = match (try url.find_from("?", 0)).ok() { .Some(at) => url[0..at], .None => url }
     let last = leaf(path.trim())
@@ -604,7 +593,6 @@ pub fn label_of(rows: Vec<Row>, id: str) -> str {
     leaf(id)
 }
 
-/// The request as it stands in its tab, saved or not.
 pub fn edited(s: App, id: str) -> doe.core.Request {
     if id == s.open { return s.draft.clone() }
     for d in s.drafts { if d.id == id { return d.clone() } }
@@ -620,15 +608,12 @@ priv fn close_tabs(mut s: App, which: Closing, id: str) {
         if match which { .This => this, .Others => !this, .Right => past, .Saved => !is_dirty(s, t), .All => true } { gone.push(t.clone()) }
         if this { past = true }
     }
-    // The one that stays is opened first, so that closing the rest does not open each of them on its way.
     if which == .Others || (which == .Right && gone.contains(s.open)) { open_request(mut s, id) }
     s.dropped = []
     for g in gone { for i in 0..s.tabs.len() { if s.tabs[i] == g { close_tab(mut s, i); break } } }
     if s.dropped.len() > 1 { s.say("Closed ${s.dropped.len()} requests that were not saved", true) }
 }
 
-/// Edits to a saved request are kept aside and the list marks it; one that has no file yet can be
-/// brought back from the notice.
 priv fn close_tab(mut s: App, ix: u64) {
     if ix >= s.tabs.len() { return }
     let id = s.tabs[ix].clone()
@@ -653,7 +638,6 @@ pub fn is_flying(s: App, id: str) -> bool {
 
 priv fn clamp(x: f32, lo: f32, hi: f32) -> f32 { std.num.max<f32>(lo, std.num.min<f32>(hi, x)) }
 
-/// Adds a ready piece after what is there.
 priv fn snippet(mut s: App, ix: u64) {
     s.menu = .None
     let before = s.desk == .Before
@@ -687,7 +671,6 @@ priv fn end_rename(mut s: App) {
     follow_name(mut s, id, old, name)
 }
 
-/// A file named after what it holds keeps being so. One named otherwise was named on purpose.
 priv fn follow_name(mut s: App, id: str, old: str, name: str) {
     let (was, to) = ((try doe.core.clean_id(old)).ok() ?? "", (try doe.core.clean_id(name)).ok() ?? "")
     let own = leaf(id)
@@ -712,7 +695,6 @@ priv fn close(mut s: App) {
     else { s.sel = .None }
 }
 
-/// Requests whose name, path or address holds every word typed, best first.
 pub fn go_list(s: App) -> Vec<str> {
     let words: Vec<str> = []
     for x in std.text.ascii_lower_str(s.go_text).split(" ") { if !x.is_empty() { words.push(x.clone()) } }
@@ -735,7 +717,6 @@ pub fn wrap(at: u64, by: i64, n: u64) -> u64 {
     if to < 0 { n - 1 } else if to >= n.to_i64() { 0 } else { to.to_u64() }
 }
 
-/// Under the control each menu belongs to.
 priv fn spot(s: App, m: Menu) -> (f32, f32) {
     let left = work_x(s)
     let panes = panes_y(s)

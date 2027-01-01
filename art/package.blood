@@ -1,4 +1,3 @@
-/// The pictures and languages that come with Doe, kept inside the program.
 Package {
     name: "doe.art"
     src: "."

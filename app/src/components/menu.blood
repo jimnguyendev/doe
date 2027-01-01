@@ -9,20 +9,18 @@ pub struct Item<Msg> {
     pub icon: str = ""
     pub on: bool = false
     pub bad: bool = false
-    /// Draws a rule above.
-    pub apart: bool = false
+    pub rule_above: bool = false
     pub msg: Msg
     pub side: Option<Msg> = .None
 }
 
-/// The list itself. `blocks.overlay` puts it at its place over the window.
 pub fn menu<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, w: f32, items: Vec<Item<Msg>>, at: u64) {
     let ticks = false
     for it in items { if it.on { ticks = true } }
     v.col(key, ui.Box { w: .Fixed { pt: w }, style: v.style(l.float_style()) }) { mut v =>
         for i in 0..items.len() {
             let it = items[i]
-            if it.apart { v.col_at("apart", i, ui.Box { pad: ui.Insets.xy(4.0, 5.0) }) { mut v => rule(mut v, l, "r") } }
+            if it.rule_above { v.col_at("rule_above", i, ui.Box { pad: ui.Insets.xy(4.0, 5.0) }) { mut v => rule(mut v, l, "r") } }
             let ink = if it.bad { l.bad } else { l.ink }
             let st = v.style(l.pressable(ui.Style { radius: l.corner(), bg: .Some(if i == at { l.pick } else { ui.Color.clear() }), hover_bg: .Some(l.pick), pressed_bg: .Some(l.press) }))
             v.row_ix(i, ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 7.0, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>

@@ -1,4 +1,3 @@
-/// Doe's own keys once ⌘ is Ctrl: none of them may be lost, doubled or taken from typing.
 namespace doe.app
 
 priv fn signs(mac: bool) -> Vec<(str, str)> {

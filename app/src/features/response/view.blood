@@ -1,5 +1,3 @@
-/// What came back: how it went, then the body, headers, tests, timing or a comparison. Only the
-/// lines on screen are drawn, so size does not matter.
 namespace doe.app
 
 pub const MODES: [(Mode, str); 7] = [(Mode.Body, "Body"), (Mode.Headers, "Headers"), (Mode.Sent, "Sent"), (Mode.Tests, "Tests"), (Mode.Timing, "Timing"), (Mode.Compare, "Compare"), (Mode.Panel, "Plugins")]
@@ -52,7 +50,6 @@ priv fn status_row(s: App, mut v: ui.View<Msg>, x: Shown) {
     let who = match run.source { .App => "", .Cli => "${l.say("terminal")}, ", .Agent => if run.who.is_empty() { "${l.say("agent")}, " } else { "${run.who}, " } }
     let when = "$who${l.say(ago_words(run.at_ms, s.now_ms))}"
     let web = s.mode == .Body && run.mime.contains("html") && !x.live
-    // The status is never cut: the size goes first, then who sent it, which the clock still says.
     let need = 28.0 + v.measure_text(status, l.data_strong()) + 10.0 + v.measure_text(ms_words(run.timing.total), l.body()) + (if web { 4.0 } else { 3.0 }) * (doe.tokens.CONTROL + 2.0)
     let size_w = 10.0 + v.measure_text(size_words(run.size), l.body())
     let when_w = 38.0 + v.measure_text(when, l.label())
@@ -83,11 +80,11 @@ pub fn reading_items(s: App) -> Vec<doe.parts.Item<Msg>> {
     let text = x.kind is .Text
     out.push(doe.parts.Item { label: l.say("Save to a file"), note: s.sign("save-response"), msg: .Read { act: .Save } })
     if x.run.mime.contains("html") { out.push(doe.parts.Item { label: l.say("Open in the browser"), msg: .Read { act: .Browser } }) }
-    if text { out.push(doe.parts.Item { label: l.say("Wrap long lines"), note: s.sign("wrap"), on: s.wrap, apart: true, msg: .Read { act: .Wrap } }) }
+    if text { out.push(doe.parts.Item { label: l.say("Wrap long lines"), note: s.sign("wrap"), on: s.wrap, rule_above: true, msg: .Read { act: .Wrap } }) }
     if text && !x.live && s.mode == .Body {
         out.push(doe.parts.Item { label: l.say("As it came"), note: s.sign("raw"), on: x.raw, msg: .Read { act: .Raw } })
         if x.lines.is_json() {
-            out.push(doe.parts.Item { label: l.say("Fold all"), note: s.sign("fold-all"), apart: true, msg: .Read { act: .FoldAll } })
+            out.push(doe.parts.Item { label: l.say("Fold all"), note: s.sign("fold-all"), rule_above: true, msg: .Read { act: .FoldAll } })
             if x.folds.any() { out.push(doe.parts.Item { label: l.say("Unfold all"), note: s.sign("unfold-all"), msg: .Read { act: .UnfoldAll } }) }
         }
     }
@@ -194,7 +191,6 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
     let first = (s.top / h.to_f64()).to_u64()
     let sel = ordered(s.sel)
     let mime = if x.live { "text/plain" } else { x.run.mime.clone() }
-    // Everything here stands on the same place: the lines, what is marked, and the point under a press.
     v.spacer("air", .Fill, .Fixed { pt: AIR })
     doe.parts.clipped(mut v, "text") { mut v =>
         for p in seen {
@@ -226,7 +222,6 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
             }
         }
     }
-    // It belongs to the node just closed, so it stands after it.
     v.cursor(.Text)
     v.on_input { move e => match e.kind {
         .Wheel { dx, dy, .. } => .Send(Msg.Scroll { dx, dy, cols })

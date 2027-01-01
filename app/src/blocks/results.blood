@@ -38,7 +38,6 @@ pub fn result_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, c: doe.
 
 pub enum RanState { Waiting, Passed, Failed, Skipped }
 
-/// One request of a folder run.
 pub struct Ran {
     pub method: str
     pub name: str

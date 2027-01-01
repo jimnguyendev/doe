@@ -1,4 +1,3 @@
-/// The sheet of parts. A part that is not here has not been looked at.
 namespace doe.gallery
 
 fn shelf(mut v: ui.View<Ev>, l: doe.tokens.Look, name: str, body: |mut ui.View<Ev>| -> ()) {
@@ -96,12 +95,12 @@ fn more(mut v: ui.View<Ev>, s: Shot) {
         doe.parts.menu(mut v, l, "m", 224.0, [
             doe.parts.Item { label: "Duplicate", note: "⌘D", icon: "plus.square.on.square", msg: Ev.Nothing }
             doe.parts.Item { label: "Show in Finder", icon: "folder", msg: Ev.Nothing }
-            doe.parts.Item { label: "Delete", note: "⌘⌫", icon: "trash", bad: true, apart: true, msg: Ev.Nothing },
+            doe.parts.Item { label: "Delete", note: "⌘⌫", icon: "trash", bad: true, rule_above: true, msg: Ev.Nothing },
         ], 0)
         doe.parts.menu(mut v, l, "e", 250.0, [
             doe.parts.Item { label: "dev", note: "dev.api.example.com", on: true, msg: Ev.Nothing }
             doe.parts.Item { label: "prod", note: "api.example.com", msg: Ev.Nothing }
-            doe.parts.Item { label: "Edit variables and secrets", apart: true, msg: Ev.Nothing },
+            doe.parts.Item { label: "Edit variables and secrets", rule_above: true, msg: Ev.Nothing },
         ], 99)
         v.col("rows", ui.Box { w: .Fixed { pt: 236.0 } }) { mut v =>
             doe.blocks.section(mut v, l, "sec", "Requests") { mut v => doe.parts.icon_button(mut v, l, "n", "plus", "New", false, .Nothing) }

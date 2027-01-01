@@ -1,4 +1,3 @@
-/// The left side: the requests, and who else is working on them.
 namespace doe.app
 
 pub fn list_view(s: App, mut v: ui.View<Msg>) {
@@ -42,7 +41,6 @@ pub fn list_view(s: App, mut v: ui.View<Msg>) {
     doe.parts.rule_v(mut v, l, "edge")
 }
 
-/// What can be done to the marked rows, where the eye already is.
 priv fn marked_bar(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     v.key(.Escape, ui.Mods {}, .MarkNone)
@@ -70,7 +68,7 @@ priv fn list_row(s: App, mut v: ui.View<Msg>, i: u64) {
         marked: s.marked.contains(r.id)
         name: r.label.clone(), method: r.method.clone(), folder: r.folder, open: r.open, depth: r.depth
         on: if r.folder { s.page is .Folder && s.folder.id == r.id } else { s.page is .Request && s.open == r.id }
-        target: s.carry is .Some(c) && c.drop is .Into(f) && f == r.id, carried: s.carry is .Some(c) && c.ids.contains(r.id)
+        takes_carried: s.carry is .Some(c) && c.drop is .Into(f) && f == r.id, carried: s.carry is .Some(c) && c.ids.contains(r.id)
         edited: !r.folder && is_dirty(s, r.id), fresh: s.fresh.contains(r.id), running: is_flying(s, r.id)
         last: status, bad, tone: folder_tone(s, i), failed: if r.folder { failed_below(s, r.id) } else { 0 }
     }
@@ -80,7 +78,6 @@ priv fn list_row(s: App, mut v: ui.View<Msg>, i: u64) {
     doe.blocks.carries(mut v, e.carried, { down => Msg.Carry { ix: i, down } }, .PutDown, .CarryNone)
 }
 
-/// Folders take the colours in turn, so neighbours never share one.
 priv fn folder_tone(s: App, i: u64) -> u64 {
     let n: u64 = 0
     for k in 0..i { if s.rows[k].folder { n += 1 } }

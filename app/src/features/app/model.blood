@@ -1,5 +1,3 @@
-/// The window's only way to files, the network and the system. It does the jobs the controller asked
-/// for and puts what came back into the state.
 namespace doe.app
 
 pub struct Pipes { pub out: i32, pub into: i32, pub saw: i32, pub watch: i32 }
@@ -176,7 +174,6 @@ pub fn open_space(mut s: App, root: str, p: Pipes) needs { doe.wire.Sys, std.sys
     if s.open.is_empty() { update(mut s, .New { folder: "" }) }
 }
 
-/// Reads the folder again after something changed in it, here or outside.
 pub fn reload(mut s: App) needs { std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
     if s.w.root.is_empty() { return }
     let before = s.w
@@ -196,7 +193,6 @@ pub fn reload(mut s: App) needs { std.sys.Fs, std.sys.Clock } fails { doe.core.P
     }
 }
 
-/// The last status of every request, and what an agent did last.
 pub fn look_back(mut s: App) needs { std.sys.Fs } fails { doe.core.Problem } {
     let seen: Set<str> = Set.new()
     for run in doe.core.history_list(s.state, s.w.root, "", 400)? {
@@ -244,7 +240,6 @@ priv fn launch(mut s: App, r: doe.core.Request, sure: bool, p: Pipes)
     if !reach.is_empty() { s.reach = .Some(reach[0].clone()); s.reach_sure = sure; return }
     let before = doe.script.plan(s.w, r, s.env, [], s.state, doe.script.Pass {})?
     if before.skip { s.say("Not sent: its script skipped it.", false); return }
-    // A script may turn a read into a write, which nobody was asked about yet.
     if !sure && asks_first(s, before.plan.ready.method) { s.confirm = true; return }
     before.plan.ready = past_plugins(s, before.plan.ready)?
     hide_more(mut s, before.plan.ready.secrets)
@@ -256,8 +251,7 @@ priv fn hide_more(mut s: App, values: Vec<str>) {
     for x in values { if !x.is_empty() && !s.hide.contains(x) { s.hide.push(x.clone()) } }
 }
 
-/// Called when a sending thread wrote to its pipe.
-pub fn landed(mut s: App) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+pub fn on_pipe_ready(mut s: App) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let i: u64 = 0
     grow(mut s)
     while i < s.flying.len() {
@@ -276,7 +270,6 @@ priv fn arrived(mut s: App, move f: Flying) needs { doe.wire.Sys, doe.script.Eng
         .Ok(_) => {}
         .Err(why) => s.problem = why.message.clone()
     }
-    // What was just taken from the response is in the body as it came.
     if (try doe.core.captured_load(s.state, s.w.root, before.plan.env)) is .Ok(kept) {
         for k in kept { if doe.core.looks_secret(k.name) { hide_more(mut s, [k.value.clone()]) } }
     }
@@ -289,7 +282,6 @@ priv fn arrived(mut s: App, move f: Flying) needs { doe.wire.Sys, doe.script.Eng
     }
 }
 
-/// Called when files changed: the workspace, or a run an agent added to the history.
 pub fn changed(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
     match try { at_home(mut s)?; reload(mut s)?; look_back(mut s)? } {
         .Ok(_) => {}
@@ -304,7 +296,6 @@ pub fn changed(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
     }
 }
 
-/// A curl command in the address, or a file picked now.
 priv fn import(mut s: App, p: Pipes) needs { doe.wire.Sys, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { doe.core.Problem } {
     let curl = s.draft.url.trim().clone()
     if doe.core.looks_like_curl(curl) {
@@ -337,7 +328,6 @@ pub fn read_state(s: App, name: str) -> str needs { std.sys.Fs } {
     match try std.sys.Fs.read("${s.state}/$name") { .Ok(b) => std.text.from_utf8_lossy(b), .Err(_) => "" }
 }
 
-/// The look of the theme, still speaking the same language.
 pub fn relook(mut s: App) {
     let talk = std.mem.replace(mut s.look.talk, doe.core.english())
     let t = s.theme.clone()
@@ -346,8 +336,6 @@ pub fn relook(mut s: App) {
     s.look.talk = talk
 }
 
-/// Puts the window in the language chosen, or in the Mac's. `languages/fr.toml` in the config folder
-/// adds one, or replaces one that comes with Doe.
 pub fn speak(mut s: App) needs { doe.art.Shelf, std.sys.Fs } {
     let dir = "${s.home}/languages"
     s.languages = [("en", "English"), ("vi", "Tiếng Việt")]
@@ -371,7 +359,6 @@ priv fn own_talk(mut s: App, dir: str, code: str) -> Option<doe.core.Talk> needs
     match try doe.core.read_talk(std.text.from_utf8_lossy(b)) { .Ok(t) => .Some(t), .Err(why) => { s.problem = "$code.toml: ${why.message}"; .None } }
 }
 
-/// Reads what the person, or an agent for them, keeps in the config folder: keys and themes.
 pub fn at_home(mut s: App) needs { std.sys.Fs } fails { doe.core.Problem } {
     let text = match try std.sys.Fs.read("${s.home}/keys.toml") { .Ok(b) => std.text.from_utf8_lossy(b), .Err(_) => "" }
     s.keymap = system_keys(doe.core.keymap(text), doe.tokens.on_mac())
@@ -388,7 +375,6 @@ priv fn change_keys(mut s: App) needs { std.sys.Fs, std.sys.Env, std.sys.Process
     open_outside(mut s, path, true)?
 }
 
-/// Bundled themes, then every `themes/*.toml` in the config folder.
 pub fn load_themes(mut s: App) needs { std.sys.Fs } fails { doe.core.Problem } {
     s.themes = []
     s.theme_files = []
@@ -408,7 +394,6 @@ pub fn load_themes(mut s: App) needs { std.sys.Fs } fails { doe.core.Problem } {
     }
 }
 
-/// `look.toml` names the theme, so that `doe add` and the window mean the same one.
 pub fn keep_theme(mut s: App, name: str) needs { std.sys.Fs } fails { doe.core.Problem } {
     let look = doe.core.load_look(s.home) catch { _ => doe.core.LookFile {} }
     look.theme = id_of_theme(s, name)?
@@ -416,7 +401,6 @@ pub fn keep_theme(mut s: App, name: str) needs { std.sys.Fs } fails { doe.core.P
     doe.core.save_look(s.home, look)?
 }
 
-/// Puts on the theme `look.toml` names, when it names another than last time.
 priv fn follow_look(mut s: App) needs { std.sys.Fs } {
     if !there("${s.home}/look.toml") { return }
     let .Ok(look) = try doe.core.load_look(s.home) else { return }
@@ -425,7 +409,6 @@ priv fn follow_look(mut s: App) needs { std.sys.Fs } {
     for t in s.themes { if (try id_of_theme(s, t.name)).ok() is .Some(n) && n == look.theme { s.theme = t.clone(); relook(mut s) } }
 }
 
-/// The name of its file, for a theme that has one.
 priv fn id_of_theme(s: App, name: str) -> str fails { doe.core.Problem } {
     for i in 0..s.themes.len() {
         if s.themes[i].name == name && i < s.theme_files.len() && !s.theme_files[i].is_empty() { let file = leaf(s.theme_files[i]); return file[0..file.len() - 5].clone() }

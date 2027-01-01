@@ -33,7 +33,7 @@ test "words keep 4.5:1, and signs and selected words 3:1, on every ground the wi
             pairs.push(("$name selected", c, laid(l.panel, l.taken()), 3.0))
         }
         for (what, c, ground, least) in pairs {
-            let got = doe.tokens.apart(c, ground)
+            let got = doe.tokens.contrast(c, ground)
             if got < least { low.push("${t.name}: $what is ${(got * 100.0).to_u64()}/100, needs $least") }
         }
     }

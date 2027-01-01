@@ -1,8 +1,5 @@
-/// Moving about in a response: lines, selection, search. Nothing here draws.
 namespace doe.app
 
-/// Points of text on screen in the response, from the height of the window.
-/// Space between the tabs and the first line.
 pub const AIR: f32 = 8.0
 
 pub fn view_h(s: App) -> f32 { panes_h(s) - AIR - 2.0 * doe.tokens.BAR - 2.0 - (if s.shown is .Some(x) { foot_h(s, x) } else { 0.0 }) }
@@ -163,7 +160,7 @@ pub fn select_all(mut s: App) {
     if l.len() > 0 && is_sheet(s, x) { s.sel = .Some(Selection { a_line: 0, a_col: 0, b_line: l.len() - 1, b_col: l.at(l.len() - 1).len() }) }
 }
 
-/// The selection with its ends in reading order, or nothing when it is empty.
+/// `.None` when the selection is empty.
 pub fn ordered(sel: Option<Selection>) -> Option<Selection> {
     let x = sel?
     if x.a_line == x.b_line && x.a_col == x.b_col { return .None }
@@ -204,7 +201,7 @@ pub fn search(mut s: App) {
     if s.hits.len() > 0 { reach(mut s, s.hits[0].0) }
 }
 
-/// Shows an earlier run. `ix` counts from the newest.
+/// `ix` counts from the newest.
 pub fn pick_run(mut s: App, ix: u64) {
     if ix >= s.runs.len() { return }
     s.run = ix
@@ -291,10 +288,10 @@ pub fn reply_items(s: App, line: u64) -> Vec<doe.parts.Item<Msg>> {
     if s.mode == .Body && x.lines.is_json() && line < x.lines.len() {
         out.push(doe.parts.Item { label: l.say("Copy the value"), msg: .Read { act: .Value { line } } })
         out.push(doe.parts.Item { label: l.say("Copy the JSON path"), msg: .Read { act: .Path { line } } })
-        if is_plain_value(text) { out.push(doe.parts.Item { label: l.say("Check that this value stays"), apart: true, msg: .Read { act: .Expect { line } } }) }
+        if is_plain_value(text) { out.push(doe.parts.Item { label: l.say("Check that this value stays"), rule_above: true, msg: .Read { act: .Expect { line } } }) }
         out.push(doe.parts.Item { label: l.say("Take it as a variable"), msg: .Read { act: .Capture { line } } })
     }
-    out.push(doe.parts.Item { label: l.say("Copy all"), apart: !out.is_empty(), msg: .CopyAll })
+    out.push(doe.parts.Item { label: l.say("Copy all"), rule_above: !out.is_empty(), msg: .CopyAll })
     if s.mode == .Body { out.push(doe.parts.Item { label: l.say("Save to a file"), note: s.sign("save-response"), msg: .Read { act: .Save } }) }
     if taken && !selected(s).contains("\n") { out.push(doe.parts.Item { label: l.say("Find the selection"), msg: .Read { act: .FindTaken } }) }
     out

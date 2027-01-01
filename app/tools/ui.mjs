@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Checks the window's layers, and writes docs/parts.md from the comments beside the code.
 //   node app/tools/ui.mjs          report what breaks a rule, exit 1 when something does
 //   node app/tools/ui.mjs docs     rewrite docs/parts.md
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
@@ -11,7 +10,6 @@ const files = d => readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDire
 const all = files(src).map(path => ({ path, at: relative(src, path), text: readFileSync(path, 'utf8') }))
 const layer = at => at === 'tokens.blood' ? 'tokens' : at.split('/')[0].replace(/\.blood$/, '')
 
-// What a layer may not name, and why.
 const never = {
   tokens: [[/\bdoe\.(parts|blocks|app)\b/, 'tokens know nothing above them']],
   components: [[/\bdoe\.(blocks|app|wire)\b/, 'a component knows tokens only'], [/\bdoe\.core\b/, 'a component knows nothing of requests; make it a block']],
@@ -37,8 +35,6 @@ for (const f of all) {
     if (/(^|\/)model\.blood$/.test(f.at) && /\bui\.(?!WindowHost|desktop|engine\.host_clipboard)/.test(code)) say(f, i, 'a model does not draw')
   })
 }
-// What can be pressed says so: a name for VoiceOver, a hand under the pointer, and a look of its own
-// under the pointer and when pressed.
 for (const f of all.filter(f => ['components', 'blocks', 'features'].includes(layer(f.at)))) {
   const lines = f.text.split('\n')
   lines.forEach((line, i) => {
@@ -52,7 +48,6 @@ for (const f of all.filter(f => ['components', 'blocks', 'features'].includes(la
     if (click && !away && !/pressable/.test(above)) say(f, i, 'what can be pressed answers to the pointer and the keyboard: style it with l.pressable')
   })
 }
-// Icons: one place draws them, and each has a shape for the systems that have no SF Symbols.
 const shapes = new Set([...(all.find(f => f.at === 'components/icon_shapes.blood')?.text ?? '').matchAll(/^ {8}"([^"]+)" => /gm)].map(m => m[1]))
 const args = text => { const out = ['']; let deep = 0, quoted = false
   for (const c of text) { if (c === '"') quoted = !quoted; if (!quoted) { if ('([{'.includes(c)) deep++; if (')]}'.includes(c) && deep-- === 0) break; if (c === ',' && !deep) { out.push(''); continue } } out[out.length - 1] += c }
@@ -66,16 +61,13 @@ for (const f of all) f.text.split('\n').forEach((line, i) => {
 })
 for (const m of (all.find(f => f.at === 'gallery/parts.blood')?.text.match(/const ICONS[^]*?\n\]/)?.[0] ?? '').matchAll(/"([^"]+)"/g)) shapes.delete(m[1])
 if (shapes.size) problems.push(`app/src/gallery/parts.blood  no picture of the icons ${[...shapes].join(', ')}`)
-// Every part is documented and looked at.
 const gallery = all.filter(f => layer(f.at) === 'gallery').map(f => f.text).join('\n')
 const parts = all.filter(f => ['components', 'blocks'].includes(layer(f.at)))
-// These only hold the window together, so the picture of the whole window shows them.
 const frame = ['ground', 'clipped', 'line', 'tabs_w', 'tabs_tight_w']
 for (const f of parts) {
   if (!f.text.startsWith('/// ')) say(f, 0, 'say what it is for, and when not to use it')
   f.text.split('\n').forEach((line, i) => {
     const m = line.match(/^pub fn ([a-z_]+)<Msg/)
-    // In the gallery by itself, or as a piece of another part that is.
     if (m && !frame.includes(m[1]) && ![gallery, ...parts.map(p => p.text.replace(/^pub fn.*$/gm, ''))].some(t => new RegExp(`\\b${m[1]}\\(mut`).test(t))) say(f, i, `${m[1]} is not in the gallery`)
   })
 }

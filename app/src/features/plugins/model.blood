@@ -1,4 +1,3 @@
-/// The plugins that run. They live outside the state, since each is a process that must be ended.
 namespace doe.app
 
 pub linear struct Crew { priv live: Vec<Member> }
@@ -7,10 +6,8 @@ linear struct Member { id: str, name: str, run: doe.core.Running, asked: Vec<(u6
 
 pub fn no_crew() -> Crew { Crew { live: [] } }
 
-/// A response longer than this gets no notes: they would come late, and nobody reads so far.
 priv const NOTES_BYTES: u64 = 1_000_000
 
-/// Reads which plugins there are and which are in use.
 pub fn load_plugins(mut s: App) needs { std.sys.Fs } fails { doe.core.Problem } {
     let (found, broken) = doe.core.plugins_in(s.home)?
     let used = match try doe.core.load_look(s.home) { .Ok(l) => l.plugins.clone(), .Err(why) => { s.problem = "look.toml: ${why.why}"; [] } }
@@ -36,7 +33,6 @@ pub fn agree_to(mut s: App, id: str) needs { std.sys.Fs } fails { doe.core.Probl
     s.plug_asks.push(.Shown)
 }
 
-/// The request as the plugins with `before_send` leave it. It is not sent when one of them fails.
 pub fn past_plugins(s: App, ready: doe.core.Ready) -> doe.core.Ready needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { doe.core.Problem } {
     if !has_hook(s, "before_send") { return ready.clone() }
     let on: Vec<doe.core.Plugin> = []
@@ -44,7 +40,6 @@ pub fn past_plugins(s: App, ready: doe.core.Ready) -> doe.core.Ready needs { std
     doe.core.ask_before_send(on, s.state, ready)?
 }
 
-/// One turn: ends who is no longer wanted, passes on what was asked, and takes in what came back.
 /// True when the window has something new to draw.
 pub fn crew_turn(mut s: App, mut c: Crew) -> bool needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
     let news = !s.plug_asks.is_empty()
@@ -98,7 +93,6 @@ priv fn plugs_with(s: App, hook: str) -> Vec<doe.core.Plugin> {
 
 priv fn here_run(s: App) -> doe.core.Run { if s.shown is .Some(x) { x.run.clone() } else { doe.core.Run {} } }
 
-/// The response as it is shown, so that a line means the same to both.
 priv fn whole(x: Shown) -> str {
     let out = ""
     let walk = x.lines.from(0)

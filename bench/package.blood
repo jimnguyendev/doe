@@ -1,4 +1,3 @@
-/// How long the heavy parts take, and how much memory. Not shipped.
 Package {
     name: "doe.bench"
     src: "."

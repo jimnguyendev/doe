@@ -11,17 +11,14 @@ pub enum Kind { Primary, Framed, Quiet, Danger }
 pub struct Button {
     pub kind: Kind = .Quiet
     pub large: bool = false
-    /// Chosen, in a group where one is.
     pub on: bool = false
     pub disabled: bool = false
     pub icon: str = ""
     pub hint: str = ""
     /// Spoken in place of the label, when that is cut or only a number.
     pub says: str = ""
-    /// A chevron that says a menu opens.
     pub opens: bool = false
     pub min_w: f32 = 0.0
-    /// For the name of the whole window.
     pub strong: bool = false
 }
 
@@ -56,8 +53,6 @@ pub fn button<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str
     }
 }
 
-/// A picture that acts. `label` is what it does; it is spoken, and shown on hover.
-/// Only for actions whose picture everyone knows: close, search, copy, more.
 pub fn icon_button<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, symbol: str, label: str, on: bool, move msg: Msg) {
     let st = v.style(l.pressable(ui.Style {
         radius: l.corner(), bg: .Some(if on { l.pick } else { ui.Color.clear() }), hover_bg: .Some(if on { l.pick } else { l.hover }), pressed_bg: .Some(l.press)
@@ -71,7 +66,6 @@ pub fn icon_button<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, symbo
     }
 }
 
-/// The same, small, for inside something that is itself pressed.
 pub fn icon_small<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, symbol: str, label: str, move msg: Msg) {
     let side: ui.Sizing = .Fixed { pt: 18.0 }
     v.row(key, ui.Box { w: side, h: side, align: .Center, justify: .Center, style: v.style(l.pressable(ui.Style { radius: std.num.min<f32>(5.0, l.radius), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.press), pressed_bg: .Some(l.press) })) }) { mut v =>

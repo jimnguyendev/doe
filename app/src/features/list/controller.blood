@@ -1,4 +1,3 @@
-/// The list on the left: which rows it has. Nothing here draws.
 namespace doe.app
 
 pub fn rows_of(w: doe.core.Workspace, closed: Vec<str>) -> Vec<Row> {
@@ -21,10 +20,8 @@ priv fn inside_closed(id: str, closed: Vec<str>) -> bool {
     false
 }
 
-/// Not in a file yet.
 pub fn is_new(id: str) -> bool { id.is_empty() || leaf(id).starts_with("~") }
 
-/// Requests below a folder whose last run failed.
 pub fn failed_below(s: App, folder: str) -> u64 {
     let n: u64 = 0
     for r in s.w.below(folder) { if s.last.lookup(r.id) is .Some(x) && x.1 { n += 1 } }
@@ -44,7 +41,6 @@ pub fn folder_name(w: doe.core.Workspace, id: str) -> str {
     leaf(id)
 }
 
-/// The folder a new request belongs in.
 pub fn here(s: App) -> str { if s.page is .Folder { s.folder.id.clone() } else { parent(s.open) } }
 
 pub fn is_dirty(s: App, id: str) -> bool {

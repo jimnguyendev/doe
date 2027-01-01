@@ -7,7 +7,6 @@ priv const EDGE: f32 = 5.0
 priv const CORNER: f32 = 14.0
 pub const BUTTONS_W: f32 = 96.0
 
-/// `over_picture` puts a ground under the buttons, so they read on any picture.
 pub fn window_buttons<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, maximized: bool, over_picture: bool, move minimize: Msg, move maximize: Msg, move close: Msg) {
     let ground = if over_picture { l.chrome.scale_alpha(0.72) } else { ui.Color.clear() }
     v.row(key, ui.Box { w: .Hug, h: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: v.style(ui.Style { radius: l.corner() + 2.0, bg: .Some(ground) }) }) { mut v =>
@@ -17,7 +16,7 @@ pub fn window_buttons<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, ma
     }
 }
 
-/// Makes the free space in the top `h` points of the open container the place to take the window by.
+/// `h` is in points.
 pub fn window_grip<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, h: f32, drag: Msg) {
     v.cursor(.Default)
     v.describe_label(l.say("Move the window"))

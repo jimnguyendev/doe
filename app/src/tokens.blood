@@ -1,8 +1,6 @@
-/// Design tokens: every colour, size, radius and type style the window may use. A theme file sets
-/// them; nothing outside this file names a colour or a font size. `app/tools/ui.mjs` checks that.
 namespace doe.tokens
 
-/// Spacing, in points. Inside a control use S6 and S10; between controls S8; around a region S16.
+/// In points.
 pub const S2: f32 = 2.0
 pub const S4: f32 = 4.0
 pub const S6: f32 = 6.0
@@ -12,15 +10,12 @@ pub const S12: f32 = 12.0
 pub const S16: f32 = 16.0
 pub const S24: f32 = 24.0
 
-/// Heights. Everything in one row of the window shares one of these, so baselines meet.
 pub const ROW: f32 = 27.0
 pub const CONTROL: f32 = 26.0
 pub const CONTROL_L: f32 = 38.0
-/// The head of a pane: its tabs, or what came back.
 pub const BAR: f32 = 33.0
 pub const TITLE: f32 = 46.0
 
-/// Slots for a theme's own fonts, registered when the theme is applied.
 pub const SANS: u8 = 16
 pub const SANS_MEDIUM: u8 = 17
 pub const SANS_STRONG: u8 = 18
@@ -28,23 +23,18 @@ pub const MONO: u8 = 19
 pub const MONO_STRONG: u8 = 20
 
 pub struct Look {
-    /// Another language than English, empty for English.
+    /// Empty for English.
     pub talk: doe.core.Talk = doe.core.english()
     pub dark: bool
-    /// The window itself, the panes work happens in, and what sits in a pane.
     pub chrome: ui.Color
     pub panel: ui.Color
     pub raise: ui.Color
-    /// A pane as it is painted: see-through when the theme has a picture.
     pub pane: ui.Color
-    /// Text in three strengths. `faint` still reads at 4.5:1.
     pub ink: ui.Color
     pub quiet: ui.Color
     pub faint: ui.Color
-    /// Between regions, and around a control.
     pub line: ui.Color
     pub edge: ui.Color
-    /// Laid over any ground: pointer over, pressed, chosen.
     pub hover: ui.Color
     pub press: ui.Color
     pub pick: ui.Color
@@ -68,12 +58,11 @@ pub struct Look {
     pub mono_strong: u8
 }
 
-/// The Mac has icons, signs for its keys and a bar for its window buttons. Elsewhere Doe brings its own.
 pub fn on_mac() -> bool { std.os.target() is .MacOs }
 
 priv fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
 
-/// Our own words in the person's language. Never for what a person or a server wrote.
+/// Never for what a person or a server wrote.
 pub fn Look.say(l: Look, words: str) -> str { l.talk.say(words) }
 
 pub fn look_of(t: doe.core.Theme) -> Look {
@@ -100,8 +89,7 @@ pub fn look_of(t: doe.core.Theme) -> Look {
     }
 }
 
-/// `ink` so thin that over `ground` it looks like `share` of the way to it. The screen blends
-/// light, not what the eye sees, so the same alpha is a whisper on white and a shout on black.
+/// The screen blends light, not what the eye sees, so one alpha is faint on white and strong on black.
 priv fn veil(ink: ui.Color, ground: ui.Color, share: f32) -> ui.Color {
     let to = ui.Color.mix_srgb(ground, ink, share)
     let full = std.f32.abs(ink.r - ground.r) + std.f32.abs(ink.g - ground.g) + std.f32.abs(ink.b - ground.b)
@@ -109,50 +97,41 @@ priv fn veil(ink: ui.Color, ground: ui.Color, share: f32) -> ui.Color {
     ink.with_alpha(if full < 0.001 { share } else { part / full })
 }
 
-/// A colour laid thinly over the sheet.
 pub fn Look.thin(l: Look, c: ui.Color, share: f32) -> ui.Color { veil(c, l.panel, share) }
 
-/// Behind text that is selected: the colour the toolkit gives a selection in its own fields, a
-/// little thinner, because coloured words have to stay readable on it.
+/// The colour pkg/ui gives a selection in its own fields, a little thinner.
 pub fn Look.taken(_l: Look) -> ui.Color { ui.Color.srgb(88u8, 132u8, 255u8, 0.25) }
 
-/// A name in the list marked to be moved or run with others.
 pub fn Look.marked(l: Look) -> ui.Color { l.thin(l.live, 0.10) }
 
 priv fn light(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
 
 /// WCAG contrast of two solid colours, 1 to 21.
-pub fn apart(a: ui.Color, b: ui.Color) -> f32 {
+pub fn contrast(a: ui.Color, b: ui.Color) -> f32 {
     let (x, y) = (light(a), light(b))
     if x > y { (x + 0.05) / (y + 0.05) } else { (y + 0.05) / (x + 0.05) }
 }
 
-/// The ground under a word that wants to be seen: its own colour, washed out.
 pub fn Look.tint(l: Look, c: ui.Color) -> ui.Color { ui.Color.mix_srgb(l.panel, c, if l.dark { 0.22 } else { 0.14 }) }
 
-/// What is chosen in a list or strip: raised from a dark window, white paper on a light one.
 pub fn Look.chosen(l: Look) -> ui.Color { if l.dark { l.pick } else { l.panel } }
 
-/// Methods are told apart by colour before they are read.
 pub fn Look.method(l: Look, name: str) -> ui.Color {
     match name { "GET" | "HEAD" => l.live, "POST" => l.good, "PUT" => l.warn, "PATCH" => l.word, "DELETE" => l.bad, _ => l.quiet }
 }
 
-/// The square in front of a folder: one of six colours, dark enough for a white letter.
 pub fn Look.swatch(l: Look, n: u64) -> ui.Color {
     let all = [l.live, l.warn, l.good, l.word, l.bad, l.number]
     let black = if l.dark { 0.38f32 } else { 0.0 }
-    while black < 0.8 && apart(l.on_swatch(), ui.Color.mix_srgb(all[n % 6], rgb(0x000000), black)) < 4.5 { black += 0.02 }
+    while black < 0.8 && contrast(l.on_swatch(), ui.Color.mix_srgb(all[n % 6], rgb(0x000000), black)) < 4.5 { black += 0.02 }
     ui.Color.mix_srgb(all[n % 6], rgb(0x000000), black)
 }
 pub fn Look.on_swatch(_l: Look) -> ui.Color { rgb(0xffffff) }
 
-/// What can be pressed. Its line takes colour when the keyboard is on it, as a pane's does.
 pub fn Look.pressable(l: Look, base: ui.Style) -> ui.Style {
     ui.Style { border_w: 1.0, border: .Some(base.border ?? ui.Color.clear()), pressed_border: .Some(l.live), pressed_bg: .Some(base.pressed_bg ?? l.press), ..base }
 }
 
-/// Corners. A control inside a pane is rounder than square but tighter than the pane.
 pub fn Look.corner(l: Look) -> f32 { l.radius * 0.7 }
 pub fn Look.corner_l(l: Look) -> f32 { l.radius }
 
@@ -165,14 +144,10 @@ pub fn Look.title(l: Look) -> ui.Font { ui.Font.sized(l.size + 7.0, l.strong) }
 pub fn Look.data(l: Look) -> ui.Font { ui.Font.sized(l.data_size, l.mono) }
 pub fn Look.tag(l: Look) -> ui.Font { ui.Font.sized(l.data_size - 1.5, l.mono_strong) }
 pub fn Look.data_strong(l: Look) -> ui.Font { ui.Font.sized(l.data_size + 0.5, l.mono_strong) }
-/// Shortcuts. On the Mac its own face, whose ⇧ and ⌘ people know from every menu.
 pub fn Look.sign(l: Look) -> ui.Font { if on_mac() { ui.Font.sized(l.size - 1.0, ui.FACE_REGULAR) } else { l.small() } }
-/// The letter in a square.
 pub fn Look.letter(l: Look) -> ui.Font { ui.Font.aligned(10.0, l.strong, .Center) }
-/// Height of one line of data.
 pub fn Look.line_h(l: Look) -> f32 { std.f32.round(l.data_size * 1.6) }
 
-/// What covers the window behind a menu or panel, and the shadow under it.
 pub fn Look.float_style(l: Look) -> ui.Style {
     ui.Style {
         bg: .Some(l.raise), radius: l.corner_l() + 2.0, border_w: 1.0, border: .Some(l.edge)

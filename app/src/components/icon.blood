@@ -8,14 +8,12 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, name: str, box: f32, size: f32, 
     if doe.tokens.on_mac() { v.system_symbol(key, name, box, size, weight, .Color { color: ink }) } else { shape(mut v, key, name, box, size, weight, ink) }
 }
 
-/// As `icon` draws it where there are no SF Symbols.
 pub fn shape<Msg>(mut v: ui.View<Msg>, key: str, name: str, box: f32, size: f32, weight: u8, ink: ui.Color) {
     v.canvas_static(key, ui.Size { w: box, h: box }) { mut c =>
         if shape_of(name) is .Some(s) { trace(mut c, s, box, size, weight, ink) }
     }
 }
 
-/// How thick a stroke of this face is, as a share of the text size.
 priv fn stem(weight: u8) -> f32 {
     match weight { ui.FACE_BOLD => 0.14, ui.FACE_SEMIBOLD => 0.125, ui.FACE_MEDIUM => 0.108, _ => 0.096 }
 }

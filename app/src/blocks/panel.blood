@@ -20,7 +20,6 @@ pub fn panel_node<Msg: std.Clone + std.Storable>(mut v: ui.View<Msg>, l: doe.tok
 
 priv fn most(values: Vec<f64>) -> f64 { let m = 0.0; for x in values { if x > m { m = x } }; m }
 
-/// Lying bars, each with its words above: a name of any length fits.
 priv fn bars<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, values: Vec<f64>, labels: Vec<str>) {
     let top = most(values)
     v.col_at("bars", ix, ui.Box { gap: 7.0 }) { mut v =>
@@ -36,7 +35,6 @@ priv fn bars<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, values: Vec<
 
 priv const LINE_H: f32 = 64.0
 
-/// Standing columns side by side: how a number moved.
 priv fn line_of<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, values: Vec<f64>) {
     let top = most(values)
     v.row_at("line", ix, ui.Box { h: .Fixed { pt: LINE_H }, align: .End, gap: 2.0 }) { mut v =>

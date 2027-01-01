@@ -27,14 +27,13 @@ priv fn Words.dressed(w: Words, l: doe.tokens.Look) -> (ui.Font, ui.Color) {
     }
 }
 
-/// Sentences, over as many lines as the width asks for. The line height is always given: without one
-/// pkg/ui 0.0.30 leaves out the last line of a font whose natural line height is not whole.
+/// The line height is always given: without one pkg/ui 0.0.30 leaves out the last line of a font
+/// whose natural line height is not whole.
 pub fn para<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, words: str, as_: Words) {
     let (font, ink) = as_.dressed(l)
     v.text_box(key, words, .Fill, .Hug, v.style(ui.Style { font: ui.Font { line_height: std.f32.round(font.effective_pt() * 1.5), ..font }, color: .Some(ink) }))
 }
 
-/// One line that is cut at its box rather than wrapped or pushed over its neighbour.
 pub fn text_line<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, words: str, as_: Words) {
     let (font, ink) = as_.dressed(l)
     // Given the height of two lines, the toolkit breaks the text in two.
@@ -42,7 +41,6 @@ pub fn text_line<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, words: 
     v.row(key, ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v => v.text_box("t", words, .Fill, .Fixed { pt: one }, v.style(ui.Style { font: ui.Font { line_height: one, ..font }, color: .Some(ink) })) }
 }
 
-/// The method of a request, in a fixed column so names line up.
 pub fn method_tag<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, method: str) {
     let short = match method { "DELETE" => "DEL", "OPTIONS" => "OPT", "PATCH" => "PAT", m => m.clone() }
     v.row(key, ui.Box { w: .Fixed { pt: 31.0 }, h: .Fill, align: .Center }) { mut v =>
@@ -50,7 +48,6 @@ pub fn method_tag<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, method
     }
 }
 
-/// A small disc that carries one meaning by colour. Always next to the word it stands for.
 pub fn dot<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
     let side: ui.Sizing = .Fixed { pt: 7.0 }
     v.rect(key, ui.Box { w: side, h: side, style: v.style(ui.Style { radius: 3.5, bg: .Some(ink) }) })

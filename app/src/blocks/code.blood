@@ -12,7 +12,6 @@ pub struct Line {
     /// Characters off the left edge, and how many fit.
     pub skip: u64 = 0
     pub room: u64 = 400
-    /// `+` and `-` when two runs are compared.
     pub mark: doe.core.DiffKind = .Same
     pub gutter: f32 = GUTTER
 }
@@ -152,7 +151,6 @@ priv fn wide<Msg>(mut v: ui.View<Msg>, font: ui.Font, t: str, adv: f32) -> f32 {
     t.len().to_f32() * adv
 }
 
-/// Bytes of the longest start of `t` that fits, one character at least.
 priv fn fitting<Msg>(mut v: ui.View<Msg>, font: ui.Font, t: str, room: f32, adv: f32) -> u64 {
     let (low, high) = (1u64, std.num.min<u64>(t.len(), (room / adv).to_u64() * 4 + 4))
     while low < high {
@@ -164,7 +162,6 @@ priv fn fitting<Msg>(mut v: ui.View<Msg>, font: ui.Font, t: str, room: f32, adv:
     cut
 }
 
-/// Past this many lines drawing them all would be felt while typing.
 priv const MOST_COLOURED: u64 = 600
 
 priv const MOST_COLOURED_BYTES: u64 = 64_000

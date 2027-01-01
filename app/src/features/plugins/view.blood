@@ -1,4 +1,3 @@
-/// The page a plugin draws for a response, and the list of plugins in "Make it yours".
 namespace doe.app
 
 pub fn panels_view(s: App, mut v: ui.View<Msg>) {

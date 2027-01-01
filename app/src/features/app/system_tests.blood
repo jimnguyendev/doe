@@ -1,4 +1,3 @@
-/// Programs of the system that answer late, and the address of a file.
 namespace doe.app
 
 test "an address of a file keeps its letters and slashes and nothing else" {

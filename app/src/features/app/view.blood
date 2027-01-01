@@ -1,10 +1,8 @@
-/// The window: list, strip of open requests, address, panes, and what floats over them. Places
-/// things; draws nothing.
 namespace doe.app
 
 pub fn view(_win: Win, s: App, mut v: ui.View<Msg>) {
     let l = s.look
-    doe.parts.ground(mut v, l, "window", s.back, s.top_back, ui.Size { w: s.w_pt, h: s.h_pt }, band(s) + UNDER) { mut v =>
+    doe.parts.ground(mut v, l, "window", s.back, s.top_back, ui.Size { w: s.w_pt, h: s.h_pt }, band(s) + HEADER_OVERLAP) { mut v =>
         keys(s, mut v)
         v.row("cols", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: band(s) } }) { mut v =>
             // pkg/ui does not notice a grip that appears later, and who draws the frame is known only after the first picture.
@@ -56,7 +54,6 @@ priv fn strip_row(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-/// The strip starts far enough along for the open request to be on it.
 priv fn first_tab(s: App) -> u64 {
     let fit = tabs_fit(s)
     for i in 0..s.tabs.len() { if s.tabs[i] == s.open && i >= fit { return i + 1 - fit } }
@@ -99,13 +96,11 @@ priv fn work_view(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-/// The end of a path says which file it is, so a long one loses its start.
 priv fn homely(path: str) -> str {
     let n = path.len()
     if n <= 48 { path.clone() } else { "…${path[std.text.floor_char_boundary(path, n - 46)..]}" }
 }
 
-/// What a press on Send brought up, right under it.
 priv fn asked(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     if !s.problem.is_empty() {
@@ -130,7 +125,6 @@ priv fn asked(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-/// What came up by itself, out of the way of the work.
 priv fn told(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     if s.theirs {
@@ -217,13 +211,13 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
             for e in s.w.envs { out.push(doe.parts.Item { label: e.name.clone(), note: if e.careful { l.say("careful") } else { "" }, on: s.env == e.name, msg: .UseEnv { name: e.name.clone() }, side: .Some(.ShowAt { menu: .Env { name: e.name.clone() }, x: s.menu_x, y: s.menu_y }) }) }
             if !s.env.is_empty() {
                 out.push(doe.parts.Item { label: l.say("No environment"), msg: .UseEnv { name: "" } })
-                out.push(doe.parts.Item { label: l.say("Edit ${s.env}"), apart: true, msg: .EnvPage { name: s.env.clone() } })
+                out.push(doe.parts.Item { label: l.say("Edit ${s.env}"), rule_above: true, msg: .EnvPage { name: s.env.clone() } })
             }
-            out.push(doe.parts.Item { label: l.say("New environment"), apart: s.env.is_empty() && !out.is_empty(), msg: .NewEnv })
+            out.push(doe.parts.Item { label: l.say("New environment"), rule_above: s.env.is_empty() && !out.is_empty(), msg: .NewEnv })
         }
         .Spaces => {
             for r in s.recent { out.push(doe.parts.Item { label: leaf(r), note: leaf(parent(r)), on: r == s.w.root, msg: .OpenSpace { root: r.clone() } }) }
-            out.push(doe.parts.Item { label: l.say("Open a folder"), note: s.sign("open"), apart: !s.recent.is_empty(), msg: .PickSpace })
+            out.push(doe.parts.Item { label: l.say("Open a folder"), note: s.sign("open"), rule_above: !s.recent.is_empty(), msg: .PickSpace })
             out.push(doe.parts.Item { label: l.say("Settings"), note: s.sign("yours"), msg: .Yours })
             if !s.w.root.is_empty() {
                 out.push(item(l.say("Import a file"), .Import))
@@ -257,7 +251,7 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
             out.push(item(l.say("Edit"), .EnvPage { name: name.clone() }))
             out.push(item(l.say("Duplicate"), .CopyEnv { name: name.clone() }))
             if s.w.default_env != name { out.push(item(l.say("Use first"), .DefaultEnv { name: name.clone() })) }
-            out.push(doe.parts.Item { label: l.say("Delete"), bad: true, apart: true, msg: .DeleteEnv { name: name.clone() } })
+            out.push(doe.parts.Item { label: l.say("Delete"), bad: true, rule_above: true, msg: .DeleteEnv { name: name.clone() } })
         }
         .Modes => for m in MODES { if m.0 != .Panel || has_hook(s, "panel") { out.push(doe.parts.Item { label: l.say(m.1), on: s.mode == m.0, msg: .Mode { mode: m.0 } }) } }
         .Row { id, folder } => row_items(l, mut out, id, folder)
@@ -276,7 +270,7 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
                 out.push(item(l.say("Close all"), .CloseTabs { which: .All, id: id.clone() }))
             }
             if s.shut.len() > 0 { out.push(doe.parts.Item { label: l.say("Reopen the closed tab"), note: s.sign("reopen-tab"), msg: .Reopen }) }
-            out.push(doe.parts.Item { label: l.say("Copy the address"), apart: true, msg: .CopyAddress { id: id.clone() } })
+            out.push(doe.parts.Item { label: l.say("Copy the address"), rule_above: true, msg: .CopyAddress { id: id.clone() } })
             if is_new(id) { out.push(item(l.say("Copy as curl"), .CopyCurl { id: id.clone() })) } else {
                 out.push(item(l.say("Show in the list"), .InList { id: id.clone() }))
                 row_items(l, mut out, id, false)
@@ -286,7 +280,7 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
             out.push(doe.parts.Item { label: l.say("New request"), note: s.sign("new"), msg: .New { folder: "" } })
             out.push(doe.parts.Item { label: l.say("New folder"), note: s.sign("new-folder"), msg: .NewFolder { folder: "" } })
             out.push(doe.parts.Item { label: l.say("Import a file"), note: s.sign("import"), msg: .Import })
-            out.push(doe.parts.Item { label: l.say("Run all"), apart: true, msg: .RunFolder { id: "" } })
+            out.push(doe.parts.Item { label: l.say("Run all"), rule_above: true, msg: .RunFolder { id: "" } })
             out.push(item(l.say("Settings for all requests"), .FolderPage { id: "" }))
             out.push(item(show_words(l), .Reveal { id: "" }))
         }
@@ -294,7 +288,7 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
             out.push(item(l.say("Run ${marked_requests(s).len()} requests"), .MarkedRun))
             out.push(item(l.say("Move to"), .MoveAsk { id: "" }))
             out.push(item(l.say("Duplicate"), .MarkedDuplicate))
-            out.push(doe.parts.Item { label: l.say("Delete"), bad: true, apart: true, msg: .MarkedDelete })
+            out.push(doe.parts.Item { label: l.say("Delete"), bad: true, rule_above: true, msg: .MarkedDelete })
         }
         .MoveTo => {
             out.push(item(l.say("New folder"), .MoveToNew))
@@ -318,7 +312,7 @@ priv fn row_items(l: doe.tokens.Look, mut out: Vec<doe.parts.Item<Msg>>, id: str
         out.push(item(l.say("New request here"), .New { folder: id.clone() }))
         out.push(item(l.say("New folder here"), .NewFolder { folder: id.clone() }))
         out.push(item(l.say("Run all"), .RunFolder { id: id.clone() }))
-        out.push(doe.parts.Item { label: l.say("Folder settings"), apart: true, msg: .FolderPage { id: id.clone() } })
+        out.push(doe.parts.Item { label: l.say("Folder settings"), rule_above: true, msg: .FolderPage { id: id.clone() } })
     } else {
         out.push(item(l.say("Duplicate"), .Duplicate { id: id.clone() }))
         out.push(item(l.say("Copy as curl"), .CopyCurl { id: id.clone() }))
@@ -326,5 +320,5 @@ priv fn row_items(l: doe.tokens.Look, mut out: Vec<doe.parts.Item<Msg>>, id: str
     out.push(item(l.say("Rename"), .StartRename { id: id.clone() }))
     out.push(item(l.say("Move to"), .MoveAsk { id: id.clone() }))
     out.push(item(show_words(l), .Reveal { id: id.clone() }))
-    out.push(doe.parts.Item { label: l.say("Delete"), bad: true, apart: true, msg: .Delete { id: id.clone() } })
+    out.push(doe.parts.Item { label: l.say("Delete"), bad: true, rule_above: true, msg: .Delete { id: id.clone() } })
 }

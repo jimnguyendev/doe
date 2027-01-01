@@ -6,11 +6,8 @@ pub struct Address {
     pub method: str
     pub url: str
     pub sending: bool = false
-    /// Shows Save, for a request with changes that are not in its file yet.
     pub edited: bool = false
-    /// Its text is being typed in.
     pub held: bool = false
-    /// The keys of its buttons, which a person may have changed.
     pub save_sign: str = ""
     pub send_sign: str = ""
     pub stop_sign: str = ""
@@ -42,7 +39,6 @@ pub fn address<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, l: doe.tokens
     }
 }
 
-/// Paints a soft ground behind every `{{name}}`.
 priv fn mark_names<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, url: str) {
     let at: u64 = 0
     while (try url.find_from("{{", at)).ok() is .Some(from) {

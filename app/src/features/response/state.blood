@@ -1,4 +1,3 @@
-/// A response on screen, and how it is read.
 namespace doe.app
 
 pub struct Shown {

@@ -12,17 +12,15 @@ pub fn boxed<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, body: |mut 
     v.col(key, ui.Box { style: st }) { mut v => body(mut v) }
 }
 
-/// `boxed` only when `framed`, for rows that may also fill a pane.
 pub fn grouped<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, framed: bool, body: |mut ui.View<Msg>| -> ()) {
     if framed { boxed(mut v, l, key, body) } else { v.col(key, ui.Box {}) { mut v => body(mut v) } }
 }
 
-/// A bar whose length is a share of something, `strong` for the one to look at.
 pub fn meter<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, w: f32, strong: bool) {
     v.rect(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 8.0 }, style: v.style(ui.Style { radius: 2.0, bg: .Some(if strong { l.ink } else { l.faint }) }) })
 }
 
-/// A theme's picture, already on the graphics card, and its size in pixels.
+/// `w` and `h` are in pixels.
 @derive(Copy)
 pub struct Backdrop { pub image: ui.ImageId, pub w: f32, pub h: f32 }
 
@@ -37,8 +35,7 @@ pub fn picture<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, p: Backdr
     }
 }
 
-/// The ground of the whole window: a colour, or a picture that fills it and is cut at the left, where
-/// the list covers it anyway. `top` runs along its upper edge, `band` points tall.
+/// `band` is the height of `top` in points.
 pub fn ground<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, back: Option<Backdrop>, top: Option<Backdrop>, size: ui.Size, band: f32, body: |mut ui.View<Msg>| -> ()) {
     v.stack(key, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(l.chrome), clip_children: true }) }) { mut v =>
         if back is .Some(b) {
@@ -49,7 +46,6 @@ pub fn ground<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, back: Opti
             }
         }
         if top is .Some(b) {
-            // Its foot is the faded part, so it hangs from there.
             let scale = std.num.max<f32>(size.w / b.w, band / b.h)
             v.col("top", ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: band }, align: .Center, justify: .End, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
                 v.decorative()
@@ -60,7 +56,6 @@ pub fn ground<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, back: Opti
     }
 }
 
-/// Space whose content is cut at its edge, for what draws only the part on screen.
 pub fn clipped<Msg>(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
     v.stack(key, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v => body(mut v) }
 }

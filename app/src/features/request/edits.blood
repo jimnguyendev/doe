@@ -1,4 +1,3 @@
-/// Changing the text of an editor and the rows of a table from a menu.
 namespace doe.app
 
 @derive(std.Copy, std.Eq)
@@ -35,7 +34,7 @@ pub fn edit(mut s: App, which: u64, act: EditAct) {
         .Paste => s.ask(.Paste { which })
         .All => write_in(mut s, which, .Select, ui.doc.Selection { anchor: 0, caret: text.len() }, "")
         .Tidy => {
-            s.patient_until = 0
+            s.json_error_quiet_until_ms = 0
             let why = if text.trim().is_empty() { "The body is empty." } else { json_trouble(text) }
             if !why.is_empty() { s.say(why, false); return }
             let tidy = doe.core.tidy_json(text)
@@ -47,7 +46,6 @@ pub fn edit(mut s: App, which: u64, act: EditAct) {
 
 pub fn put_in(mut s: App, which: u64, text: str) { let (_old, sel) = text_in(s, which); write_in(mut s, which, .Paste, sel, text) }
 
-/// The editor that holds JSON in the request being edited.
 pub fn tidied(s: App) -> Option<u64> { match s.draft.body { .Json { .. } => .Some(0), .GraphQL { .. } => .Some(1), _ => .None } }
 
 pub fn can_tidy(s: App, which: u64) -> bool {
@@ -65,7 +63,7 @@ pub fn text_items(s: App, which: u64) -> Vec<doe.parts.Item<Msg>> {
     }
     out.push(doe.parts.Item { label: l.say("Paste"), note: edit_sign("v"), msg: .Edit { which, act: .Paste } })
     out.push(doe.parts.Item { label: l.say("Select all"), note: edit_sign("a"), msg: .Edit { which, act: .All } })
-    if can_tidy(s, which) { out.push(doe.parts.Item { label: l.say("Beautify"), note: s.sign("beautify"), apart: true, msg: .Edit { which, act: .Tidy } }) }
+    if can_tidy(s, which) { out.push(doe.parts.Item { label: l.say("Beautify"), note: s.sign("beautify"), rule_above: true, msg: .Edit { which, act: .Tidy } }) }
     out
 }
 
@@ -97,8 +95,8 @@ pub fn pair_items(s: App, t: Table, ix: u64) -> Vec<doe.parts.Item<Msg>> {
     if ix >= rows.len() { return out }
     if !rows[ix].value.is_empty() { out.push(doe.parts.Item { label: l.say("Copy the value"), msg: .RowDo { table: t, ix, act: .Value } }) }
     out.push(doe.parts.Item { label: l.say("Copy as name: value"), msg: .RowDo { table: t, ix, act: .Both } })
-    out.push(doe.parts.Item { label: l.say("Duplicate"), apart: true, msg: .RowDo { table: t, ix, act: .Twice } })
+    out.push(doe.parts.Item { label: l.say("Duplicate"), rule_above: true, msg: .RowDo { table: t, ix, act: .Twice } })
     out.push(doe.parts.Item { label: if rows[ix].on { l.say("Turn off") } else { l.say("Turn on") }, msg: .Pairs { table: t, edit: .Flip { ix } } })
-    out.push(doe.parts.Item { label: l.say("Delete"), bad: true, apart: true, msg: .Pairs { table: t, edit: .Remove { ix } } })
+    out.push(doe.parts.Item { label: l.say("Delete"), bad: true, rule_above: true, msg: .Pairs { table: t, edit: .Remove { ix } } })
     out
 }

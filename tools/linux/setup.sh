@@ -1,6 +1,4 @@
 #!/bin/sh
-# What building the window needs on Linux, beyond the packages of docs/linux.md. Puts wgpu-native and
-# the Wayland input method bindings in one folder, with a Clang wrapper Blood is pointed at.
 #   sh tools/linux/setup.sh [folder]      (usual: ~/.local/share/doe-build)
 #   export BLOOD_CC=<folder>/bin/doe-clang
 set -eu
@@ -22,7 +20,6 @@ echo "$sum  $tmp/wgpu.zip" | sha256sum -c - >/dev/null || { echo "wgpu-native is
 mkdir "$tmp/wgpu" && unzip -q "$tmp/wgpu.zip" -d "$tmp/wgpu"
 mkdir -p "$to/bin" "$to/lib" "$to/include/third_party"
 cp -R "$tmp/wgpu/include/webgpu" "$to/include/"
-# The static one, so the program runs without a library beside it.
 cp "$tmp/wgpu/lib/libwgpu_native.a" "$to/lib/"
 
 # pkg/ui turns its Wayland input method on when it finds these two, and does not come with them.

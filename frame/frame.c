@@ -1,8 +1,5 @@
-// pkg/ui leaves the title bar to the compositor and has no call that moves or sizes a window. GNOME
-// draws none for Wayland windows, so Doe draws its own, and needs the window's xdg_toplevel for it.
-// pkg/ui keeps that to itself. This file stands between it and libwayland: it defines
-// wl_proxy_add_listener, which every listener goes through, notes the three objects it needs and
-// passes everything on. Nothing here runs on X11 or on other systems.
+// pkg/ui has no call that moves or sizes a window, and GNOME draws no title bar for Wayland windows.
+// This defines wl_proxy_add_listener to get at the xdg_toplevel that pkg/ui keeps to itself.
 #ifdef __linux__
 #define _GNU_SOURCE
 #include <dlfcn.h>
