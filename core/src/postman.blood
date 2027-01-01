@@ -55,6 +55,7 @@ fn read_items(mut p: Postman, node: std.json.Value, parent: str, prefix: str) {
         let label = "$prefix$name"
         if item.get_view("item").is_some() {
             let id = unique_id(parent, name, mut p.taken)
+            p.out.order.push(id.clone())
             let folder = Folder {
                 id: id.clone(),
                 name: name.clone(),
@@ -227,6 +228,7 @@ fn read_request(mut p: Postman, item: std.json.Value, parent: str, name: str, la
         r.script.after = ""
     }
     if has_unknown_dynamic(r) { p.skip(label, "uses a Postman generated value that Doe does not have") }
+    p.out.order.push(r.id.clone())
     p.out.requests.push(r)
 }
 

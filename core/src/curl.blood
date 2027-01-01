@@ -7,6 +7,8 @@ pub struct Imported {
     pub folders: Vec<Folder> = []
     pub envs: Vec<Env> = []
     pub vars: Vec<Pair> = []
+    /// The ids of the folders and requests, in the order of the file.
+    pub order: Vec<str> = []
     /// What did not carry over, each as a sentence the user can act on.
     pub skipped: Vec<str> = []
 }

@@ -46,6 +46,14 @@ text = '''
 user_id = "json.id"
 ```
 
+A folder shows and runs its requests by name, unless its `folder.toml` starts with a list. Names are those of the files and folders in it; what the list leaves out follows by name.
+
+```toml
+order = ["login", "create", "get"]
+```
+
+`doe mv users/get --before users/create` (or `--after`) writes that list, also across folders.
+
 Checks: `status`, `time`, `size`, `body`, `header.NAME`, `json.path` with `==` `!=` `<` `<=` `>` `>=` `contains` `matches` `exists` `missing` `is`.
 
 ## Test with scripts

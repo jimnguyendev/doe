@@ -16,6 +16,7 @@ doe: send, check and keep HTTP requests. A workspace is a folder with doe.toml.
   new ID [URL] [flags]             make a request (--folder for a folder)
   set ID [flags]                   change a request or folder; `set .` is the workspace
   rm ID...    mv FROM TO    cp FROM TO
+  mv ID --before OTHER|--after OTHER   change the order, also into another folder
   env [show|set NAME VALUE|unset NAME|new NAME [--careful]|use NAME|careful NAME on/off|rm NAME]
   secret [ls|set NAME|rm NAME]     values go to the Keychain, read from a prompt or stdin
   allow [file PATH|env NAME|rm …]  what requests may send from outside the workspace
@@ -85,7 +86,8 @@ priv fn flags_of(name: str) -> (str, str) fails { doe.core.Problem } {
         "theme" => ("from picture", "top"),
         "add" | "plugin" | "allow" => ("", "yes"),
         "share" => ("", ""),
-        "ls" | "show" | "rm" | "mv" | "cp" | "secret" | "export" => ("", ""),
+        "mv" => ("before after", ""),
+        "ls" | "show" | "rm" | "cp" | "secret" | "export" => ("", ""),
         _ => fail doe.core.problem("There is no command `$name`. See: doe help"),
     }
 }

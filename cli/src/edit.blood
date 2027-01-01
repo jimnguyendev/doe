@@ -163,7 +163,14 @@ pub fn rename(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails { 
     let s = open_space(ask)?
     let from = ask.args.word(0)
     let to = ask.args.word(1)
-    if from.is_empty() || to.is_empty() { fail doe.core.problem("Write it as: doe mv users/create users/add") }
+    let (before, after) = (ask.args.one("before"), ask.args.one("after"))
+    let ways: u64 = 0
+    for way in [to.clone(), before.clone(), after.clone()] { if !way.is_empty() { ways += 1 } }
+    if from.is_empty() || ways != 1 { fail doe.core.problem("Write it as: doe mv users/create users/add, or doe mv users/create --before users/list (or --after).") }
+    if to.is_empty() {
+        r.say(doe.core.place(s.root, from, if before.is_empty() { .After { id: move after } } else { .Before { id: move before } })?)
+        return
+    }
     let id = doe.core.clean_id(to)?
     doe.core.move_to(s.root, from, id)?
     r.say(id)

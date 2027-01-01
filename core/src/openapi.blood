@@ -189,8 +189,9 @@ pub fn from_openapi(bytes: [u8]) -> Imported fails { Problem } {
     let paths = child_of(a.root, "paths")
     for path in keys_of(paths) {
         let item = deref(a.root, child_of(paths, path))
-        for method in ["get", "post", "put", "patch", "delete", "head", "options", "trace"] {
-            if item.get_view(method) is .Some(op) { add_operation(mut a, path, method, item, op.to_owned()) }
+        for method in keys_of(item) {
+            if !"get post put patch delete head options trace".split(" ").contains(method) { continue }
+            add_operation(mut a, path, method, item, child_of(item, method))
         }
     }
     if a.out.requests.is_empty() { fail problem("The document has no operations under paths.") }
@@ -278,6 +279,7 @@ fn add_operation(mut a: Api, path: str, method: str, item: std.json.Value, op: s
     for p in params { add_parameter(mut a, mut r, p) }
     if a.swagger { swagger_body(mut a, mut r, op, params) } else { request_body(mut a, mut r, op) }
     r.auth = security(mut a, r.name, op)
+    a.out.order.push(r.id.clone())
     a.out.requests.push(r)
 }
 
@@ -289,6 +291,7 @@ fn tag_folder(mut a: Api, op: std.json.Value) -> str {
     if a.tags.lookup(tag) is .Some(id) { return id }
     let id = unique_id("", tag, mut a.taken)
     a.tags.insert(tag.clone(), id.clone())
+    a.out.order.push(id.clone())
     a.out.folders.push(Folder { id: id.clone(), name: tag })
     id
 }

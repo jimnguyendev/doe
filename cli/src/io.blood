@@ -14,57 +14,15 @@ pub fn import_from(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.
     let into = if ask.args.has("into") { doe.core.clean_id(ask.args.one("into"))? } else { "" }
     let renamed = if ask.args.has("as") { doe.core.clean_id(ask.args.one("as"))? } else { "" }
     if !renamed.is_empty() && found.requests.len() != 1 { fail doe.core.problem("--as names one request, and this holds ${found.requests.len()}.") }
-    let kept: Vec<str> = []
-    for f in found.folders {
-        let id = below(into, f.id)
-        let path = if id.is_empty() { "folder.toml" } else { "$id/folder.toml" }
-        if std.sys.Fs.exists(std.path.join(s.root, path)) ?? false { kept.push("$path was already there") }
-        else { doe.core.save_folder(s.root, doe.core.Folder { id: move id, ..f.clone() })? }
+    if !renamed.is_empty() {
+        found.requests[0].id = move renamed
+        into = ""
     }
-    let made: u64 = 0
-    for q in found.requests {
-        let id = if renamed.is_empty() { below(into, q.id) } else { renamed.clone() }
-        if std.sys.Fs.exists(std.path.join(s.root, "$id.toml")) ?? false {
-            kept.push("$id was already there")
-            continue
-        }
-        doe.core.save_request(s.root, doe.core.Request { id: id.clone(), ..q.clone() })?
-        r.say(id)
-        made += 1
-    }
-    for e in found.envs { add_env(s, e, mut r)? }
-    add_vars(s, found.vars, mut r)?
+    let kept = doe.core.keep_import(s.root, found, into, false)?
+    for id in kept.made { r.say(id) }
     for line in found.skipped { r.note("not imported: $line") }
-    for line in kept { r.note("not overwritten: $line") }
-    r.note("$made requests imported.")
-}
-
-priv fn below(into: str, id: str) -> str {
-    if into.is_empty() { id.clone() } else if id.is_empty() { into.clone() } else { "$into/$id" }
-}
-
-/// Adds what an environment lacks. What is there keeps its value.
-priv fn add_env(s: Space, incoming: doe.core.Env, mut r: Reply) needs { std.sys.Fs } fails { doe.core.Problem } {
-    fail_broken(s, incoming.name)?
-    let e = s.w.env(incoming.name) ?? doe.core.Env { name: incoming.name.clone(), careful: incoming.careful }
-    for v in incoming.vars { if !e.vars.any({ x => x.name == v.name }) && !e.secrets.contains(v.name) { e.vars.push(v.clone()) } }
-    for name in incoming.secrets {
-        if !e.secrets.contains(name) {
-            e.secrets.push(name.clone())
-            r.note("Give $name its value with: doe secret set $name -e ${e.name}")
-        }
-    }
-    doe.core.save_env(s.root, e)?
-}
-
-priv fn add_vars(s: Space, incoming: Vec<doe.core.Pair>, mut r: Reply) needs { std.sys.Fs } fails { doe.core.Problem } {
-    if incoming.is_empty() { return }
-    fail_broken(s, "doe")?
-    let vars = s.w.vars.clone()
-    for v in incoming {
-        if vars.any({ x => x.name == v.name }) { r.note("not overwritten: variable ${v.name}") } else { vars.push(v.clone()) }
-    }
-    doe.core.save_settings(s.root, s.w.name, s.w.default_env, vars)?
+    for line in kept.left { r.note("not overwritten: $line") }
+    r.note("${kept.made.len()} requests imported.")
 }
 
 /// A curl command with its secrets hidden.

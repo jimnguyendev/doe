@@ -82,6 +82,15 @@ const commandLine = async () => {
   doe(['cp', 'users/list', 'users/list-again'])
   doe(['rm', 'users/list-again', 'loose', 'silent'])
 
+  doe(['mv', 'users/get', '--before', 'users/create'])
+  const order = () => doe(['ls', 'users']).out.trim().split('\n').map(line => line.split(/ +/)[1]).join(' ')
+  ok('--before puts it first', order() === 'users/get users/create users/list', order())
+  doe(['mv', 'users/get', '--after', 'users/create'])
+  ok('--after puts it behind', order() === 'users/create users/get users/list', order())
+  has(doe(['run', 'users']), '3 sent: 3 passed')
+  doe(['mv', 'users/get', 'x', '--after', 'users/list'], 2)
+  doe(['mv', 'users/get'], 2)
+
   ok('--pick prints the value alone', doe(['send', 'users/get', '--pick', 'json.name']).out === 'Grace\n')
   const object = JSON.parse(doe(['send', 'users/get', '--json']).out)
   ok('--json is one object', object.status === 200 && object.body.name === 'Grace' && object.id === 'users/get', JSON.stringify(object))
@@ -460,6 +469,8 @@ const mcp = async () => {
   const key = (await use('history', { id: 'agent/ping', limit: 1 })).split(' ')[0]
   ok('history by key', (await use('history', { id: 'agent/ping', run: key })).startsWith('200'))
   await use('move', { source_id: 'agent/ping', target_id: 'agent/pong' })
+  ok('move to a place', (await use('move', { source_id: 'agent/pong', after: 'users/list' })).includes('users/pong'))
+  await use('move', { source_id: 'users/pong', target_id: 'agent/pong' })
   await use('delete', { id: 'agent/pong' })
   await use('read', { id: 'agent/pong' }, true)
   ok('env list', (await use('env', {})).includes('prod careful'))

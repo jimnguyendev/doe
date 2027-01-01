@@ -159,3 +159,40 @@ test "the demo workspace opens clean and is written in the canonical form" {
         for f in w.folders { assert format_folder(f) == std.sys.Fs.read_text("$root/${if f.id == "" { "" } else { "${f.id}/" }}folder.toml")? }
     }
 }
+
+test "a folder keeps the order people chose, and moves keep it right" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-chosen")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = std.r#test.TempDir.path(tmp)
+        init_workspace(root, "Demo")?
+        for path in ["a.toml", "b.toml", "c.toml", "f/x.toml", "f/y.toml", "f/z.toml"] { put(root, path, "")? }
+        put(root, "folder.toml", "order = [\"c\", \"gone\", \"f\"]\n")?
+        assert ids(open_workspace(root)?.requests) == "c f/x f/y f/z a b"
+        assert open_workspace(root)?.items[1] == Item { id: "f", folder: true }
+
+        assert place(root, "b", .Before { id: "c" })? == "b"
+        assert ids(open_workspace(root)?.requests) == "b c f/x f/y f/z a"
+        assert place(root, "a", .After { id: "f/x" })? == "f/a"
+        assert place(root, "f/z", .First { folder: "f" })? == "f/z"
+        assert ids(open_workspace(root)?.below("f")) == "f/z f/x f/a f/y"
+        assert place(root, "f", .First { folder: "" })? == "f"
+        assert place(root, "f/y", .Last { folder: "" })? == "y"
+        assert ids(open_workspace(root)?.requests) == "f/z f/x f/a b c y"
+
+        move_to(root, "f/x", "f/w")?
+        move_to(root, "b", "f/b")?
+        remove(root, "f/z")?
+        assert ids(open_workspace(root)?.requests) == "f/w f/a f/b c y"
+        assert std.sys.Fs.read_text(std.path.join(root, "f/folder.toml"))? == "order = [\n  \"w\",\n  \"a\",\n]\n"
+
+        put(root, "f/c.toml", "url = \"u\"\n")?
+        assert (try place(root, "c", .Last { folder: "f" })) is .Err(_)
+        assert (try place(root, "f", .Last { folder: "f" })) is .Err(_)
+        assert (try place(root, "c", .Last { folder: "y" })) is .Err(_)
+        assert (try place(root, "c", .After { id: "nothing" })) is .Err(_)
+        put(root, "f/folder.toml", "ordr = []\n")?
+        assert (try place(root, "y", .First { folder: "f" })) is .Err(_)
+        assert ids(open_workspace(root)?.requests) == "f/a f/b f/c f/w c y"
+    }
+}
