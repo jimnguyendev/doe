@@ -152,6 +152,7 @@ priv fn shell(s: App, mut sh: ui.app.Shell<Win, Msg>) {
     sh.fd(s.bar_fd, .Picked)
     for fd in s.plug_fds { sh.fd(fd, .Plugged) }
     if s.plug_wait { sh.every("plugins", std.time.millis(50), .Plugged) }
+    if s.now_ms < s.patient_until { sh.every("patience", std.time.millis(300), .Tick) }
     // Every tick draws the window again, so at rest it only comes often enough for "5 min ago".
     if s.toast.is_empty() && s.flying.is_empty() { sh.every("rest", std.time.seconds(20), .Tick) } else { sh.every("tick", std.time.seconds(1), .Tick) }
 }

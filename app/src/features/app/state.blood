@@ -329,6 +329,8 @@ pub struct App {
     pub hit: u64 = 0
     pub sel: Option<Selection> = .None
     pub held: Holder = .Nothing
+    /// A body that broke while being typed is not called wrong before this.
+    pub patient_until: u64 = 0
     pub selecting: bool = false
     pub flying: Vec<Flying> = []
     pub tour: Option<Tour> = .None

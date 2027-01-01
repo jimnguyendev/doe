@@ -64,7 +64,6 @@ priv fn work_view(s: App, mut v: ui.View<Msg>) {
             .Method => .Show { menu: .Methods }, .Send => if sending { Msg.Cancel } else { .Send }, .Save => .Save, .More => .Show { menu: .More }, .Url(text) => .Type { slot: .Url, text }, .Held(on) => .Held { by: .Address, on }
         } }
     }
-    notices(s, mut v)
     match s.page {
         .Guide => { v.spacer("g", .Fill, .Fixed { pt: GAP }); doe.parts.pane(mut v, l, "guide", .Fill, false) { mut v => guide_view(s, mut v) } }
         .Folder => doe.parts.pane(mut v, l, "folder", .Fill, false) { mut v => folder_view(s, mut v) }
@@ -87,17 +86,17 @@ priv fn homely(path: str) -> str {
     if n <= 48 { path.clone() } else { "…${path[std.text.floor_char_boundary(path, n - 46)..]}" }
 }
 
-priv fn notices(s: App, mut v: ui.View<Msg>) {
+/// What a press on Send brought up, right under it.
+priv fn asked(s: App, mut v: ui.View<Msg>) {
     let l = s.look
-    let gap = ui.Box { pad: ui.Insets { top: GAP } }
     if !s.problem.is_empty() {
-        v.col("problem", gap) { mut v => doe.parts.bar(mut v, l, "b", l.say(s.problem), true) { mut v => doe.parts.button(mut v, l, "x", l.say("Dismiss"), doe.parts.Button {}, .Dismiss) } }
+        doe.parts.card(mut v, l, "problem", l.say(s.problem), true) { mut v => doe.parts.button(mut v, l, "x", l.say("Dismiss"), doe.parts.Button {}, .Dismiss) }
     }
     if s.confirm {
-        v.col("confirm", gap) { mut v => doe.parts.bar(mut v, l, "b", l.say("This changes data on ${s.env}. Send it?"), true) { mut v =>
+        doe.parts.card(mut v, l, "confirm", l.say("This changes data on ${s.env}. Send it?"), true) { mut v =>
             doe.parts.button(mut v, l, "n", l.say("Not now"), doe.parts.Button {}, .Close)
             doe.parts.button(mut v, l, "y", l.say("Send to ${s.env}"), doe.parts.Button { kind: .Danger }, .SendAnyway)
-        } }
+        }
     }
     if s.reach is .Some(x) {
         let words = match x {
@@ -105,33 +104,43 @@ priv fn notices(s: App, mut v: ui.View<Msg>) {
             .Shell { name } => l.say("This sends the value of $name from your shell."),
             .Secret { name, host, .. } => l.say("This sends the secret $name to $host, where it has not been before."),
         }
-        v.col("reach", gap) { mut v => doe.parts.bar(mut v, l, "b", words, true) { mut v =>
+        doe.parts.card(mut v, l, "reach", words, true) { mut v =>
             doe.parts.button(mut v, l, "n", l.say("Do not send"), doe.parts.Button {}, .ReachNo)
             doe.parts.button(mut v, l, "y", l.say("Allow and send"), doe.parts.Button { kind: .Danger }, .ReachAllow)
-        } }
+        }
     }
-    if !s.left_out.is_empty() {
-        v.col("left", gap) { mut v => doe.parts.bar(mut v, l, "b", l.say("${s.left_out.len()} things in that file have no place here. ${s.left_out[0]}"), false) { mut v =>
-            doe.parts.button(mut v, l, "c", l.say("Copy the list"), doe.parts.Button {}, .CopyLeftOut)
-            doe.parts.button(mut v, l, "x", l.say("Dismiss"), doe.parts.Button {}, .LeftOutSeen)
-        } }
-    }
-    if !s.link.is_empty() {
-        v.col("link", gap) { mut v => doe.parts.bar(mut v, l, "b", l.say("A plugin wants to open ${s.link}"), false) { mut v =>
-            doe.parts.button(mut v, l, "n", l.say("Not now"), doe.parts.Button {}, .LinkNo)
-            doe.parts.button(mut v, l, "y", l.say("Open in the browser"), doe.parts.Button { kind: .Framed }, .LinkOpen)
-        } }
-    }
+}
+
+/// What came up by itself, out of the way of the work.
+priv fn told(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
     if s.theirs {
-        v.col("theirs", gap) { mut v => doe.parts.bar(mut v, l, "b", l.say("This request changed on disk while you were editing it."), false) { mut v =>
+        doe.parts.card(mut v, l, "theirs", l.say("This request changed on disk while you were editing it."), false) { mut v =>
             doe.parts.button(mut v, l, "k", l.say("Keep mine"), doe.parts.Button {}, .KeepMine)
             doe.parts.button(mut v, l, "t", l.say("Load the new one"), doe.parts.Button { kind: .Framed }, .LoadTheirs)
-        } }
+        }
+    }
+    if !s.left_out.is_empty() {
+        doe.parts.card(mut v, l, "left", l.say("${s.left_out.len()} things in that file have no place here. ${s.left_out[0]}"), false) { mut v =>
+            doe.parts.button(mut v, l, "c", l.say("Copy the list"), doe.parts.Button {}, .CopyLeftOut)
+            doe.parts.button(mut v, l, "x", l.say("Dismiss"), doe.parts.Button {}, .LeftOutSeen)
+        }
+    }
+    if !s.link.is_empty() {
+        doe.parts.card(mut v, l, "link", l.say("A plugin wants to open ${s.link}"), false) { mut v =>
+            doe.parts.button(mut v, l, "n", l.say("Not now"), doe.parts.Button {}, .LinkNo)
+            doe.parts.button(mut v, l, "y", l.say("Open in the browser"), doe.parts.Button { kind: .Framed }, .LinkOpen)
+        }
     }
 }
 
 priv fn floats(s: App, mut v: ui.View<Msg>) {
     let l = s.look
+    v.col("asked", ui.Box { w: .Fill, h: .Fill, align: .End, gap: GAP, pad: ui.Insets { top: panes_y(s), right: GAP } }) { mut v => asked(s, mut v) }
+    v.col("told", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, gap: GAP, pad: ui.Insets { left: work_x(s), bottom: 24.0 } }) { mut v =>
+        told(s, mut v)
+        if !s.toast.is_empty() { doe.parts.toast(mut v, l, "toast", l.say(s.toast), if s.toast_undo { l.say("Undo") } else { "" }, .Undo) }
+    }
     if s.yours { doe.blocks.overlay(mut v, l, "yours", work_x(s), title_y(s), false, .Yours) { mut v => yours_view(s, mut v) } }
     if s.going { go_view(s, mut v) }
     if s.sheet { sheet_view(s, mut v) }
@@ -144,11 +153,6 @@ priv fn floats(s: App, mut v: ui.View<Msg>) {
         doe.blocks.overlay(mut v, l, "menu", x, y, true, .Close) { mut v =>
             float_keys(s, mut v, { n => Msg.MenuStep { by: n } }, .MenuPick)
             doe.parts.menu(mut v, l, "menu", w, items, s.menu_at ?? 999)
-        }
-    }
-    if !s.toast.is_empty() {
-        v.col("toasts", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 24.0 } }) { mut v =>
-            doe.parts.toast(mut v, l, "toast", l.say(s.toast), if s.toast_undo { l.say("Undo") } else { "" }, .Undo)
         }
     }
 }

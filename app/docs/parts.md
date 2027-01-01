@@ -61,11 +61,13 @@ menu(mut v, l: doe.tokens.Look, key: str, w: f32, items: Vec<Item<Msg>>, at: u64
 ### components/notice.blood
 
 Notice. A sentence and what to do about it.
-- `bar` stays in the page until answered: a careful send, a file that changed underneath.
+- `bar` is part of a page and stays until answered.
+- `card` floats over the window until answered, so that nothing behind it moves.
 - `toast` passes by itself and is for what already happened. It may offer one way back.
 
 ```blood
 bar(mut v, l: doe.tokens.Look, key: str, words: str, bad: bool, actions: |mut ui.View<Msg>| -> ())
+card(mut v, l: doe.tokens.Look, key: str, words: str, bad: bool, actions: |mut ui.View<Msg>| -> ())
 toast(mut v, l: doe.tokens.Look, key: str, words: str, action: str, move msg: Msg)
 ```
 

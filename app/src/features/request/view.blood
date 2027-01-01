@@ -125,7 +125,7 @@ priv fn body_form(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     match s.draft.body {
         .Empty => padded(mut v, "none") { mut v => doe.parts.para(mut v, l, "t", l.say("Nothing is sent after the headers. Choose JSON or another kind on the right."), .Quiet) }
         .Json(text) => {
-            let why = l.say(json_trouble(text))
+            let why = if s.now_ms < s.patient_until { "" } else { l.say(json_trouble(text)) }
             code(s, mut v, "text", l.say("JSON body"), "{ }", 0, "application/json", w, h - if why.is_empty() { 0.0 } else { 32.0 })
             if !why.is_empty() { foot(s, mut v, why) }
         }

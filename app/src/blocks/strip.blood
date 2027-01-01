@@ -17,7 +17,7 @@ pub fn strip<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, tabs: Vec<Opened>, op
             v.describe_label(t.name)
             v.text("m", match t.method { "DELETE" => "DEL", "OPTIONS" => "OPT", "PATCH" => "PAT", m => m.clone() }, v.style(ui.Style { font: l.tag(), color: .Some(l.method(t.method)) }))
             v.row("n", ui.Box { w: .Hug, max_w: 128.0, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v => doe.parts.text(mut v, l, "t", t.name, if t.on { .Body } else { .Quiet }) }
-            if t.edited { doe.parts.dot(mut v, "e", l.warn) } else if t.bad { doe.parts.dot(mut v, "b", l.bad) }
+            doe.parts.dot(mut v, "state", if t.edited { l.warn } else if t.bad { l.bad } else { ui.Color.clear() })
             doe.parts.icon_small(mut v, l, "x", "xmark", l.say("Close ${t.name}"), close(i))
         }
         v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind {

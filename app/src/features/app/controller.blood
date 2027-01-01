@@ -490,13 +490,19 @@ pub fn lay_texts(mut s: App) {
     }
 }
 
+priv const PATIENCE_MS: u64 = 900
+
 priv fn wrote(mut s: App, which: u64, change: ui.EditorChange) {
     if which >= s.texts.len() { return }
     let _ = s.texts[which].doc.apply_change(change)
     let text = s.texts[which].doc.text().to_owned()
     match which { 2 => { s.draft.notes = text; return }, 3 => { s.draft.script.after = text; return }, 4 => { s.draft.script.before = text; return }, _ => {} }
     match s.draft.body {
-        .Json { .. } => s.draft.body = .Json { text }
+        .Json { text: before } => {
+            let typing = s.now_ms < s.patient_until || json_trouble(before).is_empty()
+            if typing && !json_trouble(text).is_empty() { s.patient_until = s.now_ms + PATIENCE_MS }
+            s.draft.body = .Json { text }
+        }
         .Text { mime, .. } => s.draft.body = .Text { text, mime: mime.clone() }
         .GraphQL { query, variables } => s.draft.body = if which == 0 { .GraphQL { query: text, variables: variables.clone() } } else { .GraphQL { query: query.clone(), variables: text } }
         _ => {}

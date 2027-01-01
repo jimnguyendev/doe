@@ -63,6 +63,10 @@ fn shelves(mut v: ui.View<Ev>, l: doe.tokens.Look) {
             doe.parts.button(mut v, l, "n", "Keep editing", doe.parts.Button {}, .Nothing)
             doe.parts.button(mut v, l, "y", "Send to prod", doe.parts.Button { kind: .Danger }, .Nothing)
         }
+        doe.parts.card(mut v, l, "c", "The file changed while you were editing.", false) { mut v =>
+            doe.parts.button(mut v, l, "n", "Keep mine", doe.parts.Button {}, .Nothing)
+            doe.parts.button(mut v, l, "y", "Use the file", doe.parts.Button { kind: .Primary }, .Nothing)
+        }
         doe.parts.toast(mut v, l, "t", "Deleted Pay order", "Undo", .Nothing)
     }
     shelf(mut v, l, "Text") { mut v =>

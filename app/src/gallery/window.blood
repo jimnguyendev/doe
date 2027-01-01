@@ -31,6 +31,7 @@ fn window_shots(dir: str, args: Vec<str>) -> u8 needs { doe.wire.Sys, doe.script
             if args.contains("--mark") { for x in word(args, "--mark").split(",") { doe.app.update(mut s, .Mark { id: x.clone(), through: false }) } }
             if args.contains("--folder") { doe.app.update(mut s, .FolderPage { id: word(args, "--folder") }) }
             if args.contains("--env") { doe.app.update(mut s, .EnvPage { name: word(args, "--env") }); doe.app.work(mut s, p, 0) }
+            if args.contains("--asks") { s.confirm = true; s.theirs = true; s.reach = .Some(doe.core.Reach.Secret { env: s.env.clone(), name: "customer_identification_number", host: "checkout.northwind-industries-holdings.example.com" }); s.problem = "Could not connect to http://127.0.0.1:4801/v1/orders/2026-12-31/confirm?cursor=eyJpZCI6MTI4NCwiY3JlYXRlZF9hdCI6IjIwMjYtMTItMzFUMjM6NTk6NTlaIn0: connection refused"; s.say("Copied", false) }
             if args.contains("--narrow") { s.w_pt = 940.0; s.h_pt = 560.0 }
             if take(move s, "$dir/window-${t.name}.png") { "" } else { "could not draw ${t.name}" }
         } catch { doe.core.Problem { message } => message }
