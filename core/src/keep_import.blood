@@ -3,6 +3,8 @@ namespace doe.core
 pub struct Kept {
     /// The ids of the new requests, in order.
     pub made: Vec<str> = []
+    /// The names of the environments that were written.
+    pub envs: Vec<str> = []
     /// What was there already, each as a few words.
     pub left: Vec<str> = []
 }
@@ -50,6 +52,7 @@ pub fn keep_import(root: str, got: Imported, into: str, rename: bool) -> Kept ne
         to.vars.retain() { v => !to.secrets.contains(v.name) }
         for name in e.secrets { add_once(mut to.secrets, name) }
         save_env(root, to)?
+        out.envs.push(e.name.clone())
     }
     if !got.vars.is_empty() {
         let vars = w.vars.clone()

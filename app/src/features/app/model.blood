@@ -433,9 +433,16 @@ priv fn import(mut s: App, p: Pipes) needs { doe.wire.Sys, ui.desktop.Host, std.
     if s.w.root.is_empty() { let name = if got.name.is_empty() { leaf(path) } else { got.name.clone() }; open_space(mut s, new_space(name)?, p)? }
     let kept = doe.core.keep_import(s.w.root, got, "", true)?
     reload(mut s)?
-    s.say("Imported ${kept.made.len()} requests", false)
+    if s.env.is_empty() && kept.envs.len() == 1 { s.env = kept.envs[0].clone() }
+    s.say(imported(kept), false)
     s.left_out = got.skipped.clone()
     for had in kept.left { s.left_out.push(s.look.say("Not overwritten: $had")) }
+}
+
+priv fn imported(k: doe.core.Kept) -> str {
+    if k.made.is_empty() && k.envs.len() == 1 { return "Imported the environment ${k.envs[0]}" }
+    if k.made.is_empty() && !k.envs.is_empty() { return "Imported ${k.envs.len()} environments" }
+    if k.made.len() == 1 { "Imported 1 request" } else { "Imported ${k.made.len()} requests" }
 }
 
 pub fn there(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.exists(path)? } catch { _ => false } }

@@ -86,7 +86,7 @@ int wl_proxy_add_listener(struct wl_proxy *p, fn *impl, void *data) {
 
 static void ask(uint32_t request) { if (g.top) wl_proxy_marshal_flags(g.top, request, NULL, wl_proxy_get_version(g.top), 0); }
 
-int32_t doe_frame_own(void) { return g.top && !g.decorated; }
+uint32_t doe_frame_bar(uint64_t host) { (void)host; return g.top && !g.decorated ? 1 : 0; }
 int32_t doe_frame_maximized(void) { return g.maximized; }
 void doe_frame_minimize(void) { ask(SET_MINIMIZED); }
 void doe_frame_maximize(void) { ask(g.maximized ? UNSET_MAXIMIZED : SET_MAXIMIZED); }
@@ -97,9 +97,9 @@ static bool grab(void) {
 }
 void doe_frame_move(void) { if (grab()) wl_proxy_marshal_flags(g.top, MOVE, NULL, wl_proxy_get_version(g.top), 0, g.seat, g.serial); }
 void doe_frame_resize(uint32_t edge) { if (grab()) wl_proxy_marshal_flags(g.top, RESIZE, NULL, wl_proxy_get_version(g.top), 0, g.seat, g.serial, edge); }
-#else
+#elif !defined(_WIN32)
 #include <stdint.h>
-int32_t doe_frame_own(void) { return 0; }
+uint32_t doe_frame_bar(uint64_t host) { (void)host; return 0; }
 int32_t doe_frame_maximized(void) { return 0; }
 void doe_frame_minimize(void) {}
 void doe_frame_maximize(void) {}

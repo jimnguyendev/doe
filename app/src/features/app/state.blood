@@ -414,7 +414,7 @@ pub struct App {
     pub replaced: Vec<Replaced> = []
     pub menu: Menu = .None
     pub menu_x: f32 = 0.0
-    pub framed: bool = false
+    pub frame: doe.frame.Bar = .Above
     pub maximized: bool = false
     pub frame_asks: Vec<doe.frame.Act> = []
     /// The window has been open once. Its first title names the program to Wayland.

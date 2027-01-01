@@ -405,7 +405,7 @@ priv fn Sat.twice(mut d: Sat, x: f32, y: f32) {
 test "a title bar drawn by Doe moves, sizes and closes the window and leaves the rest alone" {
     provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
-        d.s.framed = true
+        d.s.frame = .Drawn
         d.scene = ui.Scene.open<Msg>(8192, d.s.w_pt, d.s.h_pt)
         d.rest()
         for bare in [true, false] {
@@ -436,6 +436,26 @@ test "a title bar drawn by Doe moves, sizes and closes the window and leaves the
             d.drag(d.s.side - 24.0, title_y(d.s) - 23.0, d.s.side - 24.0, title_y(d.s) - 23.0)
             assert d.s.side_hidden != side
             d.key("cmd+b")
+        }
+    }
+}
+
+test "a window whose buttons Windows draws is moved by Doe, sized by the system, and keeps their room" {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.s.frame = .Buttons
+        d.scene = ui.Scene.open<Msg>(8192, d.s.w_pt, d.s.h_pt)
+        for bare in [true, false] {
+            d.s.no_top = bare
+            d.rest()
+            assert frame_w(d.s) == if bare { doe.blocks.SYSTEM_BUTTONS.w } else { 0.0 }
+            d.s.frame_asks = []
+            d.drag(700.0, 9.0, 720.0, 60.0)
+            d.twice(700.0, 9.0)
+            assert d.s.frame_asks == [doe.frame.Act.Move, .Maximize]
+            d.s.frame_asks = []
+            d.drag(600.0, d.s.h_pt - 2.0, 605.0, d.s.h_pt + 3.0)
+            assert d.s.frame_asks.is_empty()
         }
     }
 }

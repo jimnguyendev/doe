@@ -6,5 +6,6 @@ Package {
         symbols: ["doe_frame_*"]
         common: Link { c_sources: ["frame.c"], include_dirs: ["."], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
         linux: Link { libs: ["wayland-client"] }
+        windows: Link { c_sources: ["windows.c"], c_flags: ["-DWIN32_LEAN_AND_MEAN"], libs: ["user32"] }
     }
 }

@@ -188,6 +188,9 @@ language = "Tiếng Việt"
 "{} cannot be written." = "Không ghi được {}."
 "{} could not be opened." = "Không mở được {}."
 "Imported {} requests" = "Đã nhập {} request"
+"Imported the environment {}" = "Đã nhập môi trường {}"
+"Imported {} environments" = "Đã nhập {} môi trường"
+"Imported 1 request" = "Đã nhập 1 request"
 
 # First run
 

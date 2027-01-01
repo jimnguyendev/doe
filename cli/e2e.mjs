@@ -194,6 +194,8 @@ const commandLine = async () => {
   ok('no credential of an import is on disk', everyFile(ws).every(path => !/made-up-(token|pass|sid)-41|your_secret_token|dev_token_123/.test(readFileSync(path, 'utf8'))))
   doe(['set', 'fromchrome/post-api-form', '--url', '{{base}}/echo'])
   has(doe(['send', 'fromchrome/post-api-form', '--sent']), '> name=Ada+L&note=1%262')
+  const imported = doe(['import', real('postman/bruno-env-mixed.json')])
+  ok('an environment is imported by its name, without a count of requests', /^environment \S+ imported\.$/m.test(imported.err) && !imported.err.includes('request'), imported.err)
   has(doe(['import', '-'], 2, { input: 'just words' }), 'Doe cannot tell what this is', 'err')
   has(doe(['theme']), 'Night  (built in)')
   doe(['theme', 'new', 'mine', '--from', 'Night'])
