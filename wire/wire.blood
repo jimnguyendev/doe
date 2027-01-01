@@ -6,6 +6,9 @@ pub struct Flight {
     priv main: Handle
     priv tokens: Vec<Handle>
     priv token_file: str
+    /// How many of `tokens` ask with the refresh token that was kept.
+    priv renewals: u64
+    priv refresh: str
     priv fd: i32
     priv hide: Vec<str>
     priv ready: doe.core.Ready
@@ -47,15 +50,25 @@ priv fn prepare(ready: doe.core.Ready, source: doe.core.Source, state: str, fd: 
     fill(main, ready, state)?
     let tokens: Vec<Handle> = []
     let token_file = ""
+    let renewals: u64 = 0
+    let refresh = ""
     if ready.auth is .OAuth2 { .. } {
         token_file = token_path(ready.auth, state)?
         let kept = kept_token(token_file, at_ms)
-        if kept == "" { tokens = token_asks(ready)? } else {
-            Sys.header(main, "Authorization: Bearer ${kept}", 1)
-            hide.push(kept)
+        if kept.token != "" {
+            Sys.header(main, "Authorization: Bearer ${kept.token}", 1)
+            hide.push(kept.token.clone())
+        } else {
+            refresh = kept.refresh.clone()
+            if refresh != "" {
+                hide.push(refresh.clone())
+                tokens = refresh_asks(ready, refresh)?
+                renewals = tokens.len()
+            }
+            for ask in token_asks(ready)? { tokens.push(ask) }
         }
     }
-    Flight { main: main, tokens: move tokens, token_file: move token_file, fd: fd, hide: move hide, ready: ready.clone(), source: source.clone(), at_ms: at_ms }
+    Flight { main: main, tokens: move tokens, token_file: move token_file, renewals: renewals, refresh: move refresh, fd: fd, hide: move hide, ready: ready.clone(), source: source.clone(), at_ms: at_ms }
 }
 
 priv fn launch(h: Handle, fd: i32, here: bool) needs { Sys } {
@@ -65,20 +78,24 @@ priv fn launch(h: Handle, fd: i32, here: bool) needs { Sys } {
 enum Login { Asking, Ready, Refused }
 
 fn Flight.login(f: Flight, here: bool) -> Login needs { Sys } {
+    let over = false
     for i in 0..f.tokens.len() {
+        if over && i < f.renewals { continue }
         let ask = f.tokens[i]
         if Sys.stat(ask, STARTED) == 0 {
             launch(ask, f.fd, here)
             return .Asking
         }
         if Sys.stat(ask, DONE) == 0 { return .Asking }
+        let answered = Sys.stat(ask, ERR) == 0
         match answer_of(ask, f.ready.options) {
             .Got(grant) => {
-                keep_token(f.token_file, grant, f.at_ms)
+                keep_token(f.token_file, grant, if i < f.renewals { f.refresh } else { "" }, f.at_ms)
                 Sys.header(f.main, "Authorization: Bearer ${grant.token}", 1)
                 break
             },
             .TryNext(_) if i + 1 < f.tokens.len() => {},
+            .Refused(_) if answered && i < f.renewals => { over = true },
             _ => { return .Refused },
         }
     }
@@ -117,12 +134,26 @@ pub fn Flight.cancel(f: Flight) needs { Sys } {
 
 /// The result. A flight that is not done is cancelled first.
 pub fn Flight.finish(move f: Flight) -> Outcome needs { Sys, std.sys.Random } {
-    if !f.done() {
-        f.cancel()
-        for t in f.tokens { Sys.wait(t) }
-        Sys.wait(f.main)
-    }
+    f.halt()
     f.land()
+}
+
+fn Flight.halt(f: Flight) needs { Sys } {
+    if f.done() { return }
+    f.cancel()
+    for t in f.tokens { Sys.wait(t) }
+    Sys.wait(f.main)
+}
+
+fn Flight.hides(f: Flight) -> Vec<str> needs { Sys } {
+    let hide = f.hide.clone()
+    for t in f.tokens {
+        if Sys.stat(t, DONE) == 1 && answer_of(t, f.ready.options) is .Got(grant) {
+            hide.push(grant.token.clone())
+            hide.push(grant.refresh.clone())
+        }
+    }
+    hide
 }
 
 fn Flight.land(move f: Flight) -> Outcome needs { Sys, std.sys.Random } {
@@ -145,10 +176,7 @@ fn Flight.outcome(f: Flight) -> Outcome needs { Sys, std.sys.Random } {
         at_ms: f.at_ms
         method: f.ready.method.clone()
     }
-    let hide = f.hide.clone()
-    for t in f.tokens {
-        if Sys.stat(t, DONE) == 1 && answer_of(t, f.ready.options) is .Got(grant) { hide.push(grant.token.clone()) }
-    }
+    let hide = f.hides()
     run.url = doe.core.mask(f.ready.url, hide)
     if Sys.stat(f.main, STARTED) == 0 {
         run.error = doe.core.mask(token_error(f), hide)

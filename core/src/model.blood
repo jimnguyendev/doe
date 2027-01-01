@@ -51,6 +51,8 @@ pub struct Options {
     pub proxy: str = ""
     pub cert: str = ""
     pub key: str = ""
+    /// A PEM file with certificates to trust beside those of the system.
+    pub ca: str = ""
     pub cookies: bool = true
 }
 
