@@ -139,6 +139,8 @@ A Mac has what Doe needs. Linux and Windows get a replacement for each part.
 | Package | `Doe.app` | One archive with `install.sh`, for one person and without sudo | One zip with `install.ps1`, for one person and without an administrator |
 | Window | Metal | Wayland or X11, Vulkan | D3D12 |
 
+With Homebrew Doe is a formula with the app inside, on a Mac too, and `doe open` opens the app it came with. A cask would be marked as downloaded, and macOS stops such an app until Apple has notarized it. Once Doe is notarized it becomes a cask.
+
 Inside Doe a path has `/` on every system. What Windows gives with `\` is turned at the door, in `core/src/paths.blood`, so ids, history and the names of secrets do not depend on how a path was typed.
 
 When a part is missing Doe says which, and how to install it. It never falls back to something less safe without a word, such as secrets in a plain file or a plugin without walls.

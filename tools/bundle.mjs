@@ -47,6 +47,6 @@ console.log('build/Doe.app')
 if (process.argv.includes('--zip')) {
   const zip = `build/doe-${version}-mac-${{ arm64: 'arm64', x64: 'x86_64' }[process.arch]}.zip`
   rmSync(join(root, zip), { force: true })
-  run('ditto', ['-c', '-k', '--keepParent', 'build/Doe.app', zip])
+  run('ditto', ['-c', '-k', '--norsrc', '--noextattr', '--keepParent', 'build/Doe.app', zip])
   console.log(zip)
 }

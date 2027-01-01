@@ -39,13 +39,19 @@
 
 ## 安装
 
-需要 Apple 芯片和 macOS 15 或更高版本的 Mac，或者 glibc 2.38 或更高版本的 [Linux](docs/linux.md)：
+需要 Apple 芯片和 macOS 15 或更高版本的 Mac，或者 glibc 2.38 或更高版本的 [Linux](docs/linux.md)，用 [Homebrew](https://brew.sh) 安装：
+
+```sh
+brew install jimnguyendev/tap/doe
+```
+
+或者不用 Homebrew：
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/jimnguyendev/doe/main/install.sh | sh
 ```
 
-脚本会校验下载的文件，把 `Doe.app` 放进“应用程序”，把 `doe` 命令放进 `~/.local/bin`，不需要 sudo。Mac 版还没有经过 Apple 公证，所以用浏览器下载的 zip 会被 macOS 拦下，用脚本安装则不会。
+第二种方式的脚本会校验下载的文件，把 `Doe.app` 放进“应用程序”，把 `doe` 命令放进 `~/.local/bin`，不需要 sudo。Mac 版还没有经过 Apple 公证，所以用浏览器下载的 zip 会被 macOS 拦下，用以上两种方式安装则不会。
 
 在 [Windows](docs/windows.md) 10 或 11 上，用 PowerShell 安装。Windows 版刚刚推出，暂时不能运行插件：
 

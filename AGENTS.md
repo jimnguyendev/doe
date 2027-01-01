@@ -41,6 +41,7 @@ export BLOOD_TOOLCHAIN=0.0.30
 blood check
 blood test doe.core                       # also doe.cli, doe.wire, doe.script, doe.load, doe.graph, doe.proto, doe.talk, doe.app
 node tools/bundle.mjs                     # build/Doe.app and build/doe; --zip for a release
+node tools/formula.mjs build/SHA256SUMS   # the Homebrew formula of a release, for jimnguyendev/homebrew-tap
 node cli/e2e.mjs build/doe                # the command line against a real server
 node tools/words.mjs                      # every sentence of the window has its Vietnamese and its Chinese
 node app/tools/ui.mjs                     # the layers of the window; `docs` writes app/docs/parts.md

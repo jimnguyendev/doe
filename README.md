@@ -39,13 +39,19 @@ Measured on 1 January 2027 with Postman 12.42.3, and prices from [their page](ht
 
 ## Install
 
-On a Mac with Apple silicon and macOS 15 or later, or on [Linux](docs/linux.md) with glibc 2.38 or later:
+On a Mac with Apple silicon and macOS 15 or later, or on [Linux](docs/linux.md) with glibc 2.38 or later, with [Homebrew](https://brew.sh):
+
+```sh
+brew install jimnguyendev/tap/doe
+```
+
+or without it:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/jimnguyendev/doe/main/install.sh | sh
 ```
 
-It checks the download, puts `Doe.app` in Applications and the command `doe` in `~/.local/bin`, and does not ask for sudo. The Mac app is not notarized by Apple yet, so a zip downloaded with a browser is stopped by macOS. The script is not.
+The second one checks the download, puts `Doe.app` in Applications and the command `doe` in `~/.local/bin`, and does not ask for sudo. The Mac app is not notarized by Apple yet, so a zip downloaded with a browser is stopped by macOS. These two ways are not.
 
 On [Windows](docs/windows.md) 10 or 11, in PowerShell. It is new there, and plugins do not run yet:
 
