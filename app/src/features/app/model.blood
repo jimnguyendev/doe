@@ -170,7 +170,7 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         .PickSpace => if pick(mut s, .PickSpace, .Folder, s.look.say("Open"))? is .Some(root) { open_space(mut s, root, p)? }
         .Import => import(mut s, p)?
         .Theme(name) => keep_theme(mut s, name)?
-        .ListFonts => { s.fonts = fonts_here(false); s.code_fonts = fonts_here(true); at_current(mut s) }
+        .ListFonts => { s.fonts = fonts_here(false, s.han); s.code_fonts = fonts_here(true, s.han); at_current(mut s) }
         .KeepFonts => keep_fonts(s)?
         .SaveTheme(theme) => save_theme(mut s, theme)?
         .PickPicture(place) => if pick(mut s, .PickPicture { place }, .File, s.look.say("Use"))? is .Some(path) { take_picture(mut s, path, place)? }
@@ -417,6 +417,10 @@ pub fn worn(s: App) -> doe.core.Theme {
     if s.no_back { t.picture = "" }
     if !s.font.is_empty() { t.font = if s.font == doe.core.SYSTEM_FONT { "" } else { s.font.clone() } }
     if !s.code_font.is_empty() { t.mono = if s.code_font == doe.core.SYSTEM_FONT { "" } else { s.code_font.clone() } }
+    if !s.han.is_empty() {
+        if !s.han.contains(t.font) { t.font = s.han[0].clone() }
+        if !s.han.contains(t.mono) { t.mono = s.han[0].clone() }
+    }
     t.size = zoomed(t.size, s.zoom)
     t.mono_size = zoomed(t.mono_size, s.zoom)
     t.line_height = s.line_height ?? t.line_height
@@ -432,9 +436,9 @@ pub fn relook(mut s: App) {
     s.look.talk = talk
 }
 
-pub fn speak(mut s: App) needs { doe.art.Shelf, std.sys.Fs } {
+pub fn speak(mut s: App) needs { doe.art.Shelf, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let dir = "${s.home}/languages"
-    s.languages = [("en", "English"), ("vi", "Tiếng Việt")]
+    s.languages = [("en", "English"), ("vi", "Tiếng Việt"), ("zh", "简体中文")]
     if (try std.sys.Fs.list(dir)) is .Ok(files) {
         for f in files {
             if !f.name.ends_with(".toml") { continue }
@@ -444,7 +448,13 @@ pub fn speak(mut s: App) needs { doe.art.Shelf, std.sys.Fs } {
         }
     }
     let set = if s.language.is_empty() { doe.art.system_language() } else { s.language.clone() }
-    let code = set.split("-")[0].clone()
+    let code = if s.languages.any({ t => t.0 == set }) { set.clone() } else { doe.core.talk_code(set) }
+    if code == "zh" { doe.art.han_as("zh-Hans") }
+    s.han = if code == "zh" && !doe.tokens.on_mac() { han_fonts() } else { [] }
+    if code == "zh" && !doe.tokens.on_mac() && s.han.is_empty() {
+        s.problem = "No font here has Chinese letters. Install fonts-noto-cjk, then start Doe again."
+        code = "en"
+    }
     s.speaks = code.clone()
     let theirs = own_talk(mut s, dir, code)
     s.look.talk = if theirs is .Some(t) { t } else if doe.art.file("$code.toml") is .Some(b) { (try doe.core.read_talk(std.text.from_utf8_lossy(b))).ok() ?? doe.core.english() } else { doe.core.english() }

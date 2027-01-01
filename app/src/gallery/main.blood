@@ -40,7 +40,7 @@ fn shoot(move s: Shot, path: str) -> bool needs { ui.WindowHost, std.sys.Stdio, 
     let win = ui.Window.open(s.w, s.h, "gallery", theme, unseen())
     if !win.is_open() { return false }
     defer win.close()
-    fonts(mut win, s.look)
+    fonts(mut win, s.look, "")
     let scene = ui.Scene.open<Ev>(4096, s.w, s.h)
     let text = win.host_text()
     let state = move s
@@ -58,10 +58,10 @@ fn draw(s: Shot, mut v: ui.View<Ev>) {
     parts(mut v, s)
 }
 
-fn fonts(mut win: ui.Window, l: doe.tokens.Look) needs { ui.WindowHost, std.sys.Stdio } {
+fn fonts(mut win: ui.Window, l: doe.tokens.Look, family: str) needs { ui.WindowHost, std.sys.Stdio } {
     if l.sans == ui.FACE_REGULAR { return }
     for f in [(doe.tokens.SANS, "Regular"), (doe.tokens.SANS_MEDIUM, "Regular"), (doe.tokens.SANS_STRONG, "Bold"), (doe.tokens.MONO, "Regular"), (doe.tokens.MONO_STRONG, "Bold")] {
-        let path = "app/fonts/OpenMono-${f.1}.ttf"
-        if !win.font(f.0, path, 0) { std.sys.Stdio.eprintln("the font at ${path} did not load; run this from the project folder") }
+        let path = if family.is_empty() { "app/fonts/OpenMono-${f.1}.ttf" } else { family.clone() }
+        if !win.font(f.0, path, if family.is_empty() || f.1 == "Regular" { 0 } else { 2 }) { std.sys.Stdio.eprintln("the font at ${path} did not load; run this from the project folder") }
     }
 }

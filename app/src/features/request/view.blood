@@ -88,7 +88,7 @@ priv fn padded(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
 priv fn code(s: App, mut v: ui.View<Msg>, key: str, label: str, hint: str, which: u64, mime: str, w: f32, h: f32) {
     if which >= s.texts.len() { return }
     let by: Holder = if which < 3 { .Upper } else { .Lower }
-    doe.blocks.code_edit(mut v, s.look, key, label, hint, s.texts[which].doc, s.texts[which].pane, mime, w, h, { move change => Msg.Doc { which, change } }, .Held { by, on: true }, .Held { by, on: false })
+    doe.blocks.code_edit(mut v, s.look, key, label, hint, s.texts[which].doc, s.texts[which].pane, mime, w, h, s.composing, { move change => Msg.Doc { which, change } }, .Held { by, on: true }, .Held { by, on: false })
     v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind { .Down { button: .Right, .. } => .Send(Msg.ShowAt { menu: .Editor { which }, x: e.rect.x + e.x, y: e.rect.y + e.y }), _ => .Pass } }
 }
 

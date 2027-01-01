@@ -19,6 +19,9 @@ It goes to `~/.local`, without sudo. `DOE_PREFIX=/some/folder` puts it elsewhere
 | Plugins | `bubblewrap` |
 | Choosing files | `zenity`, or `kdialog` on KDE |
 | Opening links | `xdg-utils` |
+| A window in Chinese | `fonts-noto-cjk` |
+
+In Chinese, Doe wears a font of this computer that has Chinese letters, unless the one chosen in Settings has them. In another language the letters of a response come from the chosen font only, so for Chinese, Japanese or Korean answers choose `Noto Sans Mono CJK SC` as the code font.
 
 To take it away: `sh ~/.local/share/doe/install.sh --uninstall`. History stays in `~/.local/state/doe` and settings in `~/.config/doe`.
 

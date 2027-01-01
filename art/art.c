@@ -38,6 +38,10 @@ static const uint8_t VI[] = {
 #embed "words/vi.toml"
 };
 
+static const uint8_t ZH[] = {
+#embed "words/zh.toml"
+};
+
 static const struct { const char *name; const uint8_t *at; size_t size; } SHELF[] = {
     {"tu-tien.jpg", TU_TIEN, sizeof TU_TIEN},
     {"tien-canh.jpg", TIEN_CANH, sizeof TIEN_CANH},
@@ -47,6 +51,7 @@ static const struct { const char *name; const uint8_t *at; size_t size; } SHELF[
     {"dusk.jpg", DUSK, sizeof DUSK},
     {"sakura.jpg", SAKURA, sizeof SAKURA},
     {"vi.toml", VI, sizeof VI},
+    {"zh.toml", ZH, sizeof ZH},
 };
 
 static int find(const uint8_t *name, size_t n) {
@@ -66,18 +71,19 @@ void doe_art_read(const uint8_t *name, size_t n, uint8_t *out, size_t room) {
 }
 
 #ifdef __APPLE__
+// Asked once: doe_art_han puts another language in front of the list.
 uint64_t doe_art_language(uint8_t *out, size_t room) {
-    CFArrayRef all = CFLocaleCopyPreferredLanguages();
-    uint64_t n = 0;
-    if (all && CFArrayGetCount(all) > 0) {
-        char name[64];
-        CFStringRef first = CFArrayGetValueAtIndex(all, 0);
-        if (CFStringGetCString(first, name, sizeof name, kCFStringEncodingUTF8) && strlen(name) <= room) {
-            n = strlen(name);
-            memcpy(out, name, n);
-        }
+    static char name[64];
+    static int asked;
+    if (!asked) {
+        CFArrayRef all = CFLocaleCopyPreferredLanguages();
+        if (all && CFArrayGetCount(all) > 0 && !CFStringGetCString(CFArrayGetValueAtIndex(all, 0), name, sizeof name, kCFStringEncodingUTF8)) name[0] = 0;
+        if (all) CFRelease(all);
+        asked = 1;
     }
-    if (all) CFRelease(all);
+    size_t n = strlen(name);
+    if (n > room) return 0;
+    memcpy(out, name, n);
     return n;
 }
 
@@ -125,5 +131,6 @@ uint64_t doe_art_tool(uint8_t *out, size_t room) {
 void doe_art_menu(const uint8_t *spec, size_t n, int fd) { (void)spec; (void)n; (void)fd; }
 void doe_art_menu_on(const uint8_t *on, size_t n) { (void)on; (void)n; }
 int32_t doe_art_menu_next(void) { return -1; }
+void doe_art_han(const uint8_t *language, size_t n) { (void)language; (void)n; }
 uint64_t doe_art_fonts(uint8_t fixed, uint8_t *out, size_t room) { (void)fixed; (void)out; (void)room; return 0; }
 #endif

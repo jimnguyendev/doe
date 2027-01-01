@@ -2,6 +2,10 @@
 
 language = "Tiếng Việt"
 
+# Between two parts of a line, and between two sentences
+", " = ", "
+". " = ". "
+
 # Keys and the palette
 "Request" = "Request"
 "Send" = "Gửi"
@@ -824,3 +828,6 @@ language = "Tiếng Việt"
 "More and more users, up to {}, {}" = "Tăng dần tới {} người dùng, {}"
 "{} min" = "{} phút"
 "{} min {} s" = "{} phút {} s"
+
+# Linux
+"No font here has Chinese letters. Install fonts-noto-cjk, then start Doe again." = "Máy chưa có font chữ Hán. Cài gói fonts-noto-cjk rồi mở lại Doe."

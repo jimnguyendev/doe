@@ -78,5 +78,9 @@ set -- /usr/share/vulkan/icd.d/*.json /etc/vulkan/icd.d/*.json
 [ -x /usr/bin/secret-tool ] || lacks secret-tool "for secrets" "libsecret-tools gnome-keyring" "libsecret gnome-keyring" "libsecret gnome-keyring"
 [ -x /usr/bin/bwrap ] || lacks bwrap "for plugins" bubblewrap bubblewrap bubblewrap
 command -v zenity >/dev/null || command -v kdialog >/dev/null || lacks zenity "to choose files in the window" zenity zenity zenity
+case ${LC_ALL:-${LC_MESSAGES:-${LANG:-}}} in
+  zh_TW* | zh_HK* | zh_MO*) ;;
+  zh*) [ -n "$(fc-list :lang=zh-cn family 2>/dev/null)" ] || lacks "a Chinese font" "for the window in Chinese" fonts-noto-cjk google-noto-sans-cjk-fonts noto-fonts-cjk ;;
+esac
 command -v xdg-open >/dev/null || lacks xdg-open "to open links" xdg-utils xdg-utils xdg-utils
 [ -z "$packages" ] || echo "Install them with: $command$(printf '%s\n' $packages | awk '!had[$0]++ { printf " %s", $0 }')"

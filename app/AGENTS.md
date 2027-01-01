@@ -41,7 +41,7 @@ Go through this list for everything that can be pressed, typed in or dragged. `u
 5. Escape closes what floats. Keys declared behind a floating part do not work while it is open, so declare them inside it.
 6. Focus: opening something to type in puts the cursor there.
 7. Disabled, wrong, empty, loading, one item, thousands of items.
-8. A long name, Vietnamese words, and a window of 940 by 560.
+8. A long name, Vietnamese words, Chinese words, and a window of 940 by 560.
 9. Every theme, and the two with a picture behind first.
 
 `src/features/app/window_tests.blood` opens the real window without a screen and presses real keys. Add to it when a screen gains something to press.

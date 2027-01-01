@@ -69,6 +69,10 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.
             if errands_turn(mut s, mut errands) { r.invalidate_all() }
             if s.jobs.len() > 0 { work(mut s, p, r.window_handle(.Main)); r.invalidate_all() }
         }
+        let none: Vec<u8> = []
+        let composing = false
+        let _ = r.with_window(.Main) { mut w => composing = w.ime_preedit(mut none) > 0 }
+        if composing != s.composing { s.composing = composing; r.invalidate_all() }
         keep_session(mut s, false)
         fill_bar(s, mut bar, pick)
         let now = worn(s)
@@ -85,7 +89,7 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.
 pub fn wall_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
 
 /// `Doe.app [folder] [--state folder] [--home folder]`
-pub fn begin(args: Vec<str>) -> App needs { doe.art.Shelf, std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
+pub fn begin(args: Vec<str>) -> App needs { doe.art.Shelf, std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let theme = doe.core.parse_theme(doe.core.NIGHT)?
     let s = App { look: doe.tokens.look_of(theme), theme, half_color: ("", "") }
     s.state = flag(args, "--state") ?? doe.core.state_dir()?

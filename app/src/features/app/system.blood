@@ -155,20 +155,44 @@ pub fn font_named(name: str, strong: bool) -> str needs { std.sys.Process, std.s
     name.clone()
 }
 
-/// The families that can be read, in the order of the alphabet.
-pub fn fonts_here(fixed: bool) -> Vec<str> needs { doe.art.Shelf, std.sys.Process, std.sys.Env, std.sys.Fs } {
-    let text = ""
-    if doe.tokens.on_mac() {
-        let out: Vec<u8> = std.Vec.zeroed_u8(65536)
-        let n = doe.art.Shelf.fonts(if fixed { 1 } else { 0 }, mut out)
-        text = std.text.from_utf8_lossy(out[0..n])
-    } else if program(["fc-list"]) is .Some(at) {
-        let args: Vec<str> = [if fixed { ":spacing=mono:lang=en" } else { ":lang=en" }, "family"]
-        let done: Option<std.sys.Output> = try std.sys.Process.run(std.sys.Command { args, ..std.sys.command(at) })
-        if done is .Some(done) { text = std.text.from_utf8_lossy(done.stdout) }
-    }
+priv const HAN: [str; 7] = ["Noto Sans Mono CJK SC", "Sarasa Mono SC", "Source Han Mono SC", "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei Mono", "WenQuanYi Zen Hei Mono"]
+
+/// The families with the characters of Simplified Chinese, those that suit code first.
+pub fn han_fonts() -> Vec<str> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let all = families(":lang=zh-cn")
+    let out: Vec<str> = []
+    for name in HAN { if all.contains(name) { out.push(name.clone()) } }
+    for name in all { if !out.contains(name) { out.push(name.clone()) } }
+    out
+}
+
+/// Names on lines, each followed by the same name in other languages.
+priv fn in_order(text: str) -> Vec<str> {
     let names: Vec<str> = []
     for line in text.split("\n") { let name = line.split(",")[0].trim(); if !name.is_empty() && !names.contains(name) { names.push(name.clone()) } }
     names.sort()
     names
+}
+
+priv fn families(pattern: str) -> Vec<str> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let .Some(at) = program(["fc-list"]) else { return [] }
+    let args: Vec<str> = [pattern.clone(), "family"]
+    let done: Option<std.sys.Output> = try std.sys.Process.run(std.sys.Command { args, ..std.sys.command(at) })
+    if done is .Some(done) { in_order(std.text.from_utf8_lossy(done.stdout)) } else { [] }
+}
+
+/// The families that can be read, in the order of the alphabet. `only` leaves out all others, and
+/// none when it is empty.
+pub fn fonts_here(fixed: bool, only: Vec<str>) -> Vec<str> needs { doe.art.Shelf, std.sys.Process, std.sys.Env, std.sys.Fs } {
+    if !doe.tokens.on_mac() {
+        let all = families(if fixed { ":spacing=mono:lang=en" } else { ":lang=en" })
+        // Fontconfig does not call a font mono when its Han letters are twice as wide as the Latin ones.
+        if fixed { for name in families(":lang=zh-cn") { if name.contains("Mono") && !all.contains(name) { all.push(name.clone()) } }; all.sort() }
+        let out: Vec<str> = []
+        for name in all { if only.is_empty() || only.contains(name) { out.push(name.clone()) } }
+        return out
+    }
+    let out: Vec<u8> = std.Vec.zeroed_u8(65536)
+    let n = doe.art.Shelf.fonts(if fixed { 1 } else { 0 }, mut out)
+    in_order(std.text.from_utf8_lossy(out[0..n]))
 }

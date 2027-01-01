@@ -250,7 +250,7 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
         .Runs => for i in 0..std.num.min<u64>(s.runs.len(), 14) {
             let r = s.runs[i]
             let who = match r.source { .App => l.say("you"), .Cli => l.say("terminal"), .Agent => if r.who.is_empty() { l.say("agent") } else { r.who.clone() } }
-            out.push(doe.parts.Item { label: "${l.say(status_words(r))}, ${doe.core.time_words(r.timing.total)}", note: "$who, ${l.say(ago_words(r.at_ms, s.now_ms))}", on: i == s.run, bad: run_bad(r), msg: .Pick { ix: i }, side: .Some(.ShowAt { menu: .PastRun { ix: i }, x: s.menu_x, y: s.menu_y }) })
+            out.push(doe.parts.Item { label: "${l.say(status_words(r))}${l.say(", ")}${doe.core.time_words(r.timing.total)}", note: "$who${l.say(", ")}${l.say(ago_words(r.at_ms, s.now_ms))}", on: i == s.run, bad: run_bad(r), msg: .Pick { ix: i }, side: .Some(.ShowAt { menu: .PastRun { ix: i }, x: s.menu_x, y: s.menu_y }) })
         }
         .Reading => out = reading_items(s)
         .Reply(line) => out = reply_items(s, line)

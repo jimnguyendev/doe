@@ -64,7 +64,7 @@ for (const m of (all.find(f => f.at === 'gallery/parts.blood')?.text.match(/cons
 if (shapes.size) problems.push(`app/src/gallery/parts.blood  no picture of the icons ${[...shapes].join(', ')}`)
 const gallery = all.filter(f => layer(f.at) === 'gallery').map(f => f.text).join('\n')
 const parts = all.filter(f => ['components', 'blocks'].includes(layer(f.at)))
-const frame = ['ground', 'clipped', 'line', 'tabs_w', 'tabs_tight_w']
+const frame = ['ground', 'clipped', 'line', 'tabs_w', 'tabs_tight_w', 'ruler']
 for (const f of parts) {
   if (!f.text.startsWith('/// ')) say(f, 0, 'say what it is for, and when not to use it')
   f.text.split('\n').forEach((line, i) => {

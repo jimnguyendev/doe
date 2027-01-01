@@ -54,7 +54,7 @@ priv fn status_row(s: App, mut v: ui.View<Msg>, x: Shown) {
     let run = x.run
     let going = is_flying(s, s.open)
     let status = if going && !x.live { l.say("Sending") } else { l.say(status_words(run)) }
-    let who = match run.source { .App => "", .Cli => "${l.say("terminal")}, ", .Agent => if run.who.is_empty() { "${l.say("agent")}, " } else { "${run.who}, " } }
+    let who = match run.source { .App => "", .Cli => "${l.say("terminal")}${l.say(", ")}", .Agent => if run.who.is_empty() { "${l.say("agent")}${l.say(", ")}" } else { "${run.who}${l.say(", ")}" } }
     let when = "$who${l.say(ago_words(run.at_ms, s.now_ms))}"
     let web = s.mode == .Body && run.mime.contains("html") && !x.live
     let need = 28.0 + v.measure_text(status, l.data_strong()) + 10.0 + v.measure_text(doe.core.time_words(run.timing.total), l.body()) + (if web { 4.0 } else { 3.0 }) * (doe.tokens.CONTROL + 2.0)
@@ -150,9 +150,9 @@ priv fn body_view(s: App, mut v: ui.View<Msg>, x: Shown, w: f32) {
     }
 }
 
-struct Piece { line: u64, text: Vec<u8>, from: u64, to: u64, skip: u64, y: f32, opens: bool, end: Option<u64> }
+struct Piece { line: u64, text: Vec<u8>, from: u64, to: u64, y: f32, opens: bool, end: Option<u64> }
 
-fn pieces(s: App, x: Shown, cols: u64) -> Vec<Piece> {
+fn pieces(s: App, x: Shown, by: doe.blocks.Ruler) -> Vec<Piece> {
     let l = sheet(x, s.mode)
     let h = s.look.line_h()
     let rows = row_count(s)
@@ -171,12 +171,13 @@ fn pieces(s: App, x: Shown, cols: u64) -> Vec<Piece> {
         let text = walk.line.view_of().to_vec()
         let end: Option<u64> = if s.mode == .Body { x.folds.end_of(line) } else { .None }
         let opens = walk.opens && s.mode == .Body && !x.live
-        let many = if s.wrap { rows_for(chars_in(text), cols) } else { 1 }
+        let many = by.rows(text)
         if !started { y = 0.0 - (part * many.to_f64() * h.to_f64()).to_f32(); started = true }
         let from: u64 = 0
         for k in 0..many {
-            let to = if k + 1 == many { text.len() } else { from + doe.parts.char_at(text[from..], cols) }
-            if y > 0.0 - h && y < view_h(s) { out.push(Piece { line, text: text.clone(), from, to, skip: k * cols, y, opens: opens && k == 0, end: if k + 1 == many { end } else { .None } }) }
+            if y >= view_h(s) { break }
+            let to = by.cut(text, from)
+            if y > 0.0 - h && y < view_h(s) { out.push(Piece { line, text: text.clone(), from, to, y, opens: opens && k == 0, end: if k + 1 == many { end } else { .None } }) }
             from = to
             y += h
         }
@@ -187,27 +188,28 @@ fn pieces(s: App, x: Shown, cols: u64) -> Vec<Piece> {
 
 priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
     let l = s.look
-    let adv = v.measure_text("0000000000", l.data()) / 10.0
     let h = l.line_h()
     let all = sheet(x, s.mode)
+    let by = doe.blocks.ruler(mut v, l.data(), 0.0)
+    let adv = by.narrow
     let gutter = if s.mode == .Body { doe.blocks.gutter_w(all.len(), adv) } else { doe.blocks.GUTTER }
-    let room = (answer_w(s) / adv).to_u64() + 1
-    let cols = if s.wrap { std.num.max<u64>(8, ((answer_w(s) - gutter - 18.0) / adv).to_u64()) } else { 0 }
-    let skip = if s.wrap { 0 } else { (s.left / adv).to_u64() }
-    let seen = pieces(s, x, cols)
+    if s.wrap { by.room = std.num.max<f32>(8.0 * adv, answer_w(s) - gutter - 18.0) }
+    let most = (answer_w(s) / adv).to_u64() + 1
+    let off = if s.wrap { 0.0 } else { std.f32.floor(s.left / adv) * adv }
+    let seen = pieces(s, x, by)
     let first = (s.top / h.to_f64()).to_u64()
     let sel = ordered(s.sel)
     let mime = if x.live { "text/plain" } else if x.lines.is_dump() { doe.core.DUMP_MIME.clone() } else { x.run.mime.clone() }
     v.spacer("air", .Fill, .Fixed { pt: AIR })
     doe.parts.clipped(mut v, "text") { mut v =>
         for p in seen {
-            let x0 = gutter - (p.skip + skip).to_f32() * adv
-            if s.hits.len() > 0 { mark_hits(s, mut v, p, x0, adv) }
+            let x0 = gutter - off
+            if s.hits.len() > 0 { mark_hits(s, mut v, p, x0, by) }
             if sel is .Some(z) && p.line >= z.a_line && p.line <= z.b_line {
                 let a = std.num.max<u64>(p.from, if p.line == z.a_line { z.a_col } else { 0 })
                 let b = std.num.min<u64>(p.to, if p.line == z.b_line { z.b_col } else { p.text.len() })
-                let more = if p.line < z.b_line && p.to == p.text.len() { 1u64 } else { 0 }
-                if b + more > a { let from = chars_to(p.text, a); let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: x0 + from.to_f32() * adv, y: p.y, w: (chars_to(p.text, b) + more - from).to_f32() * adv, h }, fill: l.taken() }) }
+                let more = if p.line < z.b_line && p.to == p.text.len() { adv } else { 0.0 }
+                if b > a || (b == a && more > 0.0) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: x0 + by.width(p.text, p.from, a), y: p.y, w: by.width(p.text, a, b) + more, h }, fill: l.taken() }) }
             }
         }
         let end = first + seen.len()
@@ -215,10 +217,12 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
             for k in 0..seen.len() {
                 let p = seen[k]
                 let head = s.mode == .Headers || (s.mode == .Sent && p.line < x.sent_head)
+                let (from, lead) = if s.wrap { (p.from, 0.0f32) } else { by.first_from(p.text, off) }
+                let to = if s.wrap { p.to } else { from + doe.parts.char_at(p.text[from..], most) }
                 let shown = doe.blocks.Line {
                     no: if p.from > 0 || (s.mode == .Sent && !head) { 0 } else { p.line + 1 }, text: std.text.from_utf8_lossy(p.text)
                     mime: if head { "text/plain" } else if s.mode == .Sent { "application/json" } else { mime.clone() }
-                    skip: p.skip + skip, room: if s.wrap { cols } else { room }, gutter, note: if s.mode == .Body { s.notes.lookup(p.line) ?? "" } else { "" }
+                    part: .Some((from, to)), lead, gutter, note: if s.mode == .Body { s.notes.lookup(p.line) ?? "" } else { "" }
                 }
                 if !p.opens && p.end is .None { doe.blocks.line(mut v, l, first + k, shown); continue }
                 let fold = Msg.Read { act: .Fold { line: p.line } }
@@ -231,35 +235,35 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
     }
     v.cursor(.Text)
     v.on_input { move e => match e.kind {
-        .Wheel { dx, dy, .. } => .Send(Msg.Scroll { dx, dy, cols })
-        .Down { button: .Right, .. } => { let (line, _col) = under(seen, e.x - gutter, e.y, h, adv, skip); .Send(Msg.ShowAt { menu: .Reply { line }, x: e.rect.x + e.x, y: e.rect.y + e.y }) }
-        .Down { button, clicks } => if button is .Left && e.x >= gutter { let (line, col) = under(seen, e.x - gutter, e.y, h, adv, skip); .Send(Msg.SelectFrom { line, col, clicks: clicks.to_u64() }) } else if button is .Left { .Take } else { .Pass }
-        .Move => if s.selecting { let (line, col) = under(seen, e.x - gutter, e.y, h, adv, skip); .Send(Msg.SelectTo { line, col }) } else { .Pass }
+        .Wheel { dx, dy, .. } => .Send(Msg.Scroll { dx, dy, by })
+        .Down { button: .Right, .. } => { let (line, _col) = under(seen, e.x - gutter + off, e.y, h, by); .Send(Msg.ShowAt { menu: .Reply { line }, x: e.rect.x + e.x, y: e.rect.y + e.y }) }
+        .Down { button, clicks } => if button is .Left && e.x >= gutter { let (line, col) = under(seen, e.x - gutter + off, e.y, h, by); .Send(Msg.SelectFrom { line, col, clicks: clicks.to_u64() }) } else if button is .Left { .Take } else { .Pass }
+        .Move => if s.selecting { let (line, col) = under(seen, e.x - gutter + off, e.y, h, by); .Send(Msg.SelectTo { line, col }) } else { .Pass }
         .Up { .. } | .Cancel => .Send(Msg.SelectEnd)
         .Focus => .Send(Msg.Held { by: .Answer, on: true })
         .Blur => .Send(Msg.Held { by: .Answer, on: false })
-        .Key { key, .. } => if answer_key(s, key, e.mods, cols) is .Some(m) { .Send(m) } else { .Pass }
+        .Key { key, .. } => if answer_key(s, key, e.mods, by) is .Some(m) { .Send(m) } else { .Pass }
         _ => .Pass
     } }
 }
 
-priv fn under(seen: Vec<Piece>, x: f32, y: f32, h: f32, adv: f32, skip: u64) -> (u64, u64) {
+priv fn under(seen: Vec<Piece>, x: f32, y: f32, h: f32, by: doe.blocks.Ruler) -> (u64, u64) {
     if seen.is_empty() { return (0, 0) }
     let k: u64 = 0
     while k + 1 < seen.len() && y >= seen[k].y + h { k += 1 }
     let p = seen[k]
-    let n = p.skip + skip + (if x < 0.0 { 0 } else { std.f32.round(x / adv).to_u64() })
-    (p.line, std.num.min<u64>(p.to, doe.parts.char_at(p.text, n)))
+    (p.line, by.nearest(p.text, p.from, p.to, x))
 }
 
-priv fn mark_hits(s: App, mut v: ui.View<Msg>, p: Piece, x0: f32, adv: f32) {
+priv fn mark_hits(s: App, mut v: ui.View<Msg>, p: Piece, x0: f32, by: doe.blocks.Ruler) {
     let n = chars_to(s.find, s.find.len())
     let (low, high) = (0u64, s.hits.len())
     while low < high { let mid = (low + high) / 2; if s.hits[mid].0 < p.line { low = mid + 1 } else { high = mid } }
     while low < s.hits.len() && s.hits[low].0 == p.line {
         let from = s.hits[low].1
         if from >= p.from && from < p.to {
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: x0 + chars_to(p.text, from).to_f32() * adv, y: p.y + 1.0, w: n.to_f32() * adv, h: s.look.line_h() - 2.0 }, fill: s.look.number.with_alpha(if low == s.hit { 0.55 } else { 0.25 }), radius: 2.0 })
+            let to = from + doe.parts.char_at(p.text[from..], n)
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: x0 + by.width(p.text, p.from, from), y: p.y + 1.0, w: by.width(p.text, from, to), h: s.look.line_h() - 2.0 }, fill: s.look.number.with_alpha(if low == s.hit { 0.55 } else { 0.25 }), radius: 2.0 })
         }
         low += 1
     }
@@ -277,7 +281,7 @@ priv fn timing_view(mut v: ui.View<Msg>, l: doe.tokens.Look, run: doe.core.Run, 
             v.row_ix(i, ui.Box { h: .Fixed { pt: 28.0 }, align: .Center }) { mut v =>
                 v.row("n", ui.Box { w: .Fixed { pt: 104.0 } }) { mut v => doe.parts.text(mut v, l, "t", name, .Quiet) }
                 v.row("b", ui.Box { w: .Fixed { pt: room }, align: .Center, pad: ui.Insets { left: room * from.to_f32() / all.to_f32() } }) { mut v =>
-                    doe.parts.meter(mut v, l, "m", std.num.max<f32>(2.0, room * (to - from).to_f32() / all.to_f32()), name == "Wait")
+                    doe.parts.meter(mut v, l, "m", std.num.max<f32>(2.0, room * (to - from).to_f32() / all.to_f32()), i == 4)
                 }
                 v.row("v", ui.Box { w: .Fixed { pt: 76.0 }, justify: .End }) { mut v => doe.parts.text(mut v, l, "t", doe.core.time_words(to - from), .Data) }
             }

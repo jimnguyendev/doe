@@ -90,7 +90,7 @@ pub enum Msg {
     Reveal { id: str }
     InList { id: str }, CopyAddress { id: str }
     Pick { ix: u64 }
-    Scroll { dx: f32, dy: f32, cols: u64 }
+    Scroll { dx: f32, dy: f32, by: doe.blocks.Ruler }
     SelectFrom { line: u64, col: u64, clicks: u64 }
     SelectTo { line: u64, col: u64 }
     Read { act: ReadAct }
@@ -310,6 +310,9 @@ pub struct App {
     /// The language chosen, "" for the one the Mac is set to, and the ones there are.
     pub language: str = ""
     pub languages: Vec<(str, str)> = []
+    /// The fonts with Chinese, the best first. Only on Linux and only for a window in Chinese: there
+    /// pkg/ui takes what a font lacks from DejaVu Sans alone, which has none.
+    pub han: Vec<str> = []
     pub speaks: str = "en"
     pub w: doe.core.Workspace = doe.core.Workspace {}
     pub recent: Vec<str> = []
@@ -366,6 +369,8 @@ pub struct App {
     pub hit: u64 = 0
     pub sel: Option<Selection> = .None
     pub held: Holder = .Nothing
+    /// An input method is putting a word together.
+    pub composing: bool = false
     /// The last one of them that the keys went to.
     pub holder: Holder = .Nothing
     pub json_error_quiet_until_ms: u64 = 0

@@ -125,7 +125,7 @@ It answers pass or fail, and Find the limit says how many users the server holds
 - Laravel's `dd()` and `dump()` are shown as values, not as a page of HTML.
 - Compare shows what changed since the last time you sent it.
 - Beautify, fold, find, and select any part of a response to copy it.
-- English and Vietnamese. Any font, size, line height and roundness.
+- English, Vietnamese and Simplified Chinese. Any font, size, line height and roundness.
 
 ## Make it yours
 
