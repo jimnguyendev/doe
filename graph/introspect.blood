@@ -1,0 +1,201 @@
+namespace doe.graph
+
+/// The query that asks a server for its schema, for `read_schema`.
+pub const INTROSPECTION: str = """
+query IntrospectionQuery {
+  __schema {
+    queryType { name }
+    mutationType { name }
+    subscriptionType { name }
+    types { ...FullType }
+    directives { name description locations args { ...InputValue } }
+  }
+}
+
+fragment FullType on __Type {
+  kind
+  name
+  description
+  fields(includeDeprecated: true) {
+    name
+    description
+    args { ...InputValue }
+    type { ...TypeRef }
+    isDeprecated
+    deprecationReason
+  }
+  inputFields { ...InputValue }
+  interfaces { ...TypeRef }
+  enumValues(includeDeprecated: true) { name description isDeprecated deprecationReason }
+  possibleTypes { ...TypeRef }
+}
+
+fragment InputValue on __InputValue {
+  name
+  description
+  type { ...TypeRef }
+  defaultValue
+}
+
+fragment TypeRef on __Type {
+  kind
+  name
+  ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType {
+    kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name }
+  } } } } } } } }
+}
+"""
+
+/// An answer to `INTROSPECTION`, with or without its outer `data`.
+pub fn read_schema(json: str) -> Schema fails { doe.core.Problem } {
+    let doc = std.json.Value.parse(json) catch {
+        _ => fail doe.core.problem("The answer to the schema question is not JSON; check that the address is a GraphQL endpoint.")
+    }
+    if doc.get_view("data") is .Some(data) {
+        if data.get_view("__schema") is .Some(found) { return schema_of(found)? }
+    }
+    if doc.get_view("__schema") is .Some(found) { return schema_of(found)? }
+    if doc.get_view("errors") is .Some(errors) {
+        if errors.at_view(0) is .Some(first) {
+            let said = text_at(first, "message")
+            fail doe.core.problem("The server refused to describe its schema (${said}); turn introspection on or open a .graphql file.")
+        }
+    }
+    fail doe.core.problem("This answer has no schema; check that the address is a GraphQL endpoint with introspection on.")
+}
+
+priv fn text_at(v: std.json.Value, key: str) -> str {
+    let .Some(found) = v.get_view(key) else { return "" }
+    match found {
+        .Str { value } => value.clone(),
+        _ => "",
+    }
+}
+
+priv fn count_at(v: std.json.Value, key: str) -> u64 {
+    if v.get_view(key) is .Some(found) { found.len() } else { 0 }
+}
+
+priv fn name_under(v: std.json.Value, key: str) -> str {
+    if v.get_view(key) is .Some(found) { text_at(found, "name") } else { "" }
+}
+
+priv fn names_at(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if v.get_view(key) is .Some(list) {
+        for i in 0..list.len() {
+            if list.at_view(i) is .Some(item) { out.push(text_at(item, "name")) }
+        }
+    }
+    out
+}
+
+priv fn schema_of(v: std.json.Value) -> Schema fails { doe.core.Problem } {
+    let s = Schema {
+        query: name_under(v, "queryType"),
+        mutation: name_under(v, "mutationType"),
+        subscription: name_under(v, "subscriptionType"),
+    }
+    if v.get_view("types") is .Some(types) {
+        for i in 0..types.len() {
+            if types.at_view(i) is .Some(t) { s.types.push(type_of(t)?) }
+        }
+    }
+    if s.types.is_empty() { fail doe.core.problem("The schema in this answer has no types; ask the server again.") }
+    s.sort_types()
+    if v.get_view("directives") is .Some(directives) {
+        for i in 0..directives.len() {
+            if directives.at_view(i) is .Some(d) {
+                s.directives.push(Directive { name: text_at(d, "name"), about: text_at(d, "description"), args: args_of(d, "args")? })
+            }
+        }
+    }
+    s.add_usual_directives()
+    s
+}
+
+priv fn kind_named(word: str) -> Kind {
+    match word {
+        "OBJECT" => .Object,
+        "INTERFACE" => .Interface,
+        "UNION" => .Union,
+        "ENUM" => .Enum,
+        "INPUT_OBJECT" => .Input,
+        _ => .Scalar,
+    }
+}
+
+priv fn type_of(v: std.json.Value) -> Type fails { doe.core.Problem } {
+    let t = Type {
+        name: text_at(v, "name"),
+        kind: kind_named(text_at(v, "kind")),
+        about: text_at(v, "description"),
+        implements: names_at(v, "interfaces"),
+        possible: names_at(v, "possibleTypes"),
+    }
+    t.fields = Vec.with_capacity<Field>(count_at(v, "fields") + count_at(v, "inputFields"))
+    if v.get_view("fields") is .Some(fields) {
+        for i in 0..fields.len() {
+            let .Some(f) = fields.at_view(i) else { continue }
+            t.fields.push(Field {
+                name: text_at(f, "name"),
+                about: text_at(f, "description"),
+                args: args_of(f, "args")?,
+                of: type_under(f)?,
+                deprecated: deprecated_of(f),
+            })
+        }
+    }
+    for a in args_of(v, "inputFields")? {
+        t.fields.push(Field { name: a.name.clone(), about: a.about.clone(), of: a.of.clone(), default: a.default.clone(), deprecated: a.deprecated.clone() })
+    }
+    if v.get_view("enumValues") is .Some(values) {
+        for i in 0..values.len() {
+            let .Some(x) = values.at_view(i) else { continue }
+            t.values.push(Value { name: text_at(x, "name"), about: text_at(x, "description"), deprecated: deprecated_of(x) })
+        }
+    }
+    t
+}
+
+priv fn deprecated_of(v: std.json.Value) -> Option<str> {
+    let .Some(flag) = v.get_view("isDeprecated") else { return .None }
+    if !(flag.as_bool() is .Some(true)) { return .None }
+    let reason = text_at(v, "deprecationReason")
+    .Some(if reason.is_empty() { USUAL_REASON.clone() } else { reason })
+}
+
+priv fn args_of(v: std.json.Value, key: str) -> Vec<Arg> fails { doe.core.Problem } {
+    let out: Vec<Arg> = []
+    if v.get_view(key) is .Some(list) {
+        for i in 0..list.len() {
+            let .Some(a) = list.at_view(i) else { continue }
+            out.push(Arg {
+                name: text_at(a, "name"),
+                about: text_at(a, "description"),
+                of: type_under(a)?,
+                default: text_at(a, "defaultValue"),
+                deprecated: deprecated_of(a),
+            })
+        }
+    }
+    out
+}
+
+priv fn type_under(v: std.json.Value) -> str fails { doe.core.Problem } {
+    let .Some(found) = v.get_view("type") else { fail doe.core.problem("A field in this schema has no type; ask the server again.") }
+    type_text(found, 0)?
+}
+
+priv fn type_text(v: std.json.Value, depth: u64) -> str fails { doe.core.Problem } {
+    let kind = text_at(v, "kind")
+    if kind != "NON_NULL" && kind != "LIST" { return text_at(v, "name") }
+    let .Some(inner) = v.get_view("ofType") else { fail cut_short() }
+    if inner.is_null() || depth > 16 { fail cut_short() }
+    let of = type_text(inner, depth + 1)?
+    if kind == "LIST" { "[$of]" } else { "$of!" }
+}
+
+priv fn cut_short() -> doe.core.Problem {
+    doe.core.problem("A type in this schema is cut short; ask for it with the introspection query of Doe.")
+}

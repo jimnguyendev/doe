@@ -1,0 +1,186 @@
+namespace doe.graph
+
+priv const STORE: str = """
+type Query {
+  orders(status: Status, first: Int): [Order!]!
+  order(id: ID!): Order
+  search(text: String!): [Hit!]!
+  viewer: Viewer
+}
+type Mutation { cancel(id: ID!, why: Why!): Order! }
+type Order { id: ID! number: Int! items(first: Int!): [Line!]! customer: Customer! }
+type Line { price: Money! count: Int! }
+type Money { amount: Float! currency: String! }
+type Customer { name: String! id: ID! }
+type Viewer { me: Customer }
+type Product { title: String! }
+union Hit = Product | Order
+enum Status { OPEN PAID }
+input Why { reason: String! note: String, urgent: Boolean! = false }
+"""
+
+priv fn store() -> Schema fails { doe.core.Problem } { read_sdl(STORE)? }
+
+priv fn turned(s: Schema, query: str, variables: str, path: str) -> (str, str) {
+    toggle(s, query, variables, 0, path.split("."))
+}
+
+test "a field in an empty document makes the operation and the variables it needs" {
+    let s = store()?
+    let (q, v) = turned(s, "", "", "query.orders.items.price")
+    assert q == "query($$first: Int!) {\n  orders {\n    items(first: $$first) {\n      price {\n        amount\n      }\n    }\n  }\n}"
+    assert v == "{\n  \"first\": 0\n}"
+    assert wrong(s, q).is_empty()
+    assert tidy(q) == q
+    let (back, none) = turned(s, q, v, "query.orders.items.price")
+    assert back == "" && none == ""
+}
+
+test "what is added goes in beside what was written" {
+    let s = store()?
+    let was = "# mine\nquery Mine($$id: ID!) {\n  order(id: $$id) {   # the one\n    number\n  }\n}\n"
+    let (q, v) = turned(s, was, "{\n  \"id\": \"7\"\n}", "query.order.customer")
+    assert q == "# mine\nquery Mine($$id: ID!) {\n  order(id: $$id) {   # the one\n    number\n    customer {\n      id\n    }\n  }\n}\n"
+    assert v == "{\n  \"id\": \"7\"\n}"
+    let (back, kept) = turned(s, q, v, "query.order.customer")
+    assert back == was && kept == v
+}
+
+test "a second variable of a name gets a name of its own and goes with its field" {
+    let s = store()?
+    let was = "query($$id: ID!) {\n  order(id: $$id) {\n    id\n  }\n}"
+    let (q, v) = turned(s, was, "{\"id\": \"7\"}", "query.orders.items")
+    assert q.starts_with("query($$id: ID!, $$first: Int!) {") && v == "{\"id\": \"7\", \"first\": 0}"
+    let (back, values) = turned(s, q, v, "query.orders")
+    assert back == was && values == "{\"id\": \"7\"}"
+    let (gone, left) = turned(s, back, values, "query.order")
+    assert gone == "" && left == "{\"id\": \"7\"}"
+}
+
+test "a variable that is still used stays, and one that was edited keeps its value" {
+    let s = store()?
+    let was = "query($$id: ID!) { a: order(id: $$id) { id } search(text: \"x\") { ... on Order { id } } }"
+    let (q, _) = turned(s, was, "", "query.search")
+    assert q == "query($$id: ID!) { a: order(id: $$id) { id } }"
+    let (other, values) = turned(s, was, "{\"id\": \"9\"}", "query.order")
+    assert other == "query { search(text: \"x\") { ... on Order { id } } }" && values == "{\"id\": \"9\"}"
+}
+
+test "one line stays one line, and a bare query takes a header" {
+    let s = store()?
+    let (q, _) = turned(s, "{ viewer { me { id } } }", "", "query.viewer.me.name")
+    assert q == "{ viewer { me { id name } } }"
+    assert turned(s, q, "", "query.viewer.me.name").0 == "{ viewer { me { id } } }"
+    assert turned(s, "{ viewer { me { id } } }", "", "query.order.number").0 == "query($$id: ID!) { viewer { me { id } } order(id: $$id) { number } }"
+    assert turned(s, "{ viewer }", "", "query.viewer.me.name").0 == "{ viewer { me { name } } }"
+}
+
+test "a union is entered through its type, and an input gets a stub" {
+    let s = store()?
+    let (q, v) = turned(s, "", "", "query.search.on Product.title")
+    assert q == "query($$text: String!) {\n  search(text: $$text) {\n    ... on Product {\n      title\n    }\n  }\n}" && v == "{\n  \"text\": \"\"\n}"
+    assert turned(s, q, v, "query.search.on Product.title").0 == ""
+    assert turned(s, "", "", "query.search").0.contains("__typename")
+    let (m, values) = turned(s, "", "", "mutation.cancel")
+    assert m == "mutation($$id: ID!, $$why: Why!) {\n  cancel(id: $$id, why: $$why) {\n    id\n  }\n}"
+    assert values == "{\n  \"id\": \"\",\n  \"why\": {\"reason\": \"\"}\n}"
+    assert wrong(s, m).is_empty()
+}
+
+test "a second operation gets a name, and so does the first" {
+    let s = store()?
+    let (q, _) = turned(s, "{ viewer { me { id } } }", "", "mutation.cancel.id")
+    assert q.starts_with("query Query { viewer { me { id } } }\n\nmutation Mutation($$id: ID!, $$why: Why!) {")
+    let (back, _) = toggle(s, q, "", q.len(), ["mutation", "cancel", "id"])
+    assert back == "query Query { viewer { me { id } } }"
+}
+
+test "a path the schema does not have changes nothing" {
+    let s = store()?
+    for path in ["query.nothing", "query", "subscription.x", "query.order.price", "query.search.title", "query.search.on Status.x"] {
+        assert turned(s, "{ viewer { me { id } } }", "v", path) == ("{ viewer { me { id } } }", "v")
+    }
+    assert turned(s, "{ viewer {", "", "query.viewer.me") == ("{ viewer {", "")
+}
+
+test "the operation at the cursor says what it selects" {
+    let q = "query A { viewer { me { id } } }\nquery B { search(text: \"\") { ... on Product { title } } order(id: 1) { ...F } }\nfragment F on Order { number }"
+    assert chosen(q, 5).paths == [["query", "viewer"], ["query", "viewer", "me"], ["query", "viewer", "me", "id"]]
+    let b = chosen(q, 40)
+    assert b.root == "query"
+    assert b.paths.contains(["query", "search", "on Product", "title"]) && b.paths.contains(["query", "order", "on Order", "number"])
+    assert b.shared.contains(["query", "order", "on Order", "number"]) && b.shared.len() == 2
+    assert chosen("", 0).root == "" && chosen("{ a", 1).paths.is_empty()
+}
+
+priv fn hinted(s: Schema, marked: str) -> Vec<str> {
+    let at = marked.find("|") catch { NotFound {} => marked.len() }
+    let query = marked.replace("|", "")
+    let out: Vec<str> = []
+    for h in suggest(s, query, at) { out.push(h.name.clone()) }
+    out
+}
+
+test "a field that only a named fragment selects is left alone" {
+    let s = store()?
+    let q = "{ order(id: 1) { ...F } } fragment F on Order { number }"
+    assert turned(s, q, "", "query.order.on Order.number") == (q, "")
+}
+
+test "the cursor is told what fits there" {
+    let s = store()?
+    assert hinted(s, "|") == ["query", "mutation", "subscription", "fragment"]
+    assert hinted(s, "{ |") == ["orders", "order", "search", "viewer", "__typename"]
+    assert hinted(s, "{ ord| }") == ["orders", "order"]
+    assert hinted(s, "{ orders { customer { | } } }") == ["name", "id", "__typename"]
+    assert hinted(s, "{ a: orders { nu| ") == ["number"]
+    assert hinted(s, "{ orders(|") == ["status", "first"]
+    assert hinted(s, "{ orders(first: 1, |") == ["status"]
+    assert hinted(s, "{ orders(status: |") == ["OPEN", "PAID", "null"]
+    assert hinted(s, "{ orders(status: P| ) { id } }") == ["PAID"]
+    assert hinted(s, "query($$s: Status, $$n: Int) { orders(status: $$|") == ["s"]
+    assert hinted(s, "query($$s: Status, $$n: Int) { orders(first: |") == ["null", "$$n"]
+    assert hinted(s, "mutation { cancel(why: {|") == ["reason", "note", "urgent"]
+    assert hinted(s, "mutation { cancel(why: {urgent: |") == ["true", "false"]
+    assert hinted(s, "mutation { cancel(why: {reason: \"a\"}, |") == ["id"]
+    assert hinted(s, "{ search(text: \"\") { ... on |") == ["Hit", "Product", "Order"]
+    assert hinted(s, "{ search(text: \"\") { ... on Order { nu|") == ["number"]
+    assert hinted(s, "query($$a: Sta|") == ["Status"]
+    assert hinted(s, "query($$a: [|") == ["Boolean", "Float", "ID", "Int", "Status", "String", "Why"]
+    assert hinted(s, "fragment F on Or|") == ["Order"]
+    assert hinted(s, "fragment F on Order { id } { order(id: 1) { ...|") == ["on", "F"]
+    assert hinted(s, "{ viewer { me @|") == ["include", "skip", "deprecated", "specifiedBy"]
+    assert hinted(s, "{ viewer @include(|") == ["if"]
+    assert hinted(s, "{ orders(first: 1|").is_empty()
+    assert hinted(s, "{ viewer } # no |").is_empty()
+    assert hinted(s, "{ search(text: \"he|\")").is_empty()
+}
+
+test "search puts the closest names first and stops at the limit" {
+    let s = store()?
+    let found = find(s, "ORDER", 3)
+    assert found == [Found { type_name: "Order" }, Found { type_name: "Query", field_name: "order" }, Found { type_name: "Query", field_name: "orders" }]
+    assert find(s, "money amo", 10) == [Found { type_name: "Money", field_name: "amount" }]
+    assert find(s, "  ", 10).is_empty() && find(s, "id", 0).is_empty() && find(s, "zzz", 10).is_empty()
+}
+
+test "a schema file is printed back, extensions and all" {
+    let s = read_sdl("\"\"\"\nTwo\n  lines\n\"\"\"\ntype Query { a(x: [Int!] = [1, 2]): String }\nextend type Query { \"b\" b: Int @deprecated }\n")?
+    assert print_type(s, "Query") == "\"\"\"\nTwo\n  lines\n\"\"\"\ntype Query {\n  a(x: [Int!] = [1, 2]): String\n\n  \"\"\"b\"\"\"\n  b: Int @deprecated\n}"
+    assert print_type(s, "Nope") == ""
+    assert named("[[T!]!]!") == "T" && named("T") == "T" && named("[]!") == ""
+}
+
+priv fn refusal(json: str) -> str {
+    let _ = read_schema(json) catch { p => return p.message.clone() }
+    ""
+}
+
+test "an answer or a file that is no schema says what to do" {
+    assert refusal("<html>").contains("not JSON")
+    assert refusal("{\"errors\":[{\"message\":\"introspection is off\"}]}").contains("introspection is off")
+    assert refusal("{\"data\":{}}").contains("no schema")
+    assert refusal("{\"data\":{\"__schema\":{\"types\":[]}}}").contains("no types")
+    assert (try read_sdl("type Query {")).is_err()
+    assert (try read_sdl("# nothing")).is_err()
+}

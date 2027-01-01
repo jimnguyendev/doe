@@ -1,0 +1,209 @@
+namespace doe.graph
+
+@derive(std.Copy, std.Eq)
+enum Sort { Plain, Spread, Inline }
+
+struct Node {
+    sort: Sort
+    from: u64
+    to: u64 = 0
+    name: Word = Word {}
+    alias: str = ""
+    on: Word = Word {}
+    args: Vec<Argument> = []
+    directives: Vec<Applied> = []
+    set: Option<Selections> = .None
+}
+
+struct Selections {
+    open: u64
+    close: u64 = 0
+    items: Vec<Node> = []
+}
+
+struct Declared {
+    name: str
+    of: str
+    of_at: u64
+    from: u64
+    to: u64 = 0
+    default: Option<Literal> = .None
+    directives: Vec<Applied> = []
+}
+
+struct Definition {
+    word: str
+    from: u64
+    to: u64 = 0
+    head: u64 = 0
+    shorthand: bool = false
+    name: Word = Word {}
+    on: Word = Word {}
+    open: u64 = 0
+    close: u64 = 0
+    declared: Vec<Declared> = []
+    directives: Vec<Applied> = []
+    set: Selections = Selections { open: 0 }
+}
+
+struct Document {
+    defs: Vec<Definition> = []
+}
+
+fn Reader.document(mut r: Reader) -> Document fails { Wrong } {
+    let out = Document {}
+    while !r.ended() { out.defs.push(r.definition()?) }
+    out
+}
+
+fn parse(src: str) -> Document fails { Wrong } {
+    let r = Reader.new(src)
+    r.document()?
+}
+
+priv fn Reader.definition(mut r: Reader) -> Definition fails { Wrong } {
+    r.mark(DEFINITION)
+    let from = r.here().from
+    let d = Definition { word: "query", from }
+    if r.is("{") {
+        d.shorthand = true
+        d.head = from
+    } else if r.is_word("query") || r.is_word("mutation") || r.is_word("subscription") {
+        r.operation_head(mut d)?
+    } else if r.is_word("fragment") {
+        r.fragment_head(mut d)?
+    } else {
+        fail r.complaint("`query`, `mutation`, `subscription`, `fragment` or `{`")
+    }
+    d.set = r.selections()?
+    d.to = d.set.close + 1
+    d
+}
+
+priv fn Reader.operation_head(mut r: Reader, mut d: Definition) fails { Wrong } {
+    d.word = r.word()
+    d.head = r.here().to
+    r.step()
+    if r.is_name() {
+        d.head = r.here().to
+        d.name = r.name("a name")?
+    }
+    if r.is("(") { r.declarations(mut d)? }
+    d.directives = r.directives(false)?
+}
+
+priv fn Reader.fragment_head(mut r: Reader, mut d: Definition) fails { Wrong } {
+    d.word = "fragment"
+    r.step()
+    if r.is_word("on") { fail r.complaint("a fragment name") }
+    d.name = r.name("a fragment name")?
+    if !r.is_word("on") { fail r.complaint("`on`") }
+    r.step()
+    d.on = r.name("a type name")?
+    d.head = d.on.at + d.on.text.len()
+    d.directives = r.directives(false)?
+}
+
+priv fn Reader.declarations(mut r: Reader, mut d: Definition) fails { Wrong } {
+    d.open = r.here().from
+    r.step()
+    loop {
+        if !d.declared.is_empty() { r.mark(COMMA) }
+        d.declared.push(r.declaration()?)
+        if r.is(")") { break }
+    }
+    d.close = r.here().from
+    r.step()
+}
+
+priv fn Reader.declaration(mut r: Reader) -> Declared fails { Wrong } {
+    let from = r.here().from
+    r.need("$$")?
+    let name = r.name("a variable name")?
+    r.need(":")?
+    let of_at = r.here().from
+    let out = Declared { name: name.text.clone(), of: r.type_ref()?, of_at, from }
+    if r.eat("=") { out.default = .Some(r.literal(true)?) }
+    out.directives = r.directives(true)?
+    out.to = r.last_end()
+    out
+}
+
+fn Reader.last_end(r: Reader) -> u64 {
+    let i = r.at
+    while i > 0 {
+        i -= 1
+        if !(r.toks[i].kind is .Comment) { return r.toks[i].to }
+    }
+    0
+}
+
+priv fn Reader.selections(mut r: Reader) -> Selections fails { Wrong } {
+    if !r.is("{") { fail r.complaint("`{`") }
+    let out = Selections { open: r.here().from }
+    r.mark(OPEN)
+    r.step()
+    r.enter()?
+    loop {
+        r.mark(LINE)
+        out.items.push(r.selection()?)
+        if r.is("}") { break }
+    }
+    r.mark(CLOSE)
+    out.close = r.here().from
+    r.step()
+    r.leave()
+    out
+}
+
+priv fn Reader.selection(mut r: Reader) -> Node fails { Wrong } {
+    let n = Node { sort: .Plain, from: r.here().from }
+    if r.eat("...") {
+        r.fragment_selection(mut n)?
+    } else {
+        r.field_selection(mut n)?
+    }
+    n.to = r.last_end()
+    n
+}
+
+priv fn Reader.fragment_selection(mut r: Reader, mut n: Node) fails { Wrong } {
+    if r.is_name() && !r.is_word("on") {
+        n.sort = .Spread
+        n.name = r.name("a fragment name")?
+        n.directives = r.directives(false)?
+        return
+    }
+    n.sort = .Inline
+    if r.is_word("on") {
+        r.step()
+        n.on = r.name("a type name")?
+    }
+    n.directives = r.directives(false)?
+    n.set = .Some(r.selections()?)
+}
+
+priv fn Reader.field_selection(mut r: Reader, mut n: Node) fails { Wrong } {
+    n.name = r.name("a field name")?
+    if r.eat(":") {
+        n.alias = n.name.text.clone()
+        n.name = r.name("a field name")?
+    }
+    n.args = r.arguments(false)?
+    n.directives = r.directives(false)?
+    if r.is("{") { n.set = .Some(r.selections()?) }
+}
+
+fn Document.fragment_at(d: Document, name: str) -> Option<u64> {
+    for i in 0..d.defs.len() { if d.defs[i].word == "fragment" && d.defs[i].name.text == name { return .Some(i) } }
+    .None
+}
+
+fn Document.operation_at(d: Document, at: u64) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..d.defs.len() {
+        if d.defs[i].word == "fragment" { continue }
+        if found.is_none() || d.defs[i].from <= at { found = .Some(i) }
+    }
+    found
+}

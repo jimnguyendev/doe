@@ -1,0 +1,57 @@
+namespace doe.graph
+
+priv fn poke(s: Schema, query: str, at: u64) {
+    let _ = tidy(query)
+    let _ = wrong(s, query)
+    let _ = chosen(query, at)
+    let _ = suggest(s, query, at)
+    let _ = toggle(s, query, query, at, ["query", "order", "items", "price"])
+    let _ = toggle(s, query, "{}", at, ["query", "order", "id"])
+    let _ = read_sdl(query) catch { doe.core.Problem { .. } => Schema {} }
+    let _ = read_schema(query) catch { doe.core.Problem { .. } => Schema {} }
+}
+
+test "every cut of every query answers" {
+    let s = read_schema(SHOP_ANSWER)?
+    for (query, _) in shop_judged() {
+        for i in 0..query.len() + 1 {
+            if query.is_char_boundary(i) {
+                poke(s, query[..i].clone(), i)
+                poke(s, query[i..].clone(), 3)
+            }
+        }
+    }
+}
+
+test "every cut of a schema file is read or refused" {
+    for i in 0..SHOP_SDL.len() {
+        if SHOP_SDL.is_char_boundary(i) { let _ = read_sdl(SHOP_SDL[..i].clone()) catch { doe.core.Problem { .. } => Schema {} } }
+    }
+}
+
+test "junk, deep nesting and odd positions answer" {
+    let s = read_schema(SHOP_ANSWER)?
+    let pieces = ["{", "}", "(", ")", "[", "]", ":", "$$", "@", "...", "on", "query", "fragment", "a", "order", "id", "\"", "\"\"\"", "#", "\\", "é", "💵", " ", "\n", "=", "!", "1.", "-"]
+    let seed: u64 = 7
+    for _ in 0..3000u64 {
+        let text = ""
+        for _ in 0..24u64 {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            text.push(pieces[(seed / 65536) % pieces.len()])
+        }
+        poke(s, text, seed % (text.len() + 2))
+    }
+    for open in ["{", "{ a", "{ a(x: [", "query($$a: [", "{ a(x: {b: ", "... on Order {", "type A { b: ["] {
+        poke(s, std.text.repeat(open, 20_000), 100)
+    }
+    poke(s, "{ é }", 3)
+}
+
+test "fragments that spread each other are walked once" {
+    let s = read_schema(SHOP_ANSWER)?
+    let text = "{ me { ...f0 } }"
+    for i in 0..400u64 { text.push(" fragment f$i on Customer { id ...f${i + 1} ...f${i + 1} orders { customer { ...f${i + 1} } } }") }
+    text.push(" fragment f400 on Customer { ...f0 name }")
+    assert !wrong(s, text).is_empty()
+    assert chosen(text, 2).paths.len() < 20_000
+}

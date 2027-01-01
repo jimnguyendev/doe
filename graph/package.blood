@@ -1,0 +1,8 @@
+Package {
+    name: "doe.graph"
+    src: "."
+    caps: [.Fs, .Clock, .Random, .Env, .Process]
+    deps: [
+        Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process] }
+    ]
+}

@@ -1,0 +1,100 @@
+namespace doe.graph
+
+priv fn with_comments(query: str, every: u64, comment: str) -> str {
+    let out = ""
+    let done: u64 = 0
+    let n: u64 = 0
+    for t in lex(query) {
+        out.push(query[done..t.to])
+        done = t.to
+        n += 1
+        if n % every == 0 && !(t.kind is .End) { out.push(comment) }
+    }
+    out
+}
+
+priv fn tokens(query: str, comments: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in lex(query) {
+        if (t.kind is .Comment) == comments && !(t.kind is .End) { out.push(query[t.from..t.to].clone()) }
+    }
+    out
+}
+
+test "tidy keeps every token and comment, and a second pass changes nothing" {
+    for (query, _) in shop_tidied() {
+        for every in 1..5u64 {
+            for comment in [" # beside\n", "\n# alone\n"] {
+                let marked = with_comments(query, every, comment)
+                let once = tidy(marked)
+                assert tokens(once, false) == tokens(marked, false)
+                assert tokens(once, true) == tokens(marked, true)
+                if tidy(once) != once {
+                    let _ = dbg(marked.clone())
+                    let _ = dbg(once.clone())
+                }
+                assert tidy(once) == once
+            }
+        }
+    }
+}
+
+priv fn paths_from(s: Schema, of: str, mut path: Vec<str>, mut out: Vec<Vec<str>>) {
+    let .Some(t) = s.find_type(of) else { return }
+    if path.len() > 3 { return }
+    for f in s.types[t].fields {
+        path.push(f.name.clone())
+        out.push(path.clone())
+        paths_from(s, named(f.of), mut path, mut out)
+        path.truncate(path.len() - 1)
+    }
+    for member in s.types[t].possible {
+        path.push("on $member")
+        paths_from(s, member, mut path, mut out)
+        path.truncate(path.len() - 1)
+    }
+}
+
+priv fn every_path(s: Schema) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    for word in ["query", "mutation", "subscription"] {
+        let path: Vec<str> = [word.clone()]
+        paths_from(s, s.root_of(word), mut path, mut out)
+    }
+    out
+}
+
+test "each path can be switched on and off in any valid document" {
+    let s = read_schema(SHOP_ANSWER)?
+    let paths = every_path(s)
+    assert paths.len() > 60
+    let starts: Vec<str> = [""]
+    for (query, places) in shop_judged() { if places.is_empty() { starts.push(query.clone()) } }
+    for i in 0..starts.len() {
+        for j in 0..paths.len() {
+            if (i + j) % 3 != 0 { continue }
+            let was = chosen(starts[i], 0)
+            let (q, v) = toggle(s, starts[i], "", 0, paths[j])
+            if q == starts[i] { continue }
+            if !wrong(s, q).is_empty() {
+                let _ = dbg(starts[i].clone())
+                let _ = dbg(q.clone())
+            }
+            assert wrong(s, q).is_empty()
+            let at = q.len()
+            let operation = if paths[j][0] == was.root { 0 } else { at }
+            let had = chosen(starts[i], operation).paths.contains(paths[j])
+            let has = chosen(q, operation).paths.contains(paths[j])
+            if had == has && was.root == paths[j][0] {
+                let _ = dbg(starts[i].clone())
+                let _ = dbg(q.clone())
+                let _ = dbg(std.text.join(paths[j], "."))
+            }
+            assert had != has || was.root != paths[j][0]
+            if starts[i].is_empty() {
+                let (back, values) = toggle(s, q, v, 0, paths[j])
+                assert back == "" && values == ""
+            }
+        }
+    }
+}
