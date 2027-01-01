@@ -1,0 +1,68 @@
+# Security
+
+What Doe protects, from whom, and the test that holds each rule. A change that breaks a rule here needs a decision in `docs/decisions.md`, not only a new test.
+
+## Who is trusted
+
+| | Trusted with |
+| --- | --- |
+| The person at the keyboard | Everything |
+| An agent using `doe` or MCP | Requests, files of the workspace and answers. Not the value of a secret |
+| The files of a workspace | To say what to send. Somebody else may have written them, so a file alone never makes Doe read a secret, a shell variable or a file outside the workspace for a new place |
+| A plugin | What its approval says, inside walls |
+| A server | Nothing. Its answer is data |
+
+An agent that has a shell can run `curl`, or the system's own tool for secrets. Doe does not stop that, and cannot. It keeps secrets out of what an agent reads and writes while it works through Doe.
+
+## Secrets
+
+| Rule | Held by |
+| --- | --- |
+| Files, history, `--json`, MCP and errors hold names or `••••`, never a value | `cli/e2e.mjs`: "no secret on disk", "no secret over MCP", "no part of a secret in the history" |
+| A response that repeats a secret is masked before it is cut, so no half of one is left | `cli/e2e.mjs`: "no part of a secret on screen" |
+| A secret goes to a host only after the person sent it there or said yes | `allow_tests`: "a secret goes only where the person sent it or said it may go" |
+| A script cannot put a secret away under another name | `allow_tests`: "a script does not put a secret away under another name" |
+| A value of the shell and a file outside the workspace each need a yes | `allow_tests`, first two |
+| Credentials stay with their host when a redirect leaves it | `wire_tests`: "a redirect keeps what belongs to the host and nothing elsewhere" |
+| A locked or cancelled Keychain is an error, not a missing secret | `secrets_tests` |
+| A credential found in an import is not written to disk | `cli/e2e.mjs`: "no credential of an import is on disk" |
+
+## Writing where it hurts
+
+| Rule | Held by |
+| --- | --- |
+| A `careful` environment sends no write without `--yes`, or a confirmation in the window | `cli/e2e.mjs`: "a careful environment sends no write without --yes" |
+| A script cannot turn a read into a write there | `cli/e2e.mjs`: "a script cannot turn a read into a write in prod" |
+| An agent writes no report outside the workspace, or over a file that is not a report | `cli/e2e.mjs`: "an agent writes no report outside" |
+| A link inside a workspace is not entered, written through or removed through | `files_tests` |
+| A missing variable stops the request before a connection is made | `cli/e2e.mjs` |
+
+## Plugins
+
+A plugin is a program somebody else wrote. It runs only after its approval text was accepted, and any change to its folder asks again.
+
+It runs inside `sandbox-exec` on a Mac and `bubblewrap` on Linux. It may read the system's programs and its own folder, and write one data folder. Without `network = true` it has no network. If the walls cannot be built, it does not run.
+
+| Rule | Held by |
+| --- | --- |
+| Reading the home folder, the workspace or Doe's own state, writing outside its data, reaching a port, a socket or another program: all refused | `plugin_walls_tests`, which first shows that each attack works without the walls |
+| The same for a program the plugin starts | `plugin_walls_tests`: "the walls hold for a child too" |
+| No walls, no plugin | `plugin_walls_tests`: "the walls are refused to none" |
+| It sees `••••` unless its approval says it gets secrets | `plugin_talk_tests`: "a plugin without secrets never gets one" |
+| It cannot send the request, and the credentials in it, somewhere else | `plugin_talk_tests` |
+| A request is not sent when the plugin that had to see it fails | `plugin_run_tests` |
+| Any change asks for approval again, and approval is of what the file says now | `plugin_tests` |
+
+## Packs
+
+A pack shows every file it will write, and what each plugin may do, before anything is installed. One that reaches outside its folder is refused whole. An agent needs `--yes` to add one.
+
+Held by `pack_tests` and `cli/e2e.mjs`: "a refusal writes nothing".
+
+## Known gaps
+
+They are listed in `docs/limits.md`, under Security.
+
+## Reporting a problem
+
+Use a private security advisory on the repository, not a public issue.

@@ -1,0 +1,94 @@
+# Decisions
+
+What was chosen, what else was possible, and why. Add a row when a change settles something the request did not.
+
+## The product
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| The name Doe, the command `doe` | Fathom, Plumb, Leadline | Short, and easy to say in any language |
+| One TOML file for each request | YAML, a format of our own, one large JSON file | `'''` keeps a JSON body as it is, an agent writes it right the first time, and a diff in Git can be read |
+| The id of a request is the path of its file | A UUID | An agent can type it without looking it up. Renaming the file renames the request |
+| Two programs, `doe` and `Doe.app` | One binary | The command line does not load AppKit and Metal, so it starts at once |
+| A person and an agent meet in files | A daemon, a socket | No process to keep alive. The command line works with the app closed |
+| The system's libcurl, through a C shim | Blood's `pkg/http` | `pkg/http` says its TLS is not audited. libcurl has proxies, digest, SigV4 and the time of each step |
+| Blood's `pkg/ui`, drawn on the GPU | SwiftUI, a web view | One language for everything, and no browser inside |
+| A missing variable stops the request | Sending `{{name}}` as it stands | Nothing half filled in reaches a server |
+| A check is one line, `json.id exists` | A table with three boxes | A person and an agent write the same thing. JavaScript is there for the rest |
+| English and Vietnamese in the window, English in the terminal | Translating both | Scripts and agents read the terminal |
+
+## Secrets
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| The system's secret store. Files hold names only | An encrypted file | No extra key to look after |
+| A secret goes only to a host the person sent it to or allowed | To any address in the request | A request changed by somebody else could send a token anywhere |
+| Credentials in an imported file become `{{token}}`, `{{password}}`, with the command that sets them | Writing them and warning | Request files live in Git |
+| An OpenAPI import is left alone | The same rule | Its values are examples from documentation |
+| Deleting an environment holds its secrets in memory until the undo is gone | Keeping them in the store | Gone means gone, and a slip can still be undone |
+
+## Files and order
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| `order = [...]` in `folder.toml`, one name on a line | `seq = 3` in every request | Moving one request changes one file. Two branches that each add a request do not collide |
+| A name that is not listed comes last, by the alphabet | An error | A file added by hand needs to know nothing about `order` |
+| A listed name without a file is skipped | An error | The workspace still opens after a merge that deleted it |
+| An import writes `order` only when it differs from the alphabet | Always | Fewer files |
+| `:id` takes its value from `[path]`, and nothing is sent without one | Using the variable `id` by itself | The same as Postman. `id = "{{id}}"` uses a variable, and an import writes that line |
+| `.` and `..` are refused as a path value | Encoding them as `%2E` | libcurl and servers still read `%2E%2E` as one level up |
+| Made-up emails, phone numbers and addresses come from ranges kept for examples | Any value | They can never belong to a real person |
+
+## What was sent (`--sent`)
+
+- Headers are the ones libcurl wrote to the socket, not rebuilt from the file. After a redirect they are those of the last request.
+- The body is kept in history with secrets masked, cut at 16 KB. A file is kept as `@path`.
+- Lines start with `> `, like `curl -v`. With `--pick` they go to stderr, so stdout holds only the value.
+
+## Import
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| Scripts from Bruno, Insomnia and JetBrains are rewritten to `pm`, and what has no equal is reported | Imitating their objects | After the import it is a Doe script that can be read and changed |
+| A HAR loses pictures, styles, scripts, pages, OPTIONS, cookies and the browser's own headers | Keeping everything | A page has hundreds of requests and a few of them are the API |
+| `{{login.response.body.$.token}}` in a `.http` file becomes a capture in `login` | Reporting it as not supported | Doe has captures, and it is the only way those files join requests |
+| The window and the command line import through the same code | One each | The window used to lose the variables of a collection |
+
+## Packs and plugins
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| Adding a pack takes its layout and theme, and keeps the plugins that are on | Replacing the list | A stranger's look must not switch off a plugin that blocks requests |
+| A plugin named by a pack that does not contain it stays off | Switching it on | Nobody has seen what it runs |
+| A plugin that is on and broken stops the request | Skipping it | It may have been the one that checks requests |
+| Pictures are listed before they are accepted: .jpg and .png, 8 MB at most | Part of the theme | The person sees what will be written |
+| An agent needs `--yes` | Asking on stdin | The same as writing to a `careful` environment |
+
+## The window
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| Address on top, request and response below, as in other clients | A new arrangement | An early design dropped the boxes and buttons people know, and nobody could use it. Doe differs in the response, in showing what agents did, and in how far it can be changed |
+| Methods have no colour of their own | Five colours | Colour is kept for what needs attention |
+| One model for the whole window | One for each feature | There is one workspace. Separate models would have to call each other |
+| The gallery draws each part to a PNG with the real renderer | A web page of parts | It is what the app will draw |
+| A pane that has the keys gets a coloured frame | The toolkit's ring | The ring was heavy on the editor and missing on the response |
+| Messages float above the page | A row that pushes it down | Nothing may move under the pointer |
+| Every pair of colours in every theme is tested for contrast | Checking by eye | All ten themes failed somewhere |
+| Beautify is a button that can be seen | A shortcut only | A feature nobody sees does not exist |
+
+## Systems
+
+A Mac has what Doe needs. Linux and Windows get a replacement for each part.
+
+| Part | Mac | Linux | Windows, planned |
+| --- | --- | --- | --- |
+| Sending | The system's libcurl | The distribution's libcurl | libcurl, linked in |
+| JavaScript | JavaScriptCore | QuickJS-ng, in this repo | QuickJS-ng |
+| Changed files | FSEvents | inotify | ReadDirectoryChangesW |
+| Secrets | Keychain | Secret Service, through `secret-tool` | Credential Manager |
+| Walls around a plugin | sandbox-exec | bubblewrap | None yet, so plugins do not run |
+| Icons | SF Symbols | An icon font | An icon font |
+| Window | Metal | Wayland or X11, Vulkan | D3D12 |
+
+When a part is missing Doe says which, and how to install it. It never falls back to something less safe without a word, such as secrets in a plain file or a plugin without walls.
