@@ -28,12 +28,17 @@ pub enum Slot {
 }
 
 @derive(std.Eq)
-pub enum Menu { None, Methods, Envs, Spaces, BodyKinds, AuthKinds, FolderAuthKinds, More, Runs, Snippets, Languages, Row { id: str, folder: bool }, Marked, MoveTo, TabMenu { id: str }, ListMenu }
+pub enum Menu { None, Methods, Envs, Spaces, BodyKinds, AuthKinds, FolderAuthKinds, More, Runs, Snippets, Languages, Row { id: str, folder: bool }, Marked, MoveTo, TabMenu { id: str }, ListMenu, Opened }
 
 @derive(std.Copy, std.Eq)
 pub enum Focus { None, Go, Find, Rename, Url }
 
+/// The part of the window that keys go to, shown by its frame.
+@derive(Copy, Eq)
+pub enum Holder { Nothing, Address, Upper, Lower, Answer }
+
 pub enum Msg {
+    Held { by: Holder, on: bool }
     None
     // From outside: a response moved, files changed on disk, the menu bar was used, a second passed.
     Landed, Changed, Picked, Tick
@@ -323,6 +328,7 @@ pub struct App {
     pub hits: Vec<(u64, u64)> = []
     pub hit: u64 = 0
     pub sel: Option<Selection> = .None
+    pub held: Holder = .Nothing
     pub selecting: bool = false
     pub flying: Vec<Flying> = []
     pub tour: Option<Tour> = .None

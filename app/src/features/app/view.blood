@@ -25,22 +25,26 @@ priv fn strip_row(s: App, mut v: ui.View<Msg>) {
         v.row("tabs", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 4.0 }) { mut v =>
             let all: Vec<doe.blocks.Opened> = []
             let from = first_tab(s)
-            for i in from..s.tabs.len() { all.push(opened(s, s.tabs[i])) }
+            let till = std.num.min<u64>(s.tabs.len(), from + tabs_fit(s))
+            for i in from..till { all.push(opened(s, s.tabs[i])) }
             doe.blocks.strip(mut v, l, all, { i => Msg.Open { id: s.tabs[from + i].clone() } }, { i => Msg.CloseTab { ix: from + i } }, { i, x, y => Msg.ShowAt { menu: .TabMenu { id: s.tabs[from + i].clone() }, x, y } })
             doe.parts.icon_button(mut v, l, "new", "plus", named(s, "New request", "new"), false, .New { folder: here(s) })
+            if all.len() < s.tabs.len() { doe.parts.button(mut v, l, "all", "${s.tabs.len()}", doe.parts.Button { opens: true, on: s.menu is .Opened, says: l.say("All ${s.tabs.len()} open requests") }, .Show { menu: .Opened }) }
         }
         let careful = s.w.env(s.env) is .Some(e) && e.careful
         if !s.env.is_empty() { doe.parts.dot(mut v, "d", if careful { l.bad } else { l.good }) }
-        doe.parts.button(mut v, l, "env", if s.env.is_empty() { l.say("No environment") } else { s.env }, doe.parts.Button { opens: true }, .Show { menu: .Envs })
+        doe.parts.button(mut v, l, "env", if s.env.is_empty() { l.say("No environment") } else { doe.blocks.middle_cut(s.env, 20) }, doe.parts.Button { opens: true, says: s.env.clone() }, .Show { menu: .Envs })
     }
 }
 
 /// The strip starts far enough along for the open request to be on it.
 priv fn first_tab(s: App) -> u64 {
-    let fit = std.num.max<f32>(1.0, (work_w(s) - 200.0) / 170.0).to_u64()
+    let fit = tabs_fit(s)
     for i in 0..s.tabs.len() { if s.tabs[i] == s.open && i >= fit { return i + 1 - fit } }
     0
 }
+
+priv fn tabs_fit(s: App) -> u64 { std.num.max<f32>(1.0, (work_w(s) - 280.0) / 160.0).to_u64() }
 
 priv fn opened(s: App, id: str) -> doe.blocks.Opened {
     let r = if id == s.open { s.draft.clone() } else { saved(s, id) }
@@ -53,19 +57,19 @@ priv fn opened(s: App, id: str) -> doe.blocks.Opened {
 
 priv fn work_view(s: App, mut v: ui.View<Msg>) {
     let l = s.look
-    if s.w.root.is_empty() { doe.parts.pane(mut v, l, "hello", .Fill, ui.NO_KEY) { mut v => guide_view(s, mut v) }; return }
+    if s.w.root.is_empty() { doe.parts.pane(mut v, l, "hello", .Fill, false) { mut v => guide_view(s, mut v) }; return }
     if s.page is .Request {
         let sending = is_flying(s, s.open)
-        doe.blocks.address(mut v, l, doe.blocks.Address { method: s.draft.method.clone(), url: s.draft.url.clone(), sending, edited: dirty(s), save_sign: s.keymap.sign("save"), send_sign: s.keymap.sign("send"), stop_sign: s.keymap.sign("cancel") }) { move d => match d {
-            .Method => .Show { menu: .Methods }, .Send => if sending { Msg.Cancel } else { .Send }, .Save => .Save, .More => .Show { menu: .More }, .Url(text) => .Type { slot: .Url, text }
+        doe.blocks.address(mut v, l, doe.blocks.Address { held: s.held == .Address, method: s.draft.method.clone(), url: s.draft.url.clone(), sending, edited: dirty(s), save_sign: s.keymap.sign("save"), send_sign: s.keymap.sign("send"), stop_sign: s.keymap.sign("cancel") }) { move d => match d {
+            .Method => .Show { menu: .Methods }, .Send => if sending { Msg.Cancel } else { .Send }, .Save => .Save, .More => .Show { menu: .More }, .Url(text) => .Type { slot: .Url, text }, .Held(on) => .Held { by: .Address, on }
         } }
     }
     notices(s, mut v)
     match s.page {
-        .Guide => { v.spacer("g", .Fill, .Fixed { pt: GAP }); doe.parts.pane(mut v, l, "guide", .Fill, ui.NO_KEY) { mut v => guide_view(s, mut v) } }
-        .Folder => doe.parts.pane(mut v, l, "folder", .Fill, ui.NO_KEY) { mut v => folder_view(s, mut v) }
-        .Runner => doe.parts.pane(mut v, l, "runner", .Fill, ui.NO_KEY) { mut v => runner_view(s, mut v) }
-        .Env => doe.parts.pane(mut v, l, "env page", .Fill, ui.NO_KEY) { mut v => env_view(s, mut v) }
+        .Guide => { v.spacer("g", .Fill, .Fixed { pt: GAP }); doe.parts.pane(mut v, l, "guide", .Fill, false) { mut v => guide_view(s, mut v) } }
+        .Folder => doe.parts.pane(mut v, l, "folder", .Fill, false) { mut v => folder_view(s, mut v) }
+        .Runner => doe.parts.pane(mut v, l, "runner", .Fill, false) { mut v => runner_view(s, mut v) }
+        .Env => doe.parts.pane(mut v, l, "env page", .Fill, false) { mut v => env_view(s, mut v) }
         .Request => {
             v.spacer("g", .Fill, .Fixed { pt: GAP })
             v.row("panes", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -133,7 +137,7 @@ priv fn floats(s: App, mut v: ui.View<Msg>) {
     if s.sheet { sheet_view(s, mut v) }
     if !(s.menu is .None) {
         let items = menu_items(s)
-        let w: f32 = match s.menu { .Methods => 148.0, .Spaces => 260.0, .MoveTo => 240.0, .Row { .. } | .Marked | .ListMenu | .More => 212.0, .TabMenu { .. } => 232.0, .Runs => 322.0, .Snippets => 220.0, _ => 190.0 }
+        let w: f32 = match s.menu { .Methods => 148.0, .Spaces | .Opened => 260.0, .MoveTo => 240.0, .Row { .. } | .Marked | .ListMenu | .More => 212.0, .TabMenu { .. } => 232.0, .Runs => 322.0, .Snippets => 220.0, _ => 190.0 }
         let h = items.len().to_f32() * 28.0 + 30.0
         let x = std.num.min<f32>(s.menu_x, s.w_pt - w - 8.0)
         let y = std.num.max<f32>(8.0, std.num.min<f32>(s.menu_y, s.h_pt - h - 8.0))
@@ -216,6 +220,10 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
             out.push(doe.parts.Item { label: "${l.say(status_words(r))}, ${ms_words(r.timing.total)}", note: "$who, ${l.say(ago_words(r.at_ms, s.now_ms))}", on: i == s.run, bad: run_bad(r), msg: .Pick { ix: i } })
         }
         .Row { id, folder } => row_items(l, mut out, id, folder)
+        .Opened => for id in s.tabs {
+            let t = opened(s, id)
+            out.push(doe.parts.Item { label: t.name.clone(), note: t.method.clone(), on: t.on, msg: .Open { id: id.clone() } })
+        }
         .TabMenu(id) => {
             let at: u64 = 0
             for i in 0..s.tabs.len() { if s.tabs[i] == id { at = i } }

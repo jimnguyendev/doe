@@ -23,7 +23,7 @@ pub fn menu<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, w
             let it = items[i]
             if it.apart { v.col_at("apart", i, ui.Box { pad: ui.Insets.xy(4.0, 5.0) }) { mut v => rule(mut v, l, "r") } }
             let ink = if it.bad { l.bad } else { l.ink }
-            let st = v.style(ui.Style { radius: l.corner(), bg: .Some(if i == at { l.pick } else { ui.Color.clear() }), hover_bg: .Some(l.pick), pressed_bg: .Some(l.press) })
+            let st = v.style(l.pressable(ui.Style { radius: l.corner(), bg: .Some(if i == at { l.pick } else { ui.Color.clear() }), hover_bg: .Some(l.pick), pressed_bg: .Some(l.press) }))
             v.row_ix(i, ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 7.0, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
                 v.on_click(it.msg.clone())
                 v.cursor(.Pointer)

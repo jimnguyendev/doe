@@ -1,9 +1,9 @@
-/// Frames. `pane` is where work happens; give it the editor inside, so that it is ringed while
-/// typing. `boxed` groups rows that share lines.
+/// Frames. `pane` is where work happens; its line takes colour while it is `held`, which is when keys
+/// go to it. One thing in the window is held at a time. `boxed` groups rows that share lines.
 namespace doe.parts
 
-pub fn pane<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, h: ui.Sizing, typing: ui.Id, body: |mut ui.View<Msg>| -> ()) {
-    let st = v.style(ui.Style { bg: .Some(l.pane), radius: l.radius, border_w: 1.0, border: .Some(l.line), clip_children: true, focus_for: typing })
+pub fn pane<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, h: ui.Sizing, held: bool, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style { bg: .Some(l.pane), radius: l.radius, border_w: 1.0, border: .Some(if held { l.live } else { l.line }), clip_children: true })
     v.col(key, ui.Box { w: .Fill, h, style: st }) { mut v => body(mut v) }
 }
 
@@ -65,4 +65,9 @@ pub fn splitter<Msg>(mut v: ui.View<Msg>, key: str, label: str, across: bool, si
         let to = if across { e.rect.x + e.x - e.start_x } else { e.rect.y + e.y - e.start_y }
         match e.kind { .Start => .None, .Move => .Some(moved(to, false)), .End | .Cancel => .Some(moved(to, true)) }
     }
+}
+
+/// Says when keys start and stop going to the node just closed.
+pub fn tells_held<Msg: std.Clone>(mut v: ui.View<Msg>, on: Msg, off: Msg) {
+    v.on_input_masked(ui.InputMask.focus_change()) { move e => match e.kind { .Focus => .Send(on.clone()), .Blur => .Send(off.clone()), _ => .Pass } }
 }

@@ -196,6 +196,7 @@ pub fn update(mut s: App, move m: Msg) {
         }
         .CopyAddress(id) => { s.menu = .None; s.ask(.Clip { text: if id == s.open { s.draft.url.clone() } else { edited(s, id).url.clone() } }); s.say("Copied", false) }
         .Pick(ix) => pick_run(mut s, ix)
+        .Held { by, on } => if on { s.held = by } else if s.held == by { s.held = .Nothing }
         .Scroll { dx, dy } => { s.left += dx; s.top += dy; hold(mut s) }
         .SelectFrom { x, y, clicks } => {
             let (line, col) = place(s, x, y)
