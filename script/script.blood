@@ -57,7 +57,7 @@ pub fn plan(w: doe.core.Workspace, r: doe.core.Request, env: str, overrides: Vec
     let out = run(code, Input { after: false, names: names_in(scope.names), row: names_in(pass.row), made: names_in(doe.core.made_up_rows()), cookies: [], info: info_of(r, chosen, pass), request: asked(r, r.url, .None), response: .None }, "")?
     if !out.errors.is_empty() { fail doe.core.problem("Not sent. The script of ${doe.core.mask(out.errors[0], scope.secrets)}") }
     let said = said_by(out, scope.secrets, "before sending")
-    doe.core.refuse_kept(scope, said.kept)?
+    doe.core.refuse_secret_copies(scope, said.kept)?
     doe.core.captured_forget(state, w.root, chosen, said.dropped)?
     doe.core.captured_save(state, w.root, chosen, said.kept, r.id)?
     let to = r.clone()
@@ -90,7 +90,7 @@ pub fn settle(b: Before, w: doe.core.Workspace, mut ran: doe.core.Run, body: [u8
         for t in more.tests { said.tests.push(t.clone()) }
         for t in more.logs { said.logs.push(t.clone()) }
         for t in more.secrets { said.secrets.push(t.clone()) }
-        doe.core.refuse_kept(scope, more.kept)?
+        doe.core.refuse_secret_copies(scope, more.kept)?
         said.kept = more.kept.clone()
         said.dropped = more.dropped.clone()
         if out.jump { next = .Some(out.next.clone()) }

@@ -130,7 +130,7 @@ priv fn set_workspace(s: Space, ask: Ask, mut r: Reply) needs { std.sys.Fs, std.
 pub fn write_item(s: Space, ask: Ask, typed: str, text: str) needs { std.sys.Fs, doe.script.Engine } fails { doe.core.Problem } {
     if typed.starts_with("env/") {
         let e = doe.core.parse_env(typed[4..].clone(), text) catch { b => fail doe.core.problem(broken_line(b)) }
-        if !e.careful { still_careful(s, ask, e.name)? }
+        if !e.careful { refuse_agent_lifting_careful(s, ask, e.name)? }
         doe.core.save_env(s.root, e)?
         return
     }

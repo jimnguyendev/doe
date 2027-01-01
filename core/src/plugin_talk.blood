@@ -62,7 +62,7 @@ priv fn json_add(mut out: str, key: str, raw: str) {
 
 priv fn json_text_field(mut out: str, key: str, text: str) { json_add(mut out, key, std.json.encode(text)) }
 
-fn call_line(id: u64, c: Call) -> str {
+fn masked_call_line(id: u64, c: Call) -> str {
     let out = "{"
     json_add(mut out, "id", "$id")
     match c {

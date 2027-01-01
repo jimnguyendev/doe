@@ -101,7 +101,7 @@ pub fn settle_with(p: Plan, mut run: Run, body: [u8], root: str, state: str, sai
     let secrets = p.ready.secrets.clone()
     for x in said.secrets { add_once(mut secrets, x) }
     for t in taken { if looks_secret(t.name) { add_once(mut secrets, t.value) } }
-    run.checks = judge_all(p.request.expect, run, body, secrets)
+    run.checks = judge_masked(p.request.expect, run, body, secrets)
     run.checks.append_move(move missed)
     for t in said.tests { run.checks.push(t.clone()) }
     run.logs = said.logs.clone()

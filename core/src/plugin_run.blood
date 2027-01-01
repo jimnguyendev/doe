@@ -141,7 +141,7 @@ pub fn Running.ask(mut r: Running, c: Call, secrets: Vec<str>) -> u64 needs { st
         return id
     }
     let shown = if r.plugin.secrets { c.clone() } else { masked_call(c, secrets) }
-    let line = call_line(id, shown)
+    let line = masked_call_line(id, shown)
     if line.len() + r.outbox.len() - r.written > LINE_MOST {
         r.ready.push(Answer { id, reply: no_answer(c, "This is more than the plugin ${r.plugin.name} can be given (8 MB).") })
         return id

@@ -22,13 +22,13 @@ fn sent_after(asked: Ready, answer: str) -> str {
 }
 
 test "a plugin without secrets never gets one" {
-    let line = call_line(1, masked_call(.BeforeSend { ready: paid_order() }, []))
+    let line = masked_call_line(1, masked_call(.BeforeSend { ready: paid_order() }, []))
     assert !line.contains("made-up") && line.contains("\"Authorization\",\"value\":\"••••\"") && line.contains("?key=••••")
     let run = Run { request_head: "GET / HTTP/1.1\r\nCookie: sid=abc\r\nA: made-up-token\r\n\r\n", response_head: "HTTP/1.1 200\r\nSet-Cookie: sid=abc\r\n\r\n" }
-    let seen = call_line(1, masked_call(.Annotate { run, body: "{\"echo\":\"made-up-token\"}" }, ["made-up-token"]))
+    let seen = masked_call_line(1, masked_call(.Annotate { run, body: "{\"echo\":\"made-up-token\"}" }, ["made-up-token"]))
     assert !seen.contains("made-up") && !seen.contains("sid=abc")
     let typed = Request { headers: [named("X-Api-Key", "typed by hand"), named("Authorization", "Bearer {{token}}")], auth: .Basic { user: "u", password: "typed too" } }
-    let written = call_line(1, masked_call(.Command { command: "x", run: Run {}, request: typed }, []))
+    let written = masked_call_line(1, masked_call(.Command { command: "x", run: Run {}, request: typed }, []))
     assert !written.contains("typed") && written.contains("{{token}}")
 }
 

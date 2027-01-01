@@ -1,8 +1,8 @@
 namespace doe.core
 
-pub fn check_all(expect: Vec<str>, run: Run, body: [u8]) -> Vec<Check> { judge_all(expect, run, body, []) }
+pub fn check_all(expect: Vec<str>, run: Run, body: [u8]) -> Vec<Check> { judge_masked(expect, run, body, []) }
 
-fn judge_all(expect: Vec<str>, run: Run, body: [u8], secrets: Vec<str>) -> Vec<Check> {
+fn judge_masked(expect: Vec<str>, run: Run, body: [u8], secrets: Vec<str>) -> Vec<Check> {
     let out: Vec<Check> = []
     for text in expect {
         if text.trim().is_empty() { continue }
