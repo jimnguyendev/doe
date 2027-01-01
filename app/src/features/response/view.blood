@@ -134,11 +134,17 @@ priv fn not_sent(s: App, mut v: ui.View<Msg>) {
     }
 }
 
+pub fn found_words(s: App) -> str {
+    let l = s.look
+    if log_now(s) is .Some(g) && log_rows(g) > 0 { return messages(l, log_rows(g)) }
+    if s.hits.is_empty() { l.say("none") } else { l.say("${s.hit + 1} of ${s.hits.len()}") }
+}
+
 priv fn find_box(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     v.row("fb", ui.Box { w: .Fill, align: .Center, gap: 2.0, pad: ui.Insets { left: 4.0 } }) { mut v =>
         doe.parts.field(mut v, l, "f", l.say("Find in the response"), s.find, doe.parts.Field { hint: l.say("Find"), icon: "magnifyingglass" }) { move text => Msg.Type { slot: .Find, text } }
-        if !s.find.is_empty() { doe.parts.text(mut v, l, "n", if s.hits.is_empty() { l.say("none") } else { l.say("${s.hit + 1} of ${s.hits.len()}") }, .Faint) }
+        if !s.find.is_empty() { doe.parts.text(mut v, l, "n", found_words(s), .Faint) }
         doe.parts.icon_button(mut v, l, "up", "chevron.up", l.say("Previous"), false, .FindStep { by: -1 })
         doe.parts.icon_button(mut v, l, "dn", "chevron.down", l.say("Next"), false, .FindStep { by: 1 })
         doe.parts.icon_button(mut v, l, "x", "xmark", l.say("Close find"), false, .FindClose)

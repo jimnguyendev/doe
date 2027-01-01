@@ -72,7 +72,9 @@ test "a WebSocket is connected, spoken to, left and read again in the window" {
         d.say(.PickSaid { ix: .Some(1) })
         assert shown_text(d.s) == "plain" && d.nameless().is_empty()
         d.say(.Type { slot: .Find, text: "see" })
-        assert log_now(d.s) is .Some(g) && log_rows(g) == 2
+        assert log_now(d.s) is .Some(g) && log_rows(g) == 2 && found_words(d.s) == "2 messages"
+        d.say(.FindStep { by: 1 })
+        assert shown_text(d.s) == "see you" && log_now(d.s) is .Some(g) && g.picked == .Some(4)
     }
 }
 

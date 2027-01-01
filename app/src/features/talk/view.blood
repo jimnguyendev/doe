@@ -3,8 +3,10 @@ namespace doe.app
 pub fn said_words(l: doe.tokens.Look, g: Log) -> str {
     let n = g.gone
     for r in g.said { if r.from != .Note { n += 1 } }
-    if n == 1 { l.say("1 message") } else { l.say("$n messages") }
+    messages(l, n)
 }
+
+pub fn messages(l: doe.tokens.Look, n: u64) -> str { if n == 1 { l.say("1 message") } else { l.say("$n messages") } }
 
 pub fn log_view(s: App, mut v: ui.View<Msg>, x: Shown, g: Log, w: f32) {
     let l = s.look
@@ -58,7 +60,7 @@ pub fn said_items(s: App, ix: u64) -> Vec<doe.parts.Item<Msg>> {
     if ix >= g.said.len() { return out }
     out.push(doe.parts.Item { label: l.say("Copy the message"), msg: .CopySaid { ix } })
     let (text, binary) = said_text(s, g, ix)
-    if says_now(s) && g.said[ix].from != .Note && !binary && !text.contains("••••") { out.push(doe.parts.Item { label: l.say("Send it again"), msg: .SayAgain { ix } }) }
+    if says_now(s) && g.said[ix].from == .You && !binary && !text.contains("••••") { out.push(doe.parts.Item { label: l.say("Send it again"), msg: .SayAgain { ix } }) }
     out
 }
 

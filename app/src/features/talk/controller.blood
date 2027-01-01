@@ -186,8 +186,11 @@ pub fn step_said(mut s: App, by: i64) {
     let .Some(g) = x.log else { return }
     let n = log_rows(g)
     if n == 0 { return }
-    let at: u64 = if by < 0 { 0 } else { n - 1 }
-    if wanted_said(g) is .Some(ix) { for r in 0..n { if log_row(g, r) == ix { let to = r.to_i64() + by; at = if to < 0 { 0 } else if to >= n.to_i64() { n - 1 } else { to.to_u64() } } } }
+    let now = wanted_said(g) ?? 0
+    let before: u64 = 0
+    while before < n && log_row(g, before) < now { before += 1 }
+    let past = if before < n && log_row(g, before) == now { before + 1 } else { before }
+    let at = if by < 0 { before.saturating_sub((-by).to_u64()) } else { std.num.min(past + by.to_u64() - 1, n - 1) }
     pick_said(mut s, .Some(log_row(g, at)))
 }
 
