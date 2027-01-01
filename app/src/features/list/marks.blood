@@ -40,14 +40,20 @@ pub fn marked_requests(s: App) -> Vec<str> {
     out
 }
 
-/// Deletes requests and folders, keeping what it takes to bring them back.
-pub fn delete(mut s: App, ids: Vec<str>) {
-    s.menu = .None
-    if ids.is_empty() { return }
+/// Only the last thing taken away can be brought back.
+pub fn forget_undo(mut s: App) {
     s.undo = []
     s.undo_folders = []
     s.undo_moves = []
     s.dropped = []
+    s.undo_env = .None
+}
+
+/// Deletes requests and folders, keeping what it takes to bring them back.
+pub fn delete(mut s: App, ids: Vec<str>) {
+    s.menu = .None
+    if ids.is_empty() { return }
+    forget_undo(mut s)
     s.undo_tabs = s.tabs.clone()
     s.undo_open = s.open.clone()
     if gone(s.w, ids, s.open) { keep(mut s) }
@@ -104,9 +110,7 @@ pub fn move_into(mut s: App, ids: Vec<str>, folder: str) {
     move_all(mut s, moves)
     let back: Vec<(str, str)> = []
     for m in moves { back.push((m.1.clone(), m.0.clone())) }
-    s.dropped = []
-    s.undo = []
-    s.undo_folders = []
+    forget_undo(mut s)
     s.undo_moves = back
     s.say(if moves.len() == 1 { "Moved ${label_of(s.rows, moves[0].0)}" } else { "Moved ${moves.len()} things" }, true)
     unmark(mut s)
