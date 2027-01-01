@@ -13,7 +13,10 @@ pub fn list_view(s: App, mut v: ui.View<Msg>) {
             if !s.w.root.is_empty() { doe.parts.icon_button(mut v, l, "new", "plus", named(s, "New request", "new"), false, .New { folder: here(s) }) }
         }
         v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
-            for i in 0..s.rows.len() { list_row(s, mut v, i) }
+            v.stack("all", ui.Box { h: .Hug }) { mut v =>
+                v.col("list", ui.Box { h: .Hug }) { mut v => for i in 0..s.rows.len() { list_row(s, mut v, i) } }
+                if s.carry is .Some(c) && c.drop is .Between { line, depth, .. } { doe.blocks.drop_line(mut v, l, line, depth) }
+            }
             if s.rows.is_empty() { nothing(s, mut v) }
             for i in 0..s.w.broken.len() {
                 let b = s.w.broken[i]
@@ -67,12 +70,14 @@ priv fn list_row(s: App, mut v: ui.View<Msg>, i: u64) {
         marked: s.marked.contains(r.id)
         name: r.label.clone(), method: r.method.clone(), folder: r.folder, open: r.open, depth: r.depth
         on: if r.folder { s.page is .Folder && s.folder.id == r.id } else { s.page is .Request && s.open == r.id }
+        target: s.carry is .Some(c) && c.drop is .Into(f) && f == r.id, carried: s.carry is .Some(c) && c.ids.contains(r.id)
         edited: !r.folder && is_dirty(s, r.id), fresh: s.fresh.contains(r.id), running: is_flying(s, r.id)
         last: status, bad, tone: folder_tone(s, i), failed: if r.folder { failed_below(s, r.id) } else { 0 }
     }
     doe.blocks.entry(mut v, s.look, i, e, if r.folder { Msg.Fold { id: r.id.clone() } } else { .Open { id: r.id.clone() } }, { x, y =>
         Msg.ShowAt { menu: if s.marked.contains(r.id) && s.marked.len() > 1 { .Marked } else { .Row { id: r.id.clone(), folder: r.folder } }, x, y }
     }, { through => Msg.Mark { id: r.id.clone(), through } })
+    doe.blocks.carries(mut v, e.carried, { down => Msg.Carry { ix: i, down } }, .PutDown, .CarryNone)
 }
 
 /// Folders take the colours in turn, so neighbours never share one.

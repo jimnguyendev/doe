@@ -62,13 +62,21 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         }
         .Remove(ids) => { for id in ids { doe.core.remove(s.w.root, id)? }; reload(mut s)? }
         .Move(moves) => {
-            let runs: Vec<(str, str)> = []
-            // The list already calls them by the new name.
-            for (from, to) in moves { if s.w.request(to) is .Some(_) { runs.push((from.clone(), to.clone())) } else { runs.push(("$from/", "$to/")) } }
-            let moved = try { for (from, to) in moves { doe.core.move_to(s.w.root, from, to)? }; doe.core.history_follow(s.state, s.w.root, runs)? }
+            let moved = try { for (from, to) in moves { doe.core.move_to(s.w.root, from, to)? }; runs_follow(s, moves)? }
             reload(mut s)?
             if moved is .Err(why) { fail why }
         }
+        .Place { ids, slot } => {
+            let moves: Vec<(str, str)> = []
+            let at = slot.clone()
+            let placed = try {
+                for id in ids { let to = doe.core.place(s.w.root, id, at)?; at = .After { id: to.clone() }; moves.push((id.clone(), to)) }
+                runs_follow(s, moves)?
+            }
+            reload(mut s)?
+            if placed is .Err(why) { fail why }
+        }
+        .Order(folders) => { for (id, order) in folders { doe.core.set_order(s.w.root, id, order)? }; reload(mut s)? }
         .Restore { folders, requests } => {
             for f in folders { doe.core.save_folder(s.w.root, f)? }
             for r in requests { doe.core.save_request(s.w.root, r)? }
@@ -131,7 +139,13 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
     }
 }
 
-/// Opens a folder as a workspace, making it one when it is not yet.
+/// The list already calls what moved by its new name.
+priv fn runs_follow(s: App, moves: Vec<(str, str)>) needs { std.sys.Fs } fails { doe.core.Problem } {
+    let runs: Vec<(str, str)> = []
+    for (from, to) in moves { if from == to { continue }; if s.w.request(to) is .Some(_) { runs.push((from.clone(), to.clone())) } else { runs.push(("$from/", "$to/")) } }
+    doe.core.history_follow(s.state, s.w.root, runs)?
+}
+
 pub fn open_space(mut s: App, root: str, p: Pipes) needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
     let at = match try doe.core.find_root(root) { .Ok(found) => found.clone(), .Err(_) => { doe.core.init_workspace(root, leaf(root))?; root.clone() } }
     let w = doe.core.open_workspace(at)?

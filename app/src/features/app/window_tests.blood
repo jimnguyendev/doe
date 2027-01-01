@@ -259,6 +259,46 @@ test "a request that is moved keeps its tab, its edits and its history" {
     }
 }
 
+priv fn listed(s: App) -> str { let out: Vec<str> = []; for r in s.rows { out.push(r.id.clone()) }; std.text.join(out, " ") }
+
+/// From the middle of one row to `part` of the way down another.
+priv fn Sat.carry(mut d: Sat, from: u64, to: u64, part: f32) {
+    let list = ui.key("window").child("cols").child("side").child("rows").child("all").child("list")
+    if d.scene.rect_of(list.index(from)) is .Some(a) && d.scene.rect_of(list.index(to)) is .Some(b) { d.drag(a.x + 60.0, a.y + a.h / 2.0, b.x + 60.0, b.y + b.h * part) }
+}
+
+test "rows are carried to another place, into a folder and back" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let root = d.own_space()?
+        d.say(.Type { slot: .Url, text: "https://x.io/edited" })
+        assert listed(d.s) == "a b bb box box/d box/e"
+        d.carry(0, 2, 0.9)
+        d.say(.Tick)
+        assert d.s.problem == "" && listed(d.s) == "b bb a box box/d box/e"
+        assert d.s.carry is .None && d.s.open == "a" && d.s.draft.url == "https://x.io/edited"
+        d.say(.Undo)
+        assert listed(d.s) == "a b bb box box/d box/e"
+        d.carry(0, 4, 0.9)
+        d.say(.Tick)
+        assert listed(d.s) == "b bb box box/d box/a box/e" && d.s.open == "box/a" && there("$root/box/a.toml")
+        d.say(.Undo)
+        assert listed(d.s) == "a b bb box box/d box/e" && d.s.open == "a"
+        d.carry(1, 3, 0.5)
+        d.say(.Tick)
+        assert listed(d.s) == "a bb box box/b box/d box/e"
+        d.say(.Undo)
+        d.carry(3, 0, 0.1)
+        d.say(.Tick)
+        assert listed(d.s) == "box box/d box/e a b bb"
+        d.carry(0, 2, 0.9)
+        d.say(.Tick)
+        assert d.s.problem == "" && listed(d.s) == "box box/d box/e a b bb"
+        d.carry(3, 3, 0.5)
+        assert d.s.carry is .None
+    }
+}
+
 test "open tabs and unsaved edits are there again in each workspace" {
     provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?

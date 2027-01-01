@@ -124,6 +124,7 @@ pub fn update(mut s: App, move m: Msg) {
             if s.undo.len() > 0 || s.undo_folders.len() > 0 { undelete(mut s) }
             for r in std.mem.replace(mut s.dropped, []) { let id = r.id.clone(); s.drafts.push(r.clone()); open_request(mut s, id) }
             if s.undo_moves.len() > 0 { let back = s.undo_moves.clone(); move_all(mut s, back) }
+            if s.undo_order.len() > 0 { s.ask(.Order { folders: s.undo_order.clone() }) }
             if std.mem.replace(mut s.undo_env, .None) is .Some(gone) { s.ask(.RestoreEnv { gone }) }
             forget_undo(mut s)
             s.toast = ""
@@ -161,6 +162,9 @@ pub fn update(mut s: App, move m: Msg) {
             if s.menu is .None { s.menu_x = x; s.menu_y = y }
             s.menu = .MoveTo
         }
+        .Carry { ix, down } => carry(mut s, ix, down)
+        .PutDown => put_down(mut s)
+        .CarryNone => s.carry = .None
         .MoveTo(folder) => { let ids = s.moving.clone(); move_into(mut s, ids, folder) }
         .MoveToNew => {
             let ids = s.moving.clone()

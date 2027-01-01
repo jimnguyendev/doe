@@ -77,6 +77,8 @@ pub enum Msg {
     // Several rows of the list at once.
     Mark { id: str, through: bool }, MarkNone, MarkedRun, MarkedDuplicate, MarkedDelete
     /// Opens the list of folders to move to: one row, or all marked ones when empty.
+    /// A row carried with the pointer, `down` rows below the top of row `ix`.
+    Carry { ix: u64, down: f32 }, PutDown, CarryNone
     MoveAsk { id: str }, MoveTo { folder: str }, MoveToNew
     RunFolder { id: str }
     // The page that runs a folder.
@@ -143,6 +145,9 @@ pub enum Job {
     RemoveEnv { name: str }, RestoreEnv { gone: GoneEnv }
     /// Files of requests and folders, each from its old id to its new one.
     Move { moves: Vec<(str, str)> }
+    /// Each after the one before it, the first at `slot`.
+    Place { ids: Vec<str>, slot: doe.core.Slot }
+    Order { folders: Vec<(str, Vec<str>)> }
     Restore { folders: Vec<doe.core.Folder>, requests: Vec<doe.core.Request> }
     /// Opens the workspace to try things in, writing it first.
     Sample
@@ -228,6 +233,17 @@ pub struct Tour {
     pub asking: bool = false
     pub sure: bool = false
     pub took: u64 = 0
+}
+
+/// Rows of the list on their way to another place.
+pub struct Carry { pub ids: Vec<str>, pub drop: Drop = .Nowhere }
+
+@derive(std.Eq)
+pub enum Drop {
+    Nowhere
+    Into { folder: str }
+    /// The line is drawn above row `line`, as far in as `depth` rows are.
+    Between { slot: doe.core.Slot, line: u64, depth: u64 }
 }
 
 pub struct Row {
@@ -381,6 +397,8 @@ pub struct App {
     pub undo: Vec<doe.core.Request> = []
     pub undo_folders: Vec<doe.core.Folder> = []
     pub undo_moves: Vec<(str, str)> = []
+    pub undo_order: Vec<(str, Vec<str>)> = []
+    pub carry: Option<Carry> = .None
     pub undo_tabs: Vec<str> = []
     pub undo_open: str = ""
     pub undo_env: Option<GoneEnv> = .None

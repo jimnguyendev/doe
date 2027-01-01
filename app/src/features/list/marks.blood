@@ -45,6 +45,7 @@ pub fn forget_undo(mut s: App) {
     s.undo = []
     s.undo_folders = []
     s.undo_moves = []
+    s.undo_order = []
     s.dropped = []
     s.undo_env = .None
 }
@@ -119,6 +120,10 @@ pub fn move_into(mut s: App, ids: Vec<str>, folder: str) {
 /// Asks for the files to move, and lets everything on screen follow.
 pub fn move_all(mut s: App, moves: Vec<(str, str)>) {
     s.ask(.Move { moves: moves.clone() })
+    follow(mut s, moves)
+}
+
+priv fn follow(mut s: App, moves: Vec<(str, str)>) {
     let tabs: Vec<str> = []
     for t in s.tabs { tabs.push(moved_id(s.w, moves, t)) }
     let drafts: Vec<doe.core.Request> = []

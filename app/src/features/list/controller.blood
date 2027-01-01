@@ -2,35 +2,19 @@
 namespace doe.app
 
 pub fn rows_of(w: doe.core.Workspace, closed: Vec<str>) -> Vec<Row> {
+    let at: Map<str, u64> = Map.new()
+    for i in 0..w.requests.len() { let _ = at.insert(w.requests[i].id.clone(), i) }
     let out: Vec<Row> = []
-    let seen: Set<str> = Set.new()
-    for r in w.requests {
-        let label = if r.name.is_empty() { leaf(r.id) } else { r.name.clone() }
-        let hidden = false
-        let from: u64 = 0
-        let depth: u64 = 0
-        while (try r.id.find_from("/", from)).ok() is .Some(at) {
-            let id = r.id[0..at].clone()
-            if !hidden && !seen.contains(id) {
-                let _ = seen.insert(id.clone())
-                let open = !closed.contains(id)
-                out.push(Row { label: folder_name(w, id), depth, folder: true, open, id: id.clone() })
-            }
-            if closed.contains(id) { hidden = true }
-            depth += 1
-            from = at + 1
-        }
-        if !hidden { out.push(Row { id: r.id.clone(), label, depth, folder: false, method: r.method.clone() }) }
-    }
-    for f in w.folders {
-        if !f.id.is_empty() && !seen.contains(f.id) && !inside_closed(f.id, closed) {
-            let depth: u64 = 0
-            for b in f.id.split("/") { depth += 1 }
-            out.push(Row { id: f.id.clone(), label: folder_name(w, f.id), depth: depth - 1, folder: true, open: true })
-        }
+    for x in w.items {
+        if inside_closed(x.id, closed) { continue }
+        let depth = slashes(x.id)
+        if x.folder { out.push(Row { id: x.id.clone(), label: folder_name(w, x.id), depth, folder: true, open: !closed.contains(x.id) }) }
+        else if at.lookup(x.id) is .Some(i) { let r = w.requests[i]; out.push(Row { id: r.id.clone(), label: if r.name.is_empty() { leaf(r.id) } else { r.name.clone() }, depth, folder: false, method: r.method.clone() }) }
     }
     out
 }
+
+priv fn slashes(id: str) -> u64 { let n: u64 = 0; for b in std.bytes.of_str(id) { if b == '/' { n += 1 } }; n }
 
 priv fn inside_closed(id: str, closed: Vec<str>) -> bool {
     for c in closed { if id.starts_with("$c/") { return true } }

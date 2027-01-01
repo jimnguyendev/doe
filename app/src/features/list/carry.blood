@@ -1,0 +1,74 @@
+/// Rows of the list carried to another place with the pointer.
+namespace doe.app
+
+/// `down` is where the pointer is, in rows from the top of row `ix`.
+pub fn carry(mut s: App, ix: u64, down: f32) {
+    s.menu = .None
+    let id = s.rows[ix].id.clone()
+    let ids: Vec<str> = if s.marked.contains(id) { marked_tops(s) } else { [id] }
+    let drop = drop_at(s.w, s.rows, ids, ix.to_f32() + down)
+    s.carry = .Some(Carry { ids, drop })
+}
+
+pub fn put_down(mut s: App) {
+    let .Some(c) = std.mem.replace(mut s.carry, .None) else { return }
+    match c.drop {
+        .Nowhere => {}
+        .Into(folder) => move_into(mut s, c.ids, folder)
+        .Between { slot, .. } => place_all(mut s, c.ids, slot)
+    }
+}
+
+/// `at` counts rows from the top of the list. A folder takes what is dropped on its middle, and its
+/// edges are the places beside it.
+pub fn drop_at(w: doe.core.Workspace, rows: Vec<Row>, ids: Vec<str>, at: f32) -> Drop {
+    if rows.is_empty() || at < -1.0 { return .Nowhere }
+    let n = rows.len()
+    let found = if at >= n.to_f32() { Drop.Between { slot: .Last { folder: "" }, line: n, depth: 0 } } else {
+        let i = std.num.max<f32>(at, 0.0).to_u64()
+        let r = rows[i]
+        let part = at - i.to_f32()
+        if part < (if r.folder { 0.3f32 } else { 0.5f32 }) { Drop.Between { slot: .Before { id: r.id.clone() }, line: i, depth: r.depth } }
+        else if r.folder && part < 0.7f32 { Drop.Into { folder: r.id.clone() } }
+        else if r.folder && r.open { Drop.Between { slot: .First { folder: r.id.clone() }, line: i + 1, depth: r.depth + 1 } }
+        else { Drop.Between { slot: .After { id: r.id.clone() }, line: i + 1, depth: r.depth } }
+    }
+    let (folder, beside) = match found {
+        .Nowhere => return .Nowhere
+        .Into(f) => (f.clone(), "")
+        .Between { slot, .. } => match slot { .First { folder: f } | .Last { folder: f } => (f.clone(), ""), .Before { id } | .After { id } => (parent(id), id.clone()) }
+    }
+    for id in ids {
+        if folder == id || within_folder(w, folder, id) || beside == id { return .Nowhere }
+        if found is .Into(_) && parent(id) == folder && ids.len() == 1 { return .Nowhere }
+    }
+    found
+}
+
+priv fn place_all(mut s: App, ids: Vec<str>, slot: doe.core.Slot) {
+    let folder = match slot { .First { folder: f } | .Last { folder: f } => f.clone(), .Before { id } | .After { id } => parent(id) }
+    let moves: Vec<(str, str)> = []
+    let back: Vec<(str, str)> = []
+    for id in ids {
+        let to = if folder.is_empty() { leaf(id) } else { "$folder/${leaf(id)}" }
+        if to != id && (taken(s, to) || moves.any({ m => m.1 == to })) { s.say("There is already a ${label_of(s.rows, id)} in that folder", false); return }
+        moves.push((id.clone(), to.clone()))
+        back.push((to, id.clone()))
+    }
+    let name = label_of(s.rows, ids[0])
+    forget_undo(mut s)
+    s.undo_moves = back
+    let touched: Vec<str> = [folder.clone()]
+    for id in ids { if !touched.contains(parent(id)) { touched.push(parent(id)) } }
+    for f in touched { s.undo_order.push((f.clone(), order_in(s.w, f))) }
+    s.ask(.Place { ids: ids.clone(), slot: slot.clone() })
+    follow(mut s, moves)
+    s.say(if ids.len() == 1 { "Moved $name" } else { "Moved ${ids.len()} things" }, true)
+    unmark(mut s)
+}
+
+/// The top of a workspace without a folder.toml has no folder of its own.
+priv fn order_in(w: doe.core.Workspace, folder: str) -> Vec<str> {
+    for f in w.folders { if f.id == folder { return f.order.clone() } }
+    []
+}

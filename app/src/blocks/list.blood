@@ -10,6 +10,9 @@ pub struct Entry {
     pub on: bool = false
     /// Taken together with others.
     pub marked: bool = false
+    /// Would take what is being carried, and is being carried itself.
+    pub target: bool = false
+    pub carried: bool = false
     pub edited: bool = false
     /// New since it was last looked at.
     pub fresh: bool = false
@@ -37,7 +40,7 @@ pub fn section<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, name: str
 
 pub fn entry<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, e: Entry, move on_click: Msg, on_menu: |f32, f32| -> Msg, on_mark: |bool| -> Msg) {
     let st = v.style(l.pressable(ui.Style {
-        radius: l.corner(), bg: .Some(if e.marked { l.marked() } else if e.on { l.chosen() } else { ui.Color.clear() }), hover_bg: .Some(if e.marked { l.thin(l.live, 0.18) } else if e.on { l.chosen() } else { l.hover }), pressed_bg: .Some(l.press)
+        radius: l.corner(), bg: .Some(if e.marked || e.target { l.marked() } else if e.on { l.chosen() } else { ui.Color.clear() }), hover_bg: .Some(if e.marked { l.thin(l.live, 0.18) } else if e.on { l.chosen() } else { l.hover }), pressed_bg: .Some(l.press)
     }))
     let left = 8.0 + e.depth.to_f32() * 12.0
     v.row_ix(ix, ui.Box { h: .Fixed { pt: doe.tokens.ROW }, align: .Center, gap: 8.0, pad: ui.Insets { left, right: 8.0 }, style: st }) { mut v =>
@@ -64,6 +67,30 @@ pub fn entry<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, e: Entry, mo
         .Down { button: .Left, .. } if e.mods.cmd || e.mods.shift => .Send(on_mark(e.mods.shift))
         _ => .Pass
     } }
+}
+
+/// A press that wanders less than this is still a press.
+priv const FAR: f32 = 5.0
+
+/// Lets the row just drawn be carried. `moved` hears how many rows below its top the pointer is.
+pub fn carries<Msg: std.Clone>(mut v: ui.View<Msg>, carried: bool, moved: |f32| -> Msg, put: Msg, none: Msg) {
+    v.on_drag { d =>
+        let far = carried || std.f32.abs(d.dy) >= FAR
+        match d.kind {
+        .Move if far => .Some(moved((d.y - d.rect.y) / doe.tokens.ROW))
+        .End if carried => .Some(put.clone())
+        .Cancel if carried => .Some(none.clone())
+        _ => .None
+        }
+    }
+}
+
+/// Where something carried would go, above row `line`.
+pub fn drop_line<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, line: u64, depth: u64) {
+    let top = std.num.max<f32>(line.to_f32() * doe.tokens.ROW - 1.0, 0.0)
+    v.col("drop", ui.Box { h: .Hug, pad: ui.Insets { top, left: 8.0 + depth.to_f32() * 12.0, right: 8.0 } }) { mut v =>
+        v.rect("line", ui.Box { h: .Fixed { pt: 2.0 }, style: v.style(ui.Style { radius: 1.0, bg: .Some(l.live) }) })
+    }
 }
 
 /// The first letter of a name on one of six colours.

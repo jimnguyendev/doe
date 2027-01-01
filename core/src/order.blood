@@ -1,6 +1,7 @@
 namespace doe.core
 
 /// Where an item goes. The folder "" is the workspace itself.
+@derive(std.Eq)
 pub enum Slot {
     First { folder: str }
     Last { folder: str }
@@ -34,6 +35,14 @@ pub fn place(root: str, id: str, slot: Slot) -> str needs { std.sys.Fs } fails {
     for n in names.slice(at, names.len()) { f.order.push(n.clone()) }
     save_folder(root, f)?
     to
+}
+
+/// The list a folder's file starts with, as it was before something was placed in it.
+pub fn set_order(root: str, folder: str, order: Vec<str>) needs { std.sys.Fs } fails { Problem } {
+    let f = folder_at(root, folder)?
+    if f.order == order { return }
+    f.order = order.clone()
+    save_folder(root, f)?
 }
 
 fn parent_of(id: str) -> str { match std.bytes.rfind_byte(id, '/') { .Some(at) => id[..at].clone(), .None => "" } }
