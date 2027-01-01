@@ -118,7 +118,9 @@ pub fn pick(mut s: App, job: Job, want: Want, prompt: str) -> Option<str> needs 
     let kde = (std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "").contains("KDE")
     let .Some(at) = program(if kde { ["kdialog", "zenity"] } else { ["zenity", "kdialog"] }) else { fail doe.core.problem("There is no file chooser. Install zenity, or kdialog on KDE.") }
     let home = std.sys.Env.var("HOME") ?? "/"
-    let run: Vec<str> = if at.ends_with("zenity") { [at, "--file-selection", "--title=$prompt"] } else { [at, "--title", prompt.clone()] }
+    // zenity 4 opens with an empty name whatever `--filename` says, so the title says it too.
+    let title = if want is .Save(name) { "$prompt: $name" } else { prompt.clone() }
+    let run: Vec<str> = if at.ends_with("zenity") { [at, "--file-selection", "--title=$title"] } else { [at, "--title", title] }
     for a in chooser_args(want, run[0].ends_with("zenity"), home) { run.push(a.clone()) }
     s.errands.push(Errand { run, job: .Some(job.clone()), fault: "The file chooser did not open." })
     .None
