@@ -9,12 +9,16 @@ pub struct Tab {
     pub tone: Words = .Faint
 }
 
-pub fn tabs<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, items: Vec<Tab>, at: u64, pick: |u64| -> Msg) {
+pub fn tabs<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, items: Vec<Tab>, at: u64, pick: |u64| -> Msg) { tab_row(mut v, l, key, items, at, doe.tokens.S8, pick) }
+
+pub fn tabs_tight<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, items: Vec<Tab>, at: u64, pick: |u64| -> Msg) { tab_row(mut v, l, key, items, at, 5.0, pick) }
+
+priv fn tab_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, items: Vec<Tab>, at: u64, pad: f32, pick: |u64| -> Msg) {
     v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: doe.tokens.BAR - 1.0 } }) { mut v =>
         for i in 0..items.len() {
             let on = i == at
             let ink = if on { l.ink } else { l.quiet }
-            v.col_at("tab", i, ui.Box { w: .Hug, h: .Fill, pad: ui.Insets.xy(doe.tokens.S8, 0.0) }) { mut v =>
+            v.col_at("tab", i, ui.Box { w: .Hug, h: .Fill, pad: ui.Insets.xy(pad, 0.0) }) { mut v =>
                 v.on_click(pick(i))
                 v.cursor(.Pointer)
                 v.describe_radio(on)
@@ -30,6 +34,13 @@ pub fn tabs<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, items: Vec<T
             }
         }
     }
+}
+
+/// How wide `tabs` will be.
+pub fn tabs_w<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, items: Vec<Tab>) -> f32 {
+    let w: f32 = 0.0
+    for t in items { w += v.measure_text(t.name, l.body()) + 2.0 * doe.tokens.S8 + (if t.note.is_empty() { 0.0 } else { 5.0 + v.measure_text(t.note, l.small()) }) }
+    w
 }
 
 /// The head of a pane: tabs on the left, what belongs to the open one on the right.

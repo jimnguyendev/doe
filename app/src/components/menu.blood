@@ -12,6 +12,8 @@ pub struct Item<Msg> {
     /// Draws a rule above.
     pub apart: bool = false
     pub msg: Msg
+    /// Sent by a right click.
+    pub side: Option<Msg> = .None
 }
 
 /// The list itself. `blocks.overlay` puts it at its place over the window.
@@ -38,6 +40,7 @@ pub fn menu<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, w
                 v.space()
                 if !it.note.is_empty() { text(mut v, l, "n", it.note, if is_sign(it.note) { .Sign } else { .Faint }) }
             }
+            if it.side is .Some(m) { v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind { .Down { button: .Right, .. } => .Send(m.clone()), _ => .Pass } } }
         }
     }
 }

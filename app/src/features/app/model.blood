@@ -101,6 +101,7 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         }
         .SaveBody(name) => save_body(mut s, name)?
         .ShowPage => show_page(s)?
+        .Paste(which) => if ui.engine.host_clipboard_read(window) is .Some(text) { put_in(mut s, which, text) }
         .PickSpace => if pick(true, s.look.say("Open"))? is .Some(root) { open_space(mut s, root, p)? }
         .Import => import(mut s, p)?
         .Theme(name) => keep_theme(mut s, name)?

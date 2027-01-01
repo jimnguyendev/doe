@@ -31,6 +31,8 @@ pub enum ReadAct {
     Wrap, Raw
     FoldAll, UnfoldAll, Fold { line: u64 }
     Save, Browser
+    Value { line: u64 }, Path { line: u64 }, Expect { line: u64 }, Capture { line: u64 }
+    HeaderValue { line: u64 }, Line { line: u64 }, FindTaken
 }
 
 /// How much of a response still arriving is on screen.

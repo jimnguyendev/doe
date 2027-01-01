@@ -245,13 +245,75 @@ pub fn read_act(mut s: App, act: ReadAct) {
             s.sel = .None
             search(mut s)
         }
-        .FoldAll => { with_shown(mut s) { mut x => x.folds.close_all(x.lines) }; s.top = 0.0; s.sel = .None }
+        .FoldAll => { with_shown(mut s) { mut x => { x.folds.close_all(x.lines); if x.folds.rows(x.lines) == 1 { x.folds.flip(x.lines, 0) } } }; s.top = 0.0; s.sel = .None }
         .UnfoldAll => { with_shown(mut s) { mut x => x.folds.open_all() }; back_to(mut s, first) }
         // The line pressed stays under the pointer.
         .Fold(line) => { with_shown(mut s) { mut x => x.folds.flip(x.lines, line) }; hold(mut s) }
         .Save => s.ask(.SaveBody { name: file_name(s) })
+        .Value(line) => { let (_path, raw) = value_on(s, line); clip(mut s, doe.core.bare_json(raw)) }
+        .Path(line) => { let (path, _raw) = value_on(s, line); clip(mut s, path) }
+        .Expect(line) => {
+            let (path, raw) = value_on(s, line)
+            if path.is_empty() { return }
+            s.draft.expect.push("$path == $raw")
+            s.desk = .Checks
+            s.desk_hidden = false
+            s.say("Added to the checks", false)
+        }
+        .Capture(line) => {
+            let (path, _raw) = value_on(s, line)
+            if path.is_empty() { return }
+            s.draft.capture.push(doe.core.Pair { name: doe.core.name_from(path), value: path })
+            s.desk = .Checks
+            s.desk_hidden = false
+            s.say("Kept for later requests, in the checks", false)
+        }
+        .HeaderValue(line) => { let t = line_text(s, line); clip(mut s, t[(t.find(":") ?? 0) + 1..].trim()) }
+        .Line(line) => { let t = line_text(s, line); clip(mut s, t) }
+        .FindTaken => { s.find = selected(s); s.finding = true; search(mut s); s.focus = .Find }
         .Browser => s.ask(.ShowPage)
     }
+}
+
+priv fn clip(mut s: App, text: str) { s.ask(.Clip { text: text.clone() }); s.say("Copied", false) }
+
+priv fn line_text(s: App, line: u64) -> str { if s.shown is .Some(x) { std.text.from_utf8_lossy(sheet(x, s.mode).at(line)) } else { "" } }
+
+priv fn value_on(s: App, line: u64) -> (str, str) {
+    let .Some(x) = s.shown else { return ("", "") }
+    let .Some(path) = x.lines.place_at(line) else { return ("", "") }
+    let raw = (try doe.core.json_at(x.lines.body, path)).ok() ?? .None
+    (path, raw ?? "")
+}
+
+/// Short, whole, and nothing of it hidden, so a check can hold on to it.
+priv fn is_plain_value(text: str) -> bool {
+    let t = if text.ends_with(",") { text[0..text.len() - 1].clone() } else { text.clone() }
+    t.len() < 300 && !t.contains("••••") && !["{", "}", "[", "]"].any({ c => t.ends_with(c) })
+}
+
+pub fn reply_items(s: App, line: u64) -> Vec<doe.parts.Item<Msg>> {
+    let l = s.look
+    let out: Vec<doe.parts.Item<Msg>> = []
+    let .Some(x) = s.shown else { return out }
+    let taken = ordered(s.sel).is_some()
+    if taken { out.push(doe.parts.Item { label: l.say("Copy the selection"), note: "⌘C", msg: .Copy }) }
+    let text = line_text(s, line)
+    let header = (s.mode == .Headers || (s.mode == .Sent && line < x.sent_head)) && line > 0 && text.contains(":")
+    if header {
+        out.push(doe.parts.Item { label: l.say("Copy the value"), msg: .Read { act: .HeaderValue { line } } })
+        out.push(doe.parts.Item { label: l.say("Copy as name: value"), msg: .Read { act: .Line { line } } })
+    }
+    if s.mode == .Body && x.lines.is_json() && line < x.lines.len() {
+        out.push(doe.parts.Item { label: l.say("Copy the value"), msg: .Read { act: .Value { line } } })
+        out.push(doe.parts.Item { label: l.say("Copy the JSON path"), msg: .Read { act: .Path { line } } })
+        if is_plain_value(text) { out.push(doe.parts.Item { label: l.say("Check that this value stays"), apart: true, msg: .Read { act: .Expect { line } } }) }
+        out.push(doe.parts.Item { label: l.say("Take it as a variable"), msg: .Read { act: .Capture { line } } })
+    }
+    out.push(doe.parts.Item { label: l.say("Copy all"), apart: !out.is_empty(), msg: .CopyAll })
+    if s.mode == .Body { out.push(doe.parts.Item { label: l.say("Save to a file"), note: s.keymap.sign("save-response"), msg: .Read { act: .Save } }) }
+    if taken && !selected(s).contains("\n") { out.push(doe.parts.Item { label: l.say("Find the selection"), msg: .Read { act: .FindTaken } }) }
+    out
 }
 
 priv fn back_to(mut s: App, line: u64) {

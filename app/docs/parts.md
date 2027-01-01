@@ -75,6 +75,8 @@ The small text after a name says what is set there, so nothing set is hidden fro
 
 ```blood
 tabs(mut v, l: doe.tokens.Look, key: str, items: Vec<Tab>, at: u64, pick: |u64| -> Msg)
+tabs_tight(mut v, l: doe.tokens.Look, key: str, items: Vec<Tab>, at: u64, pick: |u64| -> Msg)
+tabs_w(mut v, l: doe.tokens.Look, items: Vec<Tab>)
 pane_head(mut v, l: doe.tokens.Look, key: str, body: |mut ui.View<Msg>| -> ())
 ```
 
@@ -162,7 +164,7 @@ real when typed in, so adding never needs a button. A row can be kept without be
 `flush` when it fills a pane, which has a frame already.
 
 ```blood
-pairs(mut v, l: doe.tokens.Look, key: str, rows: Vec<doe.core.Pair>, add: str, flush: bool, send: |move PairEdit| -> Msg)
+pairs(mut v, l: doe.tokens.Look, key: str, rows: Vec<doe.core.Pair>, add: str, flush: bool, send: |move PairEdit| -> Msg, on_menu: |u64, f32, f32| -> Msg)
 ```
 
 ### blocks/panel.blood

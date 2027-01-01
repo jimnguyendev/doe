@@ -55,7 +55,7 @@ test "a press on the number of a line folds it, and another brings it back" {
         d.press(x, y, 1)
         assert row_count(d.s) == 10
         ui.dispatch_with(mut d.scene, mut d.s, .Read { act: .FoldAll }, draw_it, hear_it)
-        assert row_count(d.s) == 1 || row_count(d.s) == 4
+        assert row_count(d.s) == 4
         // A search opens what hides the match.
         d.s.find = "two"
         search(mut d.s)
@@ -107,4 +107,64 @@ test "long lines wrap, and the text can be had as it came" {
 test "a file is called as the server says, without a way out of its folder" {
     assert clean_name("\"../../a b.pdf\"; x=1") == "response....a b.pdf"
 
+}
+
+priv fn labels(items: Vec<doe.parts.Item<Msg>>) -> str {
+    let out: Vec<str> = []
+    for i in items { out.push(i.label.clone()) }
+    std.text.join(out, ", ")
+}
+
+test "a right click on a value copies it, checks it or takes it" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.s.language = "en"
+        speak(mut d.s)
+        d.lay("{\"a\":[{\"id\":\"x\\\"1\"}]}", "application/json")
+        assert labels(reply_items(d.s, 3)) == "Copy the value, Copy the JSON path, Check that this value stays, Take it as a variable, Copy all, Save to a file"
+        assert labels(reply_items(d.s, 1)) == "Copy the value, Copy the JSON path, Take it as a variable, Copy all, Save to a file"
+        d.s.jobs = []
+        update(mut d.s, .Read { act: .Value { line: 3 } })
+        assert d.s.jobs[0] is .Clip(text) && text == "x\"1"
+        d.s.jobs = []
+        update(mut d.s, .Read { act: .Path { line: 3 } })
+        assert d.s.jobs[0] is .Clip(text) && text == "json.a[0].id"
+        let (checks, kept) = (d.s.draft.expect.len(), d.s.draft.capture.len())
+        update(mut d.s, .Read { act: .Expect { line: 3 } })
+        update(mut d.s, .Read { act: .Capture { line: 3 } })
+        assert d.s.draft.expect[checks] == "json.a[0].id == \"x\\\"1\"" && doe.core.check_syntax(d.s.draft.expect[checks]) is .None
+        assert d.s.draft.capture[kept].name == "id" && d.s.draft.capture[kept].value == "json.a[0].id"
+        d.say(.ShowAt { menu: .Reply { line: 3 }, x: 900.0, y: 300.0 })
+        assert d.nameless().is_empty()
+        d.say(.Mode { mode: .Headers })
+        assert labels(reply_items(d.s, 1)) == "Copy the value, Copy as name: value, Copy all"
+        d.s.jobs = []
+        update(mut d.s, .Read { act: .HeaderValue { line: 1 } })
+        assert d.s.jobs[0] is .Clip(text) && text == "1"
+    }
+}
+
+test "rows and editors have a menu of their own, and an edit from it can be undone" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.s.language = "en"
+        speak(mut d.s)
+        d.say(.BodyKind { ix: 1 })
+        d.s.draft.headers = [doe.core.Pair { name: "a", value: "{{b}}" }]
+        assert labels(pair_items(d.s, .Headers, 0)) == "Copy the value, Copy as name: value, Duplicate, Turn off, Delete"
+        update(mut d.s, .RowDo { table: .Headers, ix: 0, act: .Twice })
+        update(mut d.s, .Pairs { table: .Headers, edit: .Flip { ix: 1 } })
+        assert d.s.draft.headers.len() == 2 && d.s.draft.headers[0].on && !d.s.draft.headers[1].on
+        update(mut d.s, .Edit { which: 0, act: .All })
+        put_in(mut d.s, 0, "{\"n\":{{n}}}")
+        assert labels(text_items(d.s, 0)) == "Paste, Select all, Beautify"
+        update(mut d.s, .Edit { which: 0, act: .Tidy })
+        assert d.s.draft.body is .Json(text) && text == "{\n  \"n\": {{n}}\n}"
+        write_in(mut d.s, 0, .Undo, ui.doc.Selection {}, "")
+        assert d.s.draft.body is .Json(text) && text == "{\"n\":{{n}}}"
+        update(mut d.s, .Edit { which: 0, act: .All })
+        assert labels(text_items(d.s, 0)).starts_with("Cut, Copy, Paste")
+        update(mut d.s, .Edit { which: 0, act: .Cut })
+        assert d.s.draft.body is .Json(text) && text.is_empty()
+    }
 }

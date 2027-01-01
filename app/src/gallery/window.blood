@@ -41,7 +41,7 @@ fn window_shots(dir: str, args: Vec<str>) -> u8 needs { doe.wire.Sys, doe.script
 }
 
 /// `--do send,wait,wrap`: actions of `core/src/keys.blood` in turn. `wait` is until the response is
-/// here, `pause` is a second of it, `menu-x` opens a menu and `fold-3` folds line 3.
+/// here, `pause` is a second of it, `menu-x` and `x-menu` open a menu and `fold-3` folds line 3.
 fn play(mut s: doe.app.App, p: doe.app.Pipes, act: str) needs { std.sys.Stdio, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     if act.is_empty() { return }
     if act == "wait" || act == "pause" {
@@ -57,6 +57,8 @@ fn play(mut s: doe.app.App, p: doe.app.Pipes, act: str) needs { std.sys.Stdio, d
     }
     let msg: Option<doe.app.Msg> = match act {
         "menu-reading" => .Some(.Show { menu: .Reading }), "menu-modes" => .Some(.Show { menu: .Modes })
+        _ if act.starts_with("line-menu-") => .Some(.ShowAt { menu: .Reply { line: ((try std.num.parse_u64(act[10..])).ok() ?? 1) - 1 }, x: 900.0, y: 300.0 })
+        "row-menu" => .Some(.ShowAt { menu: .Pair { table: .Headers, ix: 0 }, x: 300.0, y: 250.0 }), "text-menu" => .Some(.ShowAt { menu: .Editor { which: 0 }, x: 400.0, y: 250.0 })
         _ if act.starts_with("fold-") => .Some(.Read { act: .Fold { line: ((try std.num.parse_u64(act[5..])).ok() ?? 1) - 1 } })
         _ => doe.app.act_msg(s, act)
     }

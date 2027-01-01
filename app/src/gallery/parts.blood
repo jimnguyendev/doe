@@ -56,7 +56,7 @@ fn shelves(mut v: ui.View<Ev>, l: doe.tokens.Look) {
         ], { _i => Ev.Nothing }, { _i => Ev.Nothing }, { _i, _x, _y => Ev.Nothing })
     }
     shelf(mut v, l, "Pairs") { mut v =>
-        doe.blocks.pairs(mut v, l, "p", [pair("page", "2", true), pair("role", "admin", true), pair("debug", "1", false)], "Add a parameter", false) { move _e => Ev.Nothing }
+        doe.blocks.pairs(mut v, l, "p", [pair("page", "2", true), pair("role", "admin", true), pair("debug", "1", false)], "Add a parameter", false, { move _e => Ev.Nothing }, { _i, _x, _y => Ev.Nothing })
     }
     shelf(mut v, l, "Notice") { mut v =>
         doe.parts.bar(mut v, l, "b", "POST changes data in prod.", true) { mut v =>
@@ -134,6 +134,7 @@ fn more(mut v: ui.View<Ev>, s: Shot) {
     shelf(mut v, l, "Pane") { mut v =>
         v.col("p", ui.Box { w: .Fixed { pt: 420.0 } }) { mut v =>
             doe.parts.pane_head(mut v, l, "head") { mut v => doe.parts.tabs(mut v, l, "t", [doe.parts.Tab { name: "Body" }, doe.parts.Tab { name: "Headers", note: "7" }], 0) { _i => Ev.Nothing } }
+            doe.parts.tabs_tight(mut v, l, "tight", [doe.parts.Tab { name: "Body" }, doe.parts.Tab { name: "Headers" }], 1) { _i => Ev.Nothing }
             doe.parts.seek_field(mut v, l, "seek", "Find", "", doe.parts.Field { hint: "Go to a request", icon: "magnifyingglass", bare: true }, { move _t => Ev.Nothing }, { _n => Ev.Nothing })
             doe.parts.splitter(mut v, "edge", "Resize", false, 8.0) { _to, _done => Ev.Nothing }
             doe.parts.para(mut v, l, "say", "A name on the left takes a value from the response, such as token from json.access_token.", .Faint)

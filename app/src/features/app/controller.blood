@@ -21,7 +21,7 @@ pub fn update(mut s: App, move m: Msg) {
         .Tick => { s.landed = s.landed || !s.flying.is_empty(); if !s.toast.is_empty() && s.now_ms >= s.toast_until { s.toast = "" } }
         .Sized { w, h } => { s.w_pt = w; s.h_pt = h }
         .Type { slot, text } => typed(mut s, slot, text)
-        .Pairs { table, edit } => with_rows(mut s, table) { mut rows => edit_pairs(mut rows, edit) }
+        .Pairs { table, edit } => { if s.menu is .Pair { .. } { s.menu = .None }; with_rows(mut s, table) { mut rows => edit_pairs(mut rows, edit) } }
         .PartFile(ix) => if s.draft.body is .Multipart(rows) {
             let r = rows.clone()
             if ix < r.len() { r[ix].file = !r[ix].file }
@@ -203,9 +203,19 @@ pub fn update(mut s: App, move m: Msg) {
         .SelectFrom { line, col, clicks } => select_from(mut s, line, col, clicks)
         .SelectTo { line, col } => if s.selecting && s.sel is .Some(from) { s.sel = .Some(Selection { b_line: line, b_col: col, ..from }) }
         .Read(act) => read_act(mut s, act)
+        .Edit { which, act } => edit(mut s, which, act)
+        .RowDo { table, ix, act } => row_act(mut s, table, ix, act)
+        .StoryOf(ix) => { s.menu = .None; if ix < s.runs.len() { s.ask(.Story { run: s.runs[ix].clone(), request: s.draft.clone() }) } }
+        .CompareWith(ix) => if ix < s.runs.len() {
+            s.menu = .None
+            s.mode = .Compare
+            s.top = 0.0
+            s.before = .None
+            s.ask(.Before { key: s.runs[ix].key.clone() })
+        }
         .SelectEnd => s.selecting = false
         .SelectAll => select_all(mut s)
-        .Copy => copy(mut s)
+        .Copy => { s.menu = .None; copy(mut s) }
         .FindOpen => if s.shown is .Some(_) { s.finding = true; s.focus = .Find }
         .FindStep(by) => if s.hits.len() > 0 {
             s.hit = wrap(s.hit, by, s.hits.len())
@@ -323,7 +333,7 @@ pub fn update(mut s: App, move m: Msg) {
         .KeySheet => { s.sheet = !s.sheet; s.going = false; s.menu = .None }
         .ChangeKeys => { s.sheet = false; s.ask(.ChangeKeys) }
         .UrlFocus => { s.page = .Request; s.focus = .Url }
-        .CopyAll => { s.sel = .None; copy(mut s) }
+        .CopyAll => { s.menu = .None; s.sel = .None; copy(mut s) }
         .NextRequest(by) => next_request(mut s, by)
         .TabAt(ix) => if ix < s.tabs.len() { let to = s.tabs[ix].clone(); open_request(mut s, to) }
         .Reopen => while (try s.shut.pop()).ok() is .Some(id) { if s.w.request(id) is .Some(_) { open_request(mut s, id); break } }
@@ -482,7 +492,7 @@ pub fn lay_texts(mut s: App) {
     }
 }
 
-priv fn wrote(mut s: App, which: u64, change: ui.EditorChange) {
+pub fn wrote(mut s: App, which: u64, change: ui.EditorChange) {
     if which >= s.texts.len() { return }
     let _ = s.texts[which].doc.apply_change(change)
     let text = s.texts[which].doc.text().to_owned()

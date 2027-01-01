@@ -35,7 +35,7 @@ priv fn mode_tabs(s: App, mut v: ui.View<Msg>, x: Shown, w: f32) {
     for m in MODES {
         if m.0 == .Panel && !has_hook(s, "panel") { continue }
         let t = doe.parts.Tab { name: l.say(m.1), note: match m.0 { .Headers => if x.live { "" } else { "${std.num.max<u64>(x.head.len(), 1) - 1}" }, .Tests => checks_words(x.run), _ => "" }, tone: if m.0 == .Tests { if held { .Good } else { .Bad } } else { .Faint } }
-        left -= v.measure_text(t.name, l.body()) + 2.0 * doe.tokens.S8 + (if t.note.is_empty() { 0.0 } else { 5.0 + v.measure_text(t.note, l.small()) })
+        left -= doe.parts.tabs_w(mut v, l, [t.clone()])
         if left < 0.0 { break }
         if m.0 == s.mode { at = tabs.len() }
         tabs.push(t)
@@ -227,6 +227,7 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
     v.cursor(.Text)
     v.on_input { move e => match e.kind {
         .Wheel { dx, dy, .. } => .Send(Msg.Scroll { dx, dy, cols })
+        .Down { button: .Right, .. } => { let (line, _col) = under(seen, e.x - gutter, e.y, h, adv, skip); .Send(Msg.ShowAt { menu: .Reply { line }, x: e.rect.x + e.x, y: e.rect.y + e.y }) }
         .Down { button, clicks } => if button is .Left && e.x >= gutter { let (line, col) = under(seen, e.x - gutter, e.y, h, adv, skip); .Send(Msg.SelectFrom { line, col, clicks: clicks.to_u64() }) } else { .Pass }
         .Move => if s.selecting { let (line, col) = under(seen, e.x - gutter, e.y, h, adv, skip); .Send(Msg.SelectTo { line, col }) } else { .Pass }
         .Up { .. } | .Cancel => .Send(Msg.SelectEnd)

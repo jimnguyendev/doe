@@ -28,7 +28,7 @@ pub enum Slot {
 }
 
 @derive(std.Eq)
-pub enum Menu { None, Methods, Envs, Spaces, BodyKinds, AuthKinds, FolderAuthKinds, More, Runs, Reading, Modes, Snippets, Languages, Row { id: str, folder: bool }, Marked, MoveTo, TabMenu { id: str }, ListMenu }
+pub enum Menu { None, Methods, Envs, Spaces, BodyKinds, AuthKinds, FolderAuthKinds, More, Runs, Reading, Modes, Snippets, Languages, Row { id: str, folder: bool }, Marked, MoveTo, TabMenu { id: str }, ListMenu, Reply { line: u64 }, Pair { table: Table, ix: u64 }, Editor { which: u64 }, PastRun { ix: u64 } }
 
 @derive(std.Copy, std.Eq)
 pub enum Focus { None, Go, Find, Rename, Url }
@@ -88,6 +88,8 @@ pub enum Msg {
     SelectFrom { line: u64, col: u64, clicks: u64 }
     SelectTo { line: u64, col: u64 }
     Read { act: ReadAct }
+    Edit { which: u64, act: EditAct }, RowDo { table: Table, ix: u64, act: RowAct }
+    StoryOf { ix: u64 }, CompareWith { ix: u64 }
     SelectEnd
     SelectAll
     Copy
@@ -170,6 +172,7 @@ pub enum Job {
     OpenLink { url: str }
     TourData, TourReport
     SaveBody { name: str }, ShowPage
+    Paste { which: u64 }
 }
 
 /// The edges that can be dragged: of the list, and between the panes.
