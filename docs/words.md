@@ -37,6 +37,9 @@ One principle: **say what happened and what to press next, in the words a develo
 | check | điều kiện | one line such as `status == 200`; never "test", which is the JavaScript |
 | run | lần chạy | one send and what came back |
 | round | vòng | once through a folder |
+| load test | load test | many users at once. In Vietnamese the English name stays, because QC says it |
+| user | người dùng | one of the callers in a load test; sends the requests in order, pauses, and begins again |
+| p50, p95, p99 | same | 50, 95 or 99 of 100 answers took at most this |
 | address | địa chỉ | the URL box |
 | send, save, delete | gửi, lưu, xoá | |
 | picture | ảnh | |

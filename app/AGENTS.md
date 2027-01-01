@@ -18,7 +18,7 @@ Each knows only those above it in this list.
 1. `tokens.blood`: colours, sizes, corners, type. The only place with a literal colour or font size.
 2. `ui.kit` and `ui` from Blood: focus, keyboard, typing, hit testing. Reuse before writing behaviour.
 3. `components/`: one styled part each. They take values and a message, and know nothing of requests.
-4. `blocks/`: parts arranged for an API client: the address box, the name and value table, the sky.
+4. `blocks/`: parts arranged for an API client: the address box, the name and value table, the title bar.
 5. `features/<name>/`: a screen. `view` draws from the state and sends messages. `controller` is pure: a message changes the state and may ask for a `Job`. One model, `features/app/model.blood`, does the jobs between two turns; it is the only file that touches the disk, the network and the Mac. Words stay in the view, in English, inside `l.say(...)`; `art/words/` has the other languages and `node tools/words.mjs` says what is missing. Read `../docs/words.md` before writing one.
 
 `gallery/` draws every part in every state and the whole window into pictures, with the real renderer and no window.

@@ -13,14 +13,14 @@ People arrive with habits from other clients, so these are where they expect the
 
 - Requests on the left in folders, each with its method in a fixed column.
 - One framed address box: method, address, Send.
-- Body, Params, Headers, Auth and Settings as tabs. A count, a word or a dot beside a name says what is set without opening it.
+- Body, Params, Headers, Auth and Settings as tabs. A count or a word beside a name says what is set without opening it.
 - Name and value tables whose last row is empty and becomes real when typed in.
 - ⌘↩ sends, ⌘S saves, ⌘N is a new request, ⌘K goes to one, ⌘F finds in the response.
 
 ## What is ours
 
 - **The picture.** A theme may have one across the top and one behind the panes. Both can be turned off in Settings, and a person can set their own.
-- **Agents are visible.** A dot marks what an agent made since you last looked. The foot of the list says who did what last. Each run says who sent it.
+- **Agents are visible.** The word new marks what an agent made since you last looked. The foot of the list says who did what last. Each run says who sent it.
 - **Everything is set in one typeface**, a monospace, because most of what is shown is code.
 - **It is yours.** A theme is one TOML file. Changing it shows at once.
 
@@ -33,7 +33,7 @@ by the file in brackets.
 
 - Colour says something: a method, good, bad, changed, where the keys go. Ordinary values are grey. Two strong colours side by side mean one of them is decoration; take it out.
 - No coloured dots: nobody can tell what one means. A pencil is a request with changes that are not saved, the word new is what an agent made, a triangle is an environment to be careful with.
-- Nothing is said by colour alone. A failed check also has a cross, a method its name, an edited tab a dot.
+- Nothing is said by colour alone. A failed check also has a cross, a method its name, an edited tab a pencil.
 - Words reach 4.5:1 on every ground they are laid on, also hovered, chosen and marked. Signs and selected words reach 3:1. New grounds go into the test. [`contrast_tests.blood`]
 - Every picture is washed out until the faintest text over it still reads. [`picture_tests.blood`]
 
@@ -46,7 +46,7 @@ by the file in brackets.
 
 - Something moves only when the person moved it, and at once. [`window_tests.blood`]
 - Questions and problems float over the window. They never push a pane.
-- A sign that comes and goes, such as the dot of an edited tab, keeps its place while it is gone.
+- A sign that comes and goes, such as the pencil of an edited tab, keeps its place while it is gone.
 - Tabs stay where they are when another opens, whatever button the open one brings.
 - A body is called wrong when typing pauses, not at every key.
 - A key press never animates.

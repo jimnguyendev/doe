@@ -64,6 +64,20 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | Pictures are listed before they are accepted: .jpg and .png, 8 MB at most | Part of the theme | The person sees what will be written |
 | An agent needs `--yes` | Asking on stdin | The same as writing to a `careful` environment |
 
+## Load tests
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| Inside Doe, with the requests that are there | Export to k6 | A tester who has the requests should not have to write them again in another language |
+| The window starts `doe load` and reads its report | Sending from the window | The window stays smooth, and both give the same numbers. An agent's test shows up in the window for free |
+| Four courses by name: steady, climb, spike, find the limit | A table of stages | Each answers a question that people ask. A table has to be learnt first |
+| Passes or fails by p95 and by the share that failed | Only numbers | A tester has to answer yes or no |
+| p95, with one line that says what it is | The average | An average hides the slow ones |
+| A request that keeps a token goes out once per user | Every round | Real people sign in once |
+| A bar offers the login when a folder needs a token from outside | A test that fails at once | This is the first thing that goes wrong |
+| Asks before it loads a server that is not this computer | Starting at once | It can take a shared server down |
+| One test at a time | Several | They would spoil each other's numbers |
+
 ## The window
 
 | Chosen | Instead of | Why |

@@ -79,11 +79,24 @@ test "a load test starts once, fails aloud when the program is missing, and can 
         update(mut d.s, .LoadGo { sure: true })
         assert d.s.jobs.is_empty()
         let now = d.s.load.reports[0].clone()
+        doe.load.keep(d.s.state, d.s.w.root, now)?
+        update(mut d.s, .LoadTest { id: "1-sign-in/1-get-token" })
+        work(mut d.s, d.p, 0)
+        update(mut d.s, .LoadGo { sure: true })
+        assert d.s.jobs.is_empty() && load_going(d.s) is .None
+        update(mut d.s, .LoadTest { id: "2-orders/2-list" })
+        work(mut d.s, d.p, 0)
+        assert (load_going(d.s) ?? "") == key
         now.ran = 3
         now.all.sent = 40
         now.all.p95_us = 20_000
+        for at in 0..20u64 { now.points.push(doe.load.Point { at, users: 5, sent: 2, failed: 0, p50_us: 9_000, p95_us: 20_000 }) }
         doe.load.keep(d.s.state, d.s.w.root, now)?
         assert load_look(mut d.s) && d.s.load.reports[0].all.sent == 40
+        d.say(.Tick)
+        let page = ui.key("window").child("cols").child("work").child("runner").child("load")
+        for _ in 0..20u64 { d.scene.input_with(mut d.s, .Wheel { x: 900.0, y: 600.0, dy: 60.0 }, draw_it, hear_it) }
+        assert d.scene.scroll_of(page) > 0.0
         now.state = .Done
         now.passed = true
         doe.load.keep(d.s.state, d.s.w.root, now)?

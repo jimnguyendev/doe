@@ -40,8 +40,8 @@ pub fn ask_view(s: App, mut v: ui.View<Msg>) {
         doe.parts.pane_head(mut v, l, "head") { mut v =>
             let n = s.draft.expect.len() + s.draft.capture.len()
             let tabs: Vec<doe.parts.Tab> = [
-                doe.parts.Tab { name: l.say("Test script"), note: if s.draft.script.after.trim().is_empty() { "" } else { "•" } }
-                doe.parts.Tab { name: l.say("Before sending"), note: if s.draft.script.before.trim().is_empty() { "" } else { "•" } }
+                doe.parts.Tab { name: l.say("Test script"), note: lines_in(l, s.draft.script.after) }
+                doe.parts.Tab { name: l.say("Before sending"), note: lines_in(l, s.draft.script.before) }
                 doe.parts.Tab { name: l.say("Checks"), note: if n == 0 { "" } else { "$n" } },
             ]
             let at: u64 = 0
@@ -98,6 +98,11 @@ priv fn in_address(url: str) -> u64 {
     r.query.len()
 }
 
+priv fn lines_in(l: doe.tokens.Look, text: str) -> str {
+    let n = text.trim().lines().len()
+    if text.trim().is_empty() { "" } else if n == 1 { l.say("1 line") } else { l.say("$n lines") }
+}
+
 priv fn sent(rows: Vec<doe.core.Pair>, besides: u64) -> str {
     let n = besides
     for r in rows { if r.on { n += 1 } }
@@ -107,7 +112,7 @@ priv fn sent(rows: Vec<doe.core.Pair>, besides: u64) -> str {
 priv fn ask_tabs(l: doe.tokens.Look, w: doe.core.Workspace, r: doe.core.Request) -> Vec<doe.parts.Tab> {
     let auth = match doe.core.effective(w, r).auth { .Inherit => "", .None => l.say("None"), .Bearer { .. } => l.say("Bearer"), .Basic { .. } => l.say("Basic"), .OAuth2 { .. } => l.say("OAuth"), .ApiKey { .. } => l.say("Key"), _ => l.say("On") }
     [
-        doe.parts.Tab { name: l.say("Body"), note: if r.body is .Empty { "" } else { "•" } }, doe.parts.Tab { name: l.say("Params"), note: sent(r.query, in_address(r.url)) }, doe.parts.Tab { name: l.say("Headers"), note: sent(r.headers, 0) }
+        doe.parts.Tab { name: l.say("Body"), note: if r.body is .Empty { "" } else { l.say(BODY_KINDS[body_kind(r.body)]) } }, doe.parts.Tab { name: l.say("Params"), note: sent(r.query, in_address(r.url)) }, doe.parts.Tab { name: l.say("Headers"), note: sent(r.headers, 0) }
         doe.parts.Tab { name: l.say("Auth"), note: auth }, doe.parts.Tab { name: l.say("Settings") },
     ]
 }

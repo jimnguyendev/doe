@@ -46,6 +46,7 @@ pub fn load_typed(mut s: App, what: LoadField, text: str) {
 
 pub fn load_go(mut s: App, sure: bool) {
     if load_going(s) is .Some(_) || load_wrong(s) is .Some(_) { return }
+    if !s.loading.is_empty() { s.say("The load test of ${s.loading} is still going. Two at once would spoil each other's numbers.", false); return }
     s.load.asking = false
     s.ask(.LoadStart { sure })
 }

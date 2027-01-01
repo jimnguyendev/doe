@@ -2,6 +2,8 @@ namespace doe.app
 
 priv const LOAD_SIDES: f32 = 4.0
 priv const FIELD_W: f32 = 64.0
+/// Answers that are all this quick look steady, which they are.
+priv const LEAST_TOP_US: u64 = 10_000
 /// A scroll bar that takes room takes this much.
 priv const BAR_W: f32 = 14.0
 
@@ -103,14 +105,15 @@ priv fn outcome(s: App, mut v: ui.View<Msg>, r: doe.load.Report) {
         let slowest: u64 = 0
         let (most_users, most_failed): (u64, u64) = (0, 0)
         for p in points { slowest = std.num.max(slowest, p.p95_us); most_users = std.num.max(most_users, p.users); most_failed = std.num.max(most_failed, p.failed) }
-        let top = round_up(std.num.max(slowest, limit_us * 5 / 4))
+        let near = slowest * 4 >= limit_us || slowest == 0
+        let top = round_up(std.num.max(if near { std.num.max(slowest, limit_us * 5 / 4) } else { slowest * 5 / 4 }, LEAST_TOP_US))
         let (slow, middle): (Vec<f32>, Vec<f32>) = ([], [])
         for p in points { slow.push(part_or_none(p.p95_us, top)); middle.push(part_or_none(p.p50_us, top)) }
         let p95 = if here is .Some(p) { p.p95_us } else { r.all.p95_us }
         doe.parts.chart(mut v, l, "slow", w, doe.parts.Chart {
-            title: l.say("p95: 95% of the answers took at most this. The thin line is p50, the middle one"), now: if p95 == 0 { "–" } else { doe.core.time_words(p95) }, h: 112.0
+            title: l.say("p95: 95% of the answers took at most this. The thin line is p50, the middle one"), now: if p95 == 0 { "–" } else if near { doe.core.time_words(p95) } else { l.say("${doe.core.time_words(p95)}, allowed ${doe.core.time_words(limit_us)}") }, h: 112.0
             says: l.say("Time of 95% of the answers, at worst ${doe.core.time_words(slowest)}. ${doe.core.time_words(limit_us)} are allowed.")
-            most: doe.core.time_words(top), values: slow, under: middle, limit: .Some(limit_us.to_f32() / top.to_f32()), limit_name: l.say("allowed: ${doe.core.time_words(limit_us)}"), ..base.clone()
+            most: doe.core.time_words(top), values: slow, under: middle, limit: if near { .Some(limit_us.to_f32() / top.to_f32()) } else { .None }, limit_name: l.say("allowed: ${doe.core.time_words(limit_us)}"), ..base.clone()
         }, { i => Msg.LoadAt { ix: i } })
         let users_top = round_up(std.num.max(most_users, 1))
         let crowd: Vec<f32> = []

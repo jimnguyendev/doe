@@ -70,6 +70,7 @@ pub fn load_start(mut s: App, sure: bool) needs { doe.art.Shelf, std.sys.Fs, std
     let _ = try s.load.reports.insert(0, doe.load.Report { key: key.clone(), plan: load_plan(s), at_ms: s.now_ms })
     s.load.shown = 0
     s.load.at = .None
+    s.loading = load_name(s)
     s.errands.push(Errand { run, env: .Some(own_words(s)), load: .Some((s.w.root.clone(), key)), fault: "The load test could not start: the program doe was not found." })
 }
 

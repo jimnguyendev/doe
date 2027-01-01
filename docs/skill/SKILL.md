@@ -94,6 +94,19 @@ doe run users --data users.csv --report result.xml    # once for each row
 - `--report` writes `.xml` (JUnit) or `.html`. Give it twice for both.
 - `pm.execution.setNextRequest('name or id')` jumps inside the folder, `null` ends the iteration, `pm.execution.skipRequest()` skips. One iteration stops at 1000 requests.
 
+## Load test
+
+```sh
+doe load orders --users 50 --for 1m --p95 300ms --errors 1     # exit code 1 when it does not pass
+doe load orders --shape limit --p95 300ms                      # how many users it holds
+```
+
+- Ask the user first unless the server is on this machine: it can slow down or stop a server that others use.
+- `--shape` is `steady`, `climb`, `spike` or `limit`. `--pause 1s` is the time a user waits between rounds.
+- A request that keeps a token goes out once for each user. `--once ID` and `--every ID` change that.
+- When a folder needs a token from elsewhere, name the login first: `doe load sign-in/token orders`.
+- `--data users.csv` gives each user a row, `--report F.html` writes a page, `doe load orders --last` shows the newest result. The user sees it in Doe.app too.
+
 Made new each time, in requests and in `pm.variables.replaceIn`: `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`, `{{$randomEmail}}`, `{{$randomFullName}}`, `{{$randomPhoneNumber}}`, `{{$randomPassword}}`, `{{$randomUrl}}`, `{{$randomWord}}`, `{{$randomPrice}}` and most other names of Postman.
 
 ## Import

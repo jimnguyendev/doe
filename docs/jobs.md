@@ -70,5 +70,7 @@ Doe answers worry with an import that reports what it could not bring, a secret 
 | 20 | Move from Postman, OpenAPI, Insomnia, Bruno, HAR and `.http` | `doe import`, window |
 | 21 | Copy a request as curl | Window, `doe export` |
 | 22 | Watch a stream (SSE) arrive | Window, CLI |
+| 23 | Put many users on a server at once, and say whether it holds | Window, `doe load` |
+| 24 | Read a `dd()` of Laravel without a browser | Window, CLI |
 
-Left out on purpose: accounts, cloud sync, mock servers, load tests, gRPC, WebSocket, Kafka, MQTT and SOAP. Each is a product of its own.
+Left out on purpose: accounts, cloud sync, mock servers, gRPC, WebSocket, Kafka, MQTT and SOAP. Each is a product of its own.

@@ -427,6 +427,8 @@ pub struct App {
     pub link: str = ""
     pub errands: Vec<Errand> = []
     pub errand_runs: bool = false
+    /// What the load test that was started here is about, "" when none runs.
+    pub loading: str = ""
     pub choosing: bool = false
     pub chosen: str = ""
     /// Values hidden from plugins: every secret sent or taken since the app started.

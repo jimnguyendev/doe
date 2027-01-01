@@ -30,6 +30,14 @@ What Doe does not do, or does not do well yet.
 - Scripts run on the thread of the window, so a slow one holds it until its time is up.
 - On Linux there is no `Intl`, `Temporal` or WebAssembly, and long computations are slower.
 
+## Load tests
+
+- Each user waits for an answer before sending again, so a slow server also gets fewer requests. There is no fixed rate of requests.
+- All the load comes from this computer. What it can send is a limit too, and the result says when that was reached.
+- One test at a time from the window, 1 hour and 5,000 users at most.
+- Plugins do not see these requests.
+- There is no export to k6 or JMeter.
+
 ## The window
 
 - A photo that stores its rotation in EXIF is drawn without it.

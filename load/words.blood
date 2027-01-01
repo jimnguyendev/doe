@@ -6,7 +6,7 @@ pub fn verdict(l: doe.core.Talk, r: Report) -> str {
     if r.state == .Nobody { return if r.faults.all({ f => f.run.is_empty() }) { l.say("Ended early: nothing could be sent.") } else { l.say("Ended early: nothing answered.") } }
     if r.all.sent == 0 { return if r.state == .Going { l.say("Starting") } else { l.say("Ended before anything was sent.") } }
     if r.found is .Some(f) {
-        if r.state == .Going { return if f.holds == 0 { l.say("Trying ${r.users} users") } else { l.say("Holds ${f.holds} users so far, now trying ${r.users}") } }
+        if r.state == .Going { return if f.holds == 0 { if r.users == 1 { l.say("Trying 1 user") } else { l.say("Trying ${r.users} users") } } else { l.say("Holds ${f.holds} users so far, now trying ${r.users}") } }
         if f.breaks == 0 { return if f.holds == 0 { l.say("Ended before the first step was over.") } else { l.say("Holds ${f.holds} users, the most it was asked to try.") } }
         let (slow, wrong) = (doe.core.time_words(f.p95_us), percent(l, f.errors))
         if f.holds == 0 { return l.say("Does not hold even ${f.breaks} users: p95 $slow, $wrong failed.") }
@@ -46,7 +46,7 @@ pub fn plan_words(l: doe.core.Talk, p: Plan) -> str {
         .Steady => l.say("${p.users} users for $length, $pause"),
         .Climb => l.say("up to ${p.users} users over $length, $pause"),
         .Spike => l.say("a spike of ${p.users} users within $length, $pause"),
-        .Limit => l.say("more and more users, up to ${p.users}, $pause"),
+        .Limit => l.say("More and more users, up to ${p.users}, $pause"),
     }
 }
 
