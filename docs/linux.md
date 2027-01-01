@@ -1,0 +1,40 @@
+# Linux
+
+## Install
+
+Doe needs glibc 2.38 or later: Ubuntu 24.04, Debian 13, Fedora 39.
+
+```sh
+tar xzf doe-0.1.0-linux-arm64.tar.gz
+sh doe-0.1.0-linux-arm64/install.sh
+```
+
+It goes to `~/.local`, without sudo. `DOE_PREFIX=/some/folder` puts it elsewhere. When something is missing, the script names it and the command that installs it.
+
+| Needed for | On Debian and Ubuntu |
+| --- | --- |
+| Starting | `libcurl4` |
+| The window | Wayland or X11, and a Vulkan driver such as `mesa-vulkan-drivers` |
+| Secrets | `libsecret-tools`, and a keyring such as `gnome-keyring` |
+| Plugins | `bubblewrap` |
+| Choosing files | `zenity`, or `kdialog` on KDE |
+| Opening links | `xdg-utils` |
+
+To take it away: `sh ~/.local/share/doe/install.sh --uninstall`. History stays in `~/.local/state/doe` and settings in `~/.config/doe`.
+
+What does not work yet is in [limits.md](limits.md).
+
+## Build
+
+On Ubuntu 24.04, with Blood 0.0.30 and Node 18 or later:
+
+```sh
+sudo apt install clang-19 lld-19 curl unzip pkg-config libcurl4-openssl-dev zlib1g-dev libbrotli-dev \
+  libwayland-dev wayland-protocols libxcb1-dev libxcb-randr0-dev libxkbcommon-dev \
+  libfreetype-dev libharfbuzz-dev libfontconfig-dev
+sh tools/linux/setup.sh
+export BLOOD_CC=~/.local/share/doe-build/bin/doe-clang
+node tools/linux/package.mjs
+```
+
+The archive is made for the processor it is built on, in `build/`.

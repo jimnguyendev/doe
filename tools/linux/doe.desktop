@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Doe
+Comment=Send API requests, and keep them as files
+Comment[vi]=Gửi request API, lưu thành file
+Exec="@BIN@/doe-app"
+Icon=doe
+Terminal=false
+Categories=Development;
+StartupWMClass=doe-app
