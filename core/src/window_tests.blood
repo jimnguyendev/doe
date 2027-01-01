@@ -1,0 +1,20 @@
+namespace doe.core
+
+test "the window is open until the last one has closed" {
+    provide { std.sys.Host } {
+        let top = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move top)
+        let state = std.path.join(top.path(), "state")
+        {
+            let one = hold_window(state)?
+            defer one.release()
+            {
+                let two = hold_window(state)?
+                defer two.release()
+                assert window_is_open(state)?
+            }
+            assert window_is_open(state)?
+        }
+        assert !window_is_open(state)?
+    }
+}

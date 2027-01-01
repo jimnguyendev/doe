@@ -84,7 +84,7 @@ pub fn compare(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails {
     put_body(mut r, std.bytes.of_str(text), ask.args.has("full"), "doe diff $id ${older.key} ${newer.key}")
 }
 
-pub fn open_app(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+pub fn open_app(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { doe.core.Problem } {
     let s = open_space(ask)?
     let typed = ask.args.word(0)
     let id = if typed.is_empty() { "" } else { request_of(s, typed)?.id.clone() }
@@ -95,13 +95,17 @@ pub fn open_app(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys
     let path = std.path.join(s.state, "open.json")
     try {
         std.sys.Fs.make_dir_all(s.state)?
-        std.sys.Fs.write_atomic(path, std.bytes.of_str("{\"root\":${quoted(s.root)},\"id\":${quoted(id)},\"run\":${quoted(key)}}\n"))?
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("{\"root\":${quoted(s.root)},\"id\":${quoted(id)},\"run\":${quoted(key)},\"at\":${std.sys.Clock.wall().ns / 1_000_000}}\n"))?
     } catch { e => fail doe.core.problem("Could not write $path: ${e}") }
     if std.os.macos() || std.sys.Env.var("DOE_OPEN").is_some() {
         let opener = std.sys.Env.var("DOE_OPEN") ?? "/usr/bin/open"
         let launch = std.sys.Command { args: ["-b", "dev.doe.app"], ..std.sys.command(opener) }
         std.sys.Process.run(launch) catch { _ => fail doe.core.problem("Doe.app did not open. Install it, then open it yourself: it will show what you asked for.") }
-    } else { start_window()? }
+    } else {
+        if doe.core.window_is_open(s.state)? { r.note("Doe is open and shows ${if id.is_empty() { s.root.clone() } else { id.clone() }}."); return }
+        if (std.sys.Env.var("WAYLAND_DISPLAY") ?? "").is_empty() && (std.sys.Env.var("DISPLAY") ?? "").is_empty() { fail doe.core.problem(doe.core.NO_DISPLAY) }
+        start_window()?
+    }
     r.note("Opening Doe${if id.is_empty() { "" } else { " at $id" }}.")
 }
 

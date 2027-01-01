@@ -20,12 +20,14 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.
     s.flights_fd = out
     s.files_fd = saw
     s.bar_fd = picked
+    let held = if doe.tokens.on_mac() { Option<std.sys.Fs.Lock>.None } else { hold_open(mut s) }
+    defer if move held is .Some(lock) { lock.release() }
     let asked = look_up(s)
     let given = if args.is_empty() || args[0].starts_with("-") { "" } else { args[0].clone() }
-    let first = if !given.is_empty() { given.clone() } else if !asked.0.is_empty() { asked.0.clone() } else if s.recent.is_empty() { "" } else { s.recent[0].clone() }
+    let first = if !given.is_empty() { given.clone() } else if !asked.root.is_empty() { asked.root.clone() } else if s.recent.is_empty() { "" } else { s.recent[0].clone() }
     if !first.is_empty() && there(first) { s.ask(.OpenSpace { root: first }) }
     work(mut s, p, 0)
-    if s.w.request(asked.1) is .Some(_) { open_request(mut s, asked.1) }
+    if s.w.request(asked.id) is .Some(_) { open_request(mut s, asked.id) }
     work(mut s, p, 0)
 
     let r = ui.app.Runner.open<Win, Msg>()
@@ -36,9 +38,12 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.
     s.now_ms = wall_ms()
     let crew = no_crew()
     let errands = no_errands()
+    let nowhere = false
     let bar = ("", "")
     while r.next(mut s, shell, view, turn) {
         s.now_ms = wall_ms()
+        // pkg/ui tries again without end when it finds no display or graphics driver.
+        if !s.seen && !doe.tokens.on_mac() && r.window_handle(.Main) == 0 { nowhere = true; break }
         s.seen = true
         for a in std.mem.replace(mut s.frame_asks, []) { doe.frame.act(a) }
         let (framed, maximized) = (doe.frame.own(), doe.frame.maximized())
@@ -53,8 +58,8 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.
             let to = look_up(s)
             if to != asked {
                 asked = to
-                if !asked.0.is_empty() && asked.0 != s.w.root { s.ask(.OpenSpace { root: asked.0.clone() }) }
-                if s.w.request(asked.1) is .Some(_) { open_request(mut s, asked.1) }
+                if !asked.root.is_empty() && asked.root != s.w.root { s.ask(.OpenSpace { root: asked.root.clone() }) }
+                if s.w.request(asked.id) is .Some(_) { open_request(mut s, asked.id) }
             }
         }
         if busy { work(mut s, p, r.window_handle(.Main)); r.invalidate_all() }
@@ -74,6 +79,7 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.
     keep_session(mut s, true)
     dismiss(move crew)
     leave_errands(move errands)
+    if nowhere { fail doe.core.problem(doe.core.NO_WINDOW) }
     0
 }
 
@@ -114,8 +120,15 @@ pub fn begin(args: Vec<str>) -> App needs { doe.art.Shelf, std.sys.Fs, std.sys.E
 
 priv fn part_of(text: str, usual: f32) -> f32 { let n = (try std.num.parse_f64(text)).ok() ?? usual.to_f64(); if std.f64.is_finite(n) { n.to_f32() } else { usual } }
 
-@derive(std.Json)
-struct Asked { root: str = "", id: str = "", run: str = "" }
+@derive(std.Json, std.Eq)
+struct Asked { root: str = "", id: str = "", run: str = "", at: u64 = 0 }
+
+priv fn hold_open(mut s: App) -> Option<std.sys.Fs.Lock> needs { std.sys.Fs } {
+    match try doe.core.hold_window(s.state) {
+        .Ok(lock) => .Some(move lock)
+        .Err(why) => { s.problem = why.message.clone(); .None }
+    }
+}
 
 priv fn flag(args: Vec<str>, name: str) -> Option<str> {
     for i in 0..args.len() { if args[i] == name && i + 1 < args.len() { return .Some(args[i + 1].clone()) } }
@@ -123,13 +136,10 @@ priv fn flag(args: Vec<str>, name: str) -> Option<str> {
 }
 
 /// The workspace and request that `doe open` asked for.
-priv fn look_up(s: App) -> (str, str) needs { std.sys.Fs } {
+priv fn look_up(s: App) -> Asked needs { std.sys.Fs } {
     let text = read_state(s, "open.json")
-    if text.is_empty() { return ("", "") }
-    try {
-        let j = std.json.decode<Asked>(text)?
-        (j.root.clone(), j.id.clone())
-    } catch { _ => ("", "") }
+    if text.is_empty() { return Asked {} }
+    try { std.json.decode<Asked>(text)? } catch { _ => Asked {} }
 }
 
 priv fn fonts(mut r: ui.app.Runner<Win, Msg>, t: doe.core.Theme) needs { ui.WindowHost, std.sys.Process, std.sys.Fs } {

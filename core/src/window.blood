@@ -1,0 +1,18 @@
+namespace doe.core
+
+pub const NO_DISPLAY: str = "There is no Wayland or X11 display here, so no window can open. Start Doe from your desktop."
+pub const NO_WINDOW: str = "No window could open. Doe needs a Wayland or X11 display and a Vulkan driver, such as mesa-vulkan-drivers."
+
+/// Held for as long as a window is open. Several windows may hold it.
+pub fn hold_window(state: str) -> std.sys.Fs.Lock needs { std.sys.Fs } fails { Problem } {
+    try {
+        std.sys.Fs.make_dir_all(state)?
+        std.sys.Fs.lock_path(std.path.join(state, "window"), .Shared)?
+    } catch { _ => fail problem("$state cannot be written.") }
+}
+
+pub fn window_is_open(state: str) -> bool needs { std.sys.Fs } fails { Problem } {
+    let free = std.sys.Fs.try_lock_path(std.path.join(state, "window")) catch { _ => fail problem("$state cannot be written.") }
+    if move free is .Some(lock) { lock.release(); return false }
+    true
+}

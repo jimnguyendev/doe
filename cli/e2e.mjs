@@ -565,13 +565,22 @@ const linux = async () => {
   const xdg = join(top, 'xdg'), bin = join(top, 'bin'), opened = join(top, 'opened')
   mkdirSync(bin)
   writeFileSync(join(bin, 'doe-app'), `#!/bin/sh\necho yes > '${opened}'\n`, { mode: 0o755 })
-  const own = { env: { DOE_STATE: undefined, XDG_STATE_HOME: xdg, DOE_OPEN: undefined, PATH: `${bin}:${process.env.PATH}` } }
+  const own = { env: { DOE_STATE: undefined, XDG_STATE_HOME: xdg, DOE_OPEN: undefined, DISPLAY: ':99', PATH: `${bin}:${process.env.PATH}` } }
   doe(['send', 'users/get'], 0, own)
   ok('state is kept under XDG_STATE_HOME', everyFile(join(xdg, 'doe')).length > 0)
   if (!existsSync(join(dirname(binary), 'doe-app'))) {
     doe(['open', 'me'], 0, own)
     for (let i = 0; i < 50 && !existsSync(opened); i++) await new Promise(done => setTimeout(done, 100))
     ok('doe open starts doe-app', existsSync(opened))
+    rmSync(opened)
+    has(doe(['open', 'me'], 2, { env: { ...own.env, DISPLAY: '', WAYLAND_DISPLAY: '' } }), 'no Wayland or X11 display', 'err')
+    const window = spawn('flock', ['-s', join(xdg, 'doe/.window.lock'), 'sleep', '30'], { detached: true })
+    await new Promise(done => setTimeout(done, 300))
+    const again = doe(['open', 'users/get'], 0, own)
+    has(again, 'Doe is open and shows users/get', 'err')
+    await new Promise(done => setTimeout(done, 300))
+    ok('an open window is not opened twice', !existsSync(opened))
+    process.kill(-window.pid)
     has(doe(['open', 'me'], 2, { env: { ...own.env, PATH: '/usr/bin:/bin' } }), 'Install doe-app beside doe', 'err')
   }
 }
