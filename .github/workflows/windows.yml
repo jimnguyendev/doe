@@ -69,7 +69,8 @@ jobs:
       - name: Build the window
         id: app
         if: always() && steps.cli.outcome == 'success'
-        run: blood build doe.app.main -o build/doe-app.exe
+        run: |
+          node tools/windows/icon.mjs && blood build doe.app.main -o build/doe-app.exe
       - name: Test the window
         if: always() && steps.app.outcome == 'success'
         run: blood test doe.app

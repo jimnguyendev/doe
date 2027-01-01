@@ -39,6 +39,7 @@ writeFileSync(join(out, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
 <key>ATSApplicationFontsPath</key><string>fonts</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+<key>LSEnvironment</key><dict><key>MallocLargeCache</key><string>0</string></dict>
 </dict></plist>
 `)
 run('codesign', ['--force', '--sign', '-', join(root, 'build/Doe.app')])
