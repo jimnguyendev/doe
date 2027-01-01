@@ -1,8 +1,8 @@
-# Tiếng Việt của cửa sổ. Bên trái là câu tiếng Anh trong code, {} là chỗ điền. Xem docs/words.md.
+# The window in Vietnamese. The sentence in the code is on the left, {} is filled in. See docs/words.md.
 
 language = "Tiếng Việt"
 
-# Phím tắt và bảng lệnh
+# Keys and the palette
 "Request" = "Request"
 "Send" = "Gửi"
 "Stop sending" = "Dừng gửi"
@@ -84,7 +84,7 @@ language = "Tiếng Việt"
 "Go to a request, or find an action" = "Tìm request hoặc lệnh"
 "Nothing matches." = "Không có gì khớp."
 
-# Danh sách
+# The list
 "Requests" = "Request"
 "Agents" = "Agent"
 "Go to a request" = "Tìm request"
@@ -109,7 +109,7 @@ language = "Tiếng Việt"
 "ran {}" = "đã chạy {}"
 "ran into {} on {}" = "gặp {} ở {}"
 
-# Địa chỉ và thanh tab
+# Address and tabs
 "Close" = "Đóng"
 "Close {}" = "Đóng {}"
 "Open {}" = "Mở {}"
@@ -124,7 +124,7 @@ language = "Tiếng Việt"
 "New environment" = "Môi trường mới"
 "careful" = "cẩn thận"
 
-# Bảng tên và giá trị
+# Names and values
 "Send {}" = "Gửi {}"
 "Keep {} without sending it" = "Giữ {} nhưng không gửi"
 "Name" = "Tên"
@@ -132,7 +132,7 @@ language = "Tiếng Việt"
 "value" = "giá trị"
 "Remove {}" = "Bỏ {}"
 
-# Thông báo
+# Messages
 "Nothing to run in this folder." = "Thư mục này chưa có gì để chạy."
 "Give the environment a name first." = "Đặt tên cho môi trường trước."
 "Saved" = "Đã lưu"
@@ -170,7 +170,7 @@ language = "Tiếng Việt"
 "{} could not be opened." = "Không mở được {}."
 "Imported {} requests" = "Đã nhập {} request"
 
-# Mở đầu
+# First run
 
 # Response
 "Body" = "Body"
@@ -302,7 +302,7 @@ language = "Tiếng Việt"
 "There is text after the end of the JSON." = "Còn chữ thừa sau phần JSON."
 "Not JSON yet: {}" = "Chưa phải JSON: {}"
 
-# Test, script, kiểm tra
+# Tests, scripts, checks
 "Before sending" = "Trước khi gửi"
 "Checks" = "Điều kiện"
 "Insert" = "Chèn mẫu"
@@ -327,7 +327,7 @@ language = "Tiếng Việt"
 "Set a variable" = "Đặt một biến"
 "Sign the body" = "Ký body"
 
-# Cài đặt của request
+# Settings of a request
 "Notes" = "Ghi chú"
 "Notes, for people and agents" = "Ghi chú cho người và agent"
 "Give up after" = "Bỏ cuộc sau"
@@ -343,7 +343,7 @@ language = "Tiếng Việt"
 "path to a .pem" = "đường dẫn file .pem"
 "Client key" = "Khoá client"
 
-# Thư mục và môi trường
+# Folders and environments
 "Folder name" = "Tên thư mục"
 "Run {} requests" = "Chạy {} request"
 "Used by every request below that says From folder." = "Áp dụng cho request bên dưới nào chọn Theo thư mục."
@@ -367,7 +367,7 @@ language = "Tiếng Việt"
 "Add a secret by name" = "Thêm secret theo tên"
 "Add" = "Thêm"
 
-# Tuỳ biến
+# Look
 "Language" = "Ngôn ngữ"
 "Same as the Mac" = "Theo máy Mac"
 "Make a theme from a picture" = "Tạo theme từ ảnh"
@@ -399,7 +399,7 @@ language = "Tiếng Việt"
 "The theme's picture {}: {}" = "Ảnh {} của theme: {}"
 "there is no such file in {}/themes." = "không có file này trong {}/themes."
 
-# Chạy thư mục
+# Running a folder
 "Save a report" = "Lưu báo cáo"
 "Stop" = "Dừng"
 "Run again" = "Chạy lại"
@@ -421,14 +421,14 @@ language = "Tiếng Việt"
 "Its script made it change data, and {} asks before that. Send it on its own." = "Script biến request này thành thay đổi dữ liệu, mà {} cần hỏi trước. Gửi riêng nó."
 "The save panel did not open." = "Hộp lưu file không mở được."
 
-# Phím tự đặt
+# Your own keys
 "\"{}\" is not a shortcut. Write it like \"cmd+shift+p\"." = "\"{}\" không phải phím tắt. Viết như \"cmd+shift+p\"."
 "\"{}\" would be typed into a field. Add cmd or ctrl." = "\"{}\" sẽ bị gõ vào ô chữ. Thêm cmd hoặc ctrl."
 "keys.toml: there is no action called \"{}\"." = "keys.toml: không có lệnh nào tên \"{}\"."
 "keys.toml: {} must be a shortcut like \"cmd+shift+p\"." = "keys.toml: {} phải là phím tắt như \"cmd+shift+p\"."
 "keys.toml: {} is given to both {} and {}." = "keys.toml: {} được đặt cho cả {} và {}."
 
-# Lỗi: theme và ảnh
+# Errors: themes and pictures
 "The picture must be a file beside the theme, such as \"clouds.jpg\"." = "Ảnh phải là file nằm cạnh theme, ví dụ \"clouds.jpg\"."
 "{} is not a colour like \"#14181c\"." = "{} không phải mã màu như \"#14181c\"."
 "{} must be between {} and {}." = "{} phải nằm trong khoảng {} đến {}."
@@ -437,7 +437,7 @@ language = "Tiếng Việt"
 "The picture could not be made smaller." = "Không thu nhỏ được ảnh."
 "The picture is empty." = "Ảnh rỗng."
 
-# Lỗi: lịch sử
+# Errors: history
 "DOE_STATE is {}, which is not a full path. Start it with a slash." = "DOE_STATE là {}, chưa phải đường dẫn đầy đủ. Bắt đầu bằng dấu /."
 "HOME is not set, so Doe does not know where to keep history. Set HOME or DOE_STATE." = "Chưa có HOME nên Doe không biết lưu lịch sử ở đâu. Đặt HOME hoặc DOE_STATE."
 "This entry of the history was cut off and cannot be read." = "Mục lịch sử này bị cắt dở, không đọc được."
@@ -446,7 +446,7 @@ language = "Tiếng Việt"
 "The captured values in {} are damaged. Delete that file and run the request that captures them." = "Giá trị đã giữ trong {} bị hỏng. Xoá file đó rồi chạy lại request lấy chúng."
 "Doe could not {}: {}. Look at {}." = "Doe không làm được ({}): {}. Xem lại {}."
 
-# Lỗi: nhập và curl
+# Errors: import and curl
 "Doe cannot tell what this is. It imports curl, Postman, Insomnia, Bruno, OpenAPI, HAR and .http files." = "Doe không nhận ra file này. Doe nhập được curl, Postman, Insomnia, Bruno, OpenAPI, HAR và file .http."
 "This file is {}, which Doe cannot read. Export it as Postman, OpenAPI or HAR, then import that." = "Đây là file {}, Doe chưa đọc được. Xuất nó ra Postman, OpenAPI hoặc HAR rồi nhập lại."
 "This is a zip file. Unpack it, then import the files in it one at a time." = "Đây là file zip. Giải nén rồi nhập từng file bên trong."
@@ -473,7 +473,7 @@ language = "Tiếng Việt"
 "This is not an OpenAPI 3 or Swagger 2 document." = "Đây không phải tài liệu OpenAPI 3 hay Swagger 2."
 "The document has no operations under paths." = "Tài liệu không có operation nào trong paths."
 
-# Lỗi: dựng request
+# Errors: building a request
 "macOS gave no random bytes, so the request was not built. Try again." = "macOS không cấp số ngẫu nhiên nên chưa dựng được request. Thử lại."
 "{} has no value. Add it with: doe {} {}" = "{} chưa có giá trị. Thêm bằng: doe {} {}"
 "{} have no value. Add them with: doe {} {}" = "{} chưa có giá trị. Thêm bằng: doe {} {}"
@@ -508,7 +508,7 @@ language = "Tiếng Việt"
 "No pipe could be made: too many files are open. Close some and try again." = "Đang mở quá nhiều file nên chưa gửi được. Đóng bớt rồi thử lại."
 "Cannot read the file {}: {}." = "Không đọc được file {}: {}."
 
-# Lỗi: Keychain
+# Errors: Keychain
 "The Keychain holds something for {} that is not text. Set it again with: doe secret set {} -e ENV" = "Keychain đang giữ cho {} thứ không phải chữ. Đặt lại bằng: doe secret set {} -e MÔI_TRƯỜNG"
 "The value of {} is too long for the Keychain tool, which takes about 3900 plain or 2900 other characters. Keep it in a file and point the request at that file." = "Giá trị của {} quá dài với Keychain (khoảng 3900 ký tự thường hoặc 2900 ký tự khác). Để trong file rồi trỏ request tới file đó."
 "The Keychain did not keep the value of {} as it was given. Try again, or look for it in Keychain Access under {}." = "Keychain không giữ đúng giá trị của {}. Thử lại, hoặc tìm trong Keychain Access ở mục {}."
@@ -521,7 +521,7 @@ language = "Tiếng Việt"
 "The Keychain refused {} with code {}. Look up its meaning with: security error {}" = "Keychain từ chối {} với mã {}. Tra nghĩa bằng: security error {}"
 "The secret {} or its environment has a control character in its name. Rename it." = "Tên của secret {} hoặc môi trường của nó có ký tự điều khiển. Đổi tên."
 
-# Lỗi: file
+# Errors: files
 "There is no folder {}." = "Không có thư mục {}."
 "{} already exists, so nothing was changed." = "{} đã có sẵn nên không thay đổi gì."
 "{} is not a Doe workspace: it has no doe.toml. Create one with: doe init" = "{} không phải workspace của Doe: thiếu doe.toml. Tạo bằng: doe init"
@@ -545,7 +545,7 @@ language = "Tiếng Việt"
 "Could not make the folder {}: {}" = "Không tạo được thư mục {}: {}"
 "Could not write {}: {}" = "Không ghi được {}: {}"
 
-# Lỗi: dòng kiểm tra
+# Errors: checks
 "{} is not one place in a response. Use one such as json.id or header.Location." = "{} không phải một vị trí trong response. Dùng như json.id hoặc header.Location."
 "{} was not captured: the response has no {}." = "Chưa giữ được {}: response không có {}."
 "Nothing may follow {}." = "Không được viết gì sau {}."
@@ -569,7 +569,7 @@ language = "Tiếng Việt"
 "The body is not JSON." = "Body không phải JSON."
 "{} is not a regular expression." = "{} không phải regex."
 
-# Lỗi: script và dữ liệu
+# Errors: scripts and data
 "Not sent. The script of {}" = "Chưa gửi. Script của {}"
 "The script library did not start: {}" = "Thư viện script không chạy được: {}"
 "The script was stopped and its tests are lost: {}" = "Script bị dừng nên mất kết quả test: {}"
@@ -601,7 +601,7 @@ language = "Tiếng Việt"
 "Network: no." = "Mạng: không."
 "Copied" = "Đã chép"
 
-# Cài đặt, màn bắt đầu, chọn nhiều mục
+# Settings, first screen, choosing several
 "Switch workspace" = "Đổi workspace"
 "Move the request to a folder" = "Chuyển request sang thư mục"
 "Deleted {} requests" = "Đã xoá {} request"
