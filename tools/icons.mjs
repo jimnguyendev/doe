@@ -1,12 +1,10 @@
 #!/usr/bin/env node
-// Writes app/src/components/icon_shapes.blood: the icons for systems without SF Symbols, from Lucide.
-// Get the version below (npm pack lucide-static@1.98.0), unpack it, then:
+// Unpack `npm pack lucide-static@1.98.0`, then:
 //   node tools/icons.mjs <package>/icons
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const VERSION = '1.98.0'
-// SF Symbol: Lucide's name, and how much larger to draw it so that both look the same size.
 const ICONS = {
   'arrow.triangle.2.circlepath': ['refresh-cw', 1],
   'checkmark': ['check', 1.05],
@@ -43,7 +41,6 @@ const ICONS = {
 }
 
 const LINE = 1, ARC = 2, CURVE = 3
-/** An SVG arc of a circle as its centre, radius and two angles. */
 function arc(x0, y0, r, large, sweep, x1, y1) {
   const dx = (x0 - x1) / 2, dy = (y0 - y1) / 2, half = Math.hypot(dx, dy)
   r = Math.max(r, half)
@@ -55,7 +52,6 @@ function arc(x0, y0, r, large, sweep, x1, y1) {
   if (!sweep && a1 > a0) a1 -= 2 * Math.PI
   return [ARC, cx, cy, r, a0, a1]
 }
-/** An arc of an oval, as curves: an arc of a circle, pressed flat. */
 function oval(x0, y0, rx, ry, large, sweep, x1, y1) {
   const k = ry / rx, [, cx, cy, r, a0, a1] = arc(x0, y0 / k, rx, large, sweep, x1, y1 / k)
   const parts = Math.ceil(Math.abs(a1 - a0) / (Math.PI / 2)), step = (a1 - a0) / parts, h = 4 / 3 * Math.tan(step / 4) * r

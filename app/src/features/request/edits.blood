@@ -1,4 +1,3 @@
-/// Changing the text of an editor and the rows of a table from a menu.
 namespace doe.app
 
 @derive(std.Copy, std.Eq)
@@ -47,7 +46,6 @@ pub fn edit(mut s: App, which: u64, act: EditAct) {
 
 pub fn put_in(mut s: App, which: u64, text: str) { let (_old, sel) = text_in(s, which); write_in(mut s, which, .Paste, sel, text) }
 
-/// The editor that holds JSON in the request being edited.
 pub fn tidied(s: App) -> Option<u64> { match s.draft.body { .Json { .. } => .Some(0), .GraphQL { .. } => .Some(1), _ => .None } }
 
 pub fn can_tidy(s: App, which: u64) -> bool {

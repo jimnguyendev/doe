@@ -1,4 +1,3 @@
-/// Moving, sizing and closing the window where the system draws no title bar: GNOME on Wayland.
 Package {
     name: "doe.frame"
     src: "."

@@ -1,12 +1,9 @@
-/// Running a folder: what is asked for, and how far it got.
 namespace doe.app
 
 pub fn touring(s: App) -> bool { s.tour is .Some(t) && t.going }
 
-/// A run that has not started, of everything below a folder.
 pub fn tour_of(s: App, folder: str) -> Tour { Tour { folder: folder.clone(), walk: doe.script.Walk.new(s.w.below(folder), [], .None, false) } }
 
-/// The same for the marked rows of the list.
 pub fn tour_picked(s: App, ids: Vec<str>) -> Tour {
     let t = Tour { folder: "", picked: ids.clone(), walk: doe.script.Walk.new([], [], .None, false) }
     t.walk = doe.script.Walk.new(tour_requests(s, t), [], .None, false)
@@ -40,7 +37,6 @@ pub fn tour_go(mut s: App, sure: bool) {
 
 pub fn entry_failed(e: doe.script.Entry) -> bool { !e.skipped && (!e.error.is_empty() || e.checks.any({ c => !c.ok }) || (e.checks.is_empty() && e.status >= 400)) }
 
-/// "9 sent, 7 passed, 2 failed in 12 ms".
 pub fn tour_words(t: Tour) -> str {
     let (ok, bad, skipped) = (t.walk.passed, t.walk.failed, t.walk.skipped)
     "${ok + bad} sent, $ok passed, $bad failed${if skipped > 0 { ", $skipped skipped" } else { "" }} in ${ms_words(t.took)}"

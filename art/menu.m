@@ -1,5 +1,4 @@
-// The menu bar of the Mac app. pkg/ui makes the standard menus; this adds Doe's own beside them from
-// a text that `app/src/features/keys/bar.blood` writes, and says which one was chosen.
+// pkg/ui makes the standard menus; these are added beside them.
 #import <Cocoa/Cocoa.h>
 #include <unistd.h>
 
@@ -7,9 +6,9 @@
 @end
 
 static DoeMenus *g_target;
-static NSMutableArray<NSMenuItem *> *g_added;            // ours, taken away before the next fill
-static NSMapTable<NSMenuItem *, NSString *> *g_english;  // what a standard item was called at first
-static NSString *g_on = @"";                             // '1' for each action that can be used now
+static NSMutableArray<NSMenuItem *> *g_added;
+static NSMapTable<NSMenuItem *, NSString *> *g_english;
+static NSString *g_on = @"";
 static uint8_t g_chosen[64];
 static unsigned g_head, g_tail;
 static int g_fd = -1;
@@ -57,11 +56,6 @@ static void translate(NSMenu *menu, NSString *english, NSString *title) {
     }
 }
 
-// One line each, parts parted by tabs:
-//   T english title        the standard item of that name is called so
-//   M english title        the items after it go in this menu, made when there is none
-//   I tag title key mods   an action
-//   -                      a line between
 void doe_art_menu(const uint8_t *spec, size_t n, int fd) {
     @autoreleasepool {
         NSMenu *bar = NSApp.mainMenu;
@@ -111,7 +105,7 @@ void doe_art_menu(const uint8_t *spec, size_t n, int fd) {
                 [g_added addObject:item];
             }
         }
-        // ⌘W is for a tab here, so the window takes the shifted one, as in Safari.
+        // The standard Close item takes ⌘W, which is for a tab here.
         for (NSMenuItem *top in bar.itemArray)
             for (NSMenuItem *item in top.submenu.itemArray)
                 if (item.action == @selector(performClose:)) { item.keyEquivalent = @"w"; item.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift; }
@@ -122,7 +116,6 @@ void doe_art_menu_on(const uint8_t *on, size_t n) {
     @autoreleasepool { g_on = text_of(on, n); }
 }
 
-// The tag of the next action chosen, or -1.
 int32_t doe_art_menu_next(void) {
     return g_tail == g_head ? -1 : g_chosen[g_tail++ % sizeof g_chosen];
 }

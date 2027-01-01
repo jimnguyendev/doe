@@ -1,11 +1,7 @@
-/// The theme's pictures: one behind the whole window, one along its top. Found, read, fitted, and taken
-/// in from the person's disk. Nothing of them is kept once they are on the graphics card.
 namespace doe.app
 
-/// How far the picture along the top reaches under what stands below it, and where it starts to fade.
 pub const UNDER: f32 = 16.0
 priv const FADE: f32 = 52.0
-/// A window being resized gets new pixels at every so many points of width, not at every one.
 priv const STEP: f32 = 160.0
 
 priv fn back_key(s: App) -> str {
@@ -20,7 +16,6 @@ priv fn top_key(s: App) -> str {
 
 priv fn strip_w(s: App) -> f32 { std.num.max<f32>(STEP, std.f32.floor(s.w_pt / STEP) * STEP) }
 
-/// Puts the pictures of the theme on the graphics card when they are others than before.
 pub fn hang(mut s: App, mut win: ui.Window) -> bool needs { doe.art.Shelf, ui.WindowHost, std.sys.Fs } {
     let (back, top) = (back_key(s), top_key(s))
     let new = hang_response(mut s, mut win)
@@ -64,7 +59,6 @@ priv fn read_or_say(mut s: App, name: str) -> doe.core.Picture needs { doe.art.S
     }
 }
 
-/// Beside the person's themes first, so that a picture of theirs wins over one of Doe's.
 priv fn find_picture(s: App, name: str) -> doe.core.Picture needs { doe.art.Shelf, std.sys.Fs } fails { doe.core.Problem } {
     let path = "${s.home}/themes/$name"
     let own = try std.sys.Fs.read(path)
@@ -73,7 +67,6 @@ priv fn find_picture(s: App, name: str) -> doe.core.Picture needs { doe.art.Shel
     doe.core.read_picture(bytes)?
 }
 
-/// Copies a picture beside the themes and hangs it. A theme that came with Doe is copied first.
 pub fn take_picture(mut s: App, path: str, place: PicturePlace) needs { std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
     let (file, p) = doe.core.keep_picture("${s.home}/themes", path)?
     let name = doe.core.picture_name(path)
@@ -84,7 +77,6 @@ pub fn take_picture(mut s: App, path: str, place: PicturePlace) needs { std.sys.
         .Header => { s.no_top = false; s.theme.header = file.clone(); s.theme.header_at = 50 }
     }
     relook(mut s)
-    // The same name can now be another picture.
     s.back_key = "?"
     s.top_key = "?"
     save_theme(mut s, s.theme.clone())?

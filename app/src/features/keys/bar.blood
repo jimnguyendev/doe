@@ -1,7 +1,6 @@
-/// The menu bar of the Mac: every action of `core/keys.blood` where people look for it first.
 namespace doe.app
 
-/// The menus from left to right, each with its actions; "-" is a line. The first is the app's own.
+/// "-" is a line. The first menu is the app's own.
 pub fn bar_menus() -> Vec<(str, Vec<str>)> {
     [
         ("", ["yours", "change-keys", "-"])
@@ -16,7 +15,6 @@ pub fn bar_menus() -> Vec<(str, Vec<str>)> {
     ]
 }
 
-/// What the system puts in the menus, to be called by its name in the language of the window.
 priv fn theirs_in_bar(l: doe.tokens.Look) -> Vec<(str, str)> {
     [
         ("Undo", l.say("Undo")), ("Redo", l.say("Redo")), ("Cut", l.say("Cut")), ("Copy", l.say("Copy")), ("Paste", l.say("Paste")), ("Select All", l.say("Select all"))
@@ -32,7 +30,6 @@ priv fn menu_title(l: doe.tokens.Look, name: str) -> str {
     }
 }
 
-/// The text `art/menu.m` reads.
 pub fn bar_text(s: App) -> str {
     let l = s.look
     let all = doe.core.acts()
@@ -66,8 +63,7 @@ pub fn bar_on(s: App) -> str {
     out
 }
 
-/// A key as a menu item wants it: one character, the arrows and such from Apple's own range. Tab would
-/// part the line, so the menu goes without showing it.
+/// The arrows and such are characters of Apple's own range, as a menu item wants them.
 priv fn mac_key(key: str) -> str {
     if doe.core.function_key(key) is .Some(n) {
         let f = ["\u{f704}", "\u{f705}", "\u{f706}", "\u{f707}", "\u{f708}", "\u{f709}", "\u{f70a}", "\u{f70b}", "\u{f70c}", "\u{f70d}", "\u{f70e}", "\u{f70f}"]
@@ -81,7 +77,6 @@ priv fn mac_key(key: str) -> str {
     }
 }
 
-/// Sends the bar what changed since `was`: its words and keys, and which actions can be used.
 pub fn fill_bar(s: App, mut was: (str, str), pick: i32) needs { doe.art.Shelf } {
     let on = bar_on(s)
     if on != was.1 { doe.art.Shelf.menu_on(on); was.1 = on }
@@ -89,7 +84,6 @@ pub fn fill_bar(s: App, mut was: (str, str), pick: i32) needs { doe.art.Shelf } 
     if text != was.0 { doe.art.Shelf.menu(text, pick); was.0 = text }
 }
 
-/// Does what was chosen in the bar.
 pub fn from_bar(mut s: App) needs { doe.art.Shelf } {
     let all = doe.core.acts()
     while true {

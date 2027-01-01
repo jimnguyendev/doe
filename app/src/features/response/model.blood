@@ -1,4 +1,3 @@
-/// A response on its way in and out: shown while it arrives, decoded, saved, opened elsewhere.
 namespace doe.app
 
 pub fn show(mut s: App, run: doe.core.Run, move body: Vec<u8>) {

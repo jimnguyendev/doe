@@ -1,4 +1,3 @@
-/// The sheet of parts. A part that is not here has not been looked at.
 namespace doe.gallery
 
 fn shelf(mut v: ui.View<Ev>, l: doe.tokens.Look, name: str, body: |mut ui.View<Ev>| -> ()) {

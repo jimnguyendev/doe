@@ -1,4 +1,3 @@
-// Pictures compiled into the program, so that a theme works wherever the app is put.
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
 #include <mach-o/dyld.h>
@@ -67,7 +66,6 @@ void doe_art_read(const uint8_t *name, size_t n, uint8_t *out, size_t room) {
 }
 
 #ifdef __APPLE__
-// The first of the languages chosen in System Settings, such as "vi-VN". 0 when it does not fit.
 uint64_t doe_art_language(uint8_t *out, size_t room) {
     CFArrayRef all = CFLocaleCopyPreferredLanguages();
     uint64_t n = 0;
@@ -83,7 +81,6 @@ uint64_t doe_art_language(uint8_t *out, size_t room) {
     return n;
 }
 
-// Contents/MacOS/DoeApp has the command beside it in Contents/Resources/doe.
 uint64_t doe_art_tool(uint8_t *out, size_t room) {
     char at[1024], real[PATH_MAX];
     uint32_t size = sizeof at;
@@ -97,7 +94,7 @@ uint64_t doe_art_tool(uint8_t *out, size_t room) {
     return n;
 }
 #else
-// The language of the messages, "vi-VN" for "vi_VN.UTF-8", by the order POSIX gives its variables.
+// The order POSIX gives these variables.
 uint64_t doe_art_language(uint8_t *out, size_t room) {
     const char *const names[] = {"LC_ALL", "LC_MESSAGES", "LANG"};
     const char *set = "";
@@ -111,7 +108,6 @@ uint64_t doe_art_language(uint8_t *out, size_t room) {
     return n;
 }
 
-// The command is in the folder of the app, and both are installed under these names.
 uint64_t doe_art_tool(uint8_t *out, size_t room) {
     char real[PATH_MAX];
     ssize_t got = readlink("/proc/self/exe", real, sizeof real - 1);
@@ -126,7 +122,6 @@ uint64_t doe_art_tool(uint8_t *out, size_t room) {
     return n;
 }
 
-// Elsewhere the window has no menu bar.
 void doe_art_menu(const uint8_t *spec, size_t n, int fd) { (void)spec; (void)n; (void)fd; }
 void doe_art_menu_on(const uint8_t *on, size_t n) { (void)on; (void)n; }
 int32_t doe_art_menu_next(void) { return -1; }

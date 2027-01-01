@@ -39,7 +39,6 @@ pub fn color_row<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix:
     }
 }
 
-/// A theme as a small window, to choose by eye.
 pub fn theme_card<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, t: doe.core.Theme, on: bool, move msg: Msg) {
     v.col_at("card", ix, ui.Box { w: .Fill, gap: 5.0, pad: ui.Insets.all(4.0), style: v.style(l.pressable(ui.Style { radius: l.corner_l() + 2.0, hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })) }) { mut v =>
         v.on_click(move msg)

@@ -1,11 +1,8 @@
-/// Several rows of the list at once: which are marked, and moving, deleting or running all of them.
 namespace doe.app
 
-/// One more or one fewer, or all between the last one and this.
 pub fn mark(mut s: App, id: str, through: bool) {
     s.menu = .None
     let from = if s.mark_from.is_empty() { s.open.clone() } else { s.mark_from.clone() }
-    // As in Finder, the row already open counts as the first.
     if s.marked.is_empty() && s.page is .Request && s.open != id && row_of(s, s.open) is .Some(_) { s.marked.push(s.open.clone()) }
     if through && row_of(s, from) is .Some(a) && row_of(s, id) is .Some(b) {
         s.marked = []
@@ -23,7 +20,6 @@ priv fn row_of(s: App, id: str) -> Option<u64> {
     .None
 }
 
-/// The marked rows in the order of the list. What is inside a marked folder goes with the folder.
 pub fn marked_tops(s: App) -> Vec<str> {
     let out: Vec<str> = []
     for r in s.rows { if s.marked.contains(r.id) && !out.any({ o => within_folder(s.w, r.id, o) }) { out.push(r.id.clone()) } }
@@ -32,7 +28,6 @@ pub fn marked_tops(s: App) -> Vec<str> {
 
 pub fn within_folder(w: doe.core.Workspace, id: str, folder: str) -> bool { id.starts_with("$folder/") && w.request(folder) is .None }
 
-/// Every request the marks stand for.
 pub fn marked_requests(s: App) -> Vec<str> {
     let tops = marked_tops(s)
     let out: Vec<str> = []
@@ -40,7 +35,6 @@ pub fn marked_requests(s: App) -> Vec<str> {
     out
 }
 
-/// Only the last thing taken away can be brought back.
 pub fn forget_undo(mut s: App) {
     s.undo = []
     s.undo_folders = []
@@ -49,7 +43,6 @@ pub fn forget_undo(mut s: App) {
     s.undo_env = .None
 }
 
-/// Deletes requests and folders, keeping what it takes to bring them back.
 pub fn delete(mut s: App, ids: Vec<str>) {
     s.menu = .None
     if ids.is_empty() { return }
@@ -77,10 +70,8 @@ pub fn delete(mut s: App, ids: Vec<str>) {
     }
 }
 
-/// Brings back what `delete` took: files, tabs, and edits that were never saved.
 pub fn undelete(mut s: App) {
     s.ask(.Restore { folders: s.undo_folders.clone(), requests: s.undo.clone() })
-    // Known again at once, so that the files coming back do not read as somebody else's change.
     for f in s.undo_folders { s.w.folders.push(f.clone()) }
     for r in s.undo { s.w.requests.push(r.clone()) }
     for d in std.mem.replace(mut s.dropped, []) { s.drafts.push(d.clone()) }
@@ -94,7 +85,7 @@ pub fn undelete(mut s: App) {
 
 priv fn gone(w: doe.core.Workspace, ids: Vec<str>, x: str) -> bool { ids.any({ id => x == id || within_folder(w, x, id) }) }
 
-/// Moves requests and folders into a folder, "" for the top. A name taken there gets a number.
+/// `folder` is "" for the top. A name taken there gets a number.
 pub fn move_into(mut s: App, ids: Vec<str>, folder: str) {
     s.menu = .None
     let moves: Vec<(str, str)> = []
@@ -116,7 +107,6 @@ pub fn move_into(mut s: App, ids: Vec<str>, folder: str) {
     unmark(mut s)
 }
 
-/// Asks for the files to move, and lets everything on screen follow.
 pub fn move_all(mut s: App, moves: Vec<(str, str)>) {
     s.ask(.Move { moves: moves.clone() })
     let tabs: Vec<str> = []
@@ -128,7 +118,6 @@ pub fn move_all(mut s: App, moves: Vec<(str, str)>) {
     let last: Map<str, (u64, bool)> = Map.new()
     for (k, v) in s.last.entries() { let _ = last.insert(moved_id(s.w, moves, k), v) }
     let open = moved_id(s.w, moves, s.open)
-    // Known by its new name at once, so that it does not read as a request somebody else made.
     let known: Vec<doe.core.Request> = []
     for r in s.w.requests { known.push(doe.core.Request { id: moved_id(s.w, moves, r.id), ..r.clone() }) }
     s.w.requests = known
@@ -150,7 +139,6 @@ priv fn moved_id(w: doe.core.Workspace, moves: Vec<(str, str)>, x: str) -> str {
 
 pub fn taken(s: App, id: str) -> bool { s.w.request(id) is .Some(_) || s.w.folders.any({ f => f.id == id }) || !s.w.below(id).is_empty() }
 
-/// Folders of the list, the ones only requests stand in too.
 pub fn folders_of(w: doe.core.Workspace) -> Vec<Row> {
     let out: Vec<Row> = []
     for r in rows_of(w, []) { if r.folder { out.push(r.clone()) } }

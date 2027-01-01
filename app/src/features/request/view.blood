@@ -1,5 +1,3 @@
-/// What is asked: the request in the upper pane, and in the lower one the scripts and checks that
-/// run around it.
 namespace doe.app
 
 pub const TABS: [Tab; 5] = [Tab.Body, Tab.Params, Tab.Headers, Tab.Auth, Tab.Settings]
@@ -49,8 +47,6 @@ pub fn ask_view(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-/// Room is kept for the menu called `first` and for the button that tidies even while neither is
-/// there, so that no tab moves when another opens.
 priv fn tabs_and_menu(mut v: ui.View<Msg>, l: doe.tokens.Look, w: f32, tabs0: Vec<doe.parts.Tab>, at: u64, first: str, menu: Option<(str, Msg)>, tidies: bool, tidy: Option<Msg>, pick: |u64| -> Msg) {
     let tabs = tabs0.clone()
     let bare = tabs0.clone()
@@ -105,7 +101,6 @@ pub fn rows_of_pairs(mut v: ui.View<Msg>, l: doe.tokens.Look, t: Table, rows: Ve
     doe.blocks.pairs(mut v, l, "rows", rows, add, flush, { move edit => Msg.Pairs { table: t, edit } }, { ix, x, y => Msg.ShowAt { menu: .Pair { table: t, ix }, x, y } })
 }
 
-/// A label on the left of something to fill in.
 pub fn form_row(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, label: str, body: |mut ui.View<Msg>| -> ()) {
     v.row_at("form", ix, ui.Box { h: .Fixed { pt: 32.0 }, align: .Center, gap: doe.tokens.S8 }) { mut v =>
         v.row("l", ui.Box { w: .Fixed { pt: 118.0 } }) { mut v => doe.parts.text(mut v, l, "t", label, .Quiet) }
@@ -131,7 +126,6 @@ pub fn auth_form(s: App, mut v: ui.View<Msg>, a: doe.core.Auth, folder: bool) {
     }
 }
 
-/// Where an inherited sign-in comes from, in words.
 priv fn inherited(s: App) -> str {
     let l = s.look
     let at = parent(s.open)

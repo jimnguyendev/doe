@@ -1,16 +1,13 @@
-/// Getting going without a folder chosen first: the sample, and where an import goes.
 namespace doe.app
 
-/// The API the sample talks to: public, free, and nothing sent to it is kept.
 priv const SAMPLE_API: str = "https://jsonplaceholder.typicode.com"
 
-/// Where Doe puts a workspace nobody chose a place for. Not in Documents, which macOS asks about.
+/// Not in Documents, which macOS asks about.
 priv fn spaces_dir() -> str needs { std.sys.Env } fails { doe.core.Problem } {
     let .Some(home) = std.sys.Env.var("HOME") else { fail doe.core.problem("HOME is not set, so there is no place for a new workspace. Open a folder instead.") }
     "$home/Doe"
 }
 
-/// An empty folder named after what will be in it.
 pub fn new_space(name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
     let base = "${spaces_dir()?}/${(try doe.core.clean_id(name)).ok() ?? "requests"}"
     let to = base.clone()
@@ -20,7 +17,6 @@ pub fn new_space(name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { doe
     to
 }
 
-/// Written once; after that it is the person's own to change.
 pub fn sample_space() -> str needs { std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
     let root = "${spaces_dir()?}/sample"
     if there("$root/doe.toml") { return root }
@@ -41,7 +37,6 @@ pub fn sample_requests() -> Vec<doe.core.Request> {
     ]
 }
 
-/// What to run once so that an agent can use Doe through MCP.
 pub fn agent_line() -> str needs { doe.art.Shelf } {
     let tool = doe.art.tool_path()
     "claude mcp add doe -- ${if tool.is_empty() { "doe" } else if tool.contains(" ") { "\"$tool\"" } else { tool }} mcp"

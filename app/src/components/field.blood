@@ -10,7 +10,6 @@ pub struct Field {
     pub icon: str = ""
     pub mono: bool = false
     pub bare: bool = false
-    /// The box around it shows that it is typed in.
     pub in_box: bool = false
     pub wrong: bool = false
     pub off: bool = false
@@ -30,7 +29,6 @@ pub fn seek_field<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, ke
     })
 }
 
-/// A field that stands for the box around it, which shows when it is typed in.
 pub fn held_field<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg, on: Msg, off: Msg) {
     field_with(mut v, l, key, label, value, f, send, { mut v => tells_held(mut v, on, off) })
 }

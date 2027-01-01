@@ -1,4 +1,3 @@
-/// Keys in the response once it was pressed: they read it, as in any document.
 namespace doe.app
 
 pub fn answer_key(s: App, key: ui.KeyIn, mods: ui.Mods, cols: u64) -> Option<Msg> {

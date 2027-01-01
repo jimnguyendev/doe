@@ -1,7 +1,5 @@
-/// Getting started: what a first run shows, and what the question mark brings back later.
 namespace doe.app
 
-/// Enough themes to see that it is a choice; the settings have them all.
 priv const CARDS: u64 = 10
 
 pub fn guide_view(s: App, mut v: ui.View<Msg>) {

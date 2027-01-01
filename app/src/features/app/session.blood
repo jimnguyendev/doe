@@ -1,5 +1,3 @@
-/// What was open in each workspace, and the edits no file has yet. Written while you work and read
-/// when the workspace opens again, so neither quitting nor switching loses anything.
 namespace doe.app
 
 priv const EVERY_MS: u64 = 2000
@@ -7,27 +5,24 @@ priv const EVERY_MS: u64 = 2000
 @derive(std.Json)
 struct Kept { tabs: Vec<str> = [], open: str = "", env: str = "", closed: Vec<str> = [], made: u64 = 0, drafts: Vec<KeptDraft> = [] }
 
-/// A request as its file would be, and as the file was when the edit began.
 @derive(std.Json)
 struct KeptDraft { id: str, text: str, was: str = "" }
 
 priv fn session_path(s: App, root: str) -> str { "${s.state}/sessions/${leaf(doe.core.history_dir("", root))}.json" }
 
-/// `now` at the end and before another workspace opens; otherwise at most every two seconds.
+/// Unless `now`, writes at most every two seconds.
 pub fn keep_session(mut s: App, now: bool) needs { std.sys.Fs } {
     if s.w.root.is_empty() || (!now && s.now_ms < s.kept_ms + EVERY_MS) { return }
     s.kept_ms = s.now_ms
     let k = Kept { open: s.open.clone(), env: s.env.clone(), closed: s.closed.clone(), made: s.made }
     for d in s.drafts { k.drafts.push(kept_draft(s, d)) }
     if dirty(s) && !s.open.is_empty() { k.drafts.retain() { d => d.id != s.open }; k.drafts.push(kept_draft(s, s.draft)) }
-    // An empty request that was never typed in is not worth finding again.
     for t in s.tabs { if !is_new(t) || k.drafts.any({ d => d.id == t }) { k.tabs.push(t.clone()) } }
     let text = std.json.encode(k)
     if text == s.kept { return }
     let path = session_path(s, s.w.root)
     let done = try {
         std.sys.Fs.make_dir_all(s.state)?
-        // Unsaved edits can hold a token typed a moment ago.
         std.sys.Fs.create_dir_mode("${s.state}/sessions", 0o700) catch { std.sys.IoError { kind, .. } if kind is .Exists => (), e => fail e }
         std.sys.Fs.write_atomic(path, text)?
     }
@@ -39,7 +34,7 @@ priv fn kept_draft(s: App, d: doe.core.Request) -> KeptDraft {
     KeptDraft { id: d.id.clone(), text: doe.core.format_request(d), was: doe.core.format_request(was) }
 }
 
-/// Puts the workspace just opened back as it was left. False when there is nothing to put back.
+/// False when there is nothing to put back.
 pub fn resume(mut s: App) -> bool needs { std.sys.Fs } {
     s.kept = ""
     let .Ok(bytes) = try std.sys.Fs.read(session_path(s, s.w.root)) else { return false }

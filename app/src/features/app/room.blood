@@ -1,10 +1,7 @@
-/// Where things stand in the window, in points. The views and the controllers both ask here, so a
-/// menu opens under its button and the response scrolls by what is really on screen.
 namespace doe.app
 
 pub const GAP: f32 = 8.0
 pub const SIDE_W: f32 = 236.0
-/// Narrower than this the tabs of a pane no longer fit.
 priv const PANE_LEAST: f32 = 380.0
 priv const PANE_LOW: f32 = 90.0
 
@@ -12,8 +9,6 @@ pub fn side_w(s: App) -> f32 { if s.side_hidden { 0.0 } else { s.side } }
 pub fn work_x(s: App) -> f32 { side_w(s) + GAP }
 pub fn work_w(s: App) -> f32 { s.w_pt - work_x(s) - GAP }
 
-/// Width of the request side. The response has the rest. Both keep enough to be read, however narrow
-/// the window gets.
 pub fn ask_w(s: App) -> f32 {
     match s.wide { .Ask => return work_w(s), .Answer => return 0.0, .Both => {} }
     let all = work_w(s) - GAP
@@ -24,7 +19,6 @@ pub fn answer_w(s: App) -> f32 { match s.wide { .Ask => 0.0, .Answer => work_w(s
 
 pub fn within(x: f32, lo: f32, hi: f32) -> f32 { std.num.max<f32>(lo, std.num.min<f32>(hi, x)) }
 
-/// Moves an edge to a place in the window.
 pub fn split(mut s: App, edge: Edge, to: f32) {
     match edge {
         .Side => s.side = within(to, 180.0, std.num.min<f32>(460.0, s.w_pt * 0.45))
@@ -37,12 +31,10 @@ pub fn split(mut s: App, edge: Edge, to: f32) {
     }
 }
 
-/// Where an edge is now.
 pub fn edge_at(s: App, edge: Edge) -> f32 {
     match edge { .Side => s.side, .Across => work_x(s) + ask_w(s), .Down => panes_y(s) + upper_h(s) }
 }
 
-/// The picture along the top, and what everything else starts below.
 pub fn band(s: App) -> f32 { if s.theme.header.is_empty() || s.no_top { 0.0 } else { s.theme.header_h.to_f32() } }
 pub fn frame_w(s: App) -> f32 { if s.framed && band(s) == 0.0 { doe.blocks.BUTTONS_W } else { 0.0 } }
 pub fn title_y(s: App) -> f32 { band(s) + doe.tokens.TITLE }

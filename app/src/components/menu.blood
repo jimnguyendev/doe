@@ -9,13 +9,11 @@ pub struct Item<Msg> {
     pub icon: str = ""
     pub on: bool = false
     pub bad: bool = false
-    /// Draws a rule above.
     pub apart: bool = false
     pub msg: Msg
     pub side: Option<Msg> = .None
 }
 
-/// The list itself. `blocks.overlay` puts it at its place over the window.
 pub fn menu<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, w: f32, items: Vec<Item<Msg>>, at: u64) {
     let ticks = false
     for it in items { if it.on { ticks = true } }

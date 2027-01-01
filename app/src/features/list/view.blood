@@ -1,4 +1,3 @@
-/// The left side: the requests, and who else is working on them.
 namespace doe.app
 
 pub fn list_view(s: App, mut v: ui.View<Msg>) {
@@ -39,7 +38,6 @@ pub fn list_view(s: App, mut v: ui.View<Msg>) {
     doe.parts.rule_v(mut v, l, "edge")
 }
 
-/// What can be done to the marked rows, where the eye already is.
 priv fn marked_bar(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     v.key(.Escape, ui.Mods {}, .MarkNone)
@@ -75,7 +73,6 @@ priv fn list_row(s: App, mut v: ui.View<Msg>, i: u64) {
     }, { through => Msg.Mark { id: r.id.clone(), through } })
 }
 
-/// Folders take the colours in turn, so neighbours never share one.
 priv fn folder_tone(s: App, i: u64) -> u64 {
     let n: u64 = 0
     for k in 0..i { if s.rows[k].folder { n += 1 } }

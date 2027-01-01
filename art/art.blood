@@ -1,4 +1,3 @@
-/// Pictures by file name, as the themes in `doe.core` ask for them.
 namespace doe.art
 
 pub shareable extern service Shelf {
@@ -11,21 +10,20 @@ pub shareable extern service Shelf {
     fn menu_next() -> i32 = "doe_art_menu_next"
 }
 
-/// The language the computer is set to, such as "vi-VN".
+/// Such as "vi-VN".
 pub fn system_language() -> str needs { Shelf } {
     let out: Vec<u8> = std.Vec.zeroed_u8(63)
     let n = Shelf.language(mut out)
     std.text.from_utf8_lossy(out[0..n])
 }
 
-/// The `doe` command inside this app, or "" when the app runs without its bundle.
+/// "" when the app runs without its bundle.
 pub fn tool_path() -> str needs { Shelf } {
     let out: Vec<u8> = std.Vec.zeroed_u8(1023)
     let n = Shelf.tool(mut out)
     std.text.from_utf8_lossy(out[0..n])
 }
 
-/// The bytes of a picture or language that comes with Doe, or nothing when there is none of that name.
 pub fn file(name: str) -> Option<Vec<u8>> needs { Shelf } {
     let n = Shelf.size(name)
     if n == 0 { return .None }

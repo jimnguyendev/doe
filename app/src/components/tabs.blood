@@ -7,7 +7,6 @@ priv const TIGHT: f32 = 5.0
 pub struct Tab {
     pub name: str
     pub note: str = ""
-    /// Colours the note: `.Good` or `.Bad` for a result, `.Faint` for a count.
     pub tone: Words = .Faint
 }
 
@@ -48,7 +47,6 @@ priv fn row_w<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, items: Vec<Tab>, pad
     w
 }
 
-/// The head of a pane: tabs on the left, what belongs to the open one on the right.
 pub fn pane_head<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, body: |mut ui.View<Msg>| -> ()) {
     v.row(key, ui.Box { h: .Fixed { pt: doe.tokens.BAR - 1.0 }, align: .Center, gap: 2.0, pad: ui.Insets { left: 4.0, right: 5.0 } }) { mut v => body(mut v) }
     rule(mut v, l, "$key line")

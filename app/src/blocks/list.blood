@@ -8,22 +8,15 @@ pub struct Entry {
     pub open: bool = false
     pub depth: u64 = 0
     pub on: bool = false
-    /// Taken together with others.
     pub marked: bool = false
     pub edited: bool = false
-    /// New since it was last looked at.
     pub fresh: bool = false
     pub running: bool = false
-    /// What the last run came back with: "200", "504", "failed".
     pub last: str = ""
     pub bad: bool = false
-    /// Which of the colours its square has.
     pub tone: u64 = 0
-    /// Requests below a folder that failed last time.
     pub failed: u64 = 0
-    /// Where it lives, when the rows around it do not say.
     pub place: str = ""
-    /// An action of the palette, with its key where a request has its place.
     pub act: bool = false
 }
 
@@ -66,7 +59,6 @@ pub fn entry<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, e: Entry, mo
     } }
 }
 
-/// The first letter of a name on one of six colours.
 pub fn square<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, name: str, tone: u64) {
     let side: ui.Sizing = .Fixed { pt: 17.0 }
     let end: u64 = 0
@@ -77,14 +69,12 @@ pub fn square<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, name: str,
     }
 }
 
-/// A word that asks to be looked at.
 pub fn chip<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, words: str) {
     v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 18.0 }, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { radius: std.num.min<f32>(5.0, l.radius), bg: .Some(l.tint(l.warn)) }) }) { mut v =>
         v.text("t", words, v.style(ui.Style { font: l.small(), color: .Some(l.warn) }))
     }
 }
 
-/// One agent: who, and what it did last.
 pub fn agent_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, who: str, when: str, doing: str, move msg: Msg) {
     let st = v.style(l.pressable(ui.Style { radius: l.corner(), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) }))
     v.row_at("agent", ix, ui.Box { h: .Fixed { pt: doe.tokens.ROW }, align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
@@ -97,7 +87,6 @@ pub fn agent_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, who: str
     }
 }
 
-/// A file that could not be read as a request, and why. A press shows it in its folder.
 pub fn broken_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, id: str, why: str, move msg: Msg) {
     let st = v.style(l.pressable(ui.Style { radius: l.corner(), pad: ui.Insets.xy(8.0, 6.0), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) }))
     v.col_at("broken", ix, ui.Box { gap: 2.0, style: st }) { mut v =>

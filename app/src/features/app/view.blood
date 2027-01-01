@@ -1,5 +1,3 @@
-/// The window: list, strip of open requests, address, panes, and what floats over them. Places
-/// things; draws nothing.
 namespace doe.app
 
 pub fn view(_win: Win, s: App, mut v: ui.View<Msg>) {
@@ -56,7 +54,6 @@ priv fn strip_row(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-/// The strip starts far enough along for the open request to be on it.
 priv fn first_tab(s: App) -> u64 {
     let fit = tabs_fit(s)
     for i in 0..s.tabs.len() { if s.tabs[i] == s.open && i >= fit { return i + 1 - fit } }
@@ -99,13 +96,11 @@ priv fn work_view(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-/// The end of a path says which file it is, so a long one loses its start.
 priv fn homely(path: str) -> str {
     let n = path.len()
     if n <= 48 { path.clone() } else { "…${path[std.text.floor_char_boundary(path, n - 46)..]}" }
 }
 
-/// What a press on Send brought up, right under it.
 priv fn asked(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     if !s.problem.is_empty() {
@@ -130,7 +125,6 @@ priv fn asked(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-/// What came up by itself, out of the way of the work.
 priv fn told(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     if s.theirs {

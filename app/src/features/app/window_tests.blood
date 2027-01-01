@@ -1,4 +1,3 @@
-/// The window as a person uses it: real view, real keys and clicks, no screen.
 namespace doe.app
 
 struct Sat { s: App, scene: ui.Scene<Msg>, shell: ui.FakeShell, p: Pipes, at: u64 }
@@ -96,7 +95,6 @@ test "the keyboard alone reaches the method, the tabs, the panes and another req
     }
 }
 
-/// What can be pressed but has no name, as VoiceOver would meet it.
 fn Sat.nameless(d: Sat) -> Vec<str> {
     let out: Vec<str> = []
     let nodes: Vec<ui.engine.A11yNode> = []
@@ -144,7 +142,6 @@ test "text of a response can be taken with the pointer and copied" {
         d.s.shown = .Some(Shown { run: doe.core.Run { status: 200, mime: "application/json" }, lines: doe.core.lay_out(std.bytes.of_str("{\"id\":42,\"name\":\"An Nguyen\"}"), "application/json") })
         ui.dispatch_with(mut d.scene, mut d.s, .Mode { mode: .Body }, draw_it, hear_it)
         d.rest()
-        // Down every line, from its left edge to past its end.
         let got: Vec<str> = []
         let y: f32 = 120.0
         while y < 500.0 {
@@ -162,7 +159,6 @@ test "text of a response can be taken with the pointer and copied" {
     }
 }
 
-/// A workspace of its own, since these change files.
 fn Sat.own_space(mut d: Sat) -> str needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let root = "${d.s.state}-space"
     doe.core.init_workspace(root, "Own")?
@@ -201,7 +197,6 @@ test "several requests are moved, deleted and brought back together" {
         assert ids(d.s) == "bb"
         d.say(.Undo)
         assert ids(d.s) == "a b bb box/d box/e" && there("$root/box/d.toml")
-        // An edit that was never saved comes back too, and nobody else is said to have made it.
         d.say(.Open { id: "box/d" })
         d.say(.Type { slot: .Url, text: "https://x.io/not-saved" })
         d.say(.Delete { id: "box/d" })
@@ -212,7 +207,6 @@ test "several requests are moved, deleted and brought back together" {
     }
 }
 
-/// Scrolled by half a line, the mark once lay half a line below its words.
 test "lines, marks and presses stand on the same place however far the response has moved" {
     provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
@@ -272,7 +266,6 @@ test "open tabs and unsaved edits are there again in each workspace" {
         d.say(.OpenSpace { root: root.clone() })
         assert d.s.w.name == "Own" && d.s.tabs == ["a", "box/d", "~1"]
         assert d.s.draft.url == "https://x.io/brand-new"
-        // An agent changes the file meanwhile: the edit stays, and the window says so.
         d.say(.OpenSpace { root: "examples/shop" })
         doe.core.save_request(root, doe.core.Request { id: "box/d", name: "d", url: "https://x.io/by-an-agent" })?
         d.say(.OpenSpace { root: root.clone() })

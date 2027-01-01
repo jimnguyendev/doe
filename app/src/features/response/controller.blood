@@ -1,8 +1,5 @@
-/// Moving about in a response: lines, selection, search. Nothing here draws.
 namespace doe.app
 
-/// Points of text on screen in the response, from the height of the window.
-/// Space between the tabs and the first line.
 pub const AIR: f32 = 8.0
 
 pub fn view_h(s: App) -> f32 { panes_h(s) - AIR - 2.0 * doe.tokens.BAR - 2.0 - (if s.shown is .Some(x) { foot_h(s, x) } else { 0.0 }) }
@@ -163,7 +160,7 @@ pub fn select_all(mut s: App) {
     if l.len() > 0 && is_sheet(s, x) { s.sel = .Some(Selection { a_line: 0, a_col: 0, b_line: l.len() - 1, b_col: l.at(l.len() - 1).len() }) }
 }
 
-/// The selection with its ends in reading order, or nothing when it is empty.
+/// `.None` when the selection is empty.
 pub fn ordered(sel: Option<Selection>) -> Option<Selection> {
     let x = sel?
     if x.a_line == x.b_line && x.a_col == x.b_col { return .None }
@@ -204,7 +201,7 @@ pub fn search(mut s: App) {
     if s.hits.len() > 0 { reach(mut s, s.hits[0].0) }
 }
 
-/// Shows an earlier run. `ix` counts from the newest.
+/// `ix` counts from the newest.
 pub fn pick_run(mut s: App, ix: u64) {
     if ix >= s.runs.len() { return }
     s.run = ix

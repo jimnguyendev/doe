@@ -1,4 +1,3 @@
-/// The response pane under the pointer and the keys: real view, no screen.
 namespace doe.app
 
 priv fn Sat.lay(mut d: Sat, body: str, mime: str) {
@@ -26,7 +25,6 @@ fn Sat.find_button(d: Sat, name: str) -> Option<(f32, f32)> {
         let at = n.label_at.to_u64()
         if std.text.from_utf8_lossy(bytes[at..at + n.label_len.to_u64()]) == name {
             let (x, y, up) = (n.x + n.w / 2.0, n.y + n.h / 2.0, n.parent)
-            // A node stands in its parent, and a parent comes before what is in it.
             for k in 0..nodes.len() { let m = nodes[nodes.len() - 1 - k]; if m.id == up { x += m.x; y += m.y; up = m.parent } }
             return .Some((x, y))
         }

@@ -1,4 +1,3 @@
-/// Changing the request being edited. Nothing here draws or touches a file.
 namespace doe.app
 
 pub fn saved(s: App, id: str) -> doe.core.Request {
@@ -9,7 +8,6 @@ pub fn dirty(s: App) -> bool {
     s.draft != saved(s, s.open)
 }
 
-/// Applies one edit of a name and value table.
 pub fn edit_pairs(mut rows: Vec<doe.core.Pair>, e: doe.blocks.PairEdit) {
     match e {
         .Name { ix, text } => if ix < rows.len() { rows[ix].name = text.clone() } else { rows.push(doe.core.Pair { name: text.clone(), value: "" }) }
@@ -26,7 +24,6 @@ pub fn body_kind(b: doe.core.Body) -> u64 {
     match b { .Empty => 0, .Json { .. } => 1, .Text { .. } => 2, .Form { .. } => 3, .Multipart { .. } => 4, .File { .. } => 5, .GraphQL { .. } => 6 }
 }
 
-/// Changing the kind keeps the text that was typed.
 pub fn body_as(b: doe.core.Body, kind: u64) -> doe.core.Body {
     let text = match b { .Json(text) => text.clone(), .Text { text, .. } => text.clone(), .GraphQL { query, .. } => query.clone(), _ => "" }
     match kind {
@@ -58,7 +55,6 @@ pub fn auth_as(kind: u64) -> doe.core.Auth {
     }
 }
 
-/// Label and value of each text of an auth, in order.
 pub fn auth_fields(a: doe.core.Auth) -> Vec<(str, str)> {
     match a {
         .Inherit | .None => []
@@ -100,7 +96,6 @@ pub fn parts_as_pairs(rows: Vec<doe.core.Part>) -> Vec<doe.core.Pair> {
     out
 }
 
-/// Applies `change` to the rows of a table, wherever they are kept.
 pub fn with_rows(mut s: App, t: Table, change: (mut Vec<doe.core.Pair>) -> ()) {
     match t {
         .Query => change(mut s.draft.query)
@@ -130,7 +125,6 @@ pub fn with_rows(mut s: App, t: Table, change: (mut Vec<doe.core.Pair>) -> ()) {
     }
 }
 
-/// Ready pieces of a test, for somebody who has not written one before.
 pub const SNIPPETS: [(str, str); 8] = [
     ("Status is 200", "pm.test(\"Status is 200\", () => {\n  pm.response.to.have.status(200)\n})"),
     ("Answers within 500 ms", "pm.test(\"Answers within 500 ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(500)\n})"),
@@ -142,7 +136,6 @@ pub const SNIPPETS: [(str, str); 8] = [
     ("Print to the console", "console.log(pm.response.json())"),
 ]
 
-/// And for before it is sent.
 pub const SNIPPETS_BEFORE: [(str, str); 4] = [
     ("Set a variable", "pm.variables.set(\"order_id\", pm.variables.replaceIn(\"{{$$guid}}\"))"),
     ("Add a header", "pm.request.headers.upsert({ key: \"X-Time\", value: String(Date.now()) })"),

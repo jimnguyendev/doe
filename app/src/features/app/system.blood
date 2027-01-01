@@ -1,11 +1,8 @@
-/// What the window asks of the system around it: open a link, show a file in its folder, choose a
-/// file, find a font. The Mac answers at once. Elsewhere small programs do it, and they run beside
-/// the window: one that is waited for would freeze it.
 namespace doe.app
 
 pub struct Errand {
     pub run: Vec<str>
-    /// Asked again with the file chosen in `s.chosen`. `.None` for a program that answers nothing.
+    /// `.None` for a program that answers nothing.
     pub job: Option<Job> = .None
     pub fault: str
 }
@@ -80,7 +77,6 @@ pub fn open_outside(mut s: App, what: str, as_text: bool) needs { std.sys.Proces
     s.errands.push(Errand { run: [at, what.clone()], fault })
 }
 
-/// File managers that know how are asked to select the file; the others open its folder.
 priv const SHOW: str = "dbus-send --session --print-reply --reply-timeout=3000 --dest=org.freedesktop.FileManager1 /org/freedesktop/FileManager1 org.freedesktop.FileManager1.ShowItems array:string:\"$1\" string:\"\" || exec xdg-open \"$2\""
 
 pub fn show_in_folder(mut s: App, at: str) needs { ui.desktop.Host } fails { doe.core.Problem } {
@@ -140,8 +136,7 @@ priv fn panel(want: Want, prompt: str) -> Option<str> needs { ui.desktop.Host } 
     }
 }
 
-/// A font that comes with Doe, as its file beside the program; any other name is the system's to
-/// find. The Mac finds both by name, since the app's Info.plist says where its fonts are.
+/// The Mac finds a bundled font by name, since the app's Info.plist says where its fonts are.
 pub fn font_named(name: str, strong: bool) -> str needs { std.sys.Process, std.sys.Fs } {
     if doe.tokens.on_mac() || name != "OpenMono" { return name.clone() }
     let .Ok(me) = try std.sys.Process.self_path() else { return name.clone() }

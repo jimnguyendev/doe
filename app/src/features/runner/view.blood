@@ -1,7 +1,5 @@
-/// The page that runs a folder: how, then one line for each request with what failed under it.
 namespace doe.app
 
-/// Rows on the page at most. What failed comes first when there are more.
 priv const MOST_ROWS: u64 = 400
 
 pub fn runner_view(s: App, mut v: ui.View<Msg>) {

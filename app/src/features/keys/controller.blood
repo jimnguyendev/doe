@@ -1,9 +1,8 @@
-/// What each named action of `core/keys.blood` does in the window right now.
 namespace doe.app
 
 priv const EDGE_STEP: f32 = 40.0
 
-/// `.None` when the action makes no sense here; the palette then leaves it out.
+/// `.None` when the action makes no sense here.
 pub fn act_msg(s: App, id: str) -> Option<Msg> {
     let here_now = s.page is .Request && !s.w.root.is_empty()
     let kept = here_now && !is_new(s.open)
@@ -107,10 +106,8 @@ pub fn act_msg(s: App, id: str) -> Option<Msg> {
     }
 }
 
-/// 0 for "tab-1".
 priv fn tab_number(id: str) -> u64 { if id.len() == 5 { (id.byte(4) - 49).to_u64() } else { 0 } }
 
-/// The next request down the list, whether or not its folder is closed.
 pub fn next_request(mut s: App, by: i64) {
     let n = s.w.requests.len()
     if n == 0 { return }
@@ -120,7 +117,6 @@ pub fn next_request(mut s: App, by: i64) {
     if ids.len() > 0 { let to = ids[0].clone(); open_request(mut s, to) }
 }
 
-/// Requests first, then actions; or only actions. Every word typed has to be there.
 pub fn found(s: App) -> Vec<Found> {
     let out: Vec<Found> = []
     if !s.go_acts { for id in go_list(s) { out.push(.Request { id: id.clone() }) } }
@@ -143,7 +139,6 @@ pub fn found(s: App) -> Vec<Found> {
     out
 }
 
-/// A chord of the file as the window's library names it.
 pub fn key_in(c: doe.core.Chord) -> ui.KeyIn {
     if doe.core.function_key(c.key) is .Some(n) { return .F { n } }
     match c.key {

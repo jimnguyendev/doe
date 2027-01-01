@@ -1,6 +1,5 @@
-/// Every part in every state, drawn by the real renderer into a picture, without a window.
-/// `gallery <folder>` writes `parts-<theme>.png` and `more-<theme>.png`. With `--open <workspace>
-/// --state <folder> [--id <request>]` it draws the window itself, on that workspace.
+/// `gallery <folder>` writes `parts-<theme>.png` and `more-<theme>.png`.
+/// `gallery --open <workspace> --state <folder> [--id <request>]` draws the window itself.
 namespace doe.gallery
 
 pub enum Ev { Nothing }
@@ -32,7 +31,6 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Ra
     0
 }
 
-/// A window nobody sees. `--1x` draws for a screen of ordinary density, where thin strokes are hardest.
 fn unseen() -> ui.SurfaceMode needs { std.sys.Env } {
     if doe.tokens.on_mac() { .FloatingPanel { start_hidden: true } } else { .Headless { scale: if std.os.args().contains("--1x") { .Scale1x } else { .Retina2x } } }
 }
@@ -46,7 +44,6 @@ fn shoot(move s: Shot, path: str) -> bool needs { ui.WindowHost, std.sys.Stdio, 
     let scene = ui.Scene.open<Ev>(4096, s.w, s.h)
     let text = win.host_text()
     let state = move s
-    // Two passes: the second sees widths the first one measured.
     for i in 1..4u64 {
         scene.input_with(mut state, .Tick { now_ns: i * 500_000_000 }, draw, on)
         let kind = scene.step_host_text_with(state, mut win, text, draw)
@@ -61,7 +58,6 @@ fn draw(s: Shot, mut v: ui.View<Ev>) {
     parts(mut v, s)
 }
 
-/// The fonts come from the app's folder here; the app itself has them in its bundle.
 fn fonts(mut win: ui.Window, l: doe.tokens.Look) needs { ui.WindowHost, std.sys.Stdio } {
     if l.sans == ui.FACE_REGULAR { return }
     for f in [(doe.tokens.SANS, "Regular"), (doe.tokens.SANS_MEDIUM, "Regular"), (doe.tokens.SANS_STRONG, "Bold"), (doe.tokens.MONO, "Regular"), (doe.tokens.MONO_STRONG, "Bold")] {

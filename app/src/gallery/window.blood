@@ -1,4 +1,3 @@
-/// The window itself on a real workspace, in each theme. The same view and the same state as the app.
 namespace doe.gallery
 
 fn window_shots(dir: str, args: Vec<str>) -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
