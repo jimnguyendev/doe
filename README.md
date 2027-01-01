@@ -6,11 +6,34 @@
 
 **An API client for you and your coding agent.**
 
+No account. No browser inside. 14 MB.
+
 One folder of text files. You open it in a native window, your agent uses it from the terminal, and both of you see every request.
+
+[Install](#install) · [Beside Postman](#beside-postman) · [For agents](#your-agent-works-in-the-same-place) · [Themes](#make-it-yours) · [What is missing](#what-is-missing)
 
 ![Doe with an order that an agent created, in the theme Misty Peaks](docs/pictures/window.jpg)
 
 </div>
+
+## Beside Postman
+
+![Most memory used while a response is shown. With 50 MB of JSON: Doe 175 MB, Postman 4.4 GB](docs/pictures/memory.svg)
+
+| | Doe | Postman |
+| --- | --- | --- |
+| Without an account | Everything | "You can use the Lightweight API Client to send requests and view the responses. But that'll be all." |
+| The app on your disk | 14 MB | 479 MB |
+| Where a collection lives | Text files in your repository | Their cloud, or YAML files with Native Git |
+| A folder that runs once for each row of a CSV | Free | From $9 a month |
+| The result of a run, saved from the window | Free | From $9 a month |
+| A 50 MB response | Formatted, in colour, with parts to fold and a search | The same, with 25 times the memory |
+
+Your collections, environments and `pm` scripts come along: `doe import shop.postman_collection.json`.
+
+Stay with Postman for what Doe does not have: mock servers, monitors, published documentation, roles in a team, an app for Windows and, until 0.2.0, WebSocket, gRPC and a GraphQL explorer.
+
+Measured on 1 January 2027 with Postman 12.42.3, and prices from [their page](https://www.postman.com/pricing/) that day. [How, and where Doe is not the smallest](docs/performance.md#beside-other-clients)
 
 ## Install
 
@@ -139,4 +162,4 @@ node cli/e2e.mjs build/doe
 
 [AGENTS.md](AGENTS.md) says how the code is arranged and [docs/decisions.md](docs/decisions.md) why. [Why I made it, and the name](docs/blog/why-doe.md).
 
-MIT
+Apache 2.0
