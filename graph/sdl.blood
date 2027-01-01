@@ -1,0 +1,212 @@
+namespace doe.graph
+
+struct Draft {
+    schema: Schema = Schema {}
+    at: Map<str, u64> = Map.new()
+    added: Vec<Type> = []
+    rooted: bool = false
+}
+
+/// A `.graphql` schema file.
+pub fn read_sdl(text: str) -> Schema fails { doe.core.Problem } {
+    let r = Reader.new(text)
+    let d = Draft {}
+    while !r.ended() {
+        r.schema_definition(mut d) catch {
+            w => fail doe.core.problem("This schema cannot be read at line ${line_of(text, w.at)}: ${w.why}")
+        }
+    }
+    let Draft { schema, added, rooted, .. } = d
+    if added.is_empty() { fail doe.core.problem("This file declares no types; give a GraphQL schema.") }
+    finish(move schema, move added, rooted)
+}
+
+fn line_of(text: str, at: u64) -> u64 {
+    let line: u64 = 1
+    for i in 0..std.num.min(at, text.len()) { if text.byte(i) == '\n' { line += 1 } }
+    line
+}
+
+priv fn finish(move schema: Schema, move added: Vec<Type>, rooted: bool) -> Schema {
+    let s = schema
+    s.types = added
+    s.sort_types()
+    s.add_builtins()
+    if !rooted {
+        if s.kind_of("Query") is .Some(.Object) { s.query = "Query" }
+        if s.kind_of("Mutation") is .Some(.Object) { s.mutation = "Mutation" }
+        if s.kind_of("Subscription") is .Some(.Object) { s.subscription = "Subscription" }
+    }
+    link_possible(mut s)
+    s
+}
+
+priv fn link_possible(mut s: Schema) {
+    let pairs: Vec<(str, str)> = []
+    for t in s.types {
+        if !(t.kind is .Object) { continue }
+        for i in t.implements { pairs.push((i.clone(), t.name.clone())) }
+    }
+    for (above, below) in pairs {
+        if s.find_type(above) is .Some(i) { s.types[i].possible.push(below.clone()) }
+    }
+}
+
+priv fn Reader.description(mut r: Reader) -> str {
+    if !(r.here().kind is .Text) { return "" }
+    let out = unquote(r.word())
+    r.step()
+    out
+}
+
+priv fn Reader.schema_definition(mut r: Reader, mut d: Draft) fails { Wrong } {
+    let about = r.description()
+    let extend = r.is_word("extend")
+    if extend { r.step() }
+    if !r.is_name() { fail r.complaint("a definition such as `type`") }
+    let word = r.word()
+    match word {
+        "schema" => r.schema_block(mut d)?,
+        "directive" => r.directive_definition(mut d, about)?,
+        "scalar" => r.type_definition(mut d, .Scalar, about, extend)?,
+        "type" => r.type_definition(mut d, .Object, about, extend)?,
+        "interface" => r.type_definition(mut d, .Interface, about, extend)?,
+        "union" => r.type_definition(mut d, .Union, about, extend)?,
+        "enum" => r.type_definition(mut d, .Enum, about, extend)?,
+        "input" => r.type_definition(mut d, .Input, about, extend)?,
+        _ => fail r.complaint("a definition such as `type`"),
+    }
+}
+
+priv fn Reader.schema_block(mut r: Reader, mut d: Draft) fails { Wrong } {
+    r.step()
+    let _ = r.directives(true)?
+    if !r.eat("{") { return }
+    while !r.eat("}") {
+        let operation = r.name("`query`, `mutation` or `subscription`")?
+        r.need(":")?
+        let name = r.name("a type name")?
+        match operation.text {
+            "query" => d.schema.query = name.text.clone(),
+            "mutation" => d.schema.mutation = name.text.clone(),
+            "subscription" => d.schema.subscription = name.text.clone(),
+            _ => (),
+        }
+        d.rooted = true
+    }
+}
+
+priv fn Reader.directive_definition(mut r: Reader, mut d: Draft, about: str) fails { Wrong } {
+    r.step()
+    r.need("@")?
+    let name = r.name("a directive name")?
+    let directive = Directive { name: name.text.clone(), about: about.clone(), args: r.argument_definitions()? }
+    if r.is_word("repeatable") { r.step() }
+    if !r.is_word("on") { fail r.complaint("`on`") }
+    r.step()
+    let _ = r.eat("|")
+    let _ = r.name("a place for the directive")?
+    while r.eat("|") { let _ = r.name("a place for the directive")? }
+    d.schema.directives.push(directive)
+}
+
+priv fn Reader.type_definition(mut r: Reader, mut d: Draft, kind: Kind, about: str, extend: bool) fails { Wrong } {
+    r.step()
+    let name = r.name("a type name")?
+    let i = d.slot(name.text, kind)
+    if !extend {
+        d.added[i].kind = kind
+        d.added[i].about = about.clone()
+    }
+    if r.is_word("implements") {
+        r.step()
+        let _ = r.eat("&")
+        d.added[i].implements.push(r.name("an interface name")?.text.clone())
+        while r.eat("&") { d.added[i].implements.push(r.name("an interface name")?.text.clone()) }
+    }
+    let _ = r.directives(true)?
+    match kind {
+        .Scalar => (),
+        .Union => r.union_members(mut d.added[i])?,
+        .Enum => r.enum_values(mut d.added[i])?,
+        .Input => r.input_fields(mut d.added[i])?,
+        .Object | .Interface => r.output_fields(mut d.added[i])?,
+    }
+}
+
+priv fn Draft.slot(mut d: Draft, name: str, kind: Kind) -> u64 {
+    if d.at.lookup(name) is .Some(i) { return i }
+    let i = d.added.len()
+    d.at.insert(name.clone(), i)
+    d.added.push(Type { name: name.clone(), kind })
+    i
+}
+
+priv fn Reader.union_members(mut r: Reader, mut t: Type) fails { Wrong } {
+    if !r.eat("=") { return }
+    let _ = r.eat("|")
+    t.possible.push(r.name("a type name")?.text.clone())
+    while r.eat("|") { t.possible.push(r.name("a type name")?.text.clone()) }
+}
+
+priv fn Reader.enum_values(mut r: Reader, mut t: Type) fails { Wrong } {
+    if !r.eat("{") { return }
+    while !r.eat("}") {
+        let about = r.description()
+        let name = r.name("a value name")?
+        t.values.push(Value { name: name.text.clone(), about, deprecated: r.deprecation()? })
+    }
+}
+
+priv fn Reader.input_fields(mut r: Reader, mut t: Type) fails { Wrong } {
+    if !r.eat("{") { return }
+    while !r.eat("}") {
+        let a = r.input_value()?
+        t.fields.push(Field { name: a.name.clone(), about: a.about.clone(), of: a.of.clone(), default: a.default.clone(), deprecated: a.deprecated.clone() })
+    }
+}
+
+priv fn Reader.output_fields(mut r: Reader, mut t: Type) fails { Wrong } {
+    if !r.eat("{") { return }
+    while !r.eat("}") {
+        let about = r.description()
+        let name = r.name("a field name or `}`")?
+        let args = r.argument_definitions()?
+        r.need(":")?
+        let of = r.type_ref()?
+        t.fields.push(Field { name: name.text.clone(), about, args, of, deprecated: r.deprecation()? })
+    }
+}
+
+priv fn Reader.argument_definitions(mut r: Reader) -> Vec<Arg> fails { Wrong } {
+    let out: Vec<Arg> = []
+    if !r.eat("(") { return out }
+    while !r.eat(")") { out.push(r.input_value()?) }
+    out
+}
+
+priv fn Reader.input_value(mut r: Reader) -> Arg fails { Wrong } {
+    let about = r.description()
+    let name = r.name("a name")?
+    r.need(":")?
+    let a = Arg { name: name.text.clone(), about, of: r.type_ref()? }
+    if r.eat("=") {
+        let from = r.at
+        let _ = r.literal(true)?
+        a.default = one_line_between(r, from, r.at)
+    }
+    a.deprecated = r.deprecation()?
+    a
+}
+
+priv fn Reader.deprecation(mut r: Reader) -> Option<str> fails { Wrong } {
+    let out: Option<str> = .None
+    for d in r.directives(true)? {
+        if d.name.text != "deprecated" { continue }
+        out = .Some(USUAL_REASON.clone())
+        for a in d.args {
+            if a.name.text == "reason" && a.value.shape is .Quoted { out = .Some(unquote(r.src[a.value.from..a.value.to])) }
+        }
+    }
+    out
+}

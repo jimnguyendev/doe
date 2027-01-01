@@ -1,0 +1,150 @@
+namespace doe.graph
+
+@derive(std.Eq, std.Copy)
+pub enum Kind { Scalar, Object, Interface, Union, Enum, Input }
+
+@derive(std.Eq)
+pub struct Arg {
+    pub name: str
+    pub about: str = ""
+    pub of: str
+    /// As written in GraphQL; "" when there is none.
+    pub default: str = ""
+    pub deprecated: Option<str> = .None
+}
+
+@derive(std.Eq)
+pub struct Field {
+    pub name: str
+    pub about: str = ""
+    pub args: Vec<Arg> = []
+    pub of: str
+    /// Only the fields of an input have one; "" when there is none.
+    pub default: str = ""
+    pub deprecated: Option<str> = .None
+}
+
+@derive(std.Eq)
+pub struct Value {
+    pub name: str
+    pub about: str = ""
+    pub deprecated: Option<str> = .None
+}
+
+@derive(std.Eq)
+pub struct Type {
+    pub name: str
+    pub kind: Kind
+    pub about: str = ""
+    pub fields: Vec<Field> = []
+    pub values: Vec<Value> = []
+    /// The members of a union, or the objects that implement an interface.
+    pub possible: Vec<str> = []
+    pub implements: Vec<str> = []
+}
+
+@derive(std.Eq)
+pub struct Directive {
+    pub name: str
+    pub about: str = ""
+    pub args: Vec<Arg> = []
+}
+
+/// `types` is sorted by name. A root that the server does not have is "".
+@derive(std.Eq)
+pub struct Schema {
+    pub query: str = ""
+    pub mutation: str = ""
+    pub subscription: str = ""
+    pub types: Vec<Type> = []
+    pub directives: Vec<Directive> = []
+}
+
+priv const USUAL_REASON: str = "No longer supported"
+
+pub fn Schema.find_type(s: Schema, name: str) -> Option<u64> {
+    let low: u64 = 0
+    let high = s.types.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        if s.types[middle].name == name { return .Some(middle) }
+        if s.types[middle].name < name { low = middle + 1 } else { high = middle }
+    }
+    .None
+}
+
+pub fn Schema.kind_of(s: Schema, name: str) -> Option<Kind> {
+    if s.find_type(name) is .Some(i) { .Some(s.types[i].kind) } else { .None }
+}
+
+pub fn Schema.root_of(s: Schema, operation: str) -> str {
+    match operation {
+        "query" => s.query.clone(),
+        "mutation" => s.mutation.clone(),
+        "subscription" => s.subscription.clone(),
+        _ => "",
+    }
+}
+
+pub fn Type.field_at(t: Type, name: str) -> Option<u64> {
+    for i in 0..t.fields.len() { if t.fields[i].name == name { return .Some(i) } }
+    .None
+}
+
+fn Schema.has_fields(s: Schema, name: str) -> bool {
+    if s.kind_of(name) is .Some(k) { k is .Object | .Interface | .Union } else { false }
+}
+
+fn Schema.is_leaf(s: Schema, name: str) -> bool {
+    if s.kind_of(name) is .Some(k) { k is .Scalar | .Enum } else { false }
+}
+
+fn Schema.is_input(s: Schema, name: str) -> bool {
+    if s.kind_of(name) is .Some(k) { k is .Scalar | .Enum | .Input } else { false }
+}
+
+fn Schema.directive_at(s: Schema, name: str) -> Option<u64> {
+    for i in 0..s.directives.len() { if s.directives[i].name == name { return .Some(i) } }
+    .None
+}
+
+fn Arg.required(a: Arg) -> bool { a.of.ends_with("!") && a.default.is_empty() }
+
+fn Field.required_input(f: Field) -> bool { f.of.ends_with("!") && f.default.is_empty() }
+
+/// `[Order!]!` is `Order`.
+pub fn named(of: str) -> str {
+    let from: u64 = 0
+    let to = of.len()
+    while from < to && of.byte(from) == '[' { from += 1 }
+    while to > from && (of.byte(to - 1) == ']' || of.byte(to - 1) == '!') { to -= 1 }
+    of[from..to].clone()
+}
+
+fn Schema.add_builtins(mut s: Schema) {
+    for name in ["Boolean", "Float", "ID", "Int", "String"] {
+        if s.find_type(name).is_none() {
+            s.types.push(Type { name: name.clone(), kind: .Scalar })
+            s.sort_types()
+        }
+    }
+    s.add_usual_directives()
+}
+
+fn Schema.sort_types(mut s: Schema) {
+    s.types.sort_by({ a, b => a.name.cmp(b.name) })
+}
+
+fn Schema.add_usual_directives(mut s: Schema) {
+    for name in ["include", "skip"] {
+        if s.directive_at(name).is_none() {
+            s.directives.push(Directive { name: name.clone(), args: [Arg { name: "if", of: "Boolean!" }] })
+        }
+    }
+    if s.directive_at("deprecated").is_none() {
+        s.directives.push(Directive { name: "deprecated", args: [Arg { name: "reason", of: "String" }] })
+    }
+    if s.directive_at("specifiedBy").is_none() {
+        s.directives.push(Directive { name: "specifiedBy", args: [Arg { name: "url", of: "String!" }] })
+    }
+}

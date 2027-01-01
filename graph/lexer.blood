@@ -1,0 +1,128 @@
+namespace doe.graph
+
+@derive(std.Copy, std.Eq)
+enum Tk { Name, Number, Text, Punct, Comment, Bad, End }
+
+@derive(std.Copy)
+struct Tok {
+    kind: Tk
+    from: u64
+    to: u64
+}
+
+fn lex(src: str) -> Vec<Tok> {
+    let out: Vec<Tok> = []
+    let i: u64 = 0
+    while i < src.len() {
+        let c = src.byte(i)
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == ',' {
+            i += 1
+        } else if is_bom(src, i) {
+            i += 3
+        } else {
+            let t = token_at(src, i)
+            i = t.to
+            out.push(t)
+        }
+    }
+    out.push(Tok { kind: .End, from: src.len(), to: src.len() })
+    out
+}
+
+priv fn is_bom(src: str, i: u64) -> bool {
+    i + 2 < src.len() && src.byte(i) == 0xEF && src.byte(i + 1) == 0xBB && src.byte(i + 2) == 0xBF
+}
+
+fn is_name_start(c: u8) -> bool { c == '_' || std.text.is_ascii_alpha(c) }
+
+fn is_name_byte(c: u8) -> bool { c == '_' || std.text.is_ascii_alnum(c) }
+
+priv fn token_at(src: str, i: u64) -> Tok {
+    let c = src.byte(i)
+    if c == '#' { return Tok { kind: .Comment, from: i, to: line_end(src, i) } }
+    if c == '"' { return string_token(src, i) }
+    if is_name_start(c) {
+        let to = i + 1
+        while to < src.len() && is_name_byte(src.byte(to)) { to += 1 }
+        return Tok { kind: .Name, from: i, to }
+    }
+    if c == '-' || std.text.is_ascii_digit(c) { return number_at(src, i) }
+    if c == '.' && i + 2 < src.len() && src.byte(i + 1) == '.' && src.byte(i + 2) == '.' {
+        return Tok { kind: .Punct, from: i, to: i + 3 }
+    }
+    if "!$&()=:@[]{}|".contains(one_char(src, i)) { return Tok { kind: .Punct, from: i, to: i + 1 } }
+    Tok { kind: .Bad, from: i, to: next_char(src, i) }
+}
+
+priv fn one_char(src: str, i: u64) -> str { src[i..next_char(src, i)].clone() }
+
+fn next_char(src: str, i: u64) -> u64 {
+    let to = i + 1
+    while to < src.len() && !src.is_char_boundary(to) { to += 1 }
+    to
+}
+
+fn line_end(src: str, i: u64) -> u64 {
+    let to = i
+    while to < src.len() && src.byte(to) != '\n' && src.byte(to) != '\r' { to += 1 }
+    to
+}
+
+priv fn digits(src: str, mut i: u64) -> bool {
+    let from = i
+    while i < src.len() && std.text.is_ascii_digit(src.byte(i)) { i += 1 }
+    i > from
+}
+
+priv fn number_at(src: str, from: u64) -> Tok {
+    let i = from
+    let good = true
+    if src.byte(i) == '-' { i += 1 }
+    if !digits(src, mut i) { good = false }
+    if i < src.len() && src.byte(i) == '.' {
+        i += 1
+        if !digits(src, mut i) { good = false }
+    }
+    if i < src.len() && (src.byte(i) == 'e' || src.byte(i) == 'E') {
+        i += 1
+        if i < src.len() && (src.byte(i) == '+' || src.byte(i) == '-') { i += 1 }
+        if !digits(src, mut i) { good = false }
+    }
+    while i < src.len() && (is_name_byte(src.byte(i)) || src.byte(i) == '.') {
+        i += 1
+        good = false
+    }
+    Tok { kind: if good { .Number } else { .Bad }, from, to: i }
+}
+
+fn opens_block(src: str, i: u64) -> bool {
+    i + 2 < src.len() && src.byte(i) == '"' && src.byte(i + 1) == '"' && src.byte(i + 2) == '"'
+}
+
+priv fn string_token(src: str, from: u64) -> Tok {
+    if opens_block(src, from) { return block_at(src, from) }
+    let i = from + 1
+    while i < src.len() {
+        let c = src.byte(i)
+        if c == '"' { return Tok { kind: .Text, from, to: i + 1 } }
+        if c == '\n' || c == '\r' { break }
+        if c == '\\' && i + 1 < src.len() && src.byte(i + 1) != '\n' && src.byte(i + 1) != '\r' { i += 1 }
+        i += 1
+    }
+    while i < src.len() && !src.is_char_boundary(i) { i += 1 }
+    Tok { kind: .Bad, from, to: i }
+}
+
+priv fn block_at(src: str, from: u64) -> Tok {
+    let i = from + 3
+    while i < src.len() {
+        if src.byte(i) == '\\' && opens_block(src, i + 1) {
+            i += 4
+        } else if opens_block(src, i) {
+            return Tok { kind: .Text, from, to: i + 3 }
+        } else {
+            i += 1
+        }
+    }
+    Tok { kind: .Bad, from, to: src.len() }
+}

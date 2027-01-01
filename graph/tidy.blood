@@ -1,0 +1,98 @@
+namespace doe.graph
+
+struct Writer {
+    out: std.bytes.Bytes
+    indent: u64 = 0
+    parens: u64 = 0
+    broken: bool = false
+    last: u64 = 0
+    any: bool = false
+    after_comment: bool = false
+}
+
+/// The document with two spaces of indent and its comments kept. A document that cannot be read stays as it is.
+pub fn tidy(query: str) -> str {
+    let r = Reader.new(query)
+    let _ = r.document() catch { doe.graph.Wrong { .. } => return query.clone() }
+    let w = Writer { out: std.bytes.Bytes.with_capacity(query.len() * 2) }
+    for i in 0..r.toks.len() - 1 {
+        if r.toks[i].kind is .Comment { w.comment(r, i) } else { w.token(r, i) }
+    }
+    std.text.from_utf8_lossy(w.out.view_of())
+}
+
+priv fn Writer.new_line(mut w: Writer) {
+    w.out.push_str("\n")
+    for _ in 0..w.indent + std.num.min(w.parens, 1) { w.out.push_str("  ") }
+}
+
+priv fn Writer.comment(mut w: Writer, r: Reader, i: u64) {
+    let t = r.toks[i]
+    let beside = i > 0 && !r.src[r.toks[i - 1].to..t.from].contains("\n")
+    if !w.any {
+    } else if beside {
+        w.out.push_str(" ")
+    } else {
+        if !w.after_comment && begins_definition(r, i) { w.out.push_str("\n") }
+        w.new_line()
+    }
+    w.out.push_str(r.src[t.from..t.to])
+    w.any = true
+    w.broken = true
+    w.after_comment = !beside || w.after_comment
+}
+
+priv fn begins_definition(r: Reader, from: u64) -> bool {
+    let i = from
+    while r.toks[i].kind is .Comment { i += 1 }
+    r.marks[i] == DEFINITION
+}
+
+priv fn Writer.token(mut w: Writer, r: Reader, i: u64) {
+    let t = r.toks[i]
+    let mark = r.marks[i]
+    if mark == CLOSE { w.indent -= std.num.min(w.indent, 1) }
+    if r.src[t.from..t.to] == ")" { w.parens -= std.num.min(w.parens, 1) }
+    if !w.any {
+    } else if mark == DEFINITION {
+        if !w.after_comment { w.out.push_str("\n") }
+        w.new_line()
+    } else if mark == LINE || mark == CLOSE || w.broken {
+        w.new_line()
+    } else if mark == COMMA {
+        w.out.push_str(", ")
+    } else if spaced(r, w.last, i) {
+        w.out.push_str(" ")
+    }
+    w.out.push_str(r.src[t.from..t.to])
+    if mark == OPEN { w.indent += 1 }
+    if r.src[t.from..t.to] == "(" { w.parens += 1 }
+    w.any = true
+    w.broken = false
+    w.after_comment = false
+    w.last = i
+}
+
+priv fn spaced(r: Reader, before: u64, here: u64) -> bool {
+    let b = r.toks[before]
+    let h = r.toks[here]
+    let last = r.src[b.from..b.to].clone()
+    let next = r.src[h.from..h.to].clone()
+    if last == "(" || last == "[" || last == "$$" || last == "@" { return false }
+    if next == ")" || next == "]" || next == ":" || next == "!" || next == "(" { return false }
+    if last == "{" && next == "}" && r.marks[before] != OPEN { return false }
+    if last == "..." { return !(h.kind is .Name) || next == "on" }
+    true
+}
+
+fn one_line_between(r: Reader, from: u64, to: u64) -> str {
+    let out = ""
+    let last = from
+    for i in from..to {
+        if r.toks[i].kind is .Comment { continue }
+        if i > from && r.marks[i] == COMMA { out.push(", ") } else if i > from && spaced(r, last, i) { out.push(" ") }
+        out.push(r.src[r.toks[i].from..r.toks[i].to])
+        last = i
+    }
+    out
+}

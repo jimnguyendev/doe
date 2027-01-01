@@ -1,0 +1,228 @@
+namespace doe.graph
+
+priv const DEEPEST: u64 = 96
+
+/// Something wrong at byte `at`, over `len` bytes.
+@derive(std.Eq, std.Show)
+pub struct Wrong {
+    pub at: u64
+    pub len: u64
+    pub why: str
+}
+
+priv const LINE: u8 = 1
+priv const DEFINITION: u8 = 2
+priv const OPEN: u8 = 3
+priv const CLOSE: u8 = 4
+priv const COMMA: u8 = 5
+
+struct Reader {
+    src: str
+    toks: Vec<Tok>
+    marks: Vec<u8>
+    at: u64 = 0
+    deep: u64 = 0
+}
+
+fn Reader.new(src: str) -> Reader {
+    let toks = lex(src)
+    let marks = Vec.filled(toks.len(), 0u8)
+    let r = Reader { src: src.clone(), toks, marks }
+    r.skip_comments()
+    r
+}
+
+fn Reader.skip_comments(mut r: Reader) {
+    while r.toks[r.at].kind is .Comment { r.at += 1 }
+}
+
+fn Reader.here(r: Reader) -> Tok { r.toks[r.at] }
+
+fn Reader.word(r: Reader) -> str { r.src[r.toks[r.at].from..r.toks[r.at].to].clone() }
+
+fn Reader.is(r: Reader, punct: str) -> bool {
+    let t = r.toks[r.at]
+    (t.kind is .Punct) && r.src[t.from..t.to] == punct
+}
+
+fn Reader.is_word(r: Reader, word: str) -> bool {
+    let t = r.toks[r.at]
+    (t.kind is .Name) && r.src[t.from..t.to] == word
+}
+
+fn Reader.is_name(r: Reader) -> bool { r.toks[r.at].kind is .Name }
+
+fn Reader.ended(r: Reader) -> bool { r.toks[r.at].kind is .End }
+
+fn Reader.step(mut r: Reader) {
+    if r.ended() { return }
+    r.at += 1
+    r.skip_comments()
+}
+
+fn Reader.eat(mut r: Reader, punct: str) -> bool {
+    if !r.is(punct) { return false }
+    r.step()
+    true
+}
+
+fn Reader.mark(mut r: Reader, mark: u8) {
+    let at = r.at
+    r.marks[at] = mark
+}
+
+fn Reader.complaint(r: Reader, wanted: str) -> Wrong {
+    let t = r.here()
+    let why = if t.kind is .End {
+        "The text ends where $wanted was expected."
+    } else if t.kind is .Bad && r.src.byte(t.from) == '"' {
+        "This string is not closed."
+    } else if t.kind is .Bad {
+        "`${r.word()}` cannot be used here; write $wanted."
+    } else {
+        "Write $wanted where `${r.word()}` is."
+    }
+    Wrong { at: t.from, len: t.to - t.from, why }
+}
+
+fn Reader.need(mut r: Reader, punct: str) fails { Wrong } {
+    if !r.is(punct) { fail r.complaint("`$punct`") }
+    r.step()
+}
+
+struct Word {
+    text: str = ""
+    at: u64 = 0
+}
+
+fn Reader.name(mut r: Reader, wanted: str) -> Word fails { Wrong } {
+    if !r.is_name() { fail r.complaint(wanted) }
+    let word = Word { text: r.word(), at: r.here().from }
+    r.step()
+    word
+}
+
+fn Reader.enter(mut r: Reader) fails { Wrong } {
+    r.deep += 1
+    if r.deep > DEEPEST {
+        let t = r.here()
+        fail Wrong { at: t.from, len: t.to - t.from, why: "This is nested too deeply; flatten it." }
+    }
+}
+
+fn Reader.leave(mut r: Reader) { r.deep -= 1 }
+
+fn Reader.type_ref(mut r: Reader) -> str fails { Wrong } {
+    let out = ""
+    if r.eat("[") {
+        r.enter()?
+        out = "[${r.type_ref()?}]"
+        r.need("]")?
+        r.leave()
+    } else {
+        out = r.name("a type name")?.text.clone()
+    }
+    if r.eat("!") { out.push("!") }
+    out
+}
+
+@derive(std.Copy, std.Eq)
+enum Shape { Variable, Whole, Decimal, Quoted, Truth, Null, Constant, List, Object }
+
+struct Literal {
+    shape: Shape
+    from: u64
+    to: u64 = 0
+    name: str = ""
+    keys: Vec<Word> = []
+    items: Vec<Literal> = []
+}
+
+fn Reader.literal(mut r: Reader, fixed: bool) -> Literal fails { Wrong } {
+    let t = r.here()
+    let out = Literal { shape: .Null, from: t.from }
+    if r.is("$$") {
+        if fixed { fail r.complaint("a value without variables") }
+        r.step()
+        out.shape = .Variable
+        out.to = r.here().to
+        out.name = r.name("a variable name")?.text.clone()
+        return out
+    }
+    if r.is("[") { return r.list(fixed)? }
+    if r.is("{") { return r.object(fixed)? }
+    out.to = t.to
+    match t.kind {
+        .Number => out.shape = if r.word().contains(".") || r.word().contains("e") || r.word().contains("E") { .Decimal } else { .Whole },
+        .Text => out.shape = .Quoted,
+        .Name => {
+            out.name = r.word()
+            out.shape = match out.name { "true" | "false" => .Truth, "null" => .Null, _ => .Constant }
+        }
+        _ => fail r.complaint("a value"),
+    }
+    r.step()
+    out
+}
+
+priv fn Reader.list(mut r: Reader, fixed: bool) -> Literal fails { Wrong } {
+    let out = Literal { shape: .List, from: r.here().from }
+    r.step()
+    r.enter()?
+    while !r.is("]") {
+        if !out.items.is_empty() { r.mark(COMMA) }
+        out.items.push(r.literal(fixed)?)
+    }
+    out.to = r.here().to
+    r.step()
+    r.leave()
+    out
+}
+
+priv fn Reader.object(mut r: Reader, fixed: bool) -> Literal fails { Wrong } {
+    let out = Literal { shape: .Object, from: r.here().from }
+    r.step()
+    r.enter()?
+    while !r.is("}") {
+        if !out.items.is_empty() { r.mark(COMMA) }
+        out.keys.push(r.name("a field name or `}`")?)
+        r.need(":")?
+        out.items.push(r.literal(fixed)?)
+    }
+    out.to = r.here().to
+    r.step()
+    r.leave()
+    out
+}
+
+struct Argument {
+    name: Word
+    value: Literal
+}
+
+fn Reader.arguments(mut r: Reader, fixed: bool) -> Vec<Argument> fails { Wrong } {
+    let out: Vec<Argument> = []
+    if !r.eat("(") { return out }
+    loop {
+        if !out.is_empty() { r.mark(COMMA) }
+        let name = r.name("an argument name")?
+        r.need(":")?
+        out.push(Argument { name, value: r.literal(fixed)? })
+        if r.eat(")") { break }
+    }
+    out
+}
+
+struct Applied {
+    name: Word
+    args: Vec<Argument>
+}
+
+fn Reader.directives(mut r: Reader, fixed: bool) -> Vec<Applied> fails { Wrong } {
+    let out: Vec<Applied> = []
+    while r.eat("@") {
+        let name = r.name("a directive name")?
+        out.push(Applied { name, args: r.arguments(fixed)? })
+    }
+    out
+}

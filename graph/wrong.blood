@@ -1,0 +1,302 @@
+namespace doe.graph
+
+priv const MOST_WRONG: u64 = 100
+priv const MOST_FOLLOWED: u64 = 100_000
+
+struct Checker {
+    doc: Document
+    src: str
+    out: Vec<Wrong> = []
+}
+
+/// What is wrong in the document: how it is written, or what the schema does not have.
+pub fn wrong(s: Schema, query: str) -> Vec<Wrong> {
+    let doc = parse(query) catch { w => return [w.clone()] }
+    let c = Checker { doc, src: query.clone() }
+    for i in 0..c.doc.defs.len() { c.definition(s, i) }
+    c.uses()
+    let Checker { out, .. } = c
+    out
+}
+
+priv fn Checker.report(mut c: Checker, at: u64, len: u64, why: str) {
+    if c.out.len() < MOST_WRONG { c.out.push(Wrong { at, len, why: why.clone() }) }
+}
+
+priv fn Checker.unknown_type(mut c: Checker, name: str, at: u64) {
+    c.report(at, name.len(), "The schema has no type `$name`.")
+}
+
+priv fn Checker.definition(mut c: Checker, s: Schema, i: u64) {
+    let d = c.doc.defs[i].clone()
+    c.directives(s, d.directives)
+    if d.word == "fragment" {
+        c.condition(s, d.on)
+        c.selections(s, d.set, d.on.text)
+        return
+    }
+    for v in d.declared { c.declaration(s, v) }
+    let root = s.root_of(d.word)
+    if root.is_empty() {
+        c.report(d.from, d.word.len(), "This server has no ${d.word} type; remove the operation.")
+        return
+    }
+    c.selections(s, d.set, root)
+}
+
+priv fn Checker.declaration(mut c: Checker, s: Schema, v: Declared) {
+    let name = named(v.of)
+    let at = c.src.find_from(name, v.of_at) catch { NotFound {} => v.of_at }
+    if s.find_type(name).is_none() {
+        c.unknown_type(name, at)
+    } else if !s.is_input(name) {
+        c.report(at, name.len(), "`$name` cannot be the type of a variable; use a scalar, enum or input.")
+    } else if v.default is .Some(value) {
+        c.value(s, value, v.of)
+    }
+}
+
+priv fn Checker.condition(mut c: Checker, s: Schema, on: Word) -> bool {
+    if s.find_type(on.text).is_none() {
+        c.unknown_type(on.text, on.at)
+        return false
+    }
+    if !s.has_fields(on.text) {
+        c.report(on.at, on.text.len(), "A fragment cannot be on `${on.text}`, which has no fields.")
+        return false
+    }
+    true
+}
+
+priv fn Checker.selections(mut c: Checker, s: Schema, set: Selections, of: str) {
+    for n in set.items {
+        c.directives(s, n.directives)
+        match n.sort {
+            .Plain => c.field(s, n, of),
+            .Spread => if c.doc.fragment_at(n.name.text).is_none() {
+                c.report(n.name.at, n.name.text.len(), "There is no fragment `${n.name.text}`; define it or remove this spread.")
+            },
+            .Inline => if n.set is .Some(inner) {
+                if n.on.text.is_empty() {
+                    c.selections(s, inner, of)
+                } else if c.condition(s, n.on) {
+                    c.selections(s, inner, n.on.text)
+                }
+            },
+        }
+    }
+}
+
+priv fn Checker.field(mut c: Checker, s: Schema, n: Node, of: str) {
+    let name = n.name.text.clone()
+    if name == "__typename" {
+        if n.set is .Some(inner) { c.report(inner.open, 1, "`__typename` takes no `{ }`; remove it.") }
+        return
+    }
+    let .Some(t) = s.find_type(of) else { return }
+    let .Some(f) = s.types[t].field_at(name) else {
+        if of == s.query && (name == "__schema" || name == "__type") {
+            c.meta_field(s, n)
+        } else {
+            c.report(n.from, n.name.at + name.len() - n.from, "`$of` has no field `$name`.")
+        }
+        return
+    }
+    let field = s.types[t].fields[f].clone()
+    c.arguments(s, n.args, field.args, n.name, n.from, "`$name`")
+    let under = named(field.of)
+    if s.find_type(under).is_none() { return }
+    if n.set is .Some(inner) {
+        if s.is_leaf(under) {
+            c.report(inner.open, 1, "`$name` is a `${field.of}` and takes no `{ }`; remove it.")
+        } else {
+            c.selections(s, inner, under)
+        }
+    } else if !s.is_leaf(under) {
+        c.report(n.from, n.name.at + name.len() - n.from, "`$name` is a `${field.of}`; choose its fields in `{ }`.")
+    }
+}
+
+priv fn Checker.meta_field(mut c: Checker, s: Schema, n: Node) {
+    let whole = n.name.text == "__schema"
+    let known: Vec<Arg> = []
+    if !whole { known.push(Arg { name: "name", of: "String!" }) }
+    c.arguments(s, n.args, known, n.name, n.from, "`${n.name.text}`")
+    let under = if whole { "__Schema" } else { "__Type" }
+    if s.find_type(under).is_none() { return }
+    if n.set is .Some(inner) {
+        c.selections(s, inner, under)
+    } else {
+        c.report(n.from, n.name.at + n.name.text.len() - n.from, "`${n.name.text}` is a `$under`; choose its fields in `{ }`.")
+    }
+}
+
+priv fn Checker.arguments(mut c: Checker, s: Schema, given: Vec<Argument>, known: Vec<Arg>, owner: Word, from: u64, label: str) {
+    let seen: Set<str> = Set.new()
+    for a in given {
+        let found = false
+        for k in known {
+            if k.name == a.name.text {
+                found = true
+                c.value(s, a.value, k.of)
+            }
+        }
+        if !found { c.report(a.name.at, a.name.text.len(), "$label has no argument `${a.name.text}`.") }
+        seen.insert(a.name.text.clone())
+    }
+    for k in known {
+        if k.required() && !seen.contains(k.name) {
+            c.report(from, owner.at + owner.text.len() - from, "$label needs the argument `${k.name}` of type `${k.of}`.")
+        }
+    }
+}
+
+priv fn Checker.directives(mut c: Checker, s: Schema, applied: Vec<Applied>) {
+    for d in applied {
+        let .Some(i) = s.directive_at(d.name.text) else {
+            c.report(d.name.at - 1, d.name.text.len() + 1, "The schema has no directive `@${d.name.text}`.")
+            continue
+        }
+        let known = s.directives[i].args.clone()
+        c.arguments(s, d.args, known, d.name, d.name.at - 1, "`@${d.name.text}`")
+    }
+}
+
+priv fn Checker.misfit(mut c: Checker, v: Literal, of: str) {
+    c.report(v.from, v.to - v.from, "`${c.src[v.from..v.to]}` is not a `$of`.")
+}
+
+priv fn Checker.value(mut c: Checker, s: Schema, v: Literal, of: str) {
+    if v.shape is .Variable { return }
+    let required = of.ends_with("!")
+    let bare = if required { of[0..of.len() - 1].clone() } else { of.clone() }
+    if v.shape is .Null {
+        if required { c.misfit(v, of) }
+        return
+    }
+    if bare.starts_with("[") {
+        let item = bare[1..bare.len() - 1].clone()
+        if v.shape is .List {
+            for x in v.items { c.value(s, x, item) }
+        } else {
+            c.value(s, v, item)
+        }
+        return
+    }
+    let .Some(t) = s.find_type(bare) else { return }
+    match s.types[t].kind {
+        .Enum => c.enum_value(s, v, t),
+        .Input => c.input_value(s, v, t),
+        .Scalar => if !fits(v.shape, bare) { c.misfit(v, of) },
+        _ => (),
+    }
+}
+
+priv fn fits(shape: Shape, scalar: str) -> bool {
+    match scalar {
+        "Int" => shape is .Whole,
+        "Float" => shape is .Whole | .Decimal,
+        "String" => shape is .Quoted,
+        "ID" => shape is .Whole | .Quoted,
+        "Boolean" => shape is .Truth,
+        _ => true,
+    }
+}
+
+priv fn Checker.enum_value(mut c: Checker, s: Schema, v: Literal, t: u64) {
+    if v.shape is .Constant {
+        for known in s.types[t].values { if known.name == v.name { return } }
+    }
+    let name = s.types[t].name.clone()
+    c.misfit(v, name)
+}
+
+priv fn Checker.input_value(mut c: Checker, s: Schema, v: Literal, t: u64) {
+    let input = s.types[t].clone()
+    if !(v.shape is .Object) {
+        c.misfit(v, input.name)
+        return
+    }
+    let seen: Set<str> = Set.new()
+    for i in 0..v.keys.len() {
+        let key = v.keys[i].clone()
+        if input.field_at(key.text) is .Some(f) {
+            c.value(s, v.items[i], input.fields[f].of)
+        } else {
+            c.report(key.at, key.text.len(), "`${input.name}` has no field `${key.text}`.")
+        }
+        seen.insert(key.text.clone())
+    }
+    for f in input.fields {
+        if f.required_input() && !seen.contains(f.name) {
+            c.report(v.from, v.to - v.from, "`${input.name}` needs the field `${f.name}` of type `${f.of}`.")
+        }
+    }
+}
+
+struct Uses {
+    variables: Vec<Word> = []
+    spreads: Vec<str> = []
+}
+
+priv fn uses_of(src: str, toks: Vec<Tok>, d: Definition) -> Uses {
+    let out = Uses {}
+    for i in 1..toks.len() {
+        let t = toks[i]
+        if !(t.kind is .Name) || t.from < d.from || t.from >= d.to || (t.from > d.open && t.from < d.close) { continue }
+        let before = toks[i - 1]
+        let lead = src[before.from..before.to].clone()
+        if lead == "$$" { out.variables.push(Word { text: src[t.from..t.to].clone(), at: before.from }) }
+        if lead == "..." && src[t.from..t.to] != "on" { out.spreads.push(src[t.from..t.to].clone()) }
+    }
+    out
+}
+
+priv fn Checker.uses(mut c: Checker) {
+    let toks: Vec<Tok> = []
+    for t in lex(c.src) { if !(t.kind is .Comment) { toks.push(t) } }
+    let all: Vec<Uses> = []
+    let fragments: Map<str, u64> = Map.new()
+    for i in 0..c.doc.defs.len() {
+        all.push(uses_of(c.src, toks, c.doc.defs[i]))
+        if c.doc.defs[i].word == "fragment" { fragments.insert(c.doc.defs[i].name.text.clone(), i) }
+    }
+    let budget: u64 = MOST_FOLLOWED
+    for i in 0..c.doc.defs.len() {
+        let reached = reached_from(all, fragments, i, mut budget)
+        if c.doc.defs[i].word != "fragment" {
+            c.undeclared(i, all, reached)
+        } else if reached.contains(i) {
+            let name = c.doc.defs[i].name.clone()
+            c.report(name.at, name.text.len(), "The fragment `${name.text}` spreads itself; remove that spread.")
+        }
+    }
+}
+
+priv fn reached_from(all: Vec<Uses>, fragments: Map<str, u64>, from: u64, mut budget: u64) -> Set<u64> {
+    let reached: Set<u64> = Set.new()
+    let waiting: Vec<u64> = [from]
+    while !waiting.is_empty() {
+        let next = waiting.pop() catch { NotFound {} => break }
+        for name in all[next].spreads {
+            if budget == 0 { return reached }
+            budget -= 1
+            if fragments.lookup(name) is .Some(i) && reached.insert(i) { waiting.push(i) }
+        }
+    }
+    reached
+}
+
+priv fn Checker.undeclared(mut c: Checker, i: u64, all: Vec<Uses>, reached: Set<u64>) {
+    let declared: Set<str> = Set.new()
+    for v in c.doc.defs[i].declared { declared.insert(v.name.clone()) }
+    let places: Vec<u64> = [i]
+    for j in reached.items_view() { places.push(j) }
+    for place in places {
+        for v in all[place].variables {
+            if !declared.contains(v.text) {
+                c.report(v.at, v.text.len() + 1, "Declare `$$${v.text}` in the operation, such as `query ($$${v.text}: ...)`.")
+            }
+        }
+    }
+}
