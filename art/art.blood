@@ -8,6 +8,7 @@ pub shareable extern service Shelf {
     fn menu(spec: [u8], fd: i32) -> () = "doe_art_menu"
     fn menu_on(on: [u8]) -> () = "doe_art_menu_on"
     fn fonts(fixed: u8, mut out: [u8]) -> u64 = "doe_art_fonts"
+    fn han(language: [u8]) -> () = "doe_art_han"
     fn menu_next() -> i32 = "doe_art_menu_next"
 }
 
@@ -17,6 +18,10 @@ pub fn system_language() -> str needs { Shelf } {
     let n = Shelf.language(mut out)
     std.text.from_utf8_lossy(out[0..n])
 }
+
+/// Draws Han characters in the shapes of this language, such as "zh-Hans". Works on a Mac, until the
+/// first text is drawn.
+pub fn han_as(language: str) needs { Shelf } { Shelf.han(language) }
 
 /// "" when the app runs without its bundle.
 pub fn tool_path() -> str needs { Shelf } {

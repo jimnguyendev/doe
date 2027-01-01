@@ -20,3 +20,7 @@ test "values that touch, overlap or are empty never read past the end" {
     assert t.say("ab") == "ab" && t.say("abb") == "|" && t.say("a1b2b") == "1|2"
     assert t.say("x") == "x" && t.say("xx") == "<>" && t.say("xộx") == "<ộ>"
 }
+
+test "a system in Traditional Chinese is not given the Simplified one" {
+    for (system, code) in [("vi-VN", "vi"), ("en", "en"), ("zh-Hans-CN", "zh"), ("zh-CN", "zh"), ("zh-SG", "zh"), ("zh", "zh"), ("zh-Hans-HK", "zh"), ("zh-Hant-TW", "zh-Hant"), ("zh-TW", "zh-Hant"), ("zh-HK", "zh-Hant"), ("zh-MO", "zh-Hant"), ("C", "c"), ("", "")] { assert talk_code(system) == code }
+}

@@ -9,9 +9,9 @@ pub struct Line {
     pub text: str
     pub mime: str = "application/json"
     pub note: str = ""
-    /// Characters off the left edge, and how many fit.
-    pub skip: u64 = 0
-    pub room: u64 = 400
+    /// The bytes that are drawn, or its first 400 characters, and the points left free before them.
+    pub part: Option<(u64, u64)> = .None
+    pub lead: f32 = 0.0
     pub mark: doe.core.DiffKind = .Same
     pub gutter: f32 = GUTTER
 }
@@ -46,10 +46,12 @@ priv fn line_row<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u6
                 number_cell(mut v, l, line, if opens is .Folded { .. } { "chevron.right" } else { "chevron.down" })
             }
         } else { v.row("n", ui.Box { w: size, h: .Fill, align: .Center }) { mut v => number_cell(mut v, l, line, "") } }
-        let (from, to) = (doe.parts.char_at(line.text, line.skip), doe.parts.char_at(line.text, line.skip + line.room))
+        let (first, last) = line.part ?? (0u64, doe.parts.char_at(line.text, 400))
+        // A line that is not UTF-8 is shown with other bytes than it came with.
+        let (from, to) = (std.text.floor_char_boundary(line.text, std.num.min(first, line.text.len())), std.text.floor_char_boundary(line.text, std.num.min(last, line.text.len())))
         let wide = std.f32.ceil(v.measure_text(line.text[from..to], l.data())) + 8.0
         // As wide as its text, or the row would shrink the parts of a long line, each with its own "…".
-        v.row("ink", ui.Box { w: .Fixed { pt: wide }, h: .Fill, align: .Center }) { mut v => inked(mut v, l, l.data(), line.text, doe.core.inks(line.text, line.mime), from, to) }
+        v.row("ink", ui.Box { w: .Fixed { pt: wide + line.lead }, h: .Fill, align: .Center, pad: ui.Insets { left: line.lead } }) { mut v => inked(mut v, l, l.data(), line.text, doe.core.inks(line.text, line.mime), from, to) }
         if msg is .Some(m) && opens is .Folded(tail) {
             v.row("more", ui.Box { w: .Hug, h: .Fixed { pt: l.line_h() - 4.0 }, align: .Center, pad: ui.Insets.xy(5.0, 0.0), style: v.style(l.pressable(ui.Style { radius: 4.0, bg: .Some(l.hover), hover_bg: .Some(l.press), pressed_bg: .Some(l.pick) })) }) { mut v =>
                 v.on_click(m.clone())
@@ -73,7 +75,9 @@ priv fn number_cell<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, line: Line, ma
 
 /// The toolkit draws the text of an editor in one colour and does not tell where it wraps. So the
 /// coloured text lies over it, glyph on glyph, wrapped by the same rule in `rows_of_line`.
-pub fn code_edit<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, hint: str, doc: ui.SharedDocument, pane: ui.authority.Owner, mime: str, w: f32, h: f32, send: |move ui.EditorChange| -> Msg, on: Msg, off: Msg) {
+/// While an input method is `composing`, the editor shows letters the document does not have yet, so
+/// then its own text is shown alone.
+pub fn code_edit<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, hint: str, doc: ui.SharedDocument, pane: ui.authority.Owner, mime: str, w: f32, h: f32, composing: bool, send: |move ui.EditorChange| -> Msg, on: Msg, off: Msg) {
     let line_h = l.line_h()
     let font = ui.Font { line_height: line_h, ..l.data() }
     let few = few_lines(doc.text())
@@ -81,7 +85,8 @@ pub fn code_edit<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: s
     let lines = if few { text.split("\n") } else { [] }
     let rows: Vec<(u64, u64, u64)> = []
     for i in 0..lines.len() { if few { for r in rows_of_line(mut v, font, lines[i], w - GUTTER - doe.tokens.S12) { rows.push((i, r.0, r.1)) }; few = rows.len() <= MOST_COLOURED } }
-    let base = if few { ui.Color.mix_srgb(l.panel, l.ink, 0.35) } else { l.ink }
+    let inks = few && !composing && !text.is_empty()
+    let base = if inks { ui.Color.mix_srgb(l.panel, l.ink, 0.35) } else { l.ink }
     let st = v.style(ui.Style { font, color: .Some(base), caret_ink: .Some(l.ink), bg: .Some(ui.Color.clear()), pad: ui.Insets { right: doe.tokens.S12 } })
     v.scroll(key, ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.row("in", ui.Box { min_h: h, pad: ui.Insets { top: 9.0, bottom: 9.0 } }) { mut v =>
@@ -93,7 +98,7 @@ pub fn code_edit<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: s
                 // The toolkit shows the name of an empty editor in it, so then the hint is its name.
                 v.editor("doc", if text.is_empty() { hint } else { label }, doc, pane, ui.EditorSpec { style: st, font: .Some(font), h: if few { .Fixed { pt: std.num.max<f32>(h - 18.0, rows.len().to_f32() * line_h) } } else { .Hug } }, send)
                 doe.parts.tells_held(mut v, on, off)
-                if few && !text.is_empty() {
+                if inks {
                     v.col("ink", ui.Box { w: .Fill }) { mut v =>
                         v.decorative()
                         let spans: Vec<(u64, u64, doe.core.Ink)> = []

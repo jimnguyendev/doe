@@ -90,37 +90,33 @@ priv fn most_top(s: App) -> f64 { std.num.max<f64>(0.0, row_count(s).to_f64() * 
 
 pub fn at_end(s: App) -> bool { s.top >= most_top(s) - 1.0 }
 
-pub fn rows_for(chars: u64, cols: u64) -> u64 { if cols == 0 || chars <= cols { 1 } else { (chars + cols - 1) / cols } }
-
 pub const LEAP: f32 = 1.0e9
 
-pub fn scroll_wrapped(mut s: App, dy: f32, cols: u64) {
+pub fn scroll_wrapped(mut s: App, dy: f32, by: doe.blocks.Ruler) {
     let .Some(x) = s.shown else { return }
     let n = row_count(s)
     if n == 0 { return }
     let h = s.look.line_h().to_f64()
     let leap = std.f32.abs(dy) >= LEAP
     let row = if leap { if dy < 0.0 { 0 } else { n - 1 } } else { std.num.min<u64>(n - 1, (s.top / h).to_u64()) }
-    let now = tall_row(s, x, row, cols)
+    let now = tall_row(s, x, row, by)
     let off = if leap { 0.0 } else { (s.top / h - row.to_f64()) * now + dy.to_f64() }
-    while off < 0.0 && row > 0 { row -= 1; now = tall_row(s, x, row, cols); off += now }
-    while off >= now && row + 1 < n { off -= now; row += 1; now = tall_row(s, x, row, cols) }
+    while off < 0.0 && row > 0 { row -= 1; now = tall_row(s, x, row, by); off += now }
+    while off >= now && row + 1 < n { off -= now; row += 1; now = tall_row(s, x, row, by) }
     let room = view_h(s).to_f64() - 24.0
     let below = now - off
     let at = row + 1
-    while below < room && at < n { below += tall_row(s, x, at, cols); at += 1 }
+    while below < room && at < n { below += tall_row(s, x, at, by); at += 1 }
     while below < room && (off > 0.0 || row > 0) {
         let take = std.num.min<f64>(off, room - below)
         off -= take
         below += take
-        if below < room && row > 0 { row -= 1; now = tall_row(s, x, row, cols); off = now }
+        if below < room && row > 0 { row -= 1; now = tall_row(s, x, row, by); off = now }
     }
     s.top = (row.to_f64() + std.num.min<f64>(0.999, std.num.max<f64>(0.0, off) / now)) * h
 }
 
-priv fn tall_row(s: App, x: Shown, row: u64, cols: u64) -> f64 { rows_for(chars_in(sheet(x, s.mode).at(line_of(s, x, row))), cols).to_f64() * s.look.line_h().to_f64() }
-
-pub fn chars_in(line: [u8]) -> u64 { chars_to(line, line.len()) }
+priv fn tall_row(s: App, x: Shown, row: u64, by: doe.blocks.Ruler) -> f64 { by.rows(sheet(x, s.mode).at(line_of(s, x, row))).to_f64() * s.look.line_h().to_f64() }
 
 pub fn reach(mut s: App, line: u64) {
     let row = line

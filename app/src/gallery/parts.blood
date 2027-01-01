@@ -173,7 +173,7 @@ fn more(mut v: ui.View<Ev>, s: Shot) {
             doe.blocks.fold_line(mut v, l, 1, doe.blocks.Line { no: 2, text: "  \"items\": [", note: "19 lines" }, .Folded { tail: "]," }, "Unfold line 2", .Nothing)
             doe.blocks.line(mut v, l, 2, doe.blocks.Line { no: 21, text: "  \"total\": 42" })
         }
-        v.col("c", ui.Box { h: .Fixed { pt: 96.0 } }) { mut v => doe.blocks.code_edit(mut v, l, "code", "JSON body", "{ }", s.doc, s.pane, "application/json", 700.0, 96.0, { move _c => Ev.Nothing }, .Nothing, .Nothing) }
+        v.col("c", ui.Box { h: .Fixed { pt: 96.0 } }) { mut v => doe.blocks.code_edit(mut v, l, "code", "JSON body", "{ }", s.doc, s.pane, "application/json", 700.0, 96.0, false, { move _c => Ev.Nothing }, .Nothing, .Nothing) }
     }
     shelf(mut v, l, "Picture") { mut v =>
         v.col("p", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 90.0 } }) { mut v => doe.parts.picture(mut v, l, "p", doe.parts.Backdrop { image: ui.ImageId.none(), w: 160.0, h: 60.0 }, ui.Size { w: 160.0, h: 60.0 }, ui.Size { w: 200.0, h: 60.0 }, "A picture", "PNG, 160 × 60, 2.1 KB") }

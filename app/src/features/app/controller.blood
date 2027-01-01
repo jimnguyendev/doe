@@ -221,7 +221,7 @@ pub fn update(mut s: App, move m: Msg) {
         .CopyAddress(id) => { s.menu = .None; s.ask(.Clip { text: if id == s.open { s.draft.url.clone() } else { edited(s, id).url.clone() } }); s.say("Copied", false) }
         .Pick(ix) => pick_run(mut s, ix)
         .Held { by, on } => if on { s.held = by; s.holder = by } else if s.held == by { s.held = .Nothing }
-        .Scroll { dx, dy, cols } => if cols > 0 { scroll_wrapped(mut s, dy, cols) } else { s.left += dx; s.top += dy.to_f64(); hold(mut s) }
+        .Scroll { dx, dy, by } => if by.room > 0.0 { scroll_wrapped(mut s, dy, by) } else { s.left += dx; s.top += dy.to_f64(); hold(mut s) }
         .SelectFrom { line, col, clicks } => select_from(mut s, line, col, clicks)
         .SelectTo { line, col } => if s.selecting && s.sel is .Some(from) { s.sel = .Some(Selection { b_line: line, b_col: col, ..from }) }
         .Read(act) => read_act(mut s, act)

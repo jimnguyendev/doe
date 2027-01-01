@@ -120,6 +120,20 @@ int32_t doe_art_menu_next(void) {
     return g_tail == g_head ? -1 : g_chosen[g_tail++ % sizeof g_chosen];
 }
 
+// 直, 骨 and 令 are one code point and several shapes. CoreText takes the shape of the first of these
+// languages that has one, and looks at the list once, before it draws the first text.
+void doe_art_han(const uint8_t *language, size_t n) {
+    @autoreleasepool {
+        NSString *first = text_of(language, n);
+        NSArray<NSString *> *had = NSLocale.preferredLanguages;
+        if ([had.firstObject hasPrefix:first]) return;
+        NSUserDefaults *all = NSUserDefaults.standardUserDefaults;
+        NSMutableDictionary *given = [[all volatileDomainForName:NSArgumentDomain] mutableCopy] ?: [NSMutableDictionary new];
+        given[@"AppleLanguages"] = [@[first] arrayByAddingObjectsFromArray:had];
+        [all setVolatileDomain:given forName:NSArgumentDomain];
+    }
+}
+
 uint64_t doe_art_fonts(uint8_t fixed, uint8_t *out, size_t room) {
     @autoreleasepool {
         NSFontManager *all = NSFontManager.sharedFontManager;

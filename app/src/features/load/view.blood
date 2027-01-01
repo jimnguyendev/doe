@@ -143,9 +143,9 @@ priv fn part_or_none(n: u64, of: u64) -> f32 { if n == 0 { -1.0 } else { n.to_f3
 priv fn about_words(s: App, r: doe.load.Report) -> str {
     let l = s.look
     let out = doe.load.plan_words(l.talk, r.plan)
-    if r.all.sent > 0 { out.push(". "); out.push(l.say("${r.all.sent} sent, ${r.each_second()} a second")) }
-    if !r.who.is_empty() { out.push(". "); out.push(l.say("Started by ${r.who}")) }
-    if r.found is .None && load_before(s) is .Some(was) { out.push(". "); out.push(l.say("The time before: p95 ${doe.core.time_words(was.all.p95_us)}")) }
+    if r.all.sent > 0 { out.push(l.say(". ")); out.push(l.say("${r.all.sent} sent, ${r.each_second()} a second")) }
+    if !r.who.is_empty() { out.push(l.say(". ")); out.push(l.say("Started by ${r.who}")) }
+    if r.found is .None && load_before(s) is .Some(was) { out.push(l.say(". ")); out.push(l.say("The time before: p95 ${doe.core.time_words(was.all.p95_us)}")) }
     out
 }
 

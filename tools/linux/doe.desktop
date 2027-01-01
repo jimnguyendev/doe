@@ -3,6 +3,7 @@ Type=Application
 Name=Doe
 Comment=Send API requests, and keep them as files
 Comment[vi]=Gửi request API, lưu thành file
+Comment[zh_CN]=发送 API 请求，并保存为文件
 Exec="@BIN@/doe-app"
 Icon=doe
 Terminal=false
