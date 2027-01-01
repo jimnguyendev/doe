@@ -10,6 +10,8 @@ No account. No browser inside. 14 MB.
 
 One folder of text files. You open it in a native window, your agent uses it from the terminal, and both of you see every request.
 
+English · [简体中文](README.zh-CN.md)
+
 [Install](#install) · [Beside Postman](#beside-postman) · [For agents](#your-agent-works-in-the-same-place) · [Themes](#make-it-yours) · [What is missing](#what-is-missing)
 
 ![Doe with an order that an agent created, in the theme Silver Doe](docs/pictures/window.jpg)

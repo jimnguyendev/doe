@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Doe is a native API client for one developer and their agents, on macOS, Linux and Windows, written in Blood 0.0.30.
-Everything in the repo is in English. Vietnamese is only in `art/words/vi.toml` and Chinese in `art/words/zh.toml`, the glossary in `docs/words.md`, and test data.
+Everything in the repo is in English. Vietnamese is only in `art/words/vi.toml` and Chinese in `art/words/zh.toml` and `README.zh-CN.md`, the glossary in `docs/words.md`, and test data.
 
 ## Order of work
 
