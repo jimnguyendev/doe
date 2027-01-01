@@ -11,15 +11,15 @@ fn parts(mut v: ui.View<Ev>, s: Shot) {
     let l = s.look
     v.col("page", ui.Box { h: .Fill, pad: ui.Insets.all(14.0), style: v.style(ui.Style { bg: .Some(l.chrome) }) }) { mut v =>
         doe.parts.pane(mut v, l, "sheet", .Fill, false) { mut v =>
-            v.col("in", ui.Box { pad: ui.Insets.all(20.0) }) { mut v => if s.page == "parts" { shelves(mut v, l) } else if s.page == "load" { loads(mut v, l) } else { more(mut v, s) } }
+            v.col("in", ui.Box { pad: ui.Insets.all(20.0) }) { mut v => if s.page == "parts" { shelves(mut v, l) } else if s.page == "load" { loads(mut v, l) } else if s.page == "talk" { talks(mut v, l) } else { more(mut v, s) } }
         }
     }
 }
 
-const ICONS: [str; 33] = [
+const ICONS: [str; 35] = [
     "sidebar.left", "plus", "minus", "xmark", "checkmark", "circle", "square", "ellipsis", "chevron.down", "chevron.up", "chevron.right", "magnifyingglass"
     "square.on.square", "plus.square.on.square", "clock", "folder", "trash", "paintbrush", "pencil", "photo", "tablecells", "square.and.arrow.down", "exclamationmark.triangle", "arrow.triangle.2.circlepath"
-    "gearshape", "slider.horizontal.3", "questionmark.circle", "keyboard", "play", "doc.on.doc", "stop.fill", "safari", "text.alignleft"
+    "gearshape", "slider.horizontal.3", "questionmark.circle", "keyboard", "play", "doc.on.doc", "stop.fill", "safari", "text.alignleft", "arrow.up", "arrow.down"
 ]
 
 fn shelves(mut v: ui.View<Ev>, l: doe.tokens.Look) {
@@ -173,7 +173,7 @@ fn more(mut v: ui.View<Ev>, s: Shot) {
             doe.blocks.fold_line(mut v, l, 1, doe.blocks.Line { no: 2, text: "  \"items\": [", note: "19 lines" }, .Folded { tail: "]," }, "Unfold line 2", .Nothing)
             doe.blocks.line(mut v, l, 2, doe.blocks.Line { no: 21, text: "  \"total\": 42" })
         }
-        v.col("c", ui.Box { h: .Fixed { pt: 96.0 } }) { mut v => doe.blocks.code_edit(mut v, l, "code", "JSON body", "{ }", s.doc, s.pane, "application/json", 700.0, 96.0, { move _c => Ev.Nothing }, .Nothing, .Nothing) }
+        v.col("c", ui.Box { h: .Fixed { pt: 96.0 } }) { mut v => doe.blocks.code_edit(mut v, l, "code", "JSON body", "{ }", s.doc, s.pane, "application/json", 700.0, 96.0, false, { move _c => Ev.Nothing }, .Nothing, .Nothing) }
     }
     shelf(mut v, l, "Picture") { mut v =>
         v.col("p", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 90.0 } }) { mut v => doe.parts.picture(mut v, l, "p", doe.parts.Backdrop { image: ui.ImageId.none(), w: 160.0, h: 60.0 }, ui.Size { w: 160.0, h: 60.0 }, ui.Size { w: 200.0, h: 60.0 }, "A picture", "PNG, 160 × 60, 2.1 KB") }
@@ -221,6 +221,38 @@ fn loads(mut v: ui.View<Ev>, l: doe.tokens.Look) {
             doe.blocks.took_row(mut v, l, 1, doe.blocks.Took { method: "GET", name: "List orders", numbers: ["1140", "96 ms", "320 ms", "610 ms"], failed: "9", chooses: true }, ("Every round", "Once per user"), .Nothing, .Nothing)
             doe.blocks.told_row(mut v, l, "fault", 0, false, "status == 200, but got 503", "List orders", "9 times", false, .Nothing)
             doe.blocks.told_row(mut v, l, "past", 0, true, "Passed: p95 212 ms, 0% failed.", "40 users for 30 s", "2 min ago", true, .Nothing)
+        }
+    }
+}
+
+fn talks(mut v: ui.View<Ev>, l: doe.tokens.Look) {
+    shelf(mut v, l, "Messages") { mut v =>
+        doe.parts.clipped_to(mut v, "log", 6.0 * doe.blocks.SAID_H) { mut v =>
+            v.col("rows", ui.Box {}) { mut v =>
+                let rows: Vec<doe.blocks.SaidRow> = [
+                    doe.blocks.SaidRow { way: .Note, time: "14:03:20", head: "Connected, protocol graphql-transport-ws" }
+                    doe.blocks.SaidRow { way: .Out, time: "14:03:20", head: "{\"id\":\"1\",\"type\":\"subscribe\",\"payload\":{\"query\":\"subscription { ticks { n at } }\"}}" }
+                    doe.blocks.SaidRow { way: .In, time: "14:03:21", head: "{\"n\":1,\"at\":\"2026-12-31T23:59:59Z\",\"note\":\"Nguyễn Thị Ánh Nguyệt đã đặt đơn hàng số 1284 tại cửa hàng ở Quận Bình Thạnh, Thành phố Hồ Chí Minh\"}", note: "1.2 kB", on: true }
+                    doe.blocks.SaidRow { way: .In, time: "14:03:22", head: "ok" }
+                    doe.blocks.SaidRow { way: .In, time: "14:03:23", head: "48656c6c6f", note: "4.1 MB" }
+                    doe.blocks.SaidRow { way: .Note, time: "14:03:24", head: "The server closed the connection: 1000" },
+                ]
+                for i in 0..rows.len() { doe.blocks.said_row(mut v, l, i, rows[i], 900.0, .Nothing, { _x, _y => Ev.Nothing }) }
+            }
+            doe.parts.in_corner(mut v, "newest") { mut v => doe.parts.button(mut v, l, "b", "Newest", doe.parts.Button { kind: .Framed, icon: "arrow.down" }, .Nothing) }
+        }
+    }
+    shelf(mut v, l, "Schema") { mut v =>
+        v.col("tree", ui.Box {}) { mut v =>
+            let rows: Vec<doe.blocks.BranchRow> = [
+                doe.blocks.BranchRow { name: "query", opens: true, open: true }
+                doe.blocks.BranchRow { name: "orders", of: "[Order!]!", depth: 1, opens: true, open: true, ticked: .Some(true), on: true }
+                doe.blocks.BranchRow { name: "id", of: "ID!", depth: 2, ticked: .Some(true) }
+                doe.blocks.BranchRow { name: "customer", of: "Customer", depth: 2, opens: true, ticked: .Some(false) }
+                doe.blocks.BranchRow { name: "total", of: "Int", depth: 2, ticked: .Some(false), old: true }
+                doe.blocks.BranchRow { name: "mutation", opens: true },
+            ]
+            for i in 0..rows.len() { doe.blocks.branch(mut v, l, i, rows[i]) { _d => Ev.Nothing } }
         }
     }
 }

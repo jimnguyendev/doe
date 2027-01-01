@@ -1,0 +1,80 @@
+/// A conversation: one row for each message, the newest at the foot. An arrow up went out, an arrow
+/// down came in, and a row without one is a note of Doe's own.
+/// `branch` is a row of a schema, with a box to tick where the field can be chosen.
+namespace doe.blocks
+
+pub const SAID_H: f32 = 24.0
+
+pub enum Said { Out, In, Note }
+
+pub struct SaidRow {
+    pub way: Said
+    pub time: str = ""
+    pub head: str
+    pub note: str = ""
+    pub on: bool = false
+}
+
+pub fn said_row<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, r: SaidRow, room: f32, move on_click: Msg, on_menu: |f32, f32| -> Msg) {
+    let note = r.way is .Note
+    let st = v.style(l.pressable(ui.Style { bg: .Some(if r.on { l.chosen() } else { ui.Color.clear() }), hover_bg: .Some(if r.on { l.chosen() } else { l.hover }), pressed_bg: .Some(l.press) }))
+    v.row_ix(ix, ui.Box { h: .Fixed { pt: SAID_H }, align: .Center, pad: ui.Insets { left: 10.0, right: 12.0 }, style: st }) { mut v =>
+        v.on_click(move on_click)
+        v.cursor(.Pointer)
+        v.describe_label(match r.way { .Out => l.say("You: ${r.head}"), .In => l.say("Server: ${r.head}"), .Note => r.head.clone() })
+        v.row("way", ui.Box { w: .Fixed { pt: 20.0 }, h: .Fill, align: .Center }) { mut v => match r.way {
+            .Out => doe.parts.icon(mut v, "i", "arrow.up", 12.0, 10.0, ui.FACE_SEMIBOLD, l.live)
+            .In => doe.parts.icon(mut v, "i", "arrow.down", 12.0, 10.0, ui.FACE_SEMIBOLD, l.good)
+            .Note => {}
+        } }
+        let size = if r.note.is_empty() { 0.0 } else { v.measure_text(r.note, l.small()) + 12.0 }
+        let left = room - 42.0 - TIME_W - size
+        v.row("time", ui.Box { w: .Fixed { pt: TIME_W }, h: .Fill, align: .Center }) { mut v => v.text("t", r.time, v.style(ui.Style { font: l.small(), color: .Some(l.faint) })) }
+        v.row("head", ui.Box { w: .Fixed { pt: std.num.max<f32>(20.0, left) }, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            if note { doe.parts.text_line(mut v, l, "t", r.head, .Quiet); return }
+            let fits = (std.num.max<f32>(20.0, left) * 10.0 / v.measure_text("0000000000", l.data())).to_u64()
+            let whole = doe.parts.char_at(r.head, fits) >= r.head.len()
+            let to = if whole { r.head.len() } else { doe.parts.char_at(r.head, if fits > 2 { fits - 2 } else { 1 }) }
+            let json = r.head.starts_with("{") || r.head.starts_with("[")
+            inked(mut v, l, l.data(), r.head, doe.core.inks(r.head, if json { "application/json" } else { "text/plain" }), 0, to)
+            if !whole { v.text("more", " …", v.style(ui.Style { font: l.data(), color: .Some(l.faint) })) }
+        }
+        v.space()
+        if !r.note.is_empty() { v.text("size", r.note, v.style(ui.Style { font: l.small(), color: .Some(l.faint) })) }
+    }
+    v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind { .Down { button: .Right, .. } => .Send(on_menu(e.rect.x + e.x, e.rect.y + e.y)), _ => .Pass } }
+}
+
+priv const TIME_W: f32 = 68.0
+
+pub struct BranchRow {
+    pub name: str
+    pub of: str = ""
+    pub depth: u64 = 0
+    pub opens: bool = false
+    pub open: bool = false
+    /// Whether the field is chosen; nothing where that is no question.
+    pub ticked: Option<bool> = .None
+    pub on: bool = false
+    pub old: bool = false
+}
+
+pub enum BranchDo { Open, Tick, About }
+
+pub fn branch<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, r: BranchRow, send: |BranchDo| -> Msg) {
+    v.row_ix(ix, ui.Box { h: .Fixed { pt: doe.tokens.ROW }, align: .Center, pad: ui.Insets { left: 6.0 + r.depth.to_f32() * 16.0, right: 8.0 } }) { mut v =>
+        v.row("o", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            if r.opens { doe.parts.icon_small(mut v, l, "b", if r.open { "chevron.down" } else { "chevron.right" }, if r.open { l.say("Close ${r.name}") } else { l.say("Open ${r.name}") }, send(.Open)) }
+        }
+        if r.ticked is .Some(on) { doe.parts.check(mut v, l, "c", l.say("Ask for ${r.name}"), on, send(.Tick)) }
+        let st = v.style(l.pressable(ui.Style { radius: l.corner(), bg: .Some(if r.on { l.chosen() } else { ui.Color.clear() }), hover_bg: .Some(if r.on { l.chosen() } else { l.hover }), pressed_bg: .Some(l.press) }))
+        v.row("n", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(6.0, 0.0), style: st }) { mut v =>
+            v.on_click(send(.About))
+            v.cursor(.Pointer)
+            v.describe_label(if r.of.is_empty() { r.name.clone() } else { "${r.name}: ${r.of}" })
+            v.text("t", r.name, v.style(ui.Style { font: l.data(), color: .Some(if r.old { l.faint } else { l.ink }) }))
+            doe.parts.text_line(mut v, l, "of", r.of, .Faint)
+            if r.old { doe.parts.text(mut v, l, "old", l.say("deprecated"), .Faint) }
+        }
+    }
+}

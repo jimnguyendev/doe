@@ -1,0 +1,126 @@
+namespace doe.app
+
+pub fn branch(mut s: App, act: BranchAct) {
+    match act {
+        .Open(key) => if s.tree.open.contains(key) { s.tree.open.retain() { k => k != key } } else { s.tree.open.push(key.clone()) }
+        .About { name, key } => if doe.core.way_of(s.draft.method) == .Grpc && name.contains("/") { s.tree.about = ""; s.tree.row = ""; call_to(mut s, name) } else {
+            let again = s.tree.row == key
+            s.tree.about = if again { "" } else { name.clone() }
+            s.tree.row = if again { "" } else { key.clone() }
+        }
+        .Tick(path) => tick(mut s, path)
+    }
+}
+
+/// Puts a field into the query, or takes it out. The editor keeps its undo.
+priv fn tick(mut s: App, path: Vec<str>) {
+    let .Some(at) = api_of(s) else { return }
+    let .Some((query, vars)) = query_of(s) else { return }
+    let now = match s.apis[at].knows { .Graph(schema) => doe.graph.toggle(schema, query, vars, query_caret(s), path), _ => return }
+    if now.0 != query { write_in(mut s, 0, .Paste, ui.doc.Selection { anchor: 0, caret: query.len() }, now.0) }
+    if now.1 != vars { write_in(mut s, 1, .Paste, ui.doc.Selection { anchor: 0, caret: vars.len() }, now.1) }
+}
+
+pub fn query_of(s: App) -> Option<(str, str)> { if s.draft.body is .GraphQL { query, variables } { .Some((query.clone(), variables.clone())) } else { .None } }
+
+pub fn query_caret(s: App) -> u64 {
+    if s.texts.is_empty() { return 0 }
+    let t = s.texts[0]
+    if t.doc.session(t.pane) is .Some(x) { x.selection.caret } else { 0 }
+}
+
+pub struct Branch { pub row: doe.blocks.BranchRow, pub key: str, pub path: Vec<str> = [], pub about: str }
+
+priv const MOST_BRANCHES: u64 = 600
+
+/// The rows of the tree that are in sight: what is open, or what the words in the box find.
+pub fn branches(s: App) -> Vec<Branch> {
+    let out: Vec<Branch> = []
+    let .Some(at) = api_of(s) else { return out }
+    match s.apis[at].knows {
+        .Nothing { .. } => {}
+        .Types { types } => call_rows(s, types, mut out)
+        .Graph { schema } => {
+            if !s.tree.find.trim().is_empty() { found_rows(s, schema, mut out); return out }
+            let chosen = if query_of(s) is .Some(q) { doe.graph.chosen(q.0, query_caret(s)) } else { doe.graph.Chosen {} }
+            for root in ["query", "mutation", "subscription"] {
+                let name = schema.root_of(root)
+                if name.is_empty() { continue }
+                let open = s.tree.open.contains(root)
+                out.push(Branch { row: doe.blocks.BranchRow { name: root.clone(), of: if std.text.lower(name) == root { "" } else { name.clone() }, opens: true, open, on: s.tree.row == root }, key: root.clone(), about: name.clone() })
+                if open { field_rows(s, schema, chosen, name, [root.clone()], mut out) }
+            }
+        }
+    }
+    out
+}
+
+priv fn field_rows(s: App, schema: doe.graph.Schema, chosen: doe.graph.Chosen, type_name: str, path: Vec<str>, mut out: Vec<Branch>) {
+    let .Some(at) = schema.find_type(type_name) else { return }
+    let t = schema.types[at]
+    for f in t.fields {
+        if out.len() >= MOST_BRANCHES { return }
+        let next = path.clone()
+        next.push(f.name.clone())
+        let of = doe.graph.named(f.of)
+        let ticked = chosen.paths.contains(next)
+        one_branch(s, schema, chosen, doe.blocks.BranchRow { name: f.name.clone(), of: f.of.clone(), ticked: .Some(ticked), old: f.deprecated.is_some() }, of, next, mut out)
+    }
+    for p in t.possible {
+        if out.len() >= MOST_BRANCHES { return }
+        let next = path.clone()
+        next.push("on $p")
+        one_branch(s, schema, chosen, doe.blocks.BranchRow { name: "on $p" }, p, next, mut out)
+    }
+}
+
+priv fn one_branch(s: App, schema: doe.graph.Schema, chosen: doe.graph.Chosen, r: doe.blocks.BranchRow, of: str, path: Vec<str>, mut out: Vec<Branch>) {
+    let key = std.text.join(path, "/")
+    let inside = match schema.kind_of(of) { .Some(.Object) | .Some(.Interface) | .Some(.Union) => true, _ => false }
+    let open = inside && s.tree.open.contains(key)
+    out.push(Branch { row: doe.blocks.BranchRow { depth: path.len() - 1, opens: inside, open, on: s.tree.row == key, ..r.clone() }, key, path: path.clone(), about: of.clone() })
+    if open { field_rows(s, schema, chosen, of, path, mut out) }
+}
+
+priv fn found_rows(s: App, schema: doe.graph.Schema, mut out: Vec<Branch>) {
+    for f in doe.graph.find(schema, s.tree.find, 200) {
+        let name = if f.field_name.is_empty() { f.type_name.clone() } else { "${f.type_name}.${f.field_name}" }
+        out.push(Branch { row: doe.blocks.BranchRow { name: name.clone(), on: s.tree.row == name }, key: name, about: f.type_name.clone() })
+    }
+}
+
+priv fn call_rows(s: App, types: doe.proto.Types, mut out: Vec<Branch>) {
+    let words = std.text.lower(s.tree.find.trim())
+    for v in types.services {
+        let rows: Vec<Branch> = []
+        for c in v.calls {
+            let path = "${v.name}/${c.name}"
+            if !words.is_empty() && !std.text.lower(path).contains(words) { continue }
+            let line = c.line()
+            rows.push(Branch { row: doe.blocks.BranchRow { name: c.name.clone(), of: line[c.name.len()..].trim().clone(), depth: 1, on: s.draft.call == path, old: c.deprecated }, key: path.clone(), about: path })
+        }
+        if rows.is_empty() && !words.is_empty() { continue }
+        out.push(Branch { row: doe.blocks.BranchRow { name: v.name.clone(), on: s.tree.row == v.name }, key: v.name.clone(), about: v.name.clone() })
+        for r in rows { out.push(Branch { row: r.row.clone(), key: r.key.clone(), about: r.about.clone() }) }
+    }
+}
+
+/// What the lower part says about the row that was pressed, and how it is coloured.
+pub fn about_lines(s: App) -> (Vec<str>, str) {
+    let none: (Vec<str>, str) = ([], "")
+    let .Some(at) = api_of(s) else { return none }
+    let text = match s.apis[at].knows {
+        .Nothing { .. } => ""
+        .Graph { schema } => if s.tree.about.is_empty() { "" } else { doe.graph.print_type(schema, s.tree.about) }
+        .Types { types } => {
+            if types.call(s.draft.call) is .Some((i, j)) && (s.tree.about.is_empty() || s.tree.about == s.draft.call) {
+                let c = types.services[i].calls[j]
+                let asks = (try doe.proto.print_type(types, c.input)).ok() ?? ""
+                let gets = if c.output == c.input { "" } else { (try doe.proto.print_type(types, c.output)).ok() ?? "" }
+                "${if c.about.is_empty() { "" } else { "// ${c.about.trim().replace("\n", "\n// ")}\n" }}$asks\n$gets"
+            } else if s.tree.about.is_empty() { "" } else { (try doe.proto.print_type(types, s.tree.about)).ok() ?? "" }
+        }
+    }
+    if text.trim().is_empty() { return none }
+    (text.trim_end().split("\n"), if doe.core.way_of(s.draft.method) == .Grpc { "text/protobuf" } else { "application/graphql" })
+}

@@ -12,6 +12,9 @@ Package {
         Dep { name: "doe.frame", allow_ffi: true }
         Dep { name: "doe.script", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
         Dep { name: "doe.load", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
+        Dep { name: "doe.talk", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
+        Dep { name: "doe.graph", caps: [.Fs, .Clock, .Random, .Env, .Process] }
+        Dep { name: "doe.proto", caps: [.Fs, .Clock, .Random, .Env, .Process] }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
         Dep { name: "ui.authority", source: .Blood }

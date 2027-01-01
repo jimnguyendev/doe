@@ -169,7 +169,7 @@ Lines of data: numbers on the left, colours from the theme, and room for a plugi
 ```blood
 line(mut v, l: doe.tokens.Look, ix: u64, line: Line)
 fold_line(mut v, l: doe.tokens.Look, ix: u64, line: Line, opens: Opens, label: str, move msg: Msg)
-code_edit(mut v, l: doe.tokens.Look, key: str, label: str, hint: str, doc: ui.SharedDocument, pane: ui.authority.Owner, mime: str, w: f32, h: f32, send: |move ui.EditorChange| -> Msg, on: Msg, off: Msg)
+code_edit(mut v, l: doe.tokens.Look, key: str, label: str, hint: str, doc: ui.SharedDocument, pane: ui.authority.Owner, mime: str, w: f32, h: f32, composing: bool, send: |move ui.EditorChange| -> Msg, on: Msg, off: Msg)
 ```
 
 ### blocks/list.blood
@@ -237,6 +237,16 @@ What the checks and tests said: in a line under the response, or each on its own
 results_line(mut v, l: doe.tokens.Look, checks: Vec<doe.core.Check>, w: f32, move msg: Msg)
 result_row(mut v, l: doe.tokens.Look, ix: u64, c: doe.core.Check)
 ran_row(mut v, l: doe.tokens.Look, ix: u64, r: Ran, move msg: Msg)
+```
+
+### blocks/ruler.blood
+
+Ruler. Where the characters of a line of data stand, when not all of them are equally wide.
+Latin letters share one width. Chinese, Japanese, Korean and pictures come from other fonts, each
+with a width of its own, so places in a line are added up and never multiplied.
+
+```blood
+ruler(mut v, font: ui.Font, room: f32)
 ```
 
 ### blocks/strip.blood

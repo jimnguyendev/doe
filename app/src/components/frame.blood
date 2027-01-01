@@ -60,6 +60,15 @@ pub fn clipped<Msg>(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> (
     v.stack(key, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v => body(mut v) }
 }
 
+pub fn clipped_to<Msg>(mut v: ui.View<Msg>, key: str, h: f32, body: |mut ui.View<Msg>| -> ()) {
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: h }, style: v.style(ui.Style { clip_children: true }) }) { mut v => body(mut v) }
+}
+
+/// Over the foot of what is under it, at the right.
+pub fn in_corner<Msg>(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets { right: 10.0, bottom: 8.0 } }) { mut v => v.row("in", ui.Box { w: .Hug }) { mut v => body(mut v) } }
+}
+
 /// The gap between two panes, which can be dragged. Tells where its near edge should be in the
 /// window, so that it stays under the pointer where it was taken, and whether it was let go.
 pub fn splitter<Msg>(mut v: ui.View<Msg>, key: str, label: str, across: bool, size: f32, moved: |f32, bool| -> Msg) {

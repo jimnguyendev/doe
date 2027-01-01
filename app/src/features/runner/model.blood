@@ -18,8 +18,10 @@ pub fn tour_step(mut s: App, p: Pipes)
         else if !sure && asks_in(s, env, before.plan.ready.method) { fail doe.core.problem("Its script made it change data, and $env asks before that. Send it on its own.") }
         else {
             before.plan.ready = past_plugins(s, before.plan.ready)?
-            let flight = doe.wire.start(before.plan.ready, .App, doe.core.history_dir(s.state, s.w.root), p.into)?
-            s.flying.push(Flying { flight: move flight, tab: r.id.clone(), before: move before, since_ns: s.now_ns, touring: true })
+            if doe.core.way_of(before.plan.ready.method) != .Http { let until = doe.talk.until_of(before.plan.ready); converse(mut s, r.id, move before, .Some(until), p)? } else {
+                let flight = doe.wire.start(before.plan.ready, .App, doe.core.history_dir(s.state, s.w.root), p.into)?
+                s.flying.push(Flying { flight: move flight, tab: r.id.clone(), before: move before, since_ns: s.now_ns, touring: true })
+            }
             (Option<str>.None, true)
         }
     }
@@ -29,20 +31,25 @@ pub fn tour_step(mut s: App, p: Pipes)
     }
 }
 
-pub fn tour_came(mut s: App, move f: Flying) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
-    let Flying { flight, tab: id, before, .. } = move f
-    let out = (move flight).finish()
-    let run = out.run
+pub fn tour_waits(s: App) -> bool { s.flying.any({ f => f.touring }) || s.talks.any({ t => t.until.is_some() }) || s.learns.any({ l => l.then is .Some(w) && w.until.is_some() }) }
+
+pub fn tour_failed(mut s: App, id: str, at: u64, why: str) {
+    let r = s.w.request(id) ?? doe.core.Request { id: id.clone() }
+    tour_note(mut s, doe.script.Entry { iteration: at, id: id.clone(), method: r.method.clone(), url: r.url.clone(), error: why.clone() }, .None)
+}
+
+pub fn tour_landed(mut s: App, id: str, move before: doe.script.Before, came: doe.core.Run, body: Vec<u8>) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    let run = came.clone()
     let next: Option<str> = .None
     let wrong = ""
-    match try doe.script.settle(before, s.w, mut run, out.body, s.state) {
+    match try doe.script.settle(before, s.w, mut run, body, s.state) {
         .Ok(to) => next = to
         .Err(why) => wrong = why.message.clone()
     }
     let _ = s.last.insert(id.clone(), (run.status, run_bad(run)))
     if id == s.open { s.ask(.Runs { id: id.clone() }) }
     let e = doe.script.Entry {
-        iteration: before.pass.at, id, method: run.method.clone(), url: run.url.clone(), status: run.status, micros: run.timing.total
+        iteration: before.pass.at, id: id.clone(), method: run.method.clone(), url: run.url.clone(), status: run.status, micros: run.timing.total
         checks: run.checks.clone(), logs: run.logs.clone(), error: if wrong.is_empty() { run.error.clone() } else { wrong }
     }
     tour_note(mut s, e, next)

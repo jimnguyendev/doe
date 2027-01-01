@@ -1,0 +1,167 @@
+namespace doe.app
+
+priv const GOODBYE_NS: u64 = 1_000_000_000
+priv const APIS_KEPT: u64 = 6
+
+/// Opens the conversation, after asking the server for its types when a gRPC request needs them.
+pub fn converse(mut s: App, tab: str, move before: doe.script.Before, until: Option<doe.talk.Until>, p: Pipes)
+    needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
+    let ready = before.plan.ready.clone()
+    if doe.core.way_of(ready.method) != .Grpc { begin_talk(mut s, tab, move before, doe.proto.Types {}, until, p)?; return }
+    if !ready.proto.is_empty() {
+        let types = doe.talk.types_of(ready, s.w.root, "")?
+        begin_talk(mut s, tab, move before, move types, until, p)?
+        return
+    }
+    for a in s.apis { if a.url == ready.url && a.knows is .Types { types } && types.call(ready.call) is .Some(_) { begin_talk(mut s, tab, move before, types.clone(), until, p)?; return } }
+    let key = api_key(s, if tab == s.open { s.draft.clone() } else { edited(s, tab) })
+    let learning = doe.talk.learn(ready, "", doe.core.history_dir(s.state, s.w.root), p.into)?
+    s.learns.push(Learn { tab: tab.clone(), key, url: ready.url.clone(), since_ns: std.sys.Clock.now(), asking: .Some(.Types { learning: move learning }), then: .Some(Waiting { before: move before, until: until.clone() }) })
+}
+
+priv fn begin_talk(mut s: App, tab: str, move before: doe.script.Before, move types: doe.proto.Types, until: Option<doe.talk.Until>, p: Pipes)
+    needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
+    let chat = doe.talk.open(before.plan.ready, move types, until is .None, .App, doe.core.history_dir(s.state, s.w.root), p.into)?
+    s.talks.push(Talking { chat: move chat, tab: tab.clone(), before: move before, since_ns: std.sys.Clock.now(), at_ms: s.now_ms, until: until.clone() })
+}
+
+pub fn talks_turn(mut s: App) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    let i: u64 = 0
+    while i < s.talks.len() {
+        let news = s.talks[i].chat.hear()
+        if s.talks[i].until is .Some(until) && s.talks[i].leaving_ns == 0 && s.talks[i].chat.enough(until) is .Some(why) { leave_talk(mut s, i, why) }
+        let bye = s.talks[i].leaving_ns
+        if !s.talks[i].chat.over && (bye == 0 || std.sys.Clock.now() < bye + GOODBYE_NS) {
+            if news { log_grow(mut s, i) }
+            i += 1
+            continue
+        }
+        log_grow(mut s, i)
+        if (try s.talks.remove(i)).ok() is .Some(t) { talk_over(mut s, move t) }
+    }
+}
+
+priv fn talk_over(mut s: App, move t: Talking) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    let Talking { chat, tab, before, until, left, .. } = move t
+    let (run, body) = (move chat).finish()
+    if left { return }
+    if until is .Some(_) { tour_landed(mut s, tab, move before, run, body) } else { landed(mut s, tab, move before, run, move body) }
+}
+
+pub fn leave_talk(mut s: App, i: u64, why: str) needs { doe.wire.Sys, std.sys.Clock } {
+    if s.talks[i].leaving_ns > 0 { s.talks[i].chat.hang_up(); return }
+    s.talks[i].leaving_ns = std.sys.Clock.now()
+    s.talks[i].chat.leave(why)
+}
+
+pub fn say_now(mut s: App, text: str) needs { doe.core.CredStore, doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let .Some(i) = talking(s) else { return }
+    let r = doe.core.Request { body: .Messages { rows: [doe.core.Pair { name: "", value: text.clone() }] }, ..s.draft.clone() }
+    let reach = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, s.env, [], s.state)?)?
+    if !reach.is_empty() { s.reach = .Some(reach[0].clone()); s.reach_for = .Say; return }
+    let ready = doe.core.plan(s.w, r, s.env, [], s.state)?.ready
+    hide_more(mut s, ready.secrets)
+    s.talks[i].chat.hide(ready.secrets)
+    if ready.body is .Messages { rows } { for m in rows { s.talks[i].chat.say(m.value)? } }
+    log_grow(mut s, i)
+}
+
+/// Asks the server of `r` what it can do, whether or not that is known already.
+pub fn learn_now(mut s: App, r: doe.core.Request, p: Pipes) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let key = api_key(s, r)
+    if s.learns.any({ l => l.key == key }) { return }
+    let grpc = doe.core.way_of(r.method) == .Grpc
+    let asked = if grpc { doe.core.Request { body: .Empty, script: doe.core.Script {}, ..r.clone() } } else { doe.talk.asking(r) }
+    let .Some(before) = plan_for(mut s, asked, true, .Learn)? else { return }
+    let ready = before.plan.ready.clone()
+    if grpc && !ready.proto.is_empty() {
+        let known: Knows = match try doe.talk.types_of(ready, s.w.root, "") { .Ok(types) => .Types { types: move types }, .Err(why) => .Nothing { why: why.message.clone() } }
+        knows_now(mut s, key, ready.url, move known)
+        return
+    }
+    let jar = doe.core.history_dir(s.state, s.w.root)
+    let asking: Asking = if grpc { .Types { learning: doe.talk.learn(ready, "", jar, p.into)? } } else { .Graph { flight: doe.wire.start(ready, .App, jar, p.into)? } }
+    s.learns.push(Learn { tab: r.id.clone(), key, url: ready.url.clone(), since_ns: std.sys.Clock.now(), asking: .Some(move asking) })
+}
+
+pub fn learns_turn(mut s: App, p: Pipes) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    let i: u64 = 0
+    while i < s.learns.len() {
+        let .Some(known) = heard_of(mut s.learns[i]) else { i += 1; continue }
+        if (try s.learns.remove(i)).ok() is .Some(l) { learned(mut s, move l, move known, p) }
+    }
+}
+
+/// `.None` while the answer is not all here.
+priv fn heard_of(mut l: Learn) -> Option<Knows> needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock } {
+    let .Some(asking) = std.mem.replace(mut l.asking, .None) else { return .None }
+    match move asking {
+        .Types(was) => {
+            let learning = was
+            let found: Option<Knows> = match try learning.hear() {
+                .Ok(.Some(types)) => .Some(.Types { types: move types })
+                .Ok(.None) => if std.sys.Clock.now() > l.since_ns + LEARN_NS { .Some(.Nothing { why: "The server did not say what it can do in time." }) } else { .None }
+                .Err(why) => .Some(.Nothing { why: why.message.clone() })
+            }
+            l.asking = .Some(.Types { learning: move learning })
+            found
+        }
+        .Graph(flight) => {
+            let done = flight.done()
+            l.asking = .Some(.Graph { flight: move flight })
+            if done { .Some(.Nothing { why: "" }) } else { .None }
+        }
+    }
+}
+
+priv const LEARN_NS: u64 = 30_000_000_000
+
+priv fn learned(mut s: App, move l: Learn, move known: Knows, p: Pipes) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    let Learn { tab, key, url, asking, then, .. } = move l
+    let found: Knows = match move asking {
+        .Some(.Types(learning)) => { (move learning).stop(); move known }
+        .Some(.Graph(flight)) => schema_in((move flight).finish())
+        .None => move known
+    }
+    let why = if found is .Nothing(why) { why.clone() } else { "" }
+    knows_now(mut s, key, url, move found)
+    if then is .None { return }
+    let .Some(w) = move then else { return }
+    let Waiting { before, until } = move w
+    let at = before.pass.at
+    let failed = if !why.is_empty() { why } else {
+        let types = doe.proto.Types {}
+        for a in s.apis { if a.key == key && a.knows is .Types { types: all } { types = all.clone() } }
+        match try begin_talk(mut s, tab, move before, move types, until.clone(), p) { .Ok(_) => return, .Err(p) => p.message.clone() }
+    }
+    if until is .Some(_) { tour_failed(mut s, tab, at, failed) } else { s.problem = failed }
+}
+
+priv fn schema_in(out: doe.wire.Outcome) -> Knows {
+    if out.run.status == 0 { return .Nothing { why: out.run.error.clone() } }
+    match try doe.graph.read_schema(std.text.from_utf8_lossy(out.body)) {
+        .Ok(schema) => .Graph { schema: move schema }
+        .Err(why) => .Nothing { why: "The server answered ${out.run.status} and no schema: ${why.message}" }
+    }
+}
+
+priv fn knows_now(mut s: App, key: str, url: str, move knows: Knows) {
+    s.apis.retain() { a => a.key != key }
+    s.apis.push(Api { key: key.clone(), url: url.clone(), knows: move knows })
+    if s.apis.len() > APIS_KEPT { let _ = try s.apis.remove(0) }
+}
+
+pub fn pick_proto(mut s: App) needs { ui.desktop.Host, std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
+    let .Some(path) = pick(mut s, .PickProto, .File, s.look.say("Use"))? else { return }
+    s.draft.proto = if path.starts_with("${s.w.root}/") { path[s.w.root.len() + 1..].clone() } else { path }
+    s.ask(.Learn { request: s.draft.clone() })
+}
+
+pub fn stop_learning(move l: Learn) needs { doe.wire.Sys, std.sys.Random } {
+    let Learn { asking, .. } = move l
+    match move asking {
+        .Some(.Types(learning)) => (move learning).stop()
+        .Some(.Graph(flight)) => { let _ = (move flight).finish() }
+        .None => {}
+    }
+}

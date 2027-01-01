@@ -39,10 +39,10 @@ function literals(src) {
 }
 
 const all = new Map();
-for (const file of ['app/src', 'core/src', 'load', 'script', 'wire', 'art'].flatMap(blood)) {
+for (const file of ['app/src', 'core/src', 'load', 'script', 'talk', 'wire', 'art'].flatMap(blood)) {
   for (const l of literals(readFileSync(file, 'utf8'))) {
     if (file.endsWith('.c')) l.text = l.text.replace(/%[.\d]*(z|l)*[sdu]/g, '{}');
-    l.text = l.text.trimEnd();
+    if (!l.said) l.text = l.text.trimEnd();
     const old = all.get(l.text);
     all.set(l.text, { said: l.said || old?.said, at: l.said || !old ? `${file.slice(ROOT.length)}:${l.line}` : old.at });
   }
@@ -72,7 +72,7 @@ for (const file of readdirSync(join(ROOT, 'art/words')).filter((f) => f.endsWith
     if (m) words.set(JSON.parse(`"${m[1]}"`), { to: JSON.parse(`"${m[2]}"`), n: n + 1 });
   }
   const say = (what) => { bad++; console.log(`${file}: ${what}`); };
-  for (const [text, { said, at }] of all) if (said && /[A-Za-z]{2}/.test(text) && !words.has(text) && !built(text, words)) say(`missing "${text}" (${at})`);
+  for (const [text, { said, at }] of all) if (said && /[A-Za-z]{2}|^[,.] $/.test(text) && !words.has(text) && !built(text, words)) say(`missing "${text}" (${at})`);
   for (const [from, { to, n }] of words) {
     if (!n) continue;
     if (holes(from) !== holes(to)) say(`line ${n} has a different number of {}`);

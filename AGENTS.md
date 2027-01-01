@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Doe is a native macOS API client for one developer and their agents, written in Blood 0.0.30.
-Everything in the repo is in English. Vietnamese is only in `art/words/vi.toml`, the glossary in `docs/words.md`, and test data.
+Everything in the repo is in English. Vietnamese is only in `art/words/vi.toml` and Chinese in `art/words/zh.toml`, the glossary in `docs/words.md`, and test data.
 
 ## Order of work
 
@@ -39,7 +39,7 @@ blood check
 blood test doe.core                       # also doe.cli, doe.wire, doe.script, doe.load, doe.app
 node tools/bundle.mjs                     # build/Doe.app and build/doe; --zip for a release
 node cli/e2e.mjs build/doe                # the command line against a real server
-node tools/words.mjs                      # every sentence of the window has its Vietnamese
+node tools/words.mjs                      # every sentence of the window has its Vietnamese and its Chinese
 node app/tools/ui.mjs                     # the layers of the window; `docs` writes app/docs/parts.md
 blood build doe.gallery.main -o build/gallery && build/gallery DIR    # every part and screen as pictures
 node tools/testserver.mjs [PORT] [HTTPS_PORT]    # what e2e.mjs sends to; 0 takes a free port

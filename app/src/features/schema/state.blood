@@ -1,0 +1,16 @@
+namespace doe.app
+
+/// What is open and looked for in the schema of the open request.
+pub struct Tree {
+    pub open: Vec<str> = ["query"]
+    pub find: str = ""
+    /// The type or method that is explained under the tree.
+    pub about: str = ""
+    /// The row it was pressed in.
+    pub row: str = ""
+    /// The example that was put in last. One that was not changed gives way to the next.
+    pub example: str = ""
+}
+
+@derive(std.Eq)
+pub enum BranchAct { Open { key: str }, Tick { path: Vec<str> }, About { name: str, key: str } }

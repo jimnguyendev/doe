@@ -1,0 +1,7 @@
+/// Protocol Buffers without generated code: .proto files, descriptors, reflection, JSON and bytes.
+Package {
+    name: "doe.proto"
+    src: "."
+    test_caps: [.Fs]
+    deps: [ Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process] } ]
+}

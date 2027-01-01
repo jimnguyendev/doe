@@ -42,6 +42,21 @@ int pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), v
 void sys_thread_attr(pthread_attr_t *a) { (void)a; }
 void sys_thread_begin(void) { SetThreadDescription(GetCurrentThread(), L"doe.wire"); }
 
+int sys_random(void *p, size_t n) {
+  for (uint8_t *at = p; n;) {
+    unsigned r;
+    if (rand_s(&r)) return -1;
+    size_t k = n < sizeof r ? n : sizeof r;
+    memcpy(at, &r, k);
+    at += k, n -= k;
+  }
+  return 0;
+}
+
+void sys_cond_wait(pthread_cond_t *c, pthread_mutex_t *m, int64_t ms) {
+  SleepConditionVariableSRW(c, m, ms < 0 ? 0 : ms < INT_MAX ? (DWORD)ms : INT_MAX, 0);
+}
+
 // A pipe that never blocks is not to be had here, and pkg/ui cannot wait for one. Both ends of a bell are
 // one number, above those of files. It counts the bytes that were written.
 enum { BELL = 1 << 24, BELLS = 4096 };

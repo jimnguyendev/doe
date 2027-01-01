@@ -1,0 +1,97 @@
+namespace doe.proto
+
+const DEEPEST_EXAMPLE: u64 = 8
+const MOST_EXAMPLE_FIELDS: u64 = 2000
+
+struct Sketch {
+    open: Set<u64> = []
+    fields: u64 = 0
+}
+
+/// Request JSON with each field filled; a type inside itself and all but the first of a oneof are left out.
+pub fn example(t: Types, message: str) -> str fails { doe.core.Problem } {
+    let at = message_named(t, message)?
+    let s = Sketch {}
+    let compact = sample_message(t, at, mut s, 0)
+    std.json.format_pretty(compact) catch { _ => fail doe.core.problem("An example of $message cannot be laid out.") }
+}
+
+fn sample_message(t: Types, message: u64, mut s: Sketch, depth: u64) -> str {
+    match special(t.messages[message].name) {
+        .Plain => sample_object(t, message, mut s, depth),
+        .Timestamp => "\"2027-01-01T09:30:00Z\"",
+        .Duration => "\"1.500s\"",
+        .Struct => "{\"key\":\"value\"}",
+        .Value => "\"value\"",
+        .ListValue => "[\"value\"]",
+        .FieldMask => "\"name\"",
+        .Wrapper => {
+            if t.messages[message].fields.is_empty() { "null" } else { sample_scalar(t, t.messages[message].fields[0]) }
+        }
+        .Any => "{}",
+    }
+}
+
+fn sample_object(t: Types, message: u64, mut s: Sketch, depth: u64) -> str {
+    let parts: Vec<str> = []
+    let chosen: Set<u64> = []
+    s.open.insert(message)
+    for i in 0..t.messages[message].fields.len() {
+        if s.fields >= MOST_EXAMPLE_FIELDS { break }
+        if t.messages[message].fields[i].oneof is .Some(one) && !chosen.insert(one) { continue }
+        s.fields += 1
+        if sample_field(t, message, i, mut s, depth) is .Some(value) {
+            parts.push("${json_text(t.messages[message].fields[i].json_name)}:$value")
+        }
+    }
+    s.open.remove(message)
+    "{${std.text.join(parts, ",")}}"
+}
+
+fn sample_field(t: Types, message: u64, field: u64, mut s: Sketch, depth: u64) -> Option<str> {
+    let map = t.messages[message].fields[field].map
+    let repeated = t.messages[message].fields[field].repeated
+    if !(t.messages[message].fields[field].kind is .Message) {
+        let one = sample_scalar(t, t.messages[message].fields[field])
+        return .Some(if repeated { "[$one]" } else { one })
+    }
+    let inner = t.message(t.messages[message].fields[field].type_name)?
+    if map {
+        if t.messages[inner].fields.len() != 2 { return .None }
+        let key = sample_key(t.messages[inner].fields[0].kind)
+        let value = sample_field(t, inner, 1, mut s, depth)?
+        return .Some("{$key:$value}")
+    }
+    if s.open.contains(inner) || depth + 1 >= DEEPEST_EXAMPLE { return .None }
+    let one = sample_message(t, inner, mut s, depth + 1)
+    .Some(if repeated { "[$one]" } else { one })
+}
+
+fn sample_key(kind: Kind) -> str {
+    match kind {
+        .String => "\"key\"",
+        .Bool => "\"true\"",
+        _ => "\"1\"",
+    }
+}
+
+fn sample_scalar(t: Types, f: Field) -> str {
+    match f.kind {
+        .Bool => "true",
+        .String => "\"text\"",
+        .Bytes => "\"aGVsbG8=\"",
+        .Double | .Float => "1.5",
+        .Int64 | .Uint64 | .Fixed64 | .Sfixed64 | .Sint64 => "\"1\"",
+        .Enum => sample_enum(t, f.type_name),
+        _ => "1",
+    }
+}
+
+fn sample_enum(t: Types, type_name: str) -> str {
+    if type_name == NULL_VALUE { return "null" }
+    let .Some(at) = t.enumeration(type_name) else { return "0" }
+    for e in t.enums[at].values {
+        if e.number != 0 { return json_text(e.name) }
+    }
+    if t.enums[at].values.is_empty() { "0" } else { json_text(t.enums[at].values[0].name) }
+}

@@ -25,6 +25,7 @@ fn body_text(body: Body) -> str {
             for p in rows { if p.on { out.push("${p.name}=${if p.file { "@" } else { "" }}${p.value}") } }
             std.text.join(out, "\n")
         }
+        .Messages { rows } => std.text.join(rows.map({ p => p.value.clone() }), "\n"),
         .File { path, .. } => "@$path",
     }
 }

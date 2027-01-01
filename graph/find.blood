@@ -1,0 +1,83 @@
+namespace doe.graph
+
+/// `field_name` is "" when the type itself was found.
+@derive(std.Eq)
+pub struct Found {
+    pub type_name: str
+    pub field_name: str = ""
+}
+
+@derive(std.Copy)
+struct Ranked {
+    score: u64
+    len: u64
+    type_at: u64
+    field_at: u64
+}
+
+/// At most `most` types and fields whose names hold every word, best first.
+pub fn find(s: Schema, words: str, most: u64) -> Vec<Found> {
+    let wanted: Vec<str> = []
+    for w in words.split(" ") {
+        if !w.trim().is_empty() { wanted.push(std.text.ascii_lower_str(w.trim().clone())) }
+    }
+    if wanted.is_empty() || most == 0 { return [] }
+    let ranked: Vec<Ranked> = []
+    for i in 0..s.types.len() {
+        if s.types[i].name.starts_with("__") { continue }
+        rank_type(s, i, wanted, mut ranked)
+    }
+    ranked.sort_by({ a, b => by_rank(a, b) })
+    let out: Vec<Found> = []
+    for i in 0..std.num.min(most, ranked.len()) {
+        let r = ranked[i]
+        let field = if r.field_at == u64.MAX { "" } else { s.types[r.type_at].fields[r.field_at].name.clone() }
+        out.push(Found { type_name: s.types[r.type_at].name.clone(), field_name: field })
+    }
+    out
+}
+
+priv fn by_rank(a: Ranked, b: Ranked) -> Ordering {
+    if a.score != b.score { return a.score.cmp(b.score) }
+    if a.len != b.len { return a.len.cmp(b.len) }
+    if a.type_at != b.type_at { return a.type_at.cmp(b.type_at) }
+    a.field_at.cmp(b.field_at)
+}
+
+priv fn rank_type(s: Schema, i: u64, wanted: Vec<str>, mut ranked: Vec<Ranked>) {
+    let type_name = std.text.ascii_lower_str(s.types[i].name)
+    let score: u64 = 0
+    let all = true
+    for w in wanted {
+        if score_of(type_name, w) is .Some(n) { score += n * 2 } else { all = false }
+    }
+    if all { ranked.push(Ranked { score, len: type_name.len(), type_at: i, field_at: u64.MAX }) }
+    for j in 0..s.types[i].fields.len() {
+        let field_name = std.text.ascii_lower_str(s.types[i].fields[j].name)
+        if field_score(type_name, field_name, wanted) is .Some(n) {
+            ranked.push(Ranked { score: n, len: field_name.len(), type_at: i, field_at: j })
+        }
+    }
+}
+
+priv fn score_of(name: str, word: str) -> Option<u64> {
+    if name == word { return .Some(0) }
+    if name.starts_with(word) { return .Some(1) }
+    if name.contains(word) { .Some(2) } else { .None }
+}
+
+priv fn field_score(type_name: str, field_name: str, wanted: Vec<str>) -> Option<u64> {
+    let score: u64 = 0
+    let named_field = false
+    for w in wanted {
+        if score_of(field_name, w) is .Some(n) {
+            score += n * 2
+            named_field = true
+        } else if score_of(type_name, w) is .Some(n) {
+            score += n * 2 + 1
+        } else {
+            return .None
+        }
+    }
+    if named_field { .Some(score + 1) } else { .None }
+}

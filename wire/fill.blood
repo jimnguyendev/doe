@@ -22,6 +22,7 @@ priv fn fill_options(h: Handle, o: doe.core.Options) needs { Sys } fails { doe.c
     Sys.num(h, FOLLOW, std.num.min(o.follow, 1000).to_i64())
     Sys.num(h, VERIFY, if o.verify { 1 } else { 0 })
     if o.proxy != "" { Sys.text(h, PROXY, o.proxy) }
+    if o.ca != "" { Sys.text(h, CA, o.ca) }
     if o.cert != "" { Sys.text(h, CERT, o.cert) }
     if o.key != "" { Sys.text(h, KEY, o.key) }
 }
@@ -131,6 +132,7 @@ priv fn fill_body(h: Handle, r: doe.core.Ready) needs { Sys } fails { doe.core.P
             text_body(h, r, out, "application/x-www-form-urlencoded")
         },
         .GraphQL { query, variables } => { text_body(h, r, graphql(query, variables)?, "application/json") },
+        .Messages { .. } => fail doe.core.problem("These messages need a connection that stays open. Set the method to WS or GRPC."),
         .Multipart { rows } => { for row in rows { if row.on { part(h, row)? } } },
         .File { path, mime } => {
             if path == "" { fail doe.core.problem("The body is a file, but no file is chosen.") }

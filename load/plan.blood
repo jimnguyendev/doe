@@ -66,6 +66,9 @@ pub fn hosts_for(w: doe.core.Workspace, r: doe.core.Request, env: str, values: V
     out
 }
 
+/// A connection that stays open is not a request that many users repeat.
+pub fn can_load(r: doe.core.Request) -> bool { doe.core.way_of(r.method) == .Http }
+
 /// A request that keeps something like a token logs in, and a person does that once.
 pub fn logins(requests: Vec<doe.core.Request>) -> Vec<str> {
     let out: Vec<str> = []

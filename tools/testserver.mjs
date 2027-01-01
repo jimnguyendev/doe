@@ -3,6 +3,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import http2 from 'node:http2'
+import https from 'node:https'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,11 +13,12 @@ const ports = process.argv.slice(2).filter(word => !word.startsWith('--'))
 const wanted = Number(ports[0] ?? 8787)
 const wantedTls = Number(ports[1] ?? (wanted ? wanted + 1 : 0))
 if (process.argv.includes('--with-parent')) process.stdin.on('end', () => process.exit(0)).resume()
-const count = { connections: 0, requests: 0, tokens: 0, proxied: 0, paths: {} }
+const count = { connections: 0, requests: 0, tokens: 0, renewed: 0, proxied: 0, paths: {} }
 const users = new Map([[1, { id: 1, name: 'Ada', email: 'ada@example.com' }], [2, { id: 2, name: 'Linus', email: 'linus@example.com' }]])
 let nextUser = 3
 const nonces = new Set()
 const tokens = new Map()
+const refreshes = new Set()
 
 const md5 = text => createHash('md5').update(text).digest('hex')
 const sha256 = data => createHash('sha256').update(data).digest('hex')
@@ -37,8 +39,11 @@ const echo = (req, url, data) => ({
 })
 const fields = line => Object.fromEntries([...line.matchAll(/(\w+)=(?:"([^"]*)"|([^\s,]+))/g)].map(m => [m[1], m[2] ?? m[3]]))
 const repeat = async (res, chunk, bytes) => {
-  for (let sent = 0; sent < bytes; sent += chunk.length)
-    if (!res.write(chunk)) await new Promise(next => { res.once('drain', next); res.once('close', next) })
+  for (let sent = 0; sent < bytes && !res.destroyed; sent += chunk.length)
+    if (!res.write(chunk)) await new Promise(next => {
+      const on = () => { res.off('drain', on); res.off('close', on); next() }
+      res.once('drain', on); res.once('close', on)
+    })
 }
 
 function digest(req, url, res) {
@@ -94,11 +99,15 @@ function token(req, url, data, res) {
   if (id !== 'doe' || secret !== 'made-up:secret') return json(res, 401, { error: 'invalid_client', error_description: 'Unknown client' })
   const grant = form.get('grant_type')
   if (grant === 'password' && (form.get('username') !== 'ada' || form.get('password') !== 'made-up-pass')) return json(res, 400, { error: 'invalid_grant', error_description: 'Wrong user or password' })
-  if (grant !== 'password' && grant !== 'client_credentials') return json(res, 400, { error: 'unsupported_grant_type' })
+  if (grant === 'refresh_token') {
+    if (!refreshes.delete(form.get('refresh_token'))) return json(res, 400, { error: 'invalid_grant', error_description: 'Unknown refresh token' })
+    count.renewed++
+  } else if (grant !== 'password' && grant !== 'client_credentials') return json(res, 400, { error: 'unsupported_grant_type' })
   const life = Number(url.searchParams.get('life') ?? 3600)
-  const made = randomBytes(12).toString('hex')
+  const made = randomBytes(12).toString('hex'), more = url.searchParams.has('refresh') ? randomBytes(12).toString('hex') : ''
+  if (more) refreshes.add(more)
   tokens.set(made, Date.now() + life * 1000)
-  setTimeout(() => json(res, 200, { access_token: made, token_type: 'Bearer', expires_in: life, scope: form.get('scope') ?? '' }), Number(url.searchParams.get('ms') ?? 0))
+  setTimeout(() => json(res, 200, { access_token: made, token_type: 'Bearer', expires_in: life, scope: form.get('scope') ?? '', ...(more ? { refresh_token: more } : {}) }), Number(url.searchParams.get('ms') ?? 0))
 }
 
 function parts(req, data) {
@@ -151,6 +160,11 @@ async function answer(req, res) {
   const wait = ms => new Promise(next => setTimeout(next, ms))
   switch (first) {
     case 'stats': return json(res, 200, count)
+    case 'graphql': case 'ws': {
+      const of = (kind, name, inner = null) => ({ kind, name, ofType: inner }), tick = { name: 'tick', args: [{ name: 'times', type: of('SCALAR', 'Int'), defaultValue: '3' }], type: of('NON_NULL', null, of('SCALAR', 'Int')) }
+      const types = [...['Query', 'Subscription'].map(name => ({ kind: 'OBJECT', name, fields: [tick], interfaces: [] })), { kind: 'SCALAR', name: 'Int' }]
+      return json(res, 200, { data: { __schema: { queryType: { name: 'Query' }, subscriptionType: { name: 'Subscription' }, types, directives: [] } } })
+    }
     case 'status': return json(res, Number(second), { status: Number(second) })
     case 'delay': await wait(Number(second)); return json(res, 200, { waited: Number(second) })
     case 'redirect': res.writeHead(302, { location: Number(second) > 1 ? `/redirect/${second - 1}` : '/echo' }); return res.end('on the way')
@@ -168,6 +182,7 @@ async function answer(req, res) {
       return json(res, good ? 200 : 401, { good }, good ? {} : { 'www-authenticate': 'Bearer' })
     }
     case 'token': return token(req, url, data, res)
+    case 'forget-refreshes': refreshes.clear(); return json(res, 200, {})
     case 'forget-tokens': tokens.clear(); return json(res, 200, {})
     case 'gzip': case 'br': case 'deflate': {
       const text = JSON.stringify({ packed: first, filler: 'doe '.repeat(q('words', 2000)) })
@@ -218,6 +233,153 @@ async function answer(req, res) {
   }
 }
 
+const frame = (op, data, last = true) => {
+  const n = data.length, head = Buffer.alloc(n < 126 ? 2 : n < 65536 ? 4 : 10)
+  head[0] = (last ? 128 : 0) | op
+  if (n < 126) head[1] = n
+  else if (n < 65536) { head[1] = 126; head.writeUInt16BE(n, 2) } else { head[1] = 127; head.writeBigUInt64BE(BigInt(n), 2) }
+  return Buffer.concat([head, data])
+}
+const goodbye = (code, why = '') => { const data = Buffer.alloc(2 + Buffer.byteLength(why)); data.writeUInt16BE(code); data.write(why, 2); return frame(8, data) }
+
+function readFrames(socket, first, take) {
+  let parts = [first], have = first.length
+  const more = () => {
+    for (;;) {
+      if (parts.length > 1 && (parts[0].length < 14 || have >= wantedBytes)) parts = [Buffer.concat(parts)]
+      const b = parts[0]
+      if (b.length < 2) return
+      const short = b[1] & 127, at = short < 126 ? 2 : short === 126 ? 4 : 10
+      if (b.length < at + 4) return
+      const n = short < 126 ? short : short === 126 ? b.readUInt16BE(2) : Number(b.readBigUInt64BE(2))
+      wantedBytes = at + 4 + n
+      if (b.length < wantedBytes) return
+      if (!(b[1] & 128)) return socket.end(goodbye(1002, 'not masked'))
+      const mask = b.subarray(at, at + 4), data = Buffer.from(b.subarray(at + 4, wantedBytes))
+      for (let i = 0; i < n; i++) data[i] ^= mask[i & 3]
+      parts = [b.subarray(wantedBytes)]; have -= wantedBytes; wantedBytes = 0
+      take(b[0] & 15, data)
+    }
+  }
+  let wantedBytes = 0
+  socket.on('data', b => { parts.push(b); have += b.length; more() })
+  more()
+}
+
+function websocket(req, socket, head) {
+  const url = new URL(req.url, 'http://localhost'), what = url.pathname.split('/')[2], q = name => url.searchParams.get(name)
+  count.paths[url.pathname] = (count.paths[url.pathname] ?? 0) + 1
+  socket.on('error', () => {})
+  if (what === 'silent') return
+  if (what === 'garbage') return socket.end('SSH-2.0-OpenSSH_9.9\r\n')
+  if (what === 'half-head') return socket.end('HTTP/1.1 101 Switching')
+  if (what === 'hang-up') return socket.destroy()
+  if (what === 'refuse') {
+    const words = 'no such socket here. '.repeat(Number(q('n') ?? 1))
+    const more = (q('to') ? `Location: ${q('to')}\r\n` : '') + (q('cookie') ? `Set-Cookie: ${q('cookie')}\r\n` : '')
+    if (q('chunked')) socket.write(`HTTP/1.1 ${q('code')} No\r\n${more}Content-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n${words.slice(0, 5)}\r\n${(words.length - 5).toString(16)}\r\n${words.slice(5)}\r\n0\r\n\r\n`)
+    else socket.write(`HTTP/1.1 ${q('code')} No\r\n${more}Content-Type: text/plain\r\nContent-Length: ${words.length}\r\n\r\n${words}`)
+    return
+  }
+  const accept = createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
+  const offer = req.headers['sec-websocket-protocol']?.split(/, */) ?? []
+  const lines = ['HTTP/1.1 101 Switching Protocols', 'Upgrade: websocket', 'Connection: Upgrade', `Sec-WebSocket-Accept: ${what === 'bad-accept' ? 'bWFkZSB1cA==' : accept}`]
+  if (offer.length || q('protocol')) lines.push(`Sec-WebSocket-Protocol: ${q('protocol') ?? offer.at(-1)}`)
+  if (q('cookie')) lines.push(`Set-Cookie: ${q('cookie')}`)
+  if (what === 'extension') lines.push('Sec-WebSocket-Extensions: permessage-deflate')
+  const hello = Buffer.from((q('early') ? 'HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n' : '') + lines.join('\r\n') + '\r\n\r\n')
+  const text = words => frame(1, Buffer.from(words))
+  if (what === 'raw') socket.write(Buffer.concat([hello, Buffer.from(q('hex'), 'hex')]))
+  else if (what === 'slowly') { const all = Buffer.concat([hello, Buffer.from(q('hex'), 'hex')]); let at = 0; const t = setInterval(() => { if (at < all.length && !socket.destroyed) socket.write(all.subarray(at, ++at)); else clearInterval(t) }, 1) }
+  else if (what === 'about') socket.write(Buffer.concat([hello, text(JSON.stringify({ url: req.url, headers: req.headers, cert: socket.getPeerCertificate?.()?.subject?.CN ?? '' }))]))
+  else socket.write(hello)
+  if (what === 'drop') return setTimeout(() => socket.destroy(), 30)
+  if (what === 'bye') socket.write(goodbye(Number(q('code')), q('why') ?? ''))
+  if (what === 'ping') for (let i = 0; i < 3; i++) socket.write(frame(9, Buffer.from(`ping ${i}`)))
+  if (what === 'flood') { const block = frame(2, Buffer.alloc(Number(q('size') ?? 1 << 20), 7)); repeat(socket, block, block.length * Number(q('n'))).then(() => socket.write(text('done'))) }
+  readFrames(socket, head, (op, data) => {
+    if (op === 8 && what === 'no-goodbye') return
+    if (op === 8) { count.closes = [...(count.closes ?? []), { code: data.length ? data.readUInt16BE(0) : 0, why: data.subarray(2).toString() }]; return socket.end(frame(8, data)) }
+    if (op === 10) return socket.write(text(`pong ${data}`))
+    if (op === 9) return socket.write(frame(10, data))
+    if (what === 'graphql') {
+      const said = JSON.parse(data), tell = words => socket.write(text(JSON.stringify(words)))
+      if (said.type === 'connection_init') { tell({ type: 'ping' }); return tell({ type: 'connection_ack' }) }
+      if (said.type !== 'subscribe') return
+      const { id, payload } = said
+      if (payload.query.includes('nothing')) return tell({ id, type: 'error', payload: [{ message: 'no such field' }] })
+      for (let i = 1; i <= payload.variables.times; i++) tell({ id, type: 'next', payload: { data: { tick: i } } })
+      return tell({ id, type: 'complete' })
+    }
+    if (what === 'pieces') {
+      const third = Math.ceil(data.length / 3)
+      socket.write(Buffer.concat([frame(op, data.subarray(0, third), false), frame(9, Buffer.from('between')), frame(0, data.subarray(third, 2 * third), false), frame(0, data.subarray(2 * third))]))
+    } else if (what === 'sum') socket.write(text(JSON.stringify({ op, size: data.length, sha256: sha256(data) })))
+    else socket.write(frame(op, data))
+  })
+}
+
+const varint = n => n < 128 ? [n] : [n & 127 | 128, ...varint(n >> 7)]
+const field = (n, value) => typeof value === 'number' ? Buffer.from([...varint(n << 3), ...varint(value)]) : (value = Buffer.from(value), Buffer.concat([Buffer.from([...varint(n << 3 | 2), ...varint(value.length)]), value]))
+const proto = (...all) => Buffer.concat(all.map(([n, value]) => field(n, value)))
+const noteField = (name, number, type) => [2, proto([1, name], [3, number], [4, 1], [5, type])]
+const method = (name, ...streams) => [2, proto([1, name], [2, '.shop.Note'], [3, '.shop.Note'], ...streams.map(n => [n, 1]))]
+const ECHO = proto([1, 'shop/echo.proto'], [2, 'shop'], [4, proto([1, 'Note'], noteField('text', 1, 9), noteField('stars', 2, 5))], [6, proto([1, 'Echo'], method('Unary'), method('ClientStream', 5), method('Both', 5, 6), method('Fail'), method('Never', 6))], [12, 'proto3'])
+
+const message = (data, packed = 0) => { const head = Buffer.alloc(5); head[0] = packed; head.writeUInt32BE(data.length, 1); return Buffer.concat([head, data]) }
+
+async function grpc(stream, headers) {
+  const url = new URL(headers[':path'], 'http://localhost'), method = url.pathname.split('/').at(-1)
+  count.paths[url.pathname] = (count.paths[url.pathname] ?? 0) + 1
+  stream.on('error', () => {})
+  stream.removeAllListeners('wantTrailers') // the secure server has already put its own there
+  const begin = (more = {}) => stream.respond({ ':status': 200, 'content-type': 'application/grpc', ...more }, { waitForTrailers: true })
+  const trailers = more => { stream.once('wantTrailers', () => stream.sendTrailers(more)); stream.end() }
+  const good = { 'grpc-status': '0' }
+  const messages = async function* () {
+    let all = Buffer.alloc(0)
+    for await (const part of stream) {
+      all = Buffer.concat([all, part])
+      while (all.length >= 5 && all.length >= 5 + all.readUInt32BE(1)) { const n = 5 + all.readUInt32BE(1); yield all.subarray(5, n); all = all.subarray(n) }
+    }
+  }
+  switch (method) {
+    case 'ServerReflectionInfo': if (headers['x-older'] && url.pathname.includes('.v1.')) return stream.respond({ ':status': 200, 'content-type': 'application/grpc', 'grpc-status': '12' }, { endStream: true }); begin(); for await (const m of messages()) stream.write(message(m[0] === 58 ? field(6, field(1, field(1, 'shop.Echo'))) : field(4, field(1, ECHO)))); return trailers(good)
+    case 'Unary': begin(); for await (const m of messages()) stream.write(message(m)); return trailers(good)
+    case 'About': begin(); stream.write(message(Buffer.from(JSON.stringify(headers)))); return trailers({ ...good, 'x-after': 'seen' })
+    case 'ServerStream': {
+      const given = messages(), n = Number((await given.next()).value)
+      begin()
+      for (let i = 1; i <= n && !stream.destroyed; i++) { stream.write(message(Buffer.from(`tick ${i}`))); await new Promise(next => setTimeout(next, 10)) }
+      return trailers(good)
+    }
+    case 'ClientStream': {
+      let n = 0, size = 0
+      for await (const m of messages()) { n++; size += m.length }
+      begin(); stream.write(message(Buffer.from(`${n} messages, ${size} bytes`)))
+      return trailers(good)
+    }
+    case 'Both': begin(); for await (const m of messages()) stream.write(message(m)); return trailers(good)
+    case 'Fail': begin(); return trailers({ 'grpc-status': '5', 'grpc-message': 'no user %22Ng%E1%BB%8Dc%22%0Ahere, made-up-secret' })
+    case 'Refuse': stream.respond({ ':status': 200, 'content-type': 'application/grpc', 'grpc-status': headers['x-status'] ?? '7', 'grpc-message': 'not for you' }, { endStream: true }); return
+    case 'Early': begin(); return trailers({ 'grpc-status': '3', 'grpc-message': 'enough' })
+    case 'Break': begin(); stream.write(message(Buffer.from('half'))); return setTimeout(() => stream.session?.destroy(), 30)
+    case 'Reset': begin(); stream.write(message(Buffer.from('half'))); return setTimeout(() => stream.close(http2.constants.NGHTTP2_INTERNAL_ERROR), 30)
+    case 'NoStatus': stream.respond({ ':status': 200, 'content-type': 'application/grpc' }); return stream.end(message(Buffer.from('one')))
+    case 'Cut': begin(); stream.write(message(Buffer.from('whole message')).subarray(0, 9)); return trailers(good)
+    case 'Zip': begin({ 'grpc-encoding': 'gzip' }); stream.write(message(gzipSync(Buffer.from('packed '.repeat(1000))), 1)); stream.write(message(Buffer.from('plain'))); return trailers(good)
+    case 'BadZip': begin({ 'grpc-encoding': 'gzip' }); stream.write(message(Buffer.from('not gzip'), 1)); return trailers(good)
+    case 'Snappy': begin({ 'grpc-encoding': 'snappy' }); stream.write(message(Buffer.from('????'), 1)); return trailers(good)
+    case 'TooBig': begin(); stream.write(Buffer.from([0, 5, 0, 0, 0])); return
+    case 'Html': stream.respond({ ':status': 502, 'content-type': 'text/html' }); return stream.end('<h1>Bad gateway</h1>'.repeat(2000))
+    case 'Never': return
+    case 'Slow': begin(); await new Promise(next => setTimeout(next, 600)); stream.write(message(Buffer.from('late'))); return trailers(good)
+    case 'Flood': begin(); await repeat(stream, message(Buffer.alloc(1 << 20, 7)), Number(headers['x-mb']) << 20); return trailers(good)
+    default: stream.respond({ ':status': 200, 'content-type': 'application/grpc', 'grpc-status': '12' }, { endStream: true })
+  }
+}
+const isGrpc = headers => headers['content-type']?.startsWith('application/grpc')
+
 const folder = mkdtempSync(join(tmpdir(), 'doe-testserver-'))
 process.on('exit', () => rmSync(folder, { recursive: true, force: true }))
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(0))
@@ -236,10 +398,16 @@ plain.on('connect', (req, socket, head) => {
   far.on('error', () => socket.destroy())
   socket.on('error', () => far.destroy())
 })
-const secure = http2.createSecureServer({ key: readFileSync(keyFile), cert: readFileSync(certFile), allowHTTP1: true, requestCert: true, rejectUnauthorized: false }, safe)
+const secure = http2.createSecureServer({ key: readFileSync(keyFile), cert: readFileSync(certFile), allowHTTP1: true, requestCert: true, rejectUnauthorized: false }, (req, res) => (req.stream && isGrpc(req.headers) ? grpc(req.stream, req.headers) : safe(req, res)))
 secure.on('secureConnection', () => count.connections++)
 secure.on('sessionError', () => {})
+plain.on('upgrade', websocket)
+secure.on('upgrade', websocket)
+const clear = http2.createServer()
+clear.on('stream', (stream, headers) => grpc(stream, headers).catch(() => stream.destroy()))
+clear.on('sessionError', () => {})
+const old = https.createServer({ key: readFileSync(keyFile), cert: readFileSync(certFile) }, safe)
 
-plain.listen(wanted, '127.0.0.1', () => secure.listen(wantedTls, '127.0.0.1', () => {
-  console.log(JSON.stringify({ http: plain.address().port, https: secure.address().port, cert: certFile, key: keyFile }))
-}))
+const ready = [[plain, wanted], [secure, wantedTls], [clear, 0], [old, 0]].map(([server, port]) => new Promise(next => server.listen(port, '127.0.0.1', next)))
+await Promise.all(ready)
+console.log(JSON.stringify({ http: plain.address().port, https: secure.address().port, grpc: clear.address().port, old: old.address().port, cert: certFile, key: keyFile }))

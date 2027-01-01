@@ -11,7 +11,7 @@ pub fn work(mut s: App, p: Pipes, window: u64)
             .Err(why) => s.problem = why.message.clone()
         }
     }
-    if touring(s) && !s.flying.any({ f => f.touring }) { tour_step(mut s, p) }
+    if touring(s) && !tour_waits(s) { tour_step(mut s, p) }
 }
 
 priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
@@ -115,14 +115,21 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         .AgentLine => { let _ = ui.WindowHost.clipboard_write(window, agent_line()); s.say("Copied", false) }
         .KeepPictures => write_state(s, "pictures", "${if s.no_top { "no-top" } else { "" }} ${if s.no_back { "no-back" } else { "" }}")?
         .Send { request, sure } => launch(mut s, request, sure, p)?
-        .Allow { reach, request, sure } => { doe.core.allow(s.state, s.w.root, reach)?; launch(mut s, request, sure, p)? }
-        .Cancel => for f in s.flying { if f.touring == (s.page is .Runner) && (f.touring || f.tab == s.open) { f.flight.cancel() } }
+        .Allow { reach, request, sure } => {
+            doe.core.allow(s.state, s.w.root, reach)?
+            match s.reach_for { .Send => launch(mut s, request, sure, p)?, .Learn => learn_now(mut s, request, p)?, .Say => say_now(mut s, message_now(s))? }
+        }
+        .Cancel => cancel(mut s)
+        .Say(text) => say_now(mut s, text)?
+        .DoneSaying => if talking(s) is .Some(i) { s.talks[i].chat.done_saying() }
+        .Learn(request) => learn_now(mut s, request, p)?
+        .PickProto => pick_proto(mut s)?
         .ChangeKeys => change_keys(mut s)?
         .KeepPlugins(ids) => keep_plugins(s, ids)?
         .AllowPlugin(id) => agree_to(mut s, id)?
         .OpenLink(url) => open_outside(mut s, url, false)?
         .Language(code) => { write_state(s, "language", code)?; speak(mut s) }
-        .KeepEdges => write_state(s, "edges", "${s.side} ${s.across} ${s.down}")?
+        .KeepEdges => write_state(s, "edges", "${s.side} ${s.across} ${s.down} ${s.log_share}")?
         .TourData => tour_data(mut s)?
         .TourReport => tour_report(mut s)?
         .LoadPast(key) => load_past(mut s, key)?
@@ -170,7 +177,7 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         .PickSpace => if pick(mut s, .PickSpace, .Folder, s.look.say("Open"))? is .Some(root) { open_space(mut s, root, p)? }
         .Import => import(mut s, p)?
         .Theme(name) => keep_theme(mut s, name)?
-        .ListFonts => { s.fonts = fonts_here(false); s.code_fonts = fonts_here(true); at_current(mut s) }
+        .ListFonts => { s.fonts = fonts_here(false, s.han); s.code_fonts = fonts_here(true, s.han); at_current(mut s) }
         .KeepFonts => keep_fonts(s)?
         .SaveTheme(theme) => save_theme(mut s, theme)?
         .PickPicture(place) => if pick(mut s, .PickPicture { place }, .File, s.look.say("Use"))? is .Some(path) { take_picture(mut s, path, place)? }
@@ -198,11 +205,13 @@ priv fn use_file(mut s: App, path: str, part: Option<u64>) {
     }
 }
 
-pub fn open_space(mut s: App, root: str, p: Pipes) needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+pub fn open_space(mut s: App, root: str, p: Pipes) needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
     let at = match try doe.core.find_root(root) { .Ok(found) => found.clone(), .Err(_) => { doe.core.init_workspace(root, leaf(root))?; root.clone() } }
     let w = doe.core.open_workspace(at)?
     keep_session(mut s, true)
     for i in 0..s.flying.len() { s.flying[i].flight.cancel(); s.flying[i].left = true }
+    for i in 0..s.talks.len() { leave_talk(mut s, i, ""); s.talks[i].left = true }
+    while (try s.learns.pop()).ok() is .Some(l) { stop_learning(move l) }
     s.tour = .None
     s.w = w
     s.env = s.w.default_env.clone()
@@ -294,6 +303,7 @@ priv fn load_runs(mut s: App, id: str) needs { std.sys.Fs, std.sys.Clock } fails
     s.runs = doe.core.history_list(s.state, s.w.root, id, 40)?
     if is_new(id) { let tried = s.tried.clone(); s.runs.retain() { r => tried.any({ t => t.0 == id && t.1 == r.key }) } }
     s.run = 0
+    if log_now(s) is .Some(g) && g.now { return }
     if s.runs.len() > 0 { load_body(mut s, s.runs[0].key)? } else { s.shown = .None }
 }
 
@@ -309,41 +319,67 @@ priv fn load_body(mut s: App, key: str) needs { std.sys.Fs } fails { doe.core.Pr
 
 priv fn launch(mut s: App, r: doe.core.Request, sure: bool, p: Pipes)
     needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
-    let reach = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, s.env, [], s.state)?)?
-    if !reach.is_empty() { s.reach = .Some(reach[0].clone()); s.reach_sure = sure; return }
-    let before = match try doe.script.plan(s.w, r, s.env, [], s.state, doe.script.Pass {}) { .Ok(b) => move b, .Err(why) => { find_lacks(mut s, r)?; fail why } }
-    if before.skip { s.say("Not sent: its script skipped it.", false); return }
-    if !sure && asks_first(s, before.plan.ready.method) { s.confirm = true; return }
-    before.plan.ready = past_plugins(s, before.plan.ready)?
-    hide_more(mut s, before.plan.ready.secrets)
+    let .Some(before) = plan_for(mut s, r, sure, .Send)? else { return }
+    if doe.core.way_of(before.plan.ready.method) != .Http { converse(mut s, r.id, move before, .None, p)?; return }
     let flight = doe.wire.start(before.plan.ready, .App, doe.core.history_dir(s.state, s.w.root), p.into)?
     s.flying.push(Flying { flight: move flight, tab: r.id.clone(), before: move before, since_ns: s.now_ns })
 }
 
-priv fn hide_more(mut s: App, values: Vec<str>) {
+/// `.None` when it must not go out now: the person is asked first, or its script skipped it.
+pub fn plan_for(mut s: App, r: doe.core.Request, sure: bool, what: ReachFor) -> Option<doe.script.Before>
+    needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let reach = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, s.env, [], s.state)?)?
+    if !reach.is_empty() { s.reach = .Some(reach[0].clone()); s.reach_sure = sure; s.reach_for = what; return .None }
+    let before = match try doe.script.plan(s.w, r, s.env, [], s.state, doe.script.Pass {}) { .Ok(b) => move b, .Err(why) => { find_lacks(mut s, r)?; fail why } }
+    if before.skip { s.say("Not sent: its script skipped it.", false); return .None }
+    if !sure && asks_first(s, before.plan.ready.method) { s.confirm = true; return .None }
+    before.plan.ready = past_plugins(s, before.plan.ready)?
+    hide_more(mut s, before.plan.ready.secrets)
+    .Some(move before)
+}
+
+pub fn hide_more(mut s: App, values: Vec<str>) {
     for x in values { if !x.is_empty() && !s.hide.contains(x) { s.hide.push(x.clone()) } }
 }
 
-pub fn on_pipe_ready(mut s: App) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+priv fn cancel(mut s: App) needs { doe.wire.Sys, std.sys.Clock, std.sys.Random } {
+    let tour = s.page is .Runner
+    for f in s.flying { if f.touring == tour && (f.touring || f.tab == s.open) { f.flight.cancel() } }
+    for i in 0..s.talks.len() { let t = s.talks[i].until is .Some(_); if t == tour && (t || s.talks[i].tab == s.open) { leave_talk(mut s, i, "You left") } }
+    let i: u64 = 0
+    while i < s.learns.len() {
+        if s.learns[i].tab != s.open && !tour { i += 1; continue }
+        if (try s.learns.remove(i)).ok() is .Some(l) { stop_learning(move l) }
+    }
+}
+
+pub fn on_pipe_ready(mut s: App, p: Pipes) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let i: u64 = 0
     grow(mut s)
     while i < s.flying.len() {
         if !s.flying[i].flight.done() { i += 1; continue }
         if (try s.flying.remove(i)).ok() is .Some(f) { arrived(mut s, move f) }
     }
+    learns_turn(mut s, p)
+    talks_turn(mut s)
 }
 
 priv fn arrived(mut s: App, move f: Flying) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
-    if f.left { let Flying { flight, .. } = move f; let _ = (move flight).finish(); return }
-    if f.touring { tour_came(mut s, move f); return }
-    let Flying { flight, tab: id, before, .. } = move f
+    let Flying { flight, tab, before, touring, left, .. } = move f
     let out = (move flight).finish()
-    let run = out.run
+    if left { return }
+    let doe.wire.Outcome { run, body, .. } = move out
+    if touring { tour_landed(mut s, tab, move before, run, body) } else { landed(mut s, tab, move before, run, move body) }
+}
+
+/// What came back to the tab `id`, however it travelled.
+pub fn landed(mut s: App, id: str, move before: doe.script.Before, came: doe.core.Run, move body: Vec<u8>) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    let run = came.clone()
     run.request = id.clone()
     before.plan.ready.id = id.clone()
     if is_new(id) { s.tried.push((id.clone(), run.key.clone())) }
     keep_body(mut s, run.key, before.plan.ready)
-    match try doe.script.settle(before, s.w, mut run, out.body, s.state) {
+    match try doe.script.settle(before, s.w, mut run, body, s.state) {
         .Ok(_) => {}
         .Err(why) => s.problem = why.message.clone()
     }
@@ -354,7 +390,7 @@ priv fn arrived(mut s: App, move f: Flying) needs { doe.core.CredStore, doe.wire
     if id == s.open {
         let _ = try s.runs.insert(0, run.clone())
         s.run = 0
-        show(mut s, run, out.body)
+        show(mut s, run, move body)
         if s.mode == .Compare && s.runs.len() > 1 { s.ask(.Before { key: s.runs[1].key.clone() }) }
     }
     next_in_queue(mut s, id, run_bad(run))
@@ -379,7 +415,7 @@ pub fn changed(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
     }
 }
 
-priv fn import(mut s: App, p: Pipes) needs { doe.wire.Sys, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { doe.core.Problem } {
+priv fn import(mut s: App, p: Pipes) needs { doe.wire.Sys, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Random } fails { doe.core.Problem } {
     let curl = s.draft.url.trim().clone()
     if doe.core.looks_like_curl(curl) {
         let got = doe.core.from_curl(curl)?
@@ -417,6 +453,10 @@ pub fn worn(s: App) -> doe.core.Theme {
     if s.no_back { t.picture = "" }
     if !s.font.is_empty() { t.font = if s.font == doe.core.SYSTEM_FONT { "" } else { s.font.clone() } }
     if !s.code_font.is_empty() { t.mono = if s.code_font == doe.core.SYSTEM_FONT { "" } else { s.code_font.clone() } }
+    if !s.han.is_empty() {
+        if !s.han.contains(t.font) { t.font = s.han[0].clone() }
+        if !s.han.contains(t.mono) { t.mono = s.han[0].clone() }
+    }
     t.size = zoomed(t.size, s.zoom)
     t.mono_size = zoomed(t.mono_size, s.zoom)
     t.line_height = s.line_height ?? t.line_height
@@ -432,9 +472,9 @@ pub fn relook(mut s: App) {
     s.look.talk = talk
 }
 
-pub fn speak(mut s: App) needs { doe.art.Shelf, std.sys.Fs } {
+pub fn speak(mut s: App) needs { doe.art.Shelf, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let dir = "${s.home}/languages"
-    s.languages = [("en", "English"), ("vi", "Tiếng Việt")]
+    s.languages = [("en", "English"), ("vi", "Tiếng Việt"), ("zh", "简体中文")]
     if (try std.sys.Fs.list(dir)) is .Ok(files) {
         for f in files {
             if !f.name.ends_with(".toml") { continue }
@@ -444,7 +484,13 @@ pub fn speak(mut s: App) needs { doe.art.Shelf, std.sys.Fs } {
         }
     }
     let set = if s.language.is_empty() { doe.art.system_language() } else { s.language.clone() }
-    let code = set.split("-")[0].clone()
+    let code = if s.languages.any({ t => t.0 == set }) { set.clone() } else { doe.core.talk_code(set) }
+    if code == "zh" { doe.art.han_as("zh-Hans") }
+    s.han = if code == "zh" && !doe.tokens.on_mac() { han_fonts() } else { [] }
+    if code == "zh" && !doe.tokens.on_mac() && s.han.is_empty() {
+        s.problem = "No font here has Chinese letters. Install fonts-noto-cjk, then start Doe again."
+        code = "en"
+    }
     s.speaks = code.clone()
     let theirs = own_talk(mut s, dir, code)
     s.look.talk = if theirs is .Some(t) { t } else if doe.art.file("$code.toml") is .Some(b) { (try doe.core.read_talk(std.text.from_utf8_lossy(b))).ok() ?? doe.core.english() } else { doe.core.english() }

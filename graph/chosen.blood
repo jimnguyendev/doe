@@ -1,0 +1,79 @@
+namespace doe.graph
+
+priv const MOST_VISITS: u64 = 20_000
+
+/// What an operation selects. Every path starts with `root`; `on Type` is the step into a fragment. `shared` holds the paths that come from a named fragment, which `toggle` leaves alone.
+@derive(std.Eq)
+pub struct Chosen {
+    /// `query`, `mutation` or `subscription`; "" when there is no operation.
+    pub root: str = ""
+    pub paths: Vec<Vec<str>> = []
+    pub shared: Vec<Vec<str>> = []
+}
+
+struct Gathering {
+    out: Chosen = Chosen {}
+    seen: Set<str> = Set.new()
+    shared_seen: Set<str> = Set.new()
+    within: Set<str> = Set.new()
+    visits: u64 = 0
+}
+
+/// The fields selected by the operation at byte `at`.
+pub fn chosen(query: str, at: u64) -> Chosen {
+    let doc = parse(query) catch { doe.graph.Wrong { .. } => return Chosen {} }
+    let .Some(i) = doc.operation_at(at) else { return Chosen {} }
+    let g = Gathering {}
+    g.out.root = doc.defs[i].word.clone()
+    let path: Vec<str> = [doc.defs[i].word.clone()]
+    gather(doc, doc.defs[i].set, mut path, false, mut g)
+    let Gathering { out, .. } = g
+    out
+}
+
+priv fn Gathering.add(mut g: Gathering, path: Vec<str>, shared: bool) {
+    let key = std.text.join(path, ".")
+    if shared {
+        if g.shared_seen.insert(key.clone()) { g.out.shared.push(path.clone()) }
+    }
+    if g.seen.insert(key) { g.out.paths.push(path.clone()) }
+}
+
+priv fn gather(doc: Document, set: Selections, mut path: Vec<str>, shared: bool, mut g: Gathering) {
+    for n in set.items {
+        if g.visits >= MOST_VISITS { return }
+        g.visits += 1
+        match n.sort {
+            .Plain => {
+                path.push(n.name.text.clone())
+                g.add(path, shared)
+                if n.set is .Some(inner) { gather(doc, inner, mut path, shared, mut g) }
+                path.truncate(path.len() - 1)
+            }
+            .Inline => if n.set is .Some(inner) {
+                gather_under(doc, n.on.text, inner, mut path, shared, mut g)
+            },
+            .Spread => gather_spread(doc, n.name.text, mut path, mut g),
+        }
+    }
+}
+
+priv fn gather_under(doc: Document, on: str, set: Selections, mut path: Vec<str>, shared: bool, mut g: Gathering) {
+    if on.is_empty() {
+        gather(doc, set, mut path, shared, mut g)
+        return
+    }
+    path.push("on $on")
+    g.add(path, shared)
+    gather(doc, set, mut path, shared, mut g)
+    path.truncate(path.len() - 1)
+}
+
+priv fn gather_spread(doc: Document, name: str, mut path: Vec<str>, mut g: Gathering) {
+    let .Some(i) = doc.fragment_at(name) else { return }
+    if path.len() > MOST_PATH || !g.within.insert(name.clone()) { return }
+    gather_under(doc, doc.defs[i].on.text, doc.defs[i].set, mut path, true, mut g)
+    let _ = g.within.remove(name)
+}
+
+priv const MOST_PATH: u64 = 64

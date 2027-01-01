@@ -1,0 +1,196 @@
+namespace doe.proto
+
+@derive(Copy, std.Eq)
+pub enum Kind {
+    Double
+    Float
+    Int64
+    Uint64
+    Int32
+    Fixed64
+    Fixed32
+    Bool
+    String
+    Message
+    Bytes
+    Uint32
+    Enum
+    Sfixed32
+    Sfixed64
+    Sint32
+    Sint64
+}
+
+pub struct Field {
+    pub name: str
+    pub json_name: str
+    pub number: u64
+    pub kind: Kind = Kind.Message
+    /// Full name of the message or enum, without a leading dot; "" for scalars.
+    pub type_name: str = ""
+    pub repeated: bool = false
+    pub map: bool = false
+    /// Index into the message's `oneofs`.
+    pub oneof: Option<u64> = Option.None
+    /// Set and unset differ, so a default value that was given is sent and printed.
+    pub presence: bool = false
+    pub required: bool = false
+    pub packed: bool = false
+    /// The proto2 default as written; "" when there is none.
+    pub default_text: str = ""
+    pub deprecated: bool = false
+    pub about: str = ""
+}
+
+pub struct Message {
+    pub name: str
+    pub fields: Vec<Field> = []
+    pub oneofs: Vec<str> = []
+    pub map_entry: bool = false
+    pub deprecated: bool = false
+    pub about: str = ""
+}
+
+pub struct EnumValue {
+    pub name: str
+    pub number: i64
+    pub deprecated: bool = false
+    pub about: str = ""
+}
+
+pub struct Enum {
+    pub name: str
+    pub values: Vec<EnumValue> = []
+    pub deprecated: bool = false
+    pub about: str = ""
+}
+
+pub struct Call {
+    pub name: str
+    pub about: str = ""
+    /// Full message names.
+    pub input: str
+    pub output: str
+    pub sends_many: bool = false
+    pub gets_many: bool = false
+    pub deprecated: bool = false
+}
+
+pub struct Service {
+    pub name: str
+    pub about: str = ""
+    pub calls: Vec<Call> = []
+    pub deprecated: bool = false
+}
+
+pub struct Types {
+    pub messages: Vec<Message> = []
+    pub enums: Vec<Enum> = []
+    pub services: Vec<Service> = []
+    message_at: Map<str, u64> = []
+    enum_at: Map<str, u64> = []
+    service_at: Map<str, u64> = []
+}
+
+/// The index into `messages`.
+pub fn Types.message(t: Types, name: str) -> Option<u64> { t.message_at.lookup(name) }
+
+/// The index into `enums`.
+pub fn Types.enumeration(t: Types, name: str) -> Option<u64> { t.enum_at.lookup(name) }
+
+/// The index into `services`.
+pub fn Types.service_index(t: Types, name: str) -> Option<u64> { t.service_at.lookup(name) }
+
+/// `path` is `package.Service/Method`, as gRPC puts it in a URL; a leading slash is allowed.
+pub fn Types.call(t: Types, path: str) -> Option<(u64, u64)> {
+    let slash = std.text.rfind(path, "/") catch { NotFound {} => return .None }
+    let from: u64 = if path.starts_with("/") { 1 } else { 0 }
+    if slash < from { return .None }
+    let .Some(service) = t.service_index(path[from..slash]) else { return .None }
+    let method = path[slash + 1..].clone()
+    for i in 0..t.services[service].calls.len() {
+        if t.services[service].calls[i].name == method { return .Some((service, i)) }
+    }
+    .None
+}
+
+fn message_named(t: Types, name: str) -> u64 fails { doe.core.Problem } {
+    let bare = without_dot(name)
+    let .Some(at) = t.message(bare) else {
+        fail doe.core.problem("There is no message named $bare; check the .proto files that were loaded.")
+    }
+    at
+}
+
+fn without_dot(name: str) -> str {
+    if name.starts_with(".") { name[1..].clone() } else { name.clone() }
+}
+
+fn joined(scope: str, name: str) -> str {
+    if scope.is_empty() { name.clone() } else { "$scope.$name" }
+}
+
+fn last_part(name: str) -> str {
+    let dot = std.text.rfind(name, ".") catch { NotFound {} => return name.clone() }
+    name[dot + 1..].clone()
+}
+
+fn default_json_name(name: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(name.len())
+    let up = false
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if c == '_' {
+            up = true
+        } else {
+            out.push_byte(if up && std.text.is_ascii_lower(c) { c - 32 } else { c })
+            up = false
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn scalar_named(name: str) -> Option<Kind> {
+    match name {
+        "double" => .Some(.Double),
+        "float" => .Some(.Float),
+        "int64" => .Some(.Int64),
+        "uint64" => .Some(.Uint64),
+        "int32" => .Some(.Int32),
+        "fixed64" => .Some(.Fixed64),
+        "fixed32" => .Some(.Fixed32),
+        "bool" => .Some(.Bool),
+        "string" => .Some(.String),
+        "bytes" => .Some(.Bytes),
+        "uint32" => .Some(.Uint32),
+        "sfixed32" => .Some(.Sfixed32),
+        "sfixed64" => .Some(.Sfixed64),
+        "sint32" => .Some(.Sint32),
+        "sint64" => .Some(.Sint64),
+        _ => .None,
+    }
+}
+
+fn scalar_word(kind: Kind) -> str {
+    match kind {
+        .Double => "double",
+        .Float => "float",
+        .Int64 => "int64",
+        .Uint64 => "uint64",
+        .Int32 => "int32",
+        .Fixed64 => "fixed64",
+        .Fixed32 => "fixed32",
+        .Bool => "bool",
+        .String => "string",
+        .Bytes => "bytes",
+        .Uint32 => "uint32",
+        .Sfixed32 => "sfixed32",
+        .Sfixed64 => "sfixed64",
+        .Sint32 => "sint32",
+        .Sint64 => "sint64",
+        .Message => "message",
+        .Enum => "enum",
+    }
+}
+
+fn can_pack(kind: Kind) -> bool { !(kind is .String | .Bytes | .Message) }

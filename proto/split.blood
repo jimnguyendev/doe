@@ -1,0 +1,62 @@
+namespace doe.proto
+
+/// Cuts several JSON values written one after another, with or without commas between them.
+/// What cannot be cut is returned as it is, for `encode` to refuse.
+pub fn split_json(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    loop {
+        while at < text.len() && (text.byte(at) == ',' || std.text.is_ascii_space(text.byte(at))) { at += 1 }
+        if at >= text.len() { break }
+        let end = value_end(text, at)
+        out.push(text[at..end].trim())
+        at = end
+    }
+    out
+}
+
+fn value_end(text: str, from: u64) -> u64 {
+    let first = text.byte(from)
+    if first == '{' || first == '[' { return closed_end(text, from) }
+    if first == '"' { return string_end(text, from) }
+    let at = from + 1
+    while at < text.len() {
+        let c = text.byte(at)
+        if c == ',' || c == '{' || c == '[' || std.text.is_ascii_space(c) { break }
+        at += 1
+    }
+    at
+}
+
+fn string_end(text: str, from: u64) -> u64 {
+    let at = from + 1
+    while at < text.len() {
+        if text.byte(at) == '\\' {
+            at += 2
+        } else if text.byte(at) == '"' {
+            return at + 1
+        } else {
+            at += 1
+        }
+    }
+    text.len()
+}
+
+fn closed_end(text: str, from: u64) -> u64 {
+    let depth: u64 = 0
+    let at = from
+    while at < text.len() {
+        let c = text.byte(at)
+        if c == '"' {
+            at = string_end(text, at)
+            continue
+        }
+        if c == '{' || c == '[' { depth += 1 }
+        if c == '}' || c == ']' {
+            depth -= 1
+            if depth == 0 { return at + 1 }
+        }
+        at += 1
+    }
+    text.len()
+}

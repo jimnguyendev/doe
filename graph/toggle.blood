@@ -1,0 +1,446 @@
+namespace doe.graph
+
+priv const MOST_STUB_DEPTH: u64 = 3
+
+struct Splice {
+    from: u64
+    to: u64
+    text: str
+}
+
+struct Step {
+    name: str
+    on: bool = false
+    of: str
+    required: Vec<(str, str)> = []
+}
+
+struct Piece {
+    head: str
+    inner: Vec<Piece> = []
+}
+
+struct Variables {
+    taken: Set<str> = Set.new()
+    declared: Vec<(str, str)> = []
+}
+
+@derive(std.Copy)
+struct Spot {
+    have: u64
+    behind: bool
+    from: u64
+    to: u64
+    first: u64 = 0
+}
+
+/// Selects the field at `path`, such as `["query", "orders", "id"]`, or takes it away when it is selected. Answers the query and its variables; both stay as they are when the path cannot be followed.
+pub fn toggle(s: Schema, query: str, variables: str, at: u64, path: Vec<str>) -> (str, str) {
+    let same = (query.clone(), variables.clone())
+    if path.len() < 2 { return same }
+    let root = s.root_of(path[0])
+    let .Some(steps) = steps_of(s, root, path) else { return same }
+    let doc = parse(query) catch { doe.graph.Wrong { .. } => return same }
+    let target = operation_for(doc, path[0], at)
+    if target is .Some(i) && selected(doc.defs[i].set, steps, 0) {
+        return take_away(s, query, variables, doc, i, steps)
+    }
+    if target is .Some(i) && chosen(query, doc.defs[i].from).shared.contains(path) { return same }
+    add_field(s, query, variables, doc, target, path[0], steps)
+}
+
+priv fn steps_of(s: Schema, root: str, path: Vec<str>) -> Option<Vec<Step>> {
+    let out: Vec<Step> = []
+    let here = root.clone()
+    for i in 1..path.len() {
+        if path[i].starts_with("on ") {
+            let on = path[i][3..].clone()
+            if !s.has_fields(on) { return .None }
+            out.push(Step { name: on.clone(), on: true, of: on.clone() })
+            here = on
+        } else {
+            let .Some(t) = s.find_type(here) else { return .None }
+            let .Some(f) = s.types[t].field_at(path[i]) else { return .None }
+            here = named(s.types[t].fields[f].of)
+            out.push(Step { name: path[i].clone(), of: here.clone(), required: required_of(s.types[t].fields[f]) })
+        }
+    }
+    .Some(out)
+}
+
+priv fn required_of(f: Field) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for a in f.args { if a.required() { out.push((a.name.clone(), a.of.clone())) } }
+    out
+}
+
+priv fn operation_for(doc: Document, word: str, at: u64) -> Option<u64> {
+    if doc.operation_at(at) is .Some(i) && doc.defs[i].word == word { return .Some(i) }
+    for i in 0..doc.defs.len() { if doc.defs[i].word == word { return .Some(i) } }
+    .None
+}
+
+priv fn matches(n: Node, step: Step) -> bool {
+    if step.on { (n.sort is .Inline) && n.on.text == step.name } else { (n.sort is .Plain) && n.name.text == step.name }
+}
+
+priv fn is_bare_group(n: Node) -> bool { (n.sort is .Inline) && n.on.text.is_empty() }
+
+priv fn selected(set: Selections, steps: Vec<Step>, k: u64) -> bool {
+    for n in set.items {
+        if matches(n, steps[k]) {
+            if k + 1 == steps.len() { return true }
+            if n.set is .Some(inner) && selected(inner, steps, k + 1) { return true }
+        } else if is_bare_group(n) {
+            if n.set is .Some(inner) && selected(inner, steps, k) { return true }
+        }
+    }
+    false
+}
+
+priv fn add_field(s: Schema, query: str, variables: str, doc: Document, target: Option<u64>, word: str, steps: Vec<Step>) -> (str, str) {
+    let vars = Variables {}
+    for t in lex(query) {
+        if t.kind is .Name && t.from > 0 && query.byte(t.from - 1) == '$' { vars.taken.insert(query[t.from..t.to].clone()) }
+    }
+    let splices: Vec<Splice> = []
+    let text = ""
+    if target is .Some(i) {
+        let spot = spot_in(doc.defs[i].set, steps, 0)
+        let piece = piece_from(s, steps, spot.have, mut vars)
+        splices.push(body_splice(query, spot, piece))
+        if !vars.declared.is_empty() { splices.push(header_splice(query, doc.defs[i], vars.declared)) }
+        text = applied(query, mut splices)
+    } else {
+        let piece = piece_from(s, steps, 0, mut vars)
+        text = with_operation(query, doc, word, piece, vars.declared)
+    }
+    let values = variables.clone()
+    for (name, of) in vars.declared { values = with_value(values, name, stub(s, of, 0)) }
+    (text, values)
+}
+
+priv fn spot_in(set: Selections, steps: Vec<Step>, k: u64) -> Spot {
+    for n in set.items {
+        if matches(n, steps[k]) {
+            if n.set is .Some(inner) { return spot_in(inner, steps, k + 1) }
+        }
+    }
+    for n in set.items {
+        if matches(n, steps[k]) { return Spot { have: k + 1, behind: true, from: n.from, to: n.to } }
+    }
+    let first = if set.items.is_empty() { set.close } else { set.items[0].from }
+    Spot { have: k, behind: false, from: set.open, to: set.close, first }
+}
+
+priv fn piece_from(s: Schema, steps: Vec<Step>, k: u64, mut vars: Variables) -> Piece {
+    let step = steps[k]
+    let head = if step.on { "... on ${step.name}" } else { head_of(step.name, step.required, mut vars) }
+    let piece = Piece { head }
+    if k + 1 < steps.len() {
+        piece.inner.push(piece_from(s, steps, k + 1, mut vars))
+    } else if s.has_fields(step.of) {
+        piece.inner.push(first_leaf(s, step.of))
+    }
+    piece
+}
+
+priv fn head_of(name: str, required: Vec<(str, str)>, mut vars: Variables) -> str {
+    if required.is_empty() { return name.clone() }
+    let given: Vec<str> = []
+    for (arg, of) in required {
+        let variable = free_name(vars.taken, name, arg)
+        vars.taken.insert(variable.clone())
+        given.push("$arg: $$$variable")
+        vars.declared.push((variable, of.clone()))
+    }
+    "$name(${std.text.join(given, ", ")})"
+}
+
+priv fn free_name(taken: Set<str>, field: str, arg: str) -> str {
+    if !taken.contains(arg) { return arg.clone() }
+    let long = "$field${capital(arg)}"
+    let name = long.clone()
+    let n: u64 = 2
+    while taken.contains(name) {
+        name = "$long$n"
+        n += 1
+    }
+    name
+}
+
+priv fn capital(word: str) -> str {
+    if word.is_empty() { return "" }
+    let cut = next_char(word, 0)
+    "${std.text.ascii_upper_str(word[0..cut].clone())}${word[cut..]}"
+}
+
+priv fn first_leaf(s: Schema, of: str) -> Piece {
+    let .Some(t) = s.find_type(of) else { return Piece { head: "__typename" } }
+    let pick = ""
+    for f in s.types[t].fields {
+        if !s.is_leaf(named(f.of)) || !required_of(f).is_empty() { continue }
+        if f.name == "id" { return Piece { head: "id" } }
+        if pick.is_empty() && f.deprecated.is_none() { pick = f.name.clone() }
+    }
+    Piece { head: if pick.is_empty() { "__typename" } else { pick } }
+}
+
+priv fn lines_of(p: Piece, indent: str) -> str {
+    if p.inner.is_empty() { return "$indent${p.head}" }
+    let inner: Vec<str> = []
+    for x in p.inner { inner.push(lines_of(x, "$indent  ")) }
+    "$indent${p.head} {\n${std.text.join(inner, "\n")}\n$indent}"
+}
+
+priv fn one_line_of(p: Piece) -> str {
+    if p.inner.is_empty() { return p.head.clone() }
+    let inner: Vec<str> = []
+    for x in p.inner { inner.push(one_line_of(x)) }
+    "${p.head} { ${std.text.join(inner, " ")} }"
+}
+
+fn line_start(text: str, at: u64) -> u64 {
+    let i = at
+    while i > 0 && text.byte(i - 1) != '\n' { i -= 1 }
+    i
+}
+
+priv fn is_blank(text: str, from: u64, to: u64) -> bool {
+    for i in from..to {
+        let c = text.byte(i)
+        if c != ' ' && c != '\t' && c != '\r' && c != ',' { return false }
+    }
+    true
+}
+
+priv fn indent_before(text: str, at: u64) -> Option<str> {
+    let from = line_start(text, at)
+    if is_blank(text, from, at) { .Some(text[from..at].clone()) } else { .None }
+}
+
+priv fn body_splice(query: str, spot: Spot, piece: Piece) -> Splice {
+    if spot.behind {
+        let inside: Vec<Piece> = [piece.clone()]
+        if indent_before(query, spot.from) is .Some(indent) {
+            let lines: Vec<str> = []
+            for x in inside { lines.push(lines_of(x, "$indent  ")) }
+            return Splice { from: spot.to, to: spot.to, text: " {\n${std.text.join(lines, "\n")}\n$indent}" }
+        }
+        let words: Vec<str> = []
+        for x in inside { words.push(one_line_of(x)) }
+        return Splice { from: spot.to, to: spot.to, text: " { ${std.text.join(words, " ")} }" }
+    }
+    let close = spot.to
+    if indent_before(query, close) is .Some(outer) {
+        let indent = indent_before(query, spot.first) ?? "$outer  "
+        let at = line_start(query, close)
+        return Splice { from: at, to: at, text: "${lines_of(piece, indent)}\n" }
+    }
+    let gap = close > 0 && (query.byte(close - 1) == ' ' || query.byte(close - 1) == '\t')
+    let words = one_line_of(piece)
+    Splice { from: close, to: close, text: if gap { "$words " } else { " $words " } }
+}
+
+priv fn declarations_of(declared: Vec<(str, str)>) -> str {
+    let out: Vec<str> = []
+    for (name, of) in declared { out.push("$$$name: $of") }
+    std.text.join(out, ", ")
+}
+
+priv fn header_splice(query: str, d: Definition, declared: Vec<(str, str)>) -> Splice {
+    let list = declarations_of(declared)
+    if !d.declared.is_empty() {
+        let last = d.declared.len() - 1
+        let at = d.declared[last].to
+        let lead = if indent_before(query, d.declared[last].from) is .Some(indent) { "\n$indent" } else { ", " }
+        return Splice { from: at, to: at, text: "$lead$list" }
+    }
+    let text = if d.shorthand { "query($list) " } else { "($list)" }
+    Splice { from: d.head, to: d.head, text }
+}
+
+priv fn free_operation_name(mut taken: Set<str>, word: str) -> str {
+    let base = capital(word)
+    let name = base.clone()
+    let n: u64 = 2
+    while !taken.insert(name.clone()) {
+        name = "$base$n"
+        n += 1
+    }
+    name
+}
+
+priv fn with_operation(query: str, doc: Document, word: str, piece: Piece, declared: Vec<(str, str)>) -> str {
+    let taken: Set<str> = Set.new()
+    let others = false
+    for d in doc.defs {
+        if d.word == "fragment" { continue }
+        others = true
+        if !d.name.text.is_empty() { taken.insert(d.name.text.clone()) }
+    }
+    let splices: Vec<Splice> = []
+    for d in doc.defs {
+        if d.word == "fragment" || !d.name.text.is_empty() { continue }
+        let name = free_operation_name(mut taken, d.word)
+        if d.shorthand {
+            splices.push(Splice { from: d.from, to: d.from, text: "query $name " })
+        } else {
+            let at = d.from + d.word.len()
+            splices.push(Splice { from: at, to: at, text: " $name" })
+        }
+    }
+    let head = word.clone()
+    if others { head.push(" ${free_operation_name(mut taken, word)}") }
+    if !declared.is_empty() { head.push("(${declarations_of(declared)})") }
+    let operation = "$head {\n${lines_of(piece, "  ")}\n}"
+    let before = applied(query, mut splices)
+    let end = before.len()
+    while end > 0 && (before.byte(end - 1) == ' ' || before.byte(end - 1) == '\n' || before.byte(end - 1) == '\r' || before.byte(end - 1) == '\t') { end -= 1 }
+    if end == 0 { operation } else { "${before[0..end]}\n\n$operation" }
+}
+
+priv fn applied(text: str, mut splices: Vec<Splice>) -> str {
+    splices.sort_by({ a, b => a.from.cmp(b.from) })
+    let out = std.bytes.Bytes.new()
+    let done: u64 = 0
+    for x in splices {
+        if x.from < done { continue }
+        out.push_str(text[done..x.from])
+        out.push_str(x.text)
+        done = x.to
+    }
+    out.push_str(text[done..])
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn take_away(s: Schema, query: str, variables: str, doc: Document, i: u64, steps: Vec<Step>) -> (str, str) {
+    let spans: Vec<(u64, u64)> = []
+    let all = doomed(doc.defs[i].set, steps, 0, mut spans)
+    if all { return without_operation(s, query, variables, doc, i) }
+    let lost: Set<str> = Set.new()
+    let splices: Vec<Splice> = []
+    for (from, to) in spans {
+        note_variables(query, from, to, mut lost)
+        splices.push(cut(query, from, to))
+    }
+    let text = applied(query, mut splices)
+    let values = variables.clone()
+    loop {
+        let after = parse(text) catch { doe.graph.Wrong { .. } => return (query.clone(), variables.clone()) }
+        let .Some((j, name, of)) = unused(text, after, i, lost) else { break }
+        text = without_declaration(text, after.defs[i], j)
+        values = without_value(values, name, stub(s, of, 0))
+    }
+    (text, values)
+}
+
+priv fn doomed(set: Selections, steps: Vec<Step>, k: u64, mut spans: Vec<(u64, u64)>) -> bool {
+    let gone: u64 = 0
+    for n in set.items {
+        let next = if matches(n, steps[k]) { k + 1 } else if is_bare_group(n) { k } else { continue }
+        if next == steps.len() {
+            spans.push((n.from, n.to))
+            gone += 1
+        } else if n.set is .Some(inner) {
+            let under: Vec<(u64, u64)> = []
+            if doomed(inner, steps, next, mut under) {
+                spans.push((n.from, n.to))
+                gone += 1
+            } else {
+                for span in under { spans.push(span) }
+            }
+        }
+    }
+    gone == set.items.len()
+}
+
+priv fn cut(text: str, from: u64, to: u64) -> Splice {
+    let start = line_start(text, from)
+    let end = line_end(text, to)
+    let before = is_blank(text, start, from)
+    if before && is_blank(text, to, end) {
+        let after = if end < text.len() && text.byte(end) == '\r' { end + 1 } else { end }
+        return Splice { from: start, to: if after < text.len() { after + 1 } else { after }, text: "" }
+    }
+    let after = to
+    while after < text.len() && (text.byte(after) == ' ' || text.byte(after) == ',' || text.byte(after) == '\t') { after += 1 }
+    if after > to && after < text.len() { return Splice { from, to: after, text: "" } }
+    let lead = from
+    while lead > start && (text.byte(lead - 1) == ' ' || text.byte(lead - 1) == ',' || text.byte(lead - 1) == '\t') { lead -= 1 }
+    Splice { from: lead, to, text: "" }
+}
+
+priv fn note_variables(text: str, from: u64, to: u64, mut into: Set<str>) {
+    for t in lex(text[from..to].clone()) {
+        if t.kind is .Name && t.from > 0 && text.byte(from + t.from - 1) == '$' { into.insert(text[from + t.from..from + t.to].clone()) }
+    }
+}
+
+priv fn unused(text: str, doc: Document, i: u64, lost: Set<str>) -> Option<(u64, str, str)> {
+    let d = doc.defs[i]
+    let used: Set<str> = Set.new()
+    let from = if d.declared.is_empty() { d.head } else { d.close }
+    note_variables(text, from, d.to, mut used)
+    for other in doc.defs { if other.word == "fragment" { note_variables(text, other.from, other.to, mut used) } }
+    for j in 0..d.declared.len() {
+        let name = d.declared[j].name
+        if lost.contains(name) && !used.contains(name) { return .Some((j, name.clone(), d.declared[j].of.clone())) }
+    }
+    .None
+}
+
+priv fn without_declaration(text: str, d: Definition, j: u64) -> str {
+    let (from, to) = if d.declared.len() == 1 {
+        (d.open, d.close + 1)
+    } else if j + 1 < d.declared.len() {
+        (d.declared[j].from, d.declared[j + 1].from)
+    } else {
+        (d.declared[j - 1].to, d.declared[j].to)
+    }
+    let splices: Vec<Splice> = [Splice { from, to, text: "" }]
+    applied(text, mut splices)
+}
+
+priv fn without_operation(s: Schema, query: str, variables: str, doc: Document, i: u64) -> (str, str) {
+    let d = doc.defs[i]
+    let from = d.from
+    while from > 0 && (query.byte(from - 1) == ' ' || query.byte(from - 1) == '\n' || query.byte(from - 1) == '\r') { from -= 1 }
+    let to = d.to
+    while from == 0 && to < query.len() && (query.byte(to) == ' ' || query.byte(to) == '\n' || query.byte(to) == '\r') { to += 1 }
+    let splices: Vec<Splice> = [Splice { from, to, text: "" }]
+    let text = applied(query, mut splices)
+    let kept: Set<str> = Set.new()
+    for j in 0..doc.defs.len() {
+        if j == i { continue }
+        for v in doc.defs[j].declared { kept.insert(v.name.clone()) }
+    }
+    let values = variables.clone()
+    for v in d.declared {
+        if !kept.contains(v.name) { values = without_value(values, v.name, stub(s, v.of, 0)) }
+    }
+    (text, values)
+}
+
+priv fn stub(s: Schema, of: str, depth: u64) -> str {
+    let bare = if of.ends_with("!") { of[0..of.len() - 1].clone() } else { of.clone() }
+    if bare.starts_with("[") { return "[]" }
+    match bare {
+        "Int" | "Float" => "0",
+        "Boolean" => "false",
+        "String" | "ID" => "\"\"",
+        _ => stub_of_named(s, bare, depth),
+    }
+}
+
+priv fn stub_of_named(s: Schema, name: str, depth: u64) -> str {
+    let .Some(t) = s.find_type(name) else { return "null" }
+    if s.types[t].kind is .Enum && !s.types[t].values.is_empty() { return std.json.encode(s.types[t].values[0].name.clone()) }
+    if !(s.types[t].kind is .Input) { return "\"\"" }
+    if depth >= MOST_STUB_DEPTH { return "{}" }
+    let parts: Vec<str> = []
+    for f in s.types[t].fields {
+        if f.required_input() { parts.push("${std.json.encode(f.name.clone())}: ${stub(s, f.of, depth + 1)}") }
+    }
+    "{${std.text.join(parts, ", ")}}"
+}

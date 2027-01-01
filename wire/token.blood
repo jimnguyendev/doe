@@ -3,6 +3,7 @@ namespace doe.wire
 priv struct Grant {
     token: str
     life_ms: u64
+    refresh: str
 }
 
 priv enum Answer {
@@ -13,11 +14,8 @@ priv enum Answer {
 
 priv const UNKNOWN_LIFE_MS: u64 = 300_000
 
-/// The client goes in the Authorization header first, as RFC 6749 asks every server to accept, then in the
-/// form for the servers that do not. A client without a secret can only be in the form.
 priv fn token_asks(r: doe.core.Ready) -> Vec<Handle> needs { Sys, std.sys.Fs } fails { doe.core.Problem } {
-    let out: Vec<Handle> = []
-    if r.auth is .OAuth2 { token_url, client_id, client_secret, scope, user, password } {
+    if r.auth is .OAuth2 { token_url, scope, user, password, .. } {
         if token_url == "" { fail doe.core.problem("This request uses OAuth2, but it has no token URL.") }
         let rows: Vec<doe.core.Pair> = [doe.core.Pair { name: "grant_type", value: if user == "" { "client_credentials" } else { "password" } }]
         if scope != "" { rows.push(doe.core.Pair { name: "scope", value: scope.clone() }) }
@@ -25,6 +23,21 @@ priv fn token_asks(r: doe.core.Ready) -> Vec<Handle> needs { Sys, std.sys.Fs } f
             rows.push(doe.core.Pair { name: "username", value: user.clone() })
             rows.push(doe.core.Pair { name: "password", value: password.clone() })
         }
+        return client_asks(r, rows)?
+    }
+    []
+}
+
+priv fn refresh_asks(r: doe.core.Ready, refresh: str) -> Vec<Handle> needs { Sys, std.sys.Fs } fails { doe.core.Problem } {
+    client_asks(r, [doe.core.Pair { name: "grant_type", value: "refresh_token" }, doe.core.Pair { name: "refresh_token", value: refresh.clone() }])?
+}
+
+/// The client goes in the Authorization header first, as RFC 6749 asks every server to accept, then in the
+/// form for the servers that do not. A client without a secret can only be in the form.
+priv fn client_asks(r: doe.core.Ready, asked: Vec<doe.core.Pair>) -> Vec<Handle> needs { Sys, std.sys.Fs } fails { doe.core.Problem } {
+    let out: Vec<Handle> = []
+    let rows = asked.clone()
+    if r.auth is .OAuth2 { token_url, client_id, client_secret, .. } {
         let ask = doe.core.Ready { method: "POST", url: token_url.clone(), headers: [doe.core.Pair { name: "Accept", value: "application/json" }], options: r.options.clone() }
         ask.options.follow = 0
         ask.options.cookies = false
@@ -61,7 +74,7 @@ priv fn answer_of(h: Handle, o: doe.core.Options) -> Answer needs { Sys } {
     let token = word(c, "access_token")
     if status / 100 == 2 {
         if token == "" { return .Refused("it answered ${status} without an access_token.") }
-        return .Got(Grant { token: move token, life_ms: life_ms(c) })
+        return .Got(Grant { token: move token, life_ms: life_ms(c), refresh: word(c, "refresh_token") })
     }
     let error = word(c, "error")
     let why = word(c, "error_description")
@@ -107,16 +120,21 @@ priv fn token_path(auth: doe.core.Auth, state: str) -> str needs { std.sys.Fs } 
     std.path.join(dir, std.enc.hex_32(std.crypto.sha256(all)))
 }
 
-priv fn kept_token(path: str, now_ms: u64) -> str needs { std.sys.Fs } {
+/// Its `token` is "" once it is over.
+priv fn kept_token(path: str, now_ms: u64) -> Grant needs { std.sys.Fs } {
     let kept = std.sys.Fs.read(path) ?? []
     let c = std.json.Cursor.new(kept)
-    if (c.u64_or("until_ms", 0) ?? 0) <= now_ms { "" } else { word(c, "token") }
+    let until = c.u64_or("until_ms", 0) ?? 0
+    Grant { token: if until <= now_ms { "" } else { word(c, "token") }, life_ms: until - std.num.min(until, now_ms), refresh: word(c, "refresh") }
 }
 
-priv fn keep_token(path: str, grant: Grant, now_ms: u64) needs { Sys } {
+/// A server that gives no new refresh token leaves the `old` one in force.
+priv fn keep_token(path: str, grant: Grant, old: str, now_ms: u64) needs { Sys } {
     let out = std.bytes.Bytes.new()
     out.push_str("{\"until_ms\":${now_ms + grant.life_ms / 10 * 9},\"token\":")
     std.json.push_str(mut out, grant.token)
+    out.push_str(",\"refresh\":")
+    std.json.push_str(mut out, if grant.refresh == "" { old } else { grant.refresh })
     out.push_str("}")
     let _ = Sys.keep(path, out)
 }

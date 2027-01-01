@@ -34,6 +34,7 @@ pub fn edit(mut s: App, which: u64, act: EditAct) {
         .Paste => s.ask(.Paste { which })
         .All => write_in(mut s, which, .Select, ui.doc.Selection { anchor: 0, caret: text.len() }, "")
         .Tidy => {
+            if which == 0 && s.draft.body is .GraphQL { .. } { tidy_query(mut s, text); return }
             s.json_error_quiet_until_ms = 0
             let why = if text.trim().is_empty() { "The body is empty." } else { json_trouble(text) }
             if !why.is_empty() { s.say(why, false); return }
@@ -44,14 +45,25 @@ pub fn edit(mut s: App, which: u64, act: EditAct) {
     }
 }
 
+/// The query and, when they can be read, its variables.
+priv fn tidy_query(mut s: App, text: str) {
+    if text.trim().is_empty() { s.say("The body is empty.", false); return }
+    let (vars, _sel) = text_in(s, 1)
+    let (query, more) = (doe.graph.tidy(text), if vars.trim().is_empty() || !json_trouble(vars).is_empty() { vars.clone() } else { doe.core.tidy_json(vars) })
+    if query == text && more == vars { s.say("It is already laid out.", false); return }
+    if query != text { write_in(mut s, 0, .Paste, ui.doc.Selection { anchor: 0, caret: text.len() }, query) }
+    if more != vars { write_in(mut s, 1, .Paste, ui.doc.Selection { anchor: 0, caret: vars.len() }, more) }
+}
+
 pub fn put_in(mut s: App, which: u64, text: str) { let (_old, sel) = text_in(s, which); write_in(mut s, which, .Paste, sel, text) }
 
-pub fn tidied(s: App) -> Option<u64> { match s.draft.body { .Json { .. } => .Some(0), .GraphQL { .. } => .Some(1), _ => .None } }
+pub fn tidied(s: App) -> Option<u64> { match s.draft.body { .Json { .. } => .Some(0), .GraphQL { .. } => .Some(0), _ => if says_messages(s.draft) { .Some(0) } else { .None } } }
 
 pub fn can_tidy(s: App, which: u64) -> bool {
-    if tidied(s) != .Some(which) || which >= s.texts.len() { return false }
+    let query = s.draft.body is .GraphQL { .. }
+    if (tidied(s) != .Some(which) && !(query && which == 1)) || which >= s.texts.len() { return false }
     let text = s.texts[which].doc.text()
-    !text.trim().is_empty() && json_trouble(text).is_empty()
+    !text.trim().is_empty() && ((query && which == 0) || json_trouble(text).is_empty())
 }
 
 pub fn text_items(s: App, which: u64) -> Vec<doe.parts.Item<Msg>> {

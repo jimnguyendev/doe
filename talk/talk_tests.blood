@@ -1,0 +1,38 @@
+namespace doe.talk
+
+fn line(from: From, at_us: u64, text: str) -> Line { Line { from: from.clone(), at_us, text: text.clone(), size: text.len() } }
+
+test "a conversation is kept as what came and what went, each as it was" {
+    let lines = [line(.You, 900, "{\"n\": 1}"), line(.Note, 950, "Subscribed"), line(.Server, 12_034, " [1, 2] "), line(.Server, 1_200_007, "not {json}"), Line { from: .Server, at_us: 2_000_000, text: "AP8=", size: 2, binary: true }].to_vec()
+    assert document(lines, 0, .Some((1000, "bye \"now\""))) == "{\"received\":[[1, 2],\n\"not {json}\",\n{\"base64\":\"AP8=\"}],\n\"sent\":[{\"n\": 1}],\n\"at_ms\":{\"received\":[12.034,1200.007,2000.000],\"sent\":[0.900]},\n\"closed\":{\"code\":1000,\"why\":\"bye \\\"now\\\"\"}}"
+    assert document([], 7, .None).ends_with(",\n\"dropped\":7}")
+}
+
+test "what a server of subscriptions wraps is taken out" {
+    assert payload_of("{\"id\":\"1\",\"type\":\"next\",\"payload\": {\"data\":{\"a\":\"}\"}} }") == "{\"data\":{\"a\":\"}\"}}"
+    assert payload_of("{\"id\":\"1\"}") == "{\"id\":\"1\"}"
+    assert hello([doe.core.Pair { name: "authorization", value: "Bearer \"x\"" }]) == "{\"type\":\"connection_init\",\"payload\":{\"Authorization\":\"Bearer \\\"x\\\"\"}}"
+}
+
+test "a schema is asked for where the request goes, without its checks" {
+    let q = doe.core.Request { id: "s", method: "WS", url: "wss://a.io/graphql", expect: ["status == 101"] }
+    let asked = asking(q)
+    assert asked.method == "POST" && asked.url == "https://a.io/graphql" && asked.expect.is_empty() && asked.id == "s"
+    assert asking(doe.core.Request { url: "{{base}}/graphql" }).url == "{{base}}/graphql"
+}
+
+test "a kept conversation reads back in the order it went" {
+    let text = "a \"quoted\" line"
+    let doc = std.bytes.of_str(document([line(.You, 900, "{\"n\": 1}"), line(.Server, 12_034, "[1, 2]"), line(.You, 13_000, text), Line { from: .Server, at_us: 2_000_000, text: "AP8=", size: 2, binary: true }].to_vec(), 7, .Some((1006, "")))) 
+    let past = read_past(doc)?
+    let shown: Vec<str> = []
+    for o in past.said { let (words, bytes) = o.text(doc); shown.push("${if o.from == .You { ">" } else { "<" }} ${o.at_us} $words${if bytes { " bytes" } else { "" }}") }
+    assert std.text.join(shown, "|") == std.text.join(["> 900 {\"n\": 1}", "< 12034 [1, 2]", "> 13000 $text", "< 2000000 AP8= bytes"], "|")
+    assert past.dropped == 7 && past.closing == "The connection was lost"
+    assert (try read_past(std.bytes.of_str("{}"))) is .Err(_)
+}
+
+test "the start of a message is one line without its secrets" {
+    assert head_of("{\n  \"a\": 1,\n  \"key\": \"sesame-1\"\n}", ["sesame-1"]) == "{ \"a\": 1, \"key\": \"••••\" }"
+    assert std.text.char_count(head_of(std.text.repeat("é", 900), [])) < 302
+}

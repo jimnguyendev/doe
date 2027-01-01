@@ -11,6 +11,7 @@ pub struct Shown {
     pub folds: doe.core.Folds = doe.core.no_folds()
     pub raw: bool = false
     pub live: bool = false
+    pub log: Option<Log> = .None
 }
 
 pub enum Kind {

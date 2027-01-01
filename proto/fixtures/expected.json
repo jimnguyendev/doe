@@ -1,0 +1,122 @@
+[
+ {
+  "type": "oracle.kinds.Scalars",
+  "input": "{}",
+  "hex": "",
+  "json": "{}"
+ },
+ {
+  "type": "oracle.kinds.Scalars",
+  "input": "{\"d\":0,\"f\":0,\"i64\":\"0\",\"u64\":0,\"i32\":0,\"yes\":false,\"someText\":\"\",\"blob\":\"\",\"colour\":\"COLOUR_UNSET\",\"maybe\":0}",
+  "hex": "880100",
+  "json": "{\"maybe\":0}"
+ },
+ {
+  "type": "oracle.kinds.Scalars",
+  "input": "{\"d\":1.7976931348623157e308,\"f\":3.4028234e38,\"i64\":\"9223372036854775807\",\"u64\":\"18446744073709551615\",\"i32\":2147483647,\"fx64\":\"18446744073709551615\",\"fx32\":4294967295,\"yes\":true,\"some_text\":\"tiếng Việt \\\" \\\\ \\n \\u0001 😀\",\"blob\":\"AP8QgH8=\",\"u32\":4294967295,\"sf32\":2147483647,\"sf64\":\"9223372036854775807\",\"s32\":2147483647,\"s64\":\"9223372036854775807\",\"colour\":\"RED\",\"maybe\":-1,\"other-name\":\"x\"}",
+  "hex": "09ffffffffffffef7f15ffff7f7f18ffffffffffffffff7f20ffffffffffffffffff0128ffffffff0731ffffffffffffffff3dffffffff40014a1b7469e1babf6e67205669e1bb87742022205c200a200120f09f9880520500ff10807f58ffffffff0f65ffffff7f69ffffffffffffff7f70feffffff0f78feffffffffffffffff018001018801ffffffffffffffffff0192010178",
+  "json": "{\"d\":1.7976931348623157e+308,\"f\":3.4028234663852886e+38,\"i64\":\"9223372036854775807\",\"u64\":\"18446744073709551615\",\"i32\":2147483647,\"fx64\":\"18446744073709551615\",\"fx32\":4294967295,\"yes\":true,\"someText\":\"tiếng Việt \\\" \\\\ \\n \\u0001 😀\",\"blob\":\"AP8QgH8=\",\"u32\":4294967295,\"sf32\":2147483647,\"sf64\":\"9223372036854775807\",\"s32\":2147483647,\"s64\":\"9223372036854775807\",\"colour\":\"RED\",\"maybe\":-1,\"other-name\":\"x\"}"
+ },
+ {
+  "type": "oracle.kinds.Scalars",
+  "input": "{\"d\":-1.7976931348623157e308,\"f\":-1.5,\"i64\":\"-9223372036854775808\",\"u64\":\"1\",\"i32\":-2147483648,\"fx64\":1,\"fx32\":1,\"someText\":\"a\",\"blob\":\"-_8\",\"sf32\":-2147483648,\"sf64\":\"-9223372036854775808\",\"s32\":-2147483648,\"s64\":\"-9223372036854775808\",\"colour\":-2}",
+  "hex": "09ffffffffffffefff150000c0bf188080808080808080800120012880808080f8ffffffff013101000000000000003d010000004a01615202fbff650000008069000000000000008070ffffffff0f78ffffffffffffffffff018001feffffffffffffffff01",
+  "json": "{\"d\":-1.7976931348623157e+308,\"f\":-1.5,\"i64\":\"-9223372036854775808\",\"u64\":\"1\",\"i32\":-2147483648,\"fx64\":\"1\",\"fx32\":1,\"someText\":\"a\",\"blob\":\"+/8=\",\"sf32\":-2147483648,\"sf64\":\"-9223372036854775808\",\"s32\":-2147483648,\"s64\":\"-9223372036854775808\",\"colour\":\"BLUE\"}"
+ },
+ {
+  "type": "oracle.kinds.Scalars",
+  "input": "{\"d\":\"NaN\",\"f\":\"-Infinity\",\"i32\":\"-7\",\"i64\":5,\"colour\":12}",
+  "hex": "09000000000000f87f15000080ff180528f9ffffffffffffffff0180010c",
+  "json": "{\"d\":\"NaN\",\"f\":\"-Infinity\",\"i64\":\"5\",\"i32\":-7,\"colour\":12}"
+ },
+ {
+  "type": "oracle.kinds.Scalars",
+  "input": "{\"d\":-0.0,\"f\":0.25,\"i32\":1e3,\"u32\":\"300\",\"s32\":-1,\"s64\":\"-1\"}",
+  "hex": "090000000000000080150000803e28e80758ac0270017801",
+  "json": "{\"d\":0,\"f\":0.25,\"i32\":1000,\"u32\":300,\"s32\":-1,\"s64\":\"-1\"}"
+ },
+ {
+  "type": "oracle.kinds.Scalars",
+  "input": "{\"d\":5e-324,\"f\":\"Infinity\"}",
+  "hex": "090100000000000000150000807f",
+  "json": "{\"d\":5e-324,\"f\":\"Infinity\"}"
+ },
+ {
+  "type": "oracle.kinds.Lists",
+  "input": "{\"d\":[0,1.5,-2],\"s\":[\"-1\",\"0\",\"1\"],\"names\":[\"\",\"b\"],\"loose\":[0,-1,300],\"colours\":[\"RED\",\"COLOUR_UNSET\",-2],\"points\":[{\"lat\":1},{}],\"flags\":[true,false],\"fixed\":[0,4294967295]}",
+  "hex": "0a180000000000000000000000000000f83f00000000000000c012030100021a001a0162200020ffffffffffffffffff0120ac022a0c0100feffffffffffffffff01320909000000000000f03f32003a020100420800000000ffffffff",
+  "json": "{\"d\":[0,1.5,-2],\"s\":[\"-1\",\"0\",\"1\"],\"names\":[\"\",\"b\"],\"loose\":[0,-1,300],\"colours\":[\"RED\",\"COLOUR_UNSET\",\"BLUE\"],\"points\":[{\"lat\":1},{}],\"flags\":[true,false],\"fixed\":[0,4294967295]}"
+ },
+ {
+  "type": "oracle.kinds.Lists",
+  "input": "{\"d\":[],\"names\":[]}",
+  "hex": "",
+  "json": "{}"
+ },
+ {
+  "type": "oracle.kinds.Nest",
+  "input": "{\"leaf\":{\"taste\":\"SWEET\",\"back\":{\"leaf\":{\"back\":{}}}},\"byName\":{\"a\":0,\"b\":-3,\"\":1},\"byId\":{\"0\":{\"taste\":1},\"7\":{\"back\":{\"word\":\"w\"}},\"-5\":{}},\"by_flag\":{\"false\":\"\",\"true\":\"yes\"},\"byCode\":{\"2\":\"COLOUR_UNSET\",\"-1\":\"RED\"},\"word\":\"\"}",
+  "hex": "0a08080112040a02120012050a01611000120e0a016210fdffffffffffffffff0112040a0010011a060800120208011a090807120512033201771a0d08fbffffffffffffffff0112002204080012002207080112037965732a04080410002a04080110013200",
+  "json": "{\"leaf\":{\"taste\":\"SWEET\",\"back\":{\"leaf\":{\"back\":{}}}},\"byName\":{\"a\":0,\"b\":-3,\"\":1},\"byId\":{\"0\":{\"taste\":\"SWEET\"},\"7\":{\"back\":{\"word\":\"w\"}},\"-5\":{}},\"byFlag\":{\"false\":\"\",\"true\":\"yes\"},\"byCode\":{\"2\":\"COLOUR_UNSET\",\"-1\":\"RED\"},\"word\":\"\"}"
+ },
+ {
+  "type": "oracle.kinds.Nest",
+  "input": "{\"count\":0}",
+  "hex": "3800",
+  "json": "{\"count\":0}"
+ },
+ {
+  "type": "oracle.kinds.Nest",
+  "input": "{\"other\":{},\"leaf\":{}}",
+  "hex": "0a004200",
+  "json": "{\"leaf\":{},\"other\":{}}"
+ },
+ {
+  "type": "oracle.kinds.Known",
+  "input": "{\"at\":\"2027-01-01T09:30:00Z\",\"wait\":\"1.500s\",\"extra\":{\"a\":1,\"b\":[true,null,\"x\",{\"c\":{}}],\"d\":2.5},\"anyValue\":null,\"list\":[1,\"two\",false],\"mask\":\"name,owner.firstName\",\"big\":\"-9000000000000000000\",\"label\":\"\",\"flag\":false,\"ratio\":0,\"raw\":\"\",\"small\":0,\"empty\":{},\"nothing\":null,\"times\":[\"0001-01-01T00:00:00Z\",\"9999-12-31T23:59:59.999999999Z\",\"1969-12-31T23:59:59.000001Z\",\"2000-02-29T12:00:00.5+07:00\"]}",
+  "hex": "0a060898e4ddd906120808011080cab5ee011a430a0e0a0161120911000000000000f03f0a210a0162121c321a0a0220010a0208000a031a01780a0b2a090a070a016312022a000a0e0a01641209110000000000000440220208002a160a0911000000000000f03f0a051a0374776f0a02200032180a046e616d650a106f776e65722e66697273745f6e616d653a0b088080f0ebf1f5e48c830142004a0052005a006200720082010b088092b8c398feffffff0182010d08ff82d1ffaf0710ff93ebdc0382010e08ffffffffffffffffff0110e80782010c08d0a4edc5031080cab5ee01",
+  "json": "{\"at\":\"2027-01-01T09:30:00Z\",\"wait\":\"1.500s\",\"extra\":{\"a\":1,\"b\":[true,null,\"x\",{\"c\":{}}],\"d\":2.5},\"anyValue\":null,\"list\":[1,\"two\",false],\"mask\":\"name,owner.firstName\",\"big\":\"-9000000000000000000\",\"label\":\"\",\"flag\":false,\"ratio\":0,\"raw\":\"\",\"small\":0,\"empty\":{},\"times\":[\"0001-01-01T00:00:00Z\",\"9999-12-31T23:59:59.999999999Z\",\"1969-12-31T23:59:59.000001Z\",\"2000-02-29T05:00:00.500Z\"]}"
+ },
+ {
+  "type": "oracle.kinds.Known",
+  "input": "{\"at\":\"1970-01-01T00:00:00Z\",\"wait\":\"-315576000000.999999999s\",\"extra\":{},\"anyValue\":{\"k\":\"v\"},\"list\":[],\"mask\":\"\",\"big\":7,\"label\":\"hi\",\"flag\":true,\"ratio\":-2.5,\"raw\":\"aGk=\",\"small\":9}",
+  "hex": "0a0012160880c4d1b1e8f6ffffff011081ec94a3fcffffffff011a00220c2a0a0a080a016b12031a01762a0032003a02080742040a0268694a02080152090900000000000004c05a040a02686962020809",
+  "json": "{\"at\":\"1970-01-01T00:00:00Z\",\"wait\":\"-315576000000.999999999s\",\"extra\":{},\"anyValue\":{\"k\":\"v\"},\"list\":[],\"mask\":\"\",\"big\":\"7\",\"label\":\"hi\",\"flag\":true,\"ratio\":-2.5,\"raw\":\"aGk=\",\"small\":9}"
+ },
+ {
+  "type": "oracle.kinds.Known",
+  "input": "{\"wait\":\"-0.000001s\",\"anyValue\":\"text\",\"any\":{\"@type\":\"type.googleapis.com/oracle.common.Point\",\"lat\":1.5,\"lng\":-2}}",
+  "hex": "120b1098f8ffffffffffffff0122061a04746578746a3d0a27747970652e676f6f676c65617069732e636f6d2f6f7261636c652e636f6d6d6f6e2e506f696e74121209000000000000f83f1100000000000000c0",
+  "json": "{\"wait\":\"-0.000001s\",\"anyValue\":\"text\",\"any\":{\"lat\":1.5,\"lng\":-2,\"@type\":\"type.googleapis.com/oracle.common.Point\"}}"
+ },
+ {
+  "type": "oracle.kinds.Known",
+  "input": "{\"any\":{\"@type\":\"type.googleapis.com/google.protobuf.Duration\",\"value\":\"3s\"}}",
+  "hex": "6a320a2c747970652e676f6f676c65617069732e636f6d2f676f6f676c652e70726f746f6275662e4475726174696f6e12020803",
+  "json": "{\"any\":{\"value\":\"3s\",\"@type\":\"type.googleapis.com/google.protobuf.Duration\"}}"
+ },
+ {
+  "type": "oracle.kinds.Known",
+  "input": "{\"any\":{},\"anyValue\":false}",
+  "hex": "220220006a00",
+  "json": "{\"anyValue\":false,\"any\":{}}"
+ },
+ {
+  "type": "oracle.old.Order",
+  "input": "{\"id\":\"\"}",
+  "hex": "0a00",
+  "json": "{\"id\":\"\"}"
+ },
+ {
+  "type": "oracle.old.Order",
+  "input": "{\"id\":\"a1\",\"count\":0,\"note\":\"\",\"loose\":[1,2,-1],\"tight\":[-1,0,64],\"state\":\"OPEN\"}",
+  "hex": "0a02613110001a002001200220ffffffffffffffffff012a04010080013001",
+  "json": "{\"id\":\"a1\",\"count\":0,\"note\":\"\",\"loose\":[1,2,-1],\"tight\":[-1,0,64],\"state\":\"OPEN\"}"
+ },
+ {
+  "type": "oracle.old.Order",
+  "input": "{\"id\":\"a2\",\"count\":7,\"note\":\"none\",\"state\":\"SHUT\"}",
+  "hex": "0a02613210071a046e6f6e653002",
+  "json": "{\"id\":\"a2\",\"count\":7,\"note\":\"none\",\"state\":\"SHUT\"}"
+ }
+]

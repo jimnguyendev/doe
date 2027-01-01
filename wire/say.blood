@@ -29,8 +29,31 @@ priv fn sentence(h: Handle, o: doe.core.Options) -> str needs { Sys } {
         55 | 56 => "${place} closed the connection: ${why}.",
         58 => "The client certificate cannot be used: ${why}.",
         60 => "The certificate of ${place} is not trusted: ${why}. If you trust this server, turn off verify for this request.",
+        REFUSED_UPGRADE => refusal(h, place),
+        201 => "${place} agreed to a WebSocket, but not as it should: ${why}.",
+        202 => "${place} did not keep to the rules of WebSocket, so Doe closed the connection: ${why}.",
+        203 => "${place} closed the connection without closing the WebSocket first.",
+        204 => "${place} speaks only HTTP/1.1, and gRPC needs HTTP/2. Check the port.",
+        205 => "${place} answered ${stat(h, STATUS)}${kind_of(h)}, which is not gRPC. Check the address and the port.",
+        206 => "${place} ended the call without a grpc-status${if why == "" { "" } else { ": ${why}" }}.",
+        207 => "${place} sent a message that cannot be read: ${why}.",
+        208 => "${place} broke off before it answered. Check that it speaks gRPC without TLS, or whether the address should begin with https.",
         _ => "${place} could not be asked: ${why}.",
     }
+}
+
+priv const REFUSED_UPGRADE: i64 = 200
+
+priv fn kind_of(h: Handle) -> str needs { Sys } {
+    let mime = header_value(text(h, R_HEAD, LEN_HEAD), "content-type")
+    if mime == "" { "" } else { " with ${mime}" }
+}
+
+priv fn refusal(h: Handle, place: str) -> str needs { Sys } {
+    let status = stat(h, STATUS)
+    let to = header_value(text(h, R_HEAD, LEN_HEAD), "location")
+    let said = "${place} answered ${status} and opened no WebSocket."
+    if status / 100 == 3 && to != "" { "${said} It points to ${to}." } else if status == 401 || status == 403 { "${said} Check how this request signs in." } else { "${said} Check the path." }
 }
 
 priv fn nonzero(ms: u64) -> u64 { if ms == 0 { std.u64.MAX } else { ms } }

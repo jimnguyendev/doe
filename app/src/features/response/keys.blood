@@ -1,6 +1,6 @@
 namespace doe.app
 
-pub fn answer_key(s: App, key: ui.KeyIn, mods: ui.Mods, cols: u64) -> Option<Msg> {
+pub fn answer_key(s: App, key: ui.KeyIn, mods: ui.Mods, by: doe.blocks.Ruler) -> Option<Msg> {
     let line = s.look.line_h()
     let page = view_h(s) - line * 2.0
     let plain = mods == ui.Mods {}
@@ -19,5 +19,5 @@ pub fn answer_key(s: App, key: ui.KeyIn, mods: ui.Mods, cols: u64) -> Option<Msg
         .End => (0.0, LEAP)
         _ => return .None
     }
-    .Some(.Scroll { dx, dy, cols })
+    .Some(.Scroll { dx, dy, by })
 }

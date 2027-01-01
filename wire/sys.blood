@@ -21,6 +21,12 @@ shareable extern service Sys {
     fn cancel(h: Handle) -> () = "sd_cancel"
     fn stat(h: Handle, key: u32) -> i64 = "sd_stat"
     fn read(h: Handle, what: u32, at: u64, mut out: [u8]) -> u64 = "sd_read"
+    fn talk(h: Handle, kind: u32, key: [u8], accept: [u8]) -> () = "sd_talk"
+    fn say(h: Handle, bytes: [u8], text: u32) -> i32 = "sd_say"
+    fn leave(h: Handle, code: u32, why: [u8]) -> () = "sd_close"
+    fn once(h: Handle) -> () = "sd_once"
+    fn next(h: Handle) -> i32 = "sd_next"
+    fn await_news(h: Handle, ms: i64) -> i32 = "sd_await"
     fn gather(users: u32) -> Group = "sd_crowd_new"
     fn scatter(g: Group) -> () = "sd_crowd_free"
     fn join(g: Group, h: Handle, user: u32, with_cookies: u32) -> () = "sd_crowd_send"
@@ -46,6 +52,7 @@ priv const COOKIE_FILE: u32 = 8
 priv const CERT: u32 = 9
 priv const KEY: u32 = 10
 priv const SIGV4: u32 = 11
+priv const CA: u32 = 12
 
 priv const TIMEOUT_MS: u32 = 1
 priv const FOLLOW: u32 = 2
@@ -72,6 +79,12 @@ priv const LEN_SENT: u32 = 17
 priv const LEN_ERR: u32 = 18
 priv const LEN_ADDR: u32 = 19
 priv const LEN_URL: u32 = 20
+priv const HEARD_CODE: u32 = 21
+priv const HEARD_TEXT: u32 = 22
+priv const HEARD_AT: u32 = 23
+priv const LEN_HEARD: u32 = 24
+priv const GRPC_STATUS: u32 = 25
+priv const NEWS: u32 = 26
 
 priv const R_BODY: u32 = 1
 priv const R_HEAD: u32 = 2
@@ -80,6 +93,7 @@ priv const R_ERR: u32 = 4
 priv const R_ADDR: u32 = 5
 priv const R_URL: u32 = 6
 priv const R_TAKE: u32 = 7
+priv const R_HEARD: u32 = 8
 
 priv fn stat(h: Handle, key: u32) -> u64 needs { Sys } {
     let n = Sys.stat(h, key)

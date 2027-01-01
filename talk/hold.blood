@@ -1,0 +1,72 @@
+namespace doe.talk
+
+pub const QUIET_MS: u64 = 5_000
+const GOODBYE_MS: u64 = 1_000
+const TURN_MS: u64 = 100
+
+/// When to leave a conversation nobody is sitting at. The server may end it sooner.
+pub struct Until {
+    /// After this many messages from the server; 0 for no such end.
+    pub count: u64 = 0
+    /// This long after the connection is open; 0 for no such end.
+    pub open_ms: u64 = 0
+    /// After this long without a message.
+    pub quiet_ms: u64 = QUIET_MS
+}
+
+pub fn until_of(ready: doe.core.Ready) -> Until { Until { count: ready.options.stop_after } }
+
+/// Why it is time to leave, nothing while it is not. A call with one answer is left to its time limit.
+pub fn Chat.enough(c: Chat, until: Until) -> Option<str> needs { std.sys.Clock } {
+    if c.over || !c.open || !c.streams { return .None }
+    if until.count > 0 && c.came >= until.count { return .Some("Left after ${until.count} ${if until.count == 1 { "message" } else { "messages" }}") }
+    let now = std.sys.Clock.now()
+    if until.open_ms > 0 && now - c.opened_ns >= until.open_ms * 1_000_000 { return .Some("Left after ${doe.core.time_words(until.open_ms * 1000)}") }
+    if until.quiet_ms > 0 && now - c.news_ns >= until.quiet_ms * 1_000_000 { return .Some("Left after ${doe.core.time_words(until.quiet_ms * 1000)} of silence") }
+    .None
+}
+
+/// Says goodbye as politely as the kind of conversation allows, and notes why.
+pub fn Chat.leave(mut c: Chat, why: str) needs { doe.wire.Sys, std.sys.Clock } {
+    c.keep(.Note, why, 0)
+    if c.way == .Grpc { c.talk.hang_up() } else { c.done_saying() }
+}
+
+/// What a gRPC request can call: from its .proto file, or from the server. Empty for anything else. Waits for it.
+pub fn types_of(ready: doe.core.Ready, root: str, state: str) -> doe.proto.Types
+    needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
+    if doe.core.way_of(ready.method) != .Grpc { return doe.proto.Types {} }
+    if !ready.proto.is_empty() { return from_file(root, ready.proto)? }
+    let l = learn(ready, service_of(ready.call), state, -1)?
+    let until = std.sys.Clock.now() + ready.options.timeout_ms * 1_000_000
+    loop {
+        if l.hear()? is .Some(types) { return types }
+        if std.sys.Clock.now() > until { l.stop(); fail doe.core.problem("The server did not say what it can do within ${ready.options.timeout_ms} ms. Set proto to the .proto file of the service.") }
+        let _ = l.wait(TURN_MS)
+    }
+}
+
+/// A whole conversation with nobody at it. `each` gets every line as it may be shown; false from it ends the conversation.
+pub fn hold(ready: doe.core.Ready, root: str, until: Until, source: doe.core.Source, state: str, each: (Line, str) -> bool) -> (doe.core.Run, Vec<u8>)
+    needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
+    let c = open(ready, types_of(ready, root, state)?, false, source, state, -1)?
+    let told: u64 = 0
+    let give_up: Option<u64> = .None
+    loop {
+        let _ = c.hear()
+        if give_up is .None && c.enough(until) is .Some(why) {
+            c.leave(why)
+            give_up = .Some(std.sys.Clock.now() + GOODBYE_MS * 1_000_000)
+        }
+        let all = c.dropped + c.lines.len()
+        while told < all {
+            let at = std.num.max(told, c.dropped) - c.dropped
+            told = c.dropped + at + 1
+            if !each(c.lines[at], c.shown(at)) { c.hang_up(); return (move c).finish() }
+        }
+        if c.over { break }
+        if give_up is .Some(at) && std.sys.Clock.now() > at { break }
+        let _ = c.wait(TURN_MS)
+    }
+    (move c).finish()
+}

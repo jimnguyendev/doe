@@ -81,6 +81,45 @@ priv fn Theme.least(t: Theme) -> f64 {
     share
 }
 
+pub const SILVER_DOE: str = r##"name = "Silver Doe"
+dark = true
+
+[colors]
+chrome = "#07090c"
+panel = "#0c1014"
+raise = "#141a20"
+ink = "#dfe6ea"
+go = "#d8b36a"
+on_go = "#14100a"
+live = "#a9cfe6"
+good = "#86cfa0"
+bad = "#ff8278"
+warn = "#e0a45c"
+key = "#a9cfe6"
+string = "#b6cfa8"
+number = "#dcb877"
+word = "#c3b1e6"
+
+[shape]
+radius = 6
+
+[fonts]
+interface = "OpenMono"
+mono = "OpenMono"
+size = 13
+mono_size = 12
+
+[picture]
+file = "silver-doe.jpg"
+strength = 90
+panes = 74
+
+[header]
+file = "silver-doe-top.jpg"
+height = 76
+show = 84
+"##
+
 pub const NIGHT: str = r##"name = "Night"
 dark = true
 
@@ -411,7 +450,7 @@ height = 76
 show = 62
 "##
 
-pub fn bundled() -> Vec<str> { [NIGHT.clone(), DAY.clone(), OPENCODE.clone(), TOKYO_NIGHT.clone(), CATPPUCCIN.clone(), GRUVBOX.clone(), ROSE_PINE.clone(), SAKURA.clone(), TU_TIEN.clone(), TIEN_CANH.clone()] }
+pub fn bundled() -> Vec<str> { [SILVER_DOE.clone(), NIGHT.clone(), DAY.clone(), OPENCODE.clone(), TOKYO_NIGHT.clone(), CATPPUCCIN.clone(), GRUVBOX.clone(), ROSE_PINE.clone(), SAKURA.clone(), TU_TIEN.clone(), TIEN_CANH.clone()] }
 
 pub fn Theme.color(t: Theme, name: str) -> u32 {
     match name {

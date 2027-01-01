@@ -1,0 +1,142 @@
+namespace doe.graph
+
+priv const LONG_ABOUT: u64 = 70
+
+/// The type in SDL, as a schema file would declare it. "" when there is no such type.
+pub fn print_type(s: Schema, name: str) -> str {
+    let .Some(i) = s.find_type(name) else { return "" }
+    let out = std.bytes.Bytes.new()
+    write_about(mut out, s.types[i].about, "", true)
+    write_body(mut out, s.types[i])
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn write_body(mut out: std.bytes.Bytes, t: Type) {
+    match t.kind {
+        .Scalar => out.push_str("scalar ${t.name}"),
+        .Union => {
+            out.push_str("union ${t.name}")
+            if !t.possible.is_empty() { out.push_str(" = ${std.text.join(t.possible, " | ")}") }
+        }
+        .Enum => {
+            out.push_str("enum ${t.name}")
+            write_values(mut out, t.values)
+        }
+        .Input => {
+            out.push_str("input ${t.name}")
+            write_inputs(mut out, t.fields)
+        }
+        .Object => write_fields(mut out, "type", t),
+        .Interface => write_fields(mut out, "interface", t),
+    }
+}
+
+priv fn write_values(mut out: std.bytes.Bytes, values: Vec<Value>) {
+    if values.is_empty() { return }
+    out.push_str(" {\n")
+    for i in 0..values.len() {
+        write_about(mut out, values[i].about, "  ", i == 0)
+        out.push_str("  ${values[i].name}")
+        write_deprecated(mut out, values[i].deprecated)
+        out.push_str("\n")
+    }
+    out.push_str("}")
+}
+
+priv fn write_inputs(mut out: std.bytes.Bytes, fields: Vec<Field>) {
+    if fields.is_empty() { return }
+    out.push_str(" {\n")
+    for i in 0..fields.len() {
+        write_about(mut out, fields[i].about, "  ", i == 0)
+        out.push_str("  ")
+        write_value_of(mut out, fields[i].name, fields[i].of, fields[i].default)
+        write_deprecated(mut out, fields[i].deprecated)
+        out.push_str("\n")
+    }
+    out.push_str("}")
+}
+
+priv fn write_fields(mut out: std.bytes.Bytes, word: str, t: Type) {
+    out.push_str("$word ${t.name}")
+    if !t.implements.is_empty() { out.push_str(" implements ${std.text.join(t.implements, " & ")}") }
+    if t.fields.is_empty() { return }
+    out.push_str(" {\n")
+    for i in 0..t.fields.len() {
+        write_about(mut out, t.fields[i].about, "  ", i == 0)
+        out.push_str("  ${t.fields[i].name}")
+        write_args(mut out, t.fields[i].args)
+        out.push_str(": ${t.fields[i].of}")
+        write_deprecated(mut out, t.fields[i].deprecated)
+        out.push_str("\n")
+    }
+    out.push_str("}")
+}
+
+priv fn write_args(mut out: std.bytes.Bytes, args: Vec<Arg>) {
+    if args.is_empty() { return }
+    let plain = true
+    for a in args { if !a.about.is_empty() { plain = false } }
+    out.push_str("(")
+    for i in 0..args.len() {
+        if plain && i > 0 { out.push_str(", ") }
+        if !plain {
+            out.push_str("\n")
+            write_about(mut out, args[i].about, "    ", i == 0)
+            out.push_str("    ")
+        }
+        write_value_of(mut out, args[i].name, args[i].of, args[i].default)
+        write_deprecated(mut out, args[i].deprecated)
+    }
+    out.push_str(if plain { ")" } else { "\n  )" })
+}
+
+priv fn write_value_of(mut out: std.bytes.Bytes, name: str, of: str, default: str) {
+    out.push_str("$name: $of")
+    if !default.is_empty() { out.push_str(" = $default") }
+}
+
+priv fn write_deprecated(mut out: std.bytes.Bytes, deprecated: Option<str>) {
+    let .Some(reason) = deprecated else { return }
+    out.push_str(" @deprecated")
+    if reason != USUAL_REASON { out.push_str("(reason: ${std.json.encode(reason.clone())})") }
+}
+
+priv fn write_about(mut out: std.bytes.Bytes, about: str, indent: str, first: bool) {
+    if about.is_empty() { return }
+    if !indent.is_empty() && !first { out.push_str("\n") }
+    out.push_str(indent)
+    out.push_str(block_string(about).replace("\n", "\n$indent"))
+    out.push_str("\n")
+}
+
+priv fn block_string(text: str) -> str {
+    let escaped = text.replace("\"\"\"", "\\\"\"\"")
+    let lines = escaped.split("\n")
+    let single = lines.len() == 1
+    let leading = !single && rest_is_indented(escaped)
+    let trailing = (text.ends_with("\"") && !escaped.ends_with("\\\"\"\"")) || text.ends_with("\\")
+    let many = !single || text.len() > LONG_ABOUT || trailing || leading || escaped.ends_with("\\\"\"\"")
+    let indented = text.starts_with(" ") || text.starts_with("\t")
+    let out = "\"\"\""
+    if (many && !(single && indented)) || leading { out.push("\n") }
+    out.push(escaped)
+    if many || trailing { out.push("\n") }
+    out.push("\"\"\"")
+    out
+}
+
+priv fn rest_is_indented(text: str) -> bool {
+    let first = true
+    for line in text.split("\n") {
+        if !first && !line.is_empty() && !line.starts_with(" ") && !line.starts_with("\t") { return false }
+        first = false
+    }
+    true
+}
+
+/// The field on one line, such as `orders(first: Int = 10): [Order!]!`.
+pub fn Field.line(f: Field) -> str {
+    let args: Vec<str> = []
+    for a in f.args { args.push("${a.name}: ${a.of}${if a.default.is_empty() { "" } else { " = ${a.default}" }}") }
+    "${f.name}${if args.is_empty() { "" } else { "(${std.text.join(args, ", ")})" }}: ${f.of}"
+}

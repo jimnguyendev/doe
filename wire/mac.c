@@ -29,6 +29,13 @@ int sys_pipe(int p[2]) {
 void sys_thread_attr(pthread_attr_t *a) { pthread_attr_set_qos_class_np(a, QOS_CLASS_USER_INITIATED, 0); }
 void sys_thread_begin(void) { pthread_setname_np("doe.wire"); }
 
+int sys_random(void *p, size_t n) { arc4random_buf(p, n); return 0; }
+
+void sys_cond_wait(pthread_cond_t *c, pthread_mutex_t *m, int64_t ms) {
+  struct timespec t = { ms / 1000, ms % 1000 * 1000000 };
+  pthread_cond_timedwait_relative_np(c, m, &t);
+}
+
 int sys_sha256(FILE *f, uint8_t out[32]) {
   uint8_t b[65536];
   CC_SHA256_CTX x;

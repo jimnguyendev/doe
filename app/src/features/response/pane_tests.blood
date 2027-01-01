@@ -228,10 +228,30 @@ test "end and home reach the last and the first line of wrapped text" {
         let d = desk()?
         d.lay("${"words that wrap ".repeat(60)}\n".repeat(300), "text/plain")
         d.key("cmd+opt+z")
-        scroll_wrapped(mut d.s, LEAP, 60)
+        scroll_wrapped(mut d.s, LEAP, doe.blocks.Ruler { room: 60.0 })
         let top = (d.s.top / d.s.look.line_h().to_f64()).to_u64()
         assert top > 250 && top < 300
-        scroll_wrapped(mut d.s, -LEAP, 60)
+        scroll_wrapped(mut d.s, -LEAP, doe.blocks.Ruler { room: 60.0 })
         assert d.s.top == 0.0
+    }
+}
+
+test "a wrapped line of Chinese takes as many rows as its characters are wide" {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.lay("{\"名称\":\"${"订单已发货，请注意查收。".repeat(400)}\"}", "application/json")
+        d.key("cmd+opt+z")
+        let .Some(x) = d.s.shown else { assert false; return }
+        let text = x.lines.at(1).clone()
+        for (full, chars) in [(7.0f32, 50u64), (14.0, 25)] {
+            let by = doe.blocks.Ruler { narrow: 7.0, full, quote: 7.0, room: 350.0 }
+            assert by.cut(text, by.cut(text, 0)) - by.cut(text, 0) == chars * 3
+            scroll_wrapped(mut d.s, LEAP, by)
+            assert d.s.top > 0.0
+            scroll_wrapped(mut d.s, -LEAP, by)
+            assert d.s.top == 0.0
+        }
+        select_all(mut d.s)
+        assert selected(d.s).contains("订单已发货，请注意查收。")
     }
 }

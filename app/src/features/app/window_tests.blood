@@ -105,13 +105,15 @@ fn Sat.nameless(d: Sat) -> Vec<str> {
     out
 }
 
-test "everything that can be pressed has a name, in both languages and every place" {
+test "everything that can be pressed has a name, in every language and every place" {
     provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
         let d = desk()?
-        for code in ["en", "vi"] {
+        for (code, send) in [("en", "Send"), ("vi", "Gửi"), ("zh", "发送")] {
             d.s.language = code.clone()
             speak(mut d.s)
-            assert d.s.look.say("Send") == (if code == "vi" { "Gửi" } else { "Send" })
+            // Linux without a Chinese font stays in English and says why.
+            if code == "zh" && !doe.tokens.on_mac() && han_fonts().is_empty() { assert d.s.speaks == "en" && d.s.problem.contains("fonts-noto-cjk"); d.s.problem = ""; continue }
+            assert d.s.look.say("Send") == send && d.s.speaks == code
             for go in [Msg.Open { id: "2-orders/1-create" }, .Tab { tab: .Params }, .Tab { tab: .Headers }, .Tab { tab: .Auth }, .Tab { tab: .Settings }, .Show { menu: .Methods }, .Close, .Yours, .Yours, .FolderPage { id: "2-orders" }, .EnvPage { name: "local" }, .KeySheet, .Close, .GoOpen { within: .All }, .Close, .New { folder: "" }] {
                 ui.dispatch_with(mut d.scene, mut d.s, go.clone(), draw_it, hear_it)
                 d.rest()
@@ -215,7 +217,7 @@ test "lines, marks and presses stand on the same place however far the response 
         d.s.shown = .Some(Shown { run: doe.core.Run { status: 200, mime: "text/plain" }, lines: doe.core.lay_out(std.bytes.of_str(body), "text/plain") })
         d.say(.Mode { mode: .Body })
         let h = d.s.look.line_h()
-        d.say(.Scroll { dx: 0.0, dy: h * 3.5, cols: 0 })
+        d.say(.Scroll { dx: 0.0, dy: h * 3.5, by: doe.blocks.Ruler {} })
         let text = ui.key("window").child("cols").child("work").child("panes").child("answer").child("pane").child("text")
         let .Some(room) = d.scene.rect_of(text) else { assert false; return }
         let .Some(fifth) = d.scene.rect_of(text.child("lines").index(5)) else { assert false; return }
@@ -648,6 +650,45 @@ test "a name typed after two braces is offered, and typing goes on behind it" {
         assert d.s.menu is .Typed
         d.key("escape")
         assert d.s.menu is .None && d.s.draft.url.ends_with("{{h")
+    }
+}
+
+test "the list of actions is searched in Chinese, and a request with a Chinese name is found" {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.say(.UseLanguage { code: "zh" })
+        if d.s.speaks != "zh" { return }
+        d.key("cmd+shift+p")
+        d.type_in("修仙")
+        d.key("enter")
+        assert !d.s.going && d.s.theme.name == "Jade Night"
+        d.key("cmd+shift+p")
+        d.type_in("代码字体")
+        d.key("enter")
+        assert d.s.going && d.s.go_in == .CodeFonts
+        d.key("escape")
+        let root = d.own_space()?
+        doe.core.save_request(root, doe.core.Request { id: "orders", name: "查询订单列表", url: "https://x.io/订单" })?
+        d.say(.OpenSpace { root })
+        d.key("cmd+k")
+        d.type_in("订单")
+        d.key("enter")
+        assert d.s.open == "orders" && d.s.draft.name == "查询订单列表"
+    }
+}
+
+test "the colours over a body step aside while an input method puts a word together" {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.say(.Open { id: "2-orders/1-create" })
+        let inks = ui.key("window").child("cols").child("work").child("panes").child("ask").child("upper").child("text").child("in").child("text").child("ink")
+        assert d.scene.rect_of(inks) is .Some(_)
+        d.s.composing = true
+        d.say(.Tick)
+        assert d.scene.rect_of(inks) is .None
+        d.s.composing = false
+        d.say(.Tick)
+        assert d.scene.rect_of(inks) is .Some(_)
     }
 }
 

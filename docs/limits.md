@@ -43,6 +43,9 @@ What Doe does not do, or does not do well yet.
 
 - A photo that stores its rotation in EXIF is drawn without it.
 - Most messages that exist only on Linux are in English.
+- On a Mac whose first language is Japanese, Korean or Traditional Chinese, a window switched to Simplified Chinese takes the letter shapes of the mainland at the next start.
+- A line of Chinese is broken at a space, or where it reaches the edge. A comma or a full stop can begin a line.
+- In a narrow font such as OpenMono, Chinese letters are not exactly two columns wide, so a table drawn with spaces does not line up.
 
 ## Linux
 
@@ -50,7 +53,8 @@ What Doe does not do, or does not do well yet.
 - A secret is at most 8191 bytes.
 - Ubuntu 24.04 and later may stop `bubblewrap` with AppArmor. Plugins do not run until it is allowed.
 - `doe open` shows the request in the window that is open, but cannot bring that window to the front.
-- Under X11 no input method works, so Vietnamese cannot be typed with one. Under Wayland it can.
+- Under X11 no input method works, so Vietnamese and Chinese cannot be typed with one. Under Wayland it can.
+- Chinese, Japanese and Korean letters in a window that is not in Chinese need a code font that has them. See [linux.md](linux.md).
 - No screen reader, no pictures on the clipboard, no scrolling sideways.
 - zenity 4.0 leaves the name of a file to save empty. The title of its window says the name.
 

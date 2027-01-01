@@ -122,6 +122,8 @@ pub fn follow(mut s: App, moves: Vec<(str, str)>) {
     for i in 0..s.drafts.len() { s.drafts[i].id = moved_id(w, moves, s.drafts[i].id) }
     for i in 0..s.folders_left.len() { s.folders_left[i].id = moved_id(w, moves, s.folders_left[i].id) }
     for i in 0..s.flying.len() { s.flying[i].tab = moved_id(w, moves, s.flying[i].tab) }
+    for i in 0..s.talks.len() { s.talks[i].tab = moved_id(w, moves, s.talks[i].tab) }
+    for i in 0..s.learns.len() { s.learns[i].tab = moved_id(w, moves, s.learns[i].tab) }
     for i in 0..s.tried.len() { s.tried[i].0 = moved_id(w, moves, s.tried[i].0) }
     let last: Map<str, (u64, bool)> = Map.new()
     for (k, v) in s.last.entries() { let _ = last.insert(moved_id(w, moves, k), v) }

@@ -1,0 +1,343 @@
+namespace doe.graph
+
+priv const MOST_OPEN: u64 = 128
+
+/// Something that can be written at the cursor. `of` is its type.
+@derive(std.Eq)
+pub struct Hint {
+    pub name: str
+    pub of: str = ""
+    pub about: str = ""
+}
+
+@derive(std.Copy, std.Eq)
+enum Place { Fields, Arguments, Object, List, Declarations }
+
+struct Frame {
+    place: Place
+    of: str = ""
+    args: Vec<Arg> = []
+    given: Vec<str> = []
+    last: str = ""
+    due: str = ""
+    typing: bool = false
+}
+
+struct Scan {
+    frames: Vec<Frame> = []
+    variables: Vec<(str, str)> = []
+    before: str = ""
+    keyword: str = ""
+    on: str = ""
+    directive: str = ""
+}
+
+/// What can be written at byte `at`, narrowed by the word that is started there.
+pub fn suggest(s: Schema, query: str, at: u64) -> Vec<Hint> {
+    let scan = Scan {}
+    let word = ""
+    for t in lex(query) {
+        if t.from >= at || t.kind is .End { break }
+        if t.kind is .Comment && at <= t.to { return [] }
+        if (t.kind is .Bad) && at <= t.to && query.byte(t.from) == '"' { return [] }
+        if t.kind is .Text && at < t.to { return [] }
+        if t.kind is .Name && at <= t.to {
+            word = query[t.from..query.floor_char_boundary(at)].clone()
+            break
+        }
+        if t.kind is .Number && at <= t.to { return [] }
+        if !(t.kind is .Comment) { scan.take(s, t.kind, query[t.from..t.to].clone()) }
+    }
+    narrowed(scan.hints(s, query), word)
+}
+
+priv fn narrowed(hints: Vec<Hint>, word: str) -> Vec<Hint> {
+    let low = std.text.ascii_lower_str(word)
+    let out: Vec<Hint> = []
+    for h in hints {
+        let name = std.text.ascii_lower_str(h.name)
+        if name.starts_with(low) || (name.starts_with("$$") && name[1..].starts_with(low)) { out.push(h.clone()) }
+    }
+    out
+}
+
+priv fn Scan.take(mut k: Scan, s: Schema, kind: Tk, text: str) {
+    if k.frames.is_empty() {
+        k.outside(s, kind, text)
+    } else {
+        let last = k.frames.len() - 1
+        match k.frames[last].place {
+            .Fields => k.in_fields(s, kind, text),
+            .Declarations => k.in_declarations(s, kind, text),
+            .Arguments | .Object | .List => k.in_values(s, kind, text),
+        }
+    }
+    k.before = text.clone()
+}
+
+priv fn Scan.push(mut k: Scan, move frame: Frame) {
+    if k.frames.len() < MOST_OPEN { k.frames.push(frame) }
+}
+
+priv fn Scan.pop(mut k: Scan) { k.frames.truncate(k.frames.len() - std.num.min(k.frames.len(), 1)) }
+
+priv fn Scan.outside(mut k: Scan, s: Schema, kind: Tk, text: str) {
+    if k.before == "@" {
+        k.directive = text.clone()
+    } else if kind is .Name && k.before == "on" {
+        k.on = text.clone()
+    } else if text == "query" || text == "mutation" || text == "subscription" || text == "fragment" {
+        k.keyword = text.clone()
+        k.on = ""
+        k.variables = []
+    } else if text == "(" {
+        if k.before == k.directive && !k.directive.is_empty() {
+            k.push_directive(s)
+        } else {
+            k.push(Frame { place: .Declarations })
+        }
+    } else if text == "{" {
+        let of = if k.keyword == "fragment" { k.on.clone() } else if k.keyword.is_empty() { s.query.clone() } else { s.root_of(k.keyword) }
+        k.push(Frame { place: .Fields, of })
+        k.keyword = ""
+        k.directive = ""
+    }
+}
+
+priv fn Scan.push_directive(mut k: Scan, s: Schema) {
+    let args: Vec<Arg> = []
+    if s.directive_at(k.directive) is .Some(i) { args = s.directives[i].args.clone() }
+    k.push(Frame { place: .Arguments, args })
+}
+
+priv fn Scan.field_of(k: Scan, s: Schema, of: str, name: str) -> Option<Field> {
+    let .Some(t) = s.find_type(of) else { return .None }
+    let .Some(f) = s.types[t].field_at(name) else { return .None }
+    .Some(s.types[t].fields[f].clone())
+}
+
+priv fn Scan.in_fields(mut k: Scan, s: Schema, kind: Tk, text: str) {
+    let top = k.frames.len() - 1
+    if kind is .Name {
+        if k.before == "@" {
+            k.directive = text.clone()
+        } else if k.before == "on" {
+            k.on = text.clone()
+        } else if k.before != "..." {
+            k.frames[top].last = text.clone()
+            k.directive = ""
+            k.on = ""
+        }
+    } else if text == "..." {
+        k.frames[top].last = ""
+        k.directive = ""
+        k.on = ""
+    } else if text == "(" {
+        if !k.directive.is_empty() && k.before == k.directive {
+            k.push_directive(s)
+        } else {
+            let args: Vec<Arg> = []
+            if k.field_of(s, k.frames[top].of, k.frames[top].last) is .Some(f) { args = f.args.clone() }
+            k.push(Frame { place: .Arguments, args })
+        }
+    } else if text == "{" {
+        let of = ""
+        if !k.on.is_empty() {
+            of = k.on.clone()
+        } else if k.frames[top].last.is_empty() {
+            of = k.frames[top].of.clone()
+        } else if k.field_of(s, k.frames[top].of, k.frames[top].last) is .Some(f) {
+            of = named(f.of)
+        }
+        k.push(Frame { place: .Fields, of })
+        k.on = ""
+        k.directive = ""
+    } else if text == "}" {
+        k.pop()
+    }
+}
+
+priv fn input_args(t: Type) -> Vec<Arg> {
+    let out: Vec<Arg> = []
+    for f in t.fields { out.push(Arg { name: f.name.clone(), about: f.about.clone(), of: f.of.clone(), default: f.default.clone() }) }
+    out
+}
+
+priv fn item_of(of: str) -> str {
+    let bare = if of.ends_with("!") { of[0..of.len() - 1].clone() } else { of.clone() }
+    if bare.starts_with("[") && bare.ends_with("]") { bare[1..bare.len() - 1].clone() } else { bare }
+}
+
+priv fn Scan.open_value(mut k: Scan, s: Schema, text: str, due: str) {
+    if text == "{" {
+        let args: Vec<Arg> = []
+        let of = named(due)
+        if s.find_type(of) is .Some(t) { args = input_args(s.types[t]) }
+        k.push(Frame { place: .Object, of, args })
+    } else {
+        k.push(Frame { place: .List, of: item_of(due), due: item_of(due) })
+    }
+}
+
+priv fn Scan.in_values(mut k: Scan, s: Schema, kind: Tk, text: str) {
+    let top = k.frames.len() - 1
+    let in_list = k.frames[top].place is .List
+    if text == ")" || text == "}" || text == "]" {
+        k.pop()
+    } else if text == "{" || text == "[" {
+        let due = k.frames[top].due.clone()
+        if !in_list { k.frames[top].due = "" }
+        k.open_value(s, text, due)
+    } else if text == ":" {
+        let name = k.frames[top].last.clone()
+        k.frames[top].given.push(name.clone())
+        k.frames[top].due = "?"
+        for a in k.frames[top].args { if a.name == name { k.frames[top].due = a.of.clone() } }
+    } else if text != "$$" {
+        if k.frames[top].due.is_empty() && kind is .Name {
+            k.frames[top].last = text.clone()
+        } else if !in_list {
+            k.frames[top].due = ""
+        }
+    }
+}
+
+priv fn Scan.in_declarations(mut k: Scan, s: Schema, kind: Tk, text: str) {
+    let top = k.frames.len() - 1
+    if text == ")" {
+        k.pop()
+    } else if text == "$$" {
+        k.frames[top].typing = false
+        k.frames[top].due = ""
+    } else if text == ":" {
+        k.frames[top].typing = true
+    } else if text == "=" {
+        k.frames[top].typing = false
+        if !k.variables.is_empty() { k.frames[top].due = k.variables[k.variables.len() - 1].1.clone() }
+    } else if !k.frames[top].due.is_empty() && (text == "{" || text == "[") {
+        let due = k.frames[top].due.clone()
+        k.frames[top].due = ""
+        k.open_value(s, text, due)
+    } else if k.before == "$$" {
+        k.variables.push((text.clone(), ""))
+    } else if k.frames[top].typing && !k.variables.is_empty() {
+        let last = k.variables.len() - 1
+        k.variables[last].1.push(text)
+    } else if !k.frames[top].due.is_empty() && kind is .Name {
+        k.frames[top].due = ""
+    }
+}
+
+priv fn Scan.hints(k: Scan, s: Schema, query: str) -> Vec<Hint> {
+    if k.before == "@" { return k.directive_hints(s) }
+    if k.frames.is_empty() {
+        if k.before == "on" { return k.types_of(s, { kind => kind is .Object | .Interface | .Union }) }
+        if k.keyword.is_empty() && k.directive.is_empty() { return words(["query", "mutation", "subscription", "fragment"]) }
+        return []
+    }
+    let top = k.frames.len() - 1
+    let place = k.frames[top].place
+    let due = k.frames[top].due.clone()
+    if k.before == "$$" {
+        if place is .Declarations && due.is_empty() { return [] }
+        return k.variable_hints(due, "")
+    }
+    match place {
+        .Fields => k.field_hints(s, query, k.frames[top].of),
+        .Declarations => if due.is_empty() {
+            if k.before == ":" || k.before == "[" { k.types_of(s, { kind => kind is .Scalar | .Enum | .Input }) } else { [] }
+        } else {
+            k.value_hints(s, due)
+        },
+        .List => k.value_hints(s, due),
+        .Arguments | .Object => if due.is_empty() { k.name_hints(top) } else { k.value_hints(s, due) },
+    }
+}
+
+priv fn words(list: Vec<str>) -> Vec<Hint> {
+    let out: Vec<Hint> = []
+    for w in list { out.push(Hint { name: w.clone() }) }
+    out
+}
+
+priv fn Scan.types_of(k: Scan, s: Schema, wanted: (Kind) -> bool) -> Vec<Hint> {
+    let out: Vec<Hint> = []
+    for t in s.types {
+        if wanted(t.kind) && !t.name.starts_with("__") { out.push(Hint { name: t.name.clone(), about: t.about.clone() }) }
+    }
+    out
+}
+
+priv fn Scan.directive_hints(k: Scan, s: Schema) -> Vec<Hint> {
+    let out: Vec<Hint> = []
+    for d in s.directives { out.push(Hint { name: d.name.clone(), about: d.about.clone() }) }
+    out
+}
+
+priv fn Scan.field_hints(k: Scan, s: Schema, query: str, of: str) -> Vec<Hint> {
+    let .Some(t) = s.find_type(of) else { return [] }
+    if k.before == "on" { return k.condition_hints(s, t) }
+    if k.before == "..." {
+        let out = words(["on"])
+        for (name, on) in fragments_in(query) { out.push(Hint { name: name.clone(), of: on.clone() }) }
+        return out
+    }
+    let out: Vec<Hint> = []
+    for f in s.types[t].fields { out.push(Hint { name: f.name.clone(), of: f.of.clone(), about: f.about.clone() }) }
+    out.push(Hint { name: "__typename", of: "String!" })
+    out
+}
+
+priv fn Scan.condition_hints(k: Scan, s: Schema, t: u64) -> Vec<Hint> {
+    let names: Vec<str> = [s.types[t].name.clone()]
+    for n in s.types[t].possible { names.push(n.clone()) }
+    for n in s.types[t].implements { names.push(n.clone()) }
+    for other in s.types {
+        if other.kind is .Union && other.possible.contains(s.types[t].name) { names.push(other.name.clone()) }
+    }
+    let out: Vec<Hint> = []
+    for n in names {
+        if s.find_type(n) is .Some(i) { out.push(Hint { name: n.clone(), about: s.types[i].about.clone() }) }
+    }
+    out
+}
+
+priv fn fragments_in(query: str) -> Vec<(str, str)> {
+    let words: Vec<str> = []
+    for t in lex(query) { if t.kind is .Name { words.push(query[t.from..t.to].clone()) } }
+    let out: Vec<(str, str)> = []
+    for i in 0..words.len() {
+        if words[i] == "fragment" && i + 3 < words.len() && words[i + 2] == "on" { out.push((words[i + 1].clone(), words[i + 3].clone())) }
+    }
+    out
+}
+
+priv fn Scan.name_hints(k: Scan, top: u64) -> Vec<Hint> {
+    let out: Vec<Hint> = []
+    for a in k.frames[top].args {
+        if !k.frames[top].given.contains(a.name) { out.push(Hint { name: a.name.clone(), of: a.of.clone(), about: a.about.clone() }) }
+    }
+    out
+}
+
+priv fn Scan.variable_hints(k: Scan, due: str, lead: str) -> Vec<Hint> {
+    let out: Vec<Hint> = []
+    for (name, of) in k.variables {
+        if due.is_empty() || due == "?" || named(of) == named(due) { out.push(Hint { name: "$lead$name", of: of.clone() }) }
+    }
+    out
+}
+
+priv fn Scan.value_hints(k: Scan, s: Schema, due: str) -> Vec<Hint> {
+    let out: Vec<Hint> = []
+    let name = named(due)
+    if s.find_type(name) is .Some(t) {
+        for v in s.types[t].values { out.push(Hint { name: v.name.clone(), of: name.clone(), about: v.about.clone() }) }
+    }
+    if name == "Boolean" {
+        for w in ["true", "false"] { out.push(Hint { name: w.clone(), of: "Boolean" }) }
+    }
+    if !due.ends_with("!") && due != "?" { out.push(Hint { name: "null", of: due.clone() }) }
+    for h in k.variable_hints(due, "$$") { out.push(h.clone()) }
+    out
+}

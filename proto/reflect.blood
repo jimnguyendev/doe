@@ -1,0 +1,39 @@
+namespace doe.proto
+
+/// The method to call on a server; the older one has the same messages.
+pub const REFLECTION_PATH: str = "/grpc.reflection.v1.ServerReflection/ServerReflectionInfo"
+pub const REFLECTION_ALPHA_PATH: str = "/grpc.reflection.v1alpha.ServerReflection/ServerReflectionInfo"
+
+pub enum Reflected {
+    Services { names: Vec<str> }
+    Files { descriptors: Vec<Vec<u8>> }
+    Refused { code: u64, message: str }
+}
+
+pub fn list_services_request() -> Vec<u8> { chunk_field(7, std.bytes.of_str("*").view_of()) }
+
+/// `symbol` is the full name of a service, method or type.
+pub fn symbol_request(symbol: str) -> Vec<u8> { chunk_field(4, std.bytes.of_str(symbol).view_of()) }
+
+pub fn file_request(name: str) -> Vec<u8> { chunk_field(3, std.bytes.of_str(name).view_of()) }
+
+pub fn read_reflection(bytes: [u8]) -> Reflected fails { doe.core.Problem } {
+    for p in pieces(bytes)? {
+        if p.wire != LEN { continue }
+        let body = bytes[p.from..p.to]
+        if p.number == 4 {
+            let descriptors: Vec<Vec<u8>> = []
+            for (from, to) in spans(body, 1)? { descriptors.push(body[from..to].to_vec()) }
+            return .Files(descriptors)
+        }
+        if p.number == 6 {
+            let names: Vec<str> = []
+            for (from, to) in spans(body, 1)? { names.push(string_at(body[from..to], 1)?) }
+            return .Services(names)
+        }
+        if p.number == 7 {
+            return .Refused { code: number_at(body, 1)? ?? 0, message: string_at(body, 2)? }
+        }
+    }
+    fail doe.core.problem("The reflection answer names no services, files or error; the server may not speak gRPC reflection.")
+}

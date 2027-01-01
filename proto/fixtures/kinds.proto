@@ -1,0 +1,105 @@
+syntax = "proto3";
+
+package oracle.kinds;
+
+import public "common.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/wrappers.proto";
+
+option go_package = "x/y;z";
+
+// Every scalar there is.
+message Scalars {
+  double d = 1;
+  float f = 2;
+  int64 i64 = 3;
+  uint64 u64 = 4;
+  int32 i32 = 5;
+  fixed64 fx64 = 6;
+  fixed32 fx32 = 7;
+  bool yes = 8;
+  string some_text = 9;
+  bytes blob = 10;
+  uint32 u32 = 11;
+  sfixed32 sf32 = 12;
+  sfixed64 sf64 = 13;
+  sint32 s32 = 14;
+  sint64 s64 = 15;
+  Colour colour = 16;
+  optional int32 maybe = 17;
+  string renamed = 18 [json_name = "other-name", deprecated = true];
+}
+
+/* A colour.
+ * Two lines. */
+enum Colour {
+  COLOUR_UNSET = 0;
+  RED = 1;
+  BLUE = -2 [deprecated = true];
+}
+
+message Lists {
+  repeated double d = 1;
+  repeated sint64 s = 2;
+  repeated string names = 3;
+  repeated int32 loose = 4 [packed = false];
+  repeated Colour colours = 5;
+  repeated common.Point points = 6;
+  repeated bool flags = 7;
+  repeated fixed32 fixed = 8;
+}
+
+message Nest {
+  message Leaf {
+    enum Taste { NONE = 0; SWEET = 1; }
+    Taste taste = 1;
+    Nest back = 2;
+  }
+  Leaf leaf = 1;
+  map<string, int32> by_name = 2;
+  map<int64, Leaf> by_id = 3;
+  map<bool, string> by_flag = 4;
+  map<sint32, Colour> by_code = 5;
+  oneof pick {
+    string word = 6;
+    int32 count = 7;
+    Leaf other = 8;
+  }
+  reserved 100 to 110, 120;
+  reserved "gone";
+}
+
+message Known {
+  google.protobuf.Timestamp at = 1;
+  google.protobuf.Duration wait = 2;
+  google.protobuf.Struct extra = 3;
+  google.protobuf.Value any_value = 4;
+  google.protobuf.ListValue list = 5;
+  google.protobuf.FieldMask mask = 6;
+  google.protobuf.Int64Value big = 7;
+  google.protobuf.StringValue label = 8;
+  google.protobuf.BoolValue flag = 9;
+  google.protobuf.DoubleValue ratio = 10;
+  google.protobuf.BytesValue raw = 11;
+  google.protobuf.UInt32Value small = 12;
+  google.protobuf.Any any = 13;
+  google.protobuf.Empty empty = 14;
+  google.protobuf.NullValue nothing = 15;
+  repeated google.protobuf.Timestamp times = 16;
+}
+
+// Looks things up.
+service Finder {
+  // One thing.
+  rpc Find(Nest) returns (Nest);
+  rpc Watch(Nest.Leaf) returns (stream Known);
+  rpc Send(stream .oracle.kinds.Scalars) returns (google.protobuf.Empty) {
+    option deprecated = true;
+  }
+  rpc Talk(stream Lists) returns (stream Lists) {}
+}

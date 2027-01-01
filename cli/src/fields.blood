@@ -1,6 +1,6 @@
 namespace doe.cli
 
-pub const FIELD_VALUES: str = "method url name notes header no-header path no-path query no-query data form part mime body-file graphql variables expect no-expect capture no-capture bearer basic api-key timeout follow file default-env clear before after"
+pub const FIELD_VALUES: str = "method url name notes header no-header path no-path call proto message later no-message stop-after query no-query data form part mime body-file graphql variables expect no-expect capture no-capture bearer basic api-key timeout follow file default-env clear before after"
 pub const FIELD_SWITCHES: str = "folder no-auth inherit insecure verify"
 
 pub fn put_rows(mut rows: Vec<doe.core.Pair>, given: Vec<str>, removed: Vec<str>, sep: str, what: str, any_case: bool) fails { doe.core.Problem } {
@@ -98,6 +98,13 @@ pub fn edit_request(mut q: doe.core.Request, a: Args, data: Option<str>) fails {
     }
     if a.has("method") { q.method = std.text.ascii_upper_str(a.one("method")) }
     if a.has("url") { q.url = a.one("url") }
+    if a.has("call") { q.call = a.one("call") }
+    if a.has("proto") { q.proto = a.one("proto") }
+    if !a.has("method") && doe.core.way_of(q.method) == .Http {
+        let low = std.text.ascii_lower_str(q.url)
+        if low.starts_with("ws://") || low.starts_with("wss://") { q.method = "WS" }
+        if low.starts_with("grpc://") || low.starts_with("grpcs://") || a.has("call") { q.method = "GRPC" }
+    }
     if a.has("name") { q.name = a.one("name") }
     if a.has("notes") { q.notes = a.one("notes") }
     put_rows(mut q.headers, a.all("header"), a.all("no-header"), ":", "header", true)?
@@ -106,9 +113,10 @@ pub fn edit_request(mut q: doe.core.Request, a: Args, data: Option<str>) fails {
     put_rows(mut q.capture, a.all("capture"), a.all("no-capture"), "=", "capture", false)?
     if auth_of(a)? is .Some(auth) { q.auth = auth.clone() }
     if body_of(a, data)? is .Some(body) {
-        q.body = body.clone()
+        q.body = doe.core.body_for(q.method, body)
         if !a.has("method") && q.method == "GET" { q.method = "POST" }
     }
+    edit_messages(mut q, a)?
     for text in a.all("no-expect") {
         if !q.expect.contains(text) { fail doe.core.problem("There is no check `$text`.") }
         q.expect.retain({ line => line != text })
@@ -119,6 +127,7 @@ pub fn edit_request(mut q: doe.core.Request, a: Args, data: Option<str>) fails {
     }
     if a.has("timeout") { q.options.timeout_ms = millis(a.one("timeout"), "--timeout")? }
     if a.has("follow") { q.options.follow = number(a.one("follow"), "--follow")? }
+    if a.has("stop-after") { q.options.stop_after = number(a.one("stop-after"), "--stop-after")? }
     if a.has("insecure") { q.options.verify = false }
     if a.has("verify") { q.options.verify = true }
 }
@@ -135,7 +144,7 @@ pub fn set_path(mut q: doe.core.Request, given: Vec<str>, removed: Vec<str>) fai
 }
 
 pub fn edit_folder(mut f: doe.core.Folder, a: Args) fails { doe.core.Problem } {
-    for name in ["method", "url", "path", "no-path", "query", "no-query", "data", "form", "part", "mime", "body-file", "graphql", "variables", "expect", "no-expect", "capture", "no-capture", "timeout", "follow", "insecure", "verify"] {
+    for name in ["method", "url", "path", "no-path", "call", "proto", "message", "later", "no-message", "stop-after", "query", "no-query", "data", "form", "part", "mime", "body-file", "graphql", "variables", "expect", "no-expect", "capture", "no-capture", "timeout", "follow", "insecure", "verify"] {
         if a.has(name) { fail doe.core.problem("A folder has no --$name. It has a name, notes, headers, auth and variables.") }
     }
     for what in a.all("clear") {

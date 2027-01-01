@@ -18,9 +18,11 @@ pub fn send(ask: Ask, mut r: Reply) needs { doe.core.CredStore, doe.wire.Sys, do
     let q = request_of(s, ask.args.word(0))?
     set_path(mut q, ask.args.all("path"), [])?
     confirm(s, ask, [q.clone()])?
+    say_instead(mut q, ask)?
     let plain = !(ask.args.has("json") || ask.args.has("pick") || ask.args.has("output"))
-    let asked = ask.given is .None && plain && (ask.args.has("stream") || wants_events(q))
-    let takes = q.capture.any({ c => c.on }) || doe.core.scripts_of(s.w, q).any({ x => !x.1.after.trim().is_empty() })
+    let talks = doe.core.way_of(q.method) != .Http
+    let asked = ask.given is .None && plain && (ask.args.has("stream") || if talks { ask.source == .Cli && std.sys.Stdio.is_tty(1) } else { wants_events(q) })
+    let takes = !talks && (q.capture.any({ c => c.on }) || doe.core.scripts_of(s.w, q).any({ x => !x.1.after.trim().is_empty() }))
     let streamed = asked && !takes
     if asked && takes { r.note("Shown when it is complete, because this request keeps values from the response.") }
     let shot = shoot(s, ask, q, streamed, doe.script.Pass {})?
@@ -141,8 +143,10 @@ fn shoot(s: Space, ask: Ask, q: doe.core.Request, streamed: bool, pass: doe.scri
     let method = before.plan.ready.method.clone()
     if !doe.core.is_write(q.method) && doe.core.is_write(method) { confirm(s, ask, [doe.core.Request { method: move method, ..q.clone() }])? }
     let jar = doe.core.history_dir(s.state, s.root)
-    let out = if streamed { stream(before.plan.ready, ask.source, jar)? } else { doe.wire.send(before.plan.ready, ask.source.clone(), jar)? }
-    let doe.wire.Outcome { run, body: came, .. } = move out
+    let (run, came) = if doe.core.way_of(before.plan.ready.method) != .Http { talk(before.plan.ready, s.root, ask, streamed, jar)? } else {
+        let out = if streamed { stream(before.plan.ready, ask.source, jar)? } else { doe.wire.send(before.plan.ready, ask.source.clone(), jar)? }
+        (out.run, out.body)
+    }
     run.who = ask.who.clone()
     next = doe.script.settle(before, s.w, mut run, came, s.state)?
     let captured: Vec<str> = []

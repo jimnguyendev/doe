@@ -32,6 +32,26 @@ pub enum Body {
     Multipart { rows: Vec<Part> }
     File { path: str, mime: str }
     GraphQL { query: str, variables: str }
+    /// What to say over a connection that stays open. A row that is on is said as soon as it opens.
+    Messages { rows: Vec<Pair> }
+}
+
+/// How a request talks to its server, told by its method.
+@derive(std.Eq)
+pub enum Way { Http, Socket, Grpc }
+
+pub fn way_of(method: str) -> Way {
+    match std.text.ascii_upper_str(method.trim()) { "WS" => .Socket, "GRPC" => .Grpc, _ => .Http }
+}
+
+/// The body to keep when a request gets this method: text becomes a message and a message text. Any other kind stays, also one the method cannot send.
+pub fn body_for(method: str, body: Body) -> Body {
+    let way = way_of(method)
+    match body {
+        .Messages { rows } if way == .Http => if rows.is_empty() { .Empty } else { .Json { text: rows[0].value.clone() } },
+        .Json { text } | .Text { text, .. } if way != .Http => .Messages { rows: [Pair { name: "", value: text.clone() }] },
+        _ => body.clone(),
+    }
 }
 
 @derive(std.Eq)
@@ -51,7 +71,11 @@ pub struct Options {
     pub proxy: str = ""
     pub cert: str = ""
     pub key: str = ""
+    /// A PEM file with certificates to trust beside those of the system.
+    pub ca: str = ""
     pub cookies: bool = true
+    /// Leaves a WebSocket or a stream after this many messages from the server; 0 waits for its end or for silence.
+    pub stop_after: u64 = 0
 }
 
 /// JavaScript around a request: `before` may still change it, `after` tests what came back.
@@ -66,6 +90,10 @@ pub struct Request {
     pub method: str = "GET"
     pub url: str = ""
     pub notes: str = ""
+    /// The gRPC method, such as `shop.Orders/Create`.
+    pub call: str = ""
+    /// The .proto file that describes it. The server is asked when this is empty.
+    pub proto: str = ""
     /// Values for the `:name` parts of the address.
     pub path: Vec<Pair> = []
     pub query: Vec<Pair> = []
@@ -136,6 +164,8 @@ pub struct Ready {
     pub env: str = ""
     pub method: str = "GET"
     pub url: str = ""
+    pub call: str = ""
+    pub proto: str = ""
     pub headers: Vec<Pair> = []
     pub auth: Auth = .None
     pub body: Body = .Empty

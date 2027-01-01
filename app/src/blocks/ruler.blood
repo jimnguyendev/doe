@@ -1,0 +1,124 @@
+/// Ruler. Where the characters of a line of data stand, when not all of them are equally wide.
+/// Latin letters share one width. Chinese, Japanese, Korean and pictures come from other fonts, each
+/// with a width of its own, so places in a line are added up and never multiplied.
+namespace doe.blocks
+
+/// In points. `room` is how wide a row of wrapped text may be, 0 when lines are not wrapped.
+@derive(Copy, std.Eq)
+pub struct Ruler {
+    pub narrow: f32 = 1.0
+    pub full: f32 = 1.0
+    pub hangul: f32 = 1.0
+    pub picture: f32 = 1.0
+    pub quote: f32 = 1.0
+    pub room: f32 = 0.0
+}
+
+pub fn ruler<Msg>(mut v: ui.View<Msg>, font: ui.Font, room: f32) -> Ruler {
+    Ruler { narrow: v.measure_text("0000000000", font) / 10.0, full: v.measure_text("中", font), hangul: v.measure_text("한", font), picture: v.measure_text("🔑", font), quote: v.measure_text("“", font), room }
+}
+
+pub fn Ruler.width(r: Ruler, line: [u8], from: u64, to: u64) -> f32 {
+    let w = Walk { at: from }
+    while w.at < to && w.step(r, line) { }
+    w.x(r)
+}
+
+/// The byte of the border between two characters that is nearest to `x` points after `from`.
+pub fn Ruler.nearest(r: Ruler, line: [u8], from: u64, to: u64, x: f32) -> u64 {
+    let w = Walk { at: from }
+    loop {
+        let (at, left) = (w.at, w.x(r))
+        if at >= to || !w.step(r, line) { return std.num.min(at, to) }
+        if w.x(r) > left && x < (left + w.x(r)) / 2.0 { return at }
+    }
+}
+
+/// The first character that starts at `x` points or later, and how far after `x` that is.
+pub fn Ruler.first_from(r: Ruler, line: [u8], x: f32) -> (u64, f32) {
+    let w = Walk { at: 0 }
+    while w.x(r) < x - 0.01 && w.step(r, line) { }
+    (w.at, std.num.max<f32>(0.0, w.x(r) - x))
+}
+
+/// Where the row that starts at `from` ends.
+pub fn Ruler.cut(r: Ruler, line: [u8], from: u64) -> u64 {
+    if r.room <= 0.0 { return line.len() }
+    let w = Walk { at: from }
+    let fits = from
+    while w.step(r, line) { if w.x(r) > r.room + 0.01 && fits > from { return fits }; fits = w.at }
+    fits
+}
+
+pub fn Ruler.rows(r: Ruler, line: [u8]) -> u64 {
+    if r.room <= 0.0 { return 1 }
+    let plain = true
+    for b in line { if b >= 0x80 { plain = false; break } }
+    if plain { let most = std.num.max<u64>(1, ((r.room + 0.01) / r.narrow).to_u64()); return std.num.max<u64>(1, (line.len() + most - 1) / most) }
+    let (n, at) = (1u64, r.cut(line, 0))
+    while at < line.len() { at = r.cut(line, at); n += 1 }
+    n
+}
+
+/// Counts narrow characters instead of adding them up, or a long line ends beside its last letter.
+priv struct Walk { at: u64, narrow: u64 = 0, wide: f32 = 0.0, joined: bool = false }
+
+priv fn Walk.x(w: Walk, r: Ruler) -> f32 { w.narrow.to_f32() * r.narrow + w.wide }
+
+priv fn Walk.step(mut w: Walk, r: Ruler, line: [u8]) -> bool {
+    if w.at >= line.len() { return false }
+    let b = line[w.at]
+    if b < 0x80 { w.at += 1; w.narrow += 1; w.joined = false; return true }
+    let (size, code): (u64, u32) = if b >= 0xF0 { (4, (b & 0x07).to_u32()) } else if b >= 0xE0 { (3, (b & 0x0F).to_u32()) } else if b >= 0xC0 { (2, (b & 0x1F).to_u32()) } else { (1, 0x200B) }
+    let end = w.at + 1
+    while end < line.len() && end < w.at + size && (line[end] & 0xC0) == 0x80 { code = code << 6 | (line[end] & 0x3F).to_u32(); end += 1 }
+    w.at = end
+    let joined = w.joined
+    w.joined = code == 0x200D
+    match kind_of(code) {
+        .Nothing => {}
+        .Narrow => w.narrow += 1
+        .Full => w.wide += r.full
+        .Hangul => w.wide += r.hangul
+        .Quote => w.wide += r.quote
+        .Picture => if !joined { w.wide += r.picture }
+        .Flag => w.wide += r.picture / 2.0
+    }
+    true
+}
+
+priv enum Kind { Nothing, Narrow, Full, Hangul, Quote, Picture, Flag }
+
+/// From the tables of Unicode: East Asian Width W and F, and Emoji_Presentation.
+priv fn kind_of(c: u32) -> Kind {
+    if c < 0x300 { return .Narrow }
+    for (from, to, kind) in KINDS { if c <= to { return if c >= from { kind } else { .Narrow } } }
+    .Narrow
+}
+
+/// In the order of the code points.
+priv const KINDS: [(u32, u32, Kind); 51] = [
+    (0x300, 0x36F, .Nothing), (0x1100, 0x115F, .Full), (0x200B, 0x200F, .Nothing), (0x2014, 0x2014, .Quote), (0x2018, 0x2019, .Quote), (0x201C, 0x201D, .Quote), (0x2026, 0x2026, .Quote)
+    (0x20D0, 0x20FF, .Nothing), (0x231A, 0x231B, .Picture), (0x23E9, 0x23EC, .Picture), (0x23F0, 0x23F0, .Picture), (0x23F3, 0x23F3, .Picture), (0x25FD, 0x25FE, .Picture), (0x2614, 0x2615, .Picture)
+    (0x2648, 0x2653, .Picture), (0x267F, 0x267F, .Picture), (0x2693, 0x2693, .Picture), (0x26A1, 0x26A1, .Picture), (0x26AA, 0x26AB, .Picture), (0x26BD, 0x26BE, .Picture), (0x26C4, 0x26C5, .Picture)
+    (0x26CE, 0x26CE, .Picture), (0x26D4, 0x26D4, .Picture), (0x26EA, 0x26EA, .Picture), (0x26F2, 0x26F3, .Picture), (0x26F5, 0x26F5, .Picture), (0x26FA, 0x26FA, .Picture), (0x26FD, 0x26FD, .Picture)
+    (0x2705, 0x2705, .Picture), (0x270A, 0x270B, .Picture), (0x2728, 0x2728, .Picture), (0x274C, 0x274C, .Picture), (0x274E, 0x274E, .Picture), (0x2753, 0x2755, .Picture), (0x2757, 0x2757, .Picture)
+    (0x2795, 0x2797, .Picture), (0x2B1B, 0x2B1C, .Picture), (0x2B50, 0x2B50, .Picture), (0x2B55, 0x2B55, .Picture), (0x2E80, 0x303E, .Full), (0x3041, 0x3098, .Full), (0x3099, 0x309A, .Nothing), (0x309B, 0xA4CF, .Full)
+    (0xAC00, 0xD7A3, .Hangul), (0xF900, 0xFAFF, .Full), (0xFE00, 0xFE0F, .Nothing), (0xFE30, 0xFE4F, .Full), (0xFF01, 0xFF60, .Full), (0x1F1E6, 0x1F1FF, .Flag), (0x1F300, 0x1FAFF, .Picture), (0x20000, 0x3FFFD, .Full)
+]
+
+test "a full-width character takes its own width, in rows, under the pointer and off the left edge" {
+    let r = Ruler { narrow: 7.0, full: 12.0, hangul: 10.0, picture: 16.0, quote: 7.0 }
+    let line = std.bytes.of_str("a中文b")
+    assert r.width(line, 0, line.len()) == 38.0 && r.width(line, 1, 4) == 12.0
+    assert r.nearest(line, 0, 8, 12.9) == 1 && r.nearest(line, 0, 8, 13.1) == 4 && r.nearest(line, 0, 8, 900.0) == 8 && r.nearest(line, 0, 8, -5.0) == 0
+    assert r.first_from(line, 7.0) == (1, 0.0) && r.first_from(line, 14.0) == (4, 5.0) && r.first_from(line, 99.0) == (8, 0.0)
+    let wrapped = Ruler { room: 25.0, ..r }
+    assert wrapped.cut(line, 0) == 4 && wrapped.cut(line, 4) == 8 && wrapped.rows(line) == 2
+    assert Ruler { room: 3.0, ..r }.rows(line) == 4 && r.rows(line) == 1 && wrapped.rows([]) == 1
+}
+
+test "marks, skin tones and joined pictures take no width of their own" {
+    let r = Ruler { narrow: 7.0, full: 12.0, hangul: 10.0, picture: 16.0, quote: 7.0 }
+    for (text, w) in [("e\u{301}", 7.0f32), ("👩\u{200D}💻", 16.0), ("❤\u{FE0F}", 7.0), ("🇻🇳", 16.0), ("한", 10.0), ("é", 7.0), ("，", 12.0), ("…", 7.0), ("が", 12.0)] { let t = std.bytes.of_str(text); assert r.width(t, 0, t.len()) == w }
+}

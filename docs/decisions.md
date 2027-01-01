@@ -7,6 +7,7 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | Chosen | Instead of | Why |
 | --- | --- | --- |
 | The name Doe, the command `doe` | Fathom, Plumb, Leadline | Short, and easy to say in any language |
+| A white doe that glows, in a dark forest | A brown one | The doe [the name comes from](blog/why-doe.md) is made of light |
 | One TOML file for each request | YAML, a format of our own, one large JSON file | `'''` keeps a JSON body as it is, an agent writes it right the first time, and a diff in Git can be read |
 | The id of a request is the path of its file | A UUID | An agent can type it without looking it up. Renaming the file renames the request |
 | Two programs, `doe` and `Doe.app` | One binary | The command line does not load AppKit and Metal, so it starts at once |
@@ -15,7 +16,10 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | Blood's `pkg/ui`, drawn on the GPU | SwiftUI, a web view | One language for everything, and no browser inside |
 | A missing variable stops the request | Sending `{{name}}` as it stands | Nothing half filled in reaches a server |
 | A check is one line, `json.id exists` | A table with three boxes | A person and an agent write the same thing. JavaScript is there for the rest |
-| English and Vietnamese in the window, English in the terminal | Translating both | Scripts and agents read the terminal |
+| English, Vietnamese and Simplified Chinese in the window, English in the terminal | Translating both | Scripts and agents read the terminal |
+| A system in Traditional Chinese starts in English, as one in any language Doe lacks | Starting it in Simplified Chinese | People in Taiwan and Hong Kong read other words and other letters. They can choose Simplified Chinese themselves |
+| On Linux a window in Chinese takes a font of the computer that has Chinese letters, for both text and code | Bundling a Han font; drawing boxes | The toolkit falls back to one font there, and that one has no Han. A bundled one is 16 MB or more. Without such a font the window stays in English and says which package to install |
+| The response is measured with the width of each kind of character | One width times the number of characters | A Chinese character is not as wide as two Latin ones in most fonts |
 
 ## Secrets
 

@@ -76,7 +76,8 @@ priv fn work_view(s: App, mut v: ui.View<Msg>) {
     if s.w.root.is_empty() { doe.parts.pane(mut v, l, "hello", .Fill, false) { mut v => guide_view(s, mut v) }; return }
     if s.page is .Request {
         let sending = is_flying(s, s.open)
-        doe.blocks.address(mut v, l, doe.blocks.Address { choosing: s.menu is .Typed, held: s.held == .Address, method: s.draft.method.clone(), url: s.draft.url.clone(), sending, edited: dirty(s), save_sign: s.sign("save"), send_sign: s.sign("send"), stop_sign: s.sign("cancel") }) { move d => match d {
+        let (socket, grpc) = (doe.core.way_of(s.draft.method) == .Socket, doe.core.way_of(s.draft.method) == .Grpc)
+        doe.blocks.address(mut v, l, doe.blocks.Address { choosing: s.menu is .Typed, held: s.held == .Address, method: s.draft.method.clone(), url: s.draft.url.clone(), sending, go: if socket { "Connect" } else { "Send" }, stop: if socket { "Disconnect" } else if grpc { "Stop" } else { "Cancel" }, edited: dirty(s), save_sign: s.sign("save"), send_sign: s.sign("send"), stop_sign: s.sign("cancel") }) { move d => match d {
             .Method => .Show { menu: .Methods }, .Send => if sending { Msg.Cancel } else { .Send }, .Save => .Save, .More => .Show { menu: .More }, .Url(text) => .Type { slot: .Url, text }, .Held(on) => .Held { by: .Address, on }, .Menu { x, y } => .ShowAt { menu: .Address, x, y }, .Step(by) => .MenuStep { by }, .Choose => .MenuPick, .Leave => .Close
         } }
     }
@@ -160,7 +161,7 @@ priv fn floats(s: App, mut v: ui.View<Msg>) {
     if s.sheet { sheet_view(s, mut v) }
     if !(s.menu is .None) {
         let items = menu_items(s)
-        let w: f32 = match s.menu { .Methods => 148.0, .Spaces | .Opened => 260.0, .MoveTo => 240.0, .Row { .. } | .Marked | .ListMenu | .More => 212.0, .TabMenu { .. } => 232.0, .Runs => 322.0, .Reading | .PastRun { .. } => 242.0, .Reply { .. } | .Address => 272.0, .Names { .. } | .Typed => 340.0, .Pair { .. } => 212.0, .Snippets => 220.0, _ => 190.0 }
+        let w: f32 = match s.menu { .Methods => 168.0, .Calls => 340.0, .Messages | .Said { .. } => 232.0, .Spaces | .Opened => 260.0, .MoveTo => 240.0, .Row { .. } | .Marked | .ListMenu | .More => 212.0, .TabMenu { .. } => 232.0, .Runs => 322.0, .Reading | .PastRun { .. } => 242.0, .Reply { .. } | .Address => 272.0, .Names { .. } | .Typed => 340.0, .Pair { .. } => 212.0, .Snippets => 220.0, _ => 190.0 }
         let most = s.h_pt - 16.0
         let h = std.num.min<f32>(items.len().to_f32() * 28.0 + 30.0, most)
         let want = if s.menu is .Typed { work_x(s) + 46.0 + v.measure_text(s.draft.method, l.data_strong()) + v.measure_text(s.draft.url[0..s.typed_from], l.data()) } else { s.menu_x }
@@ -219,7 +220,7 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
     let out: Vec<doe.parts.Item<Msg>> = []
     match s.menu {
         .None => {}
-        .Methods => for m in ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] { out.push(doe.parts.Item { label: m.clone(), on: s.draft.method == m, msg: .Method { name: m.clone() } }) }
+        .Methods => for m in ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "WS", "GRPC"] { out.push(doe.parts.Item { label: m.clone(), note: if m == "WS" { "WebSocket" } else { "" }, rule_above: m == "WS", on: s.draft.method == m, msg: .Method { name: m.clone() } }) }
         .Envs => {
             for e in s.w.envs { out.push(doe.parts.Item { label: e.name.clone(), note: if e.careful { l.say("careful") } else { "" }, on: s.env == e.name, msg: .UseEnv { name: e.name.clone() }, side: .Some(.ShowAt { menu: .Env { name: e.name.clone() }, x: s.menu_x, y: s.menu_y }) }) }
             if !s.env.is_empty() {
@@ -239,7 +240,10 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
                 out.push(item(show_words(l), .Reveal { id: "" }))
             }
         }
-        .BodyKinds => for i in 0..BODY_KINDS.len() { out.push(doe.parts.Item { label: l.say(BODY_KINDS[i]), on: body_kind(s.draft.body) == i, msg: .BodyKind { ix: i } }) }
+        .Calls => out = calls_items(s)
+        .Messages => out = messages_items(s)
+        .Said(ix) => out = said_items(s, ix)
+        .BodyKinds => for i in body_kinds_for(s.draft.method) { out.push(doe.parts.Item { label: l.say(BODY_KINDS[i]), on: body_kind(s.draft.body) == i, msg: .BodyKind { ix: i } }) }
         .AuthKinds => for i in 0..AUTH_KINDS.len() { out.push(doe.parts.Item { label: l.say(AUTH_KINDS[i]), on: auth_kind(s.draft.auth) == i, msg: .AuthKind { ix: i, folder: false } }) }
         .FolderAuthKinds => for i in 0..AUTH_KINDS.len() { if i > 0 || !s.folder.id.is_empty() { out.push(doe.parts.Item { label: if i == 0 { l.say("From the folder above") } else { l.say(AUTH_KINDS[i]) }, on: folder_auth_kind(s) == i, msg: .AuthKind { ix: i, folder: true } }) } }
         .More => { if s.shown.is_some() { out.push(doe.parts.Item { label: l.say("Copy for an AI or a ticket"), note: s.sign("copy-story"), msg: .CopyStory }) }; if is_new(s.open) { out.push(item(l.say("Save"), .Save)); out.push(item(l.say("Copy as curl"), .CopyCurl { id: s.open.clone() })) } else { row_items(l, mut out, s.open, false, is_dirty(s, s.open)) } }
@@ -250,7 +254,7 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
         .Runs => for i in 0..std.num.min<u64>(s.runs.len(), 14) {
             let r = s.runs[i]
             let who = match r.source { .App => l.say("you"), .Cli => l.say("terminal"), .Agent => if r.who.is_empty() { l.say("agent") } else { r.who.clone() } }
-            out.push(doe.parts.Item { label: "${l.say(status_words(r))}, ${doe.core.time_words(r.timing.total)}", note: "$who, ${l.say(ago_words(r.at_ms, s.now_ms))}", on: i == s.run, bad: run_bad(r), msg: .Pick { ix: i }, side: .Some(.ShowAt { menu: .PastRun { ix: i }, x: s.menu_x, y: s.menu_y }) })
+            out.push(doe.parts.Item { label: "${l.say(status_words(r))}${l.say(", ")}${doe.core.time_words(r.timing.total)}", note: "$who${l.say(", ")}${l.say(ago_words(r.at_ms, s.now_ms))}", on: i == s.run, bad: run_bad(r), msg: .Pick { ix: i }, side: .Some(.ShowAt { menu: .PastRun { ix: i }, x: s.menu_x, y: s.menu_y }) })
         }
         .Reading => out = reading_items(s)
         .Reply(line) => out = reply_items(s, line)
@@ -266,7 +270,7 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
             if s.w.default_env != name { out.push(item(l.say("Use first"), .DefaultEnv { name: name.clone() })) }
             out.push(doe.parts.Item { label: l.say("Delete"), bad: true, rule_above: true, msg: .DeleteEnv { name: name.clone() } })
         }
-        .Modes => for m in MODES { if m.0 != .Panel || has_hook(s, "panel") { out.push(doe.parts.Item { label: l.say(m.1), on: s.mode == m.0, msg: .Mode { mode: m.0 } }) } }
+        .Modes => for m in MODES { if (m.0 != .Panel || has_hook(s, "panel")) && (m.0 != .Schema || has_schema(s.draft)) { out.push(doe.parts.Item { label: l.say(m.1), on: s.mode == m.0, msg: .Mode { mode: m.0 } }) } }
         .Row { id, folder } => row_items(l, mut out, id, folder, !folder && is_dirty(s, id))
         .Address => out = address_items(s)
         .Names(into) => out = names_items(s, into)

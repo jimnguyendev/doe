@@ -134,3 +134,17 @@ test "diff of the same lines in another order stays bounded" {
     }
     assert diff_lines(raw_lines(a.view_of().to_vec()), raw_lines(b.view_of().to_vec()), 0).len() >= 119_998
 }
+
+fn inked_as(text: str, mime: str, ink: Ink) -> str {
+    let out: Vec<str> = []
+    for (a, b, k) in inks(std.bytes.of_str(text), mime) { if k == ink { out.push(text[a..b].clone()) } }
+    std.text.join(out, " ")
+}
+
+test "a query has its words, variables and comments coloured, and a proto file its own" {
+    let q = "query($$id: ID!) { order(id: $$id, n: 5) @live { note } } # why"
+    assert inked_as(q, "application/graphql", .Key) == "query" && inked_as(q, "application/graphql", .Word) == "$$id $$id @live"
+    assert inked_as(q, "application/graphql", .Num) == "5" && inked_as(q, "application/graphql", .Comment) == "# why"
+    let p = "repeated Line lines = 4; // all"
+    assert inked_as(p, "text/protobuf", .Key) == "repeated" && inked_as(p, "text/protobuf", .Num) == "4" && inked_as(p, "text/protobuf", .Comment) == "// all"
+}

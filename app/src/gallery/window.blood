@@ -14,8 +14,8 @@ fn window_shots(dir: str, args: Vec<str>) -> u8 needs { doe.core.CredStore, doe.
             let s = doe.app.begin(args)?
             s.theme = t.clone()
             doe.app.relook(mut s)
-            if args.contains("--vi") { s.language = "vi"; doe.app.speak(mut s) } else if args.contains("--en") { s.language = "en"; doe.app.speak(mut s) }
-            s.now_ms = doe.app.wall_ms()
+            for code in ["en", "vi", "zh"] { if args.contains("--$code") { s.language = code.clone(); doe.app.speak(mut s) } }
+            doe.app.tell_time(mut s)
             if !root.is_empty() { doe.app.open_space(mut s, root, p)? }
             doe.app.work(mut s, p, 0)
             for x in id.split(",") { if !x.is_empty() { doe.app.open_request(mut s, x.clone()); doe.app.work(mut s, p, 0) } }
@@ -38,7 +38,7 @@ fn window_shots(dir: str, args: Vec<str>) -> u8 needs { doe.core.CredStore, doe.
             if args.contains("--at") { doe.app.update(mut s, .LoadAt { ix: (try std.num.parse_u64(word(args, "--at"))).ok() }) }
             for act in word(args, "--do").split(",") { play(mut s, p, act) }
             if args.contains("--narrow") { s.w_pt = 940.0; s.h_pt = 560.0 }
-            if take(move s, "$dir/window-${t.name}.png") { "" } else { "could not draw ${t.name}" }
+            if take(move s, "$dir/window-${t.name}.png", args) { "" } else { "could not draw ${t.name}" }
         } catch { doe.core.Problem { message } => message }
         if !why.is_empty() { std.sys.Stdio.eprintln(why); return 1 }
     }
@@ -49,11 +49,10 @@ fn play(mut s: doe.app.App, p: doe.app.Pipes, act: str) needs { doe.core.CredSto
     if act.is_empty() { return }
     if act == "wait" || act == "pause" {
         for i in 0..200u64 {
-            if s.flying.is_empty() || (act == "pause" && i > 10) { break }
+            if (s.flying.is_empty() && s.talks.is_empty() && s.learns.is_empty()) || (act == "pause" && i > 10) { break }
             std.time.sleep(std.time.millis(100))
-            s.now_ms = doe.app.wall_ms()
-            s.now_ns = std.sys.Clock.now()
-            doe.app.on_pipe_ready(mut s)
+            doe.app.tell_time(mut s)
+            doe.app.on_pipe_ready(mut s, p)
             doe.app.work(mut s, p, 0)
         }
         return
@@ -63,10 +62,15 @@ fn play(mut s: doe.app.App, p: doe.app.Pipes, act: str) needs { doe.core.CredSto
         _ if act.starts_with("line-menu-") => .Some(.ShowAt { menu: .Reply { line: ((try std.num.parse_u64(act[10..])).ok() ?? 1) - 1 }, x: 900.0, y: 300.0 })
         "row-menu" => .Some(.ShowAt { menu: .Pair { table: .Headers, ix: 0 }, x: 300.0, y: 250.0 }), "text-menu" => .Some(.ShowAt { menu: .Editor { which: 0 }, x: 400.0, y: 250.0 })
         _ if act.starts_with("fold-") => .Some(.Read { act: .Fold { line: ((try std.num.parse_u64(act[5..])).ok() ?? 1) - 1 } })
+        "schema" => .Some(.Mode { mode: .Schema }), "ask-body" => .Some(.Tab { tab: .Body }), "ask-settings" => .Some(.Tab { tab: .Settings }), "learn" => .Some(.Learn), "ask-server" => .Some(.AskServer), "say" => .Some(.Say)
+        "menu-calls" => .Some(.Show { menu: .Calls }), "menu-messages" => .Some(.Show { menu: .Messages }), "menu-methods" => .Some(.Show { menu: .Methods }), "menu-kinds" => .Some(.Show { menu: .BodyKinds })
+        _ if act.starts_with("said-") => .Some(.PickSaid { ix: (try std.num.parse_u64(act[5..])).ok() })
+        _ if act.starts_with("open-") => .Some(.Branch { act: .Open { key: act[5..].clone() } })
+        _ if act.starts_with("about-") => .Some(.Branch { act: .About { name: act[6..].clone(), key: "" } })
         _ => doe.app.act_msg(s, act)
     }
     if msg is .Some(m) { doe.app.update(mut s, m.clone()) } else { std.sys.Stdio.eprintln("no action $act here") }
-    s.now_ns = std.sys.Clock.now()
+    doe.app.tell_time(mut s)
     doe.app.work(mut s, p, 0)
 }
 
@@ -75,17 +79,32 @@ fn word(args: Vec<str>, name: str) -> str {
     ""
 }
 
-fn take(move s0: doe.app.App, path: str) -> bool needs { doe.art.Shelf, ui.WindowHost, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+/// `--drag x,y,x,y` moves the pressed pointer, and `--compose word` is what an input method has so far.
+fn take(move s0: doe.app.App, path: str, args: Vec<str>) -> bool needs { doe.art.Shelf, ui.WindowHost, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let s = move s0
     let win = ui.Window.open(s.w_pt, s.h_pt, "gallery", if s.look.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, unseen())
     if !win.is_open() { return false }
     defer win.close()
-    fonts(mut win, s.look)
+    fonts(mut win, s.look, if s.han.is_empty() { "" } else { doe.app.worn(s).mono })
     let scene = ui.Scene.open<doe.app.Msg>(8192, s.w_pt, s.h_pt)
     let text = win.host_text()
     let _ = doe.app.hang(mut s, mut win)
     let state = move s
-    for i in 1..5u64 {
+    let at: Vec<f32> = []
+    for n in word(args, "--drag").split(",") { if (try std.num.parse_f64(n)).ok() is .Some(x) { at.push(x.to_f32()) } }
+    for i in 1..9u64 {
+        if i == 5 && at.len() == 4 {
+            scene.input_with(mut state, .Move { x: at[0], y: at[1] }, see, hear)
+            scene.input_with(mut state, .Down { x: at[0], y: at[1] }, see, hear)
+            scene.input_with(mut state, .Move { x: at[2], y: at[3] }, see, hear)
+            scene.input_with(mut state, .Up { x: at[2], y: at[3] }, see, hear)
+        }
+        let typed = word(args, "--compose")
+        if i == 6 && !typed.is_empty() {
+            state.composing = true
+            scene.invalidate()
+            scene.input_with(mut state, .Preedit { text: typed.clone(), cursor_start: typed.len().to_u32(), cursor_end: typed.len().to_u32() }, see, hear)
+        }
         scene.input_with(mut state, .Tick { now_ns: i * 500_000_000 }, see, hear)
         let kind = scene.step_host_text_with(state, mut win, text, see)
         if !(kind is .Idle) { let _ = win.present_offscreen(mut scene, kind, scene.wants_frame()) }

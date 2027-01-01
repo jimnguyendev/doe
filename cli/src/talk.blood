@@ -1,0 +1,76 @@
+namespace doe.cli
+
+/// `NAME=TEXT` when what is before the `=` could be a name; JSON and the like are all text.
+priv fn message_of(typed: str, on: bool) -> doe.core.Pair {
+    if (try std.text.split_once(typed, "=")) is .Ok(halves) {
+        let name = halves.before.trim()
+        let plain = !name.is_empty() && std.bytes.of_str(name).all({ b => (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == ' ' || b == '-' || b == '_' || b >= 0x80 })
+        if plain { return doe.core.Pair { name: name.clone(), value: halves.after.clone(), on } }
+    }
+    doe.core.Pair { name: "", value: typed.clone(), on }
+}
+
+priv fn edit_messages(mut q: doe.core.Request, a: Args) fails { doe.core.Problem } {
+    if !(a.has("message") || a.has("later") || a.has("no-message")) { return }
+    if doe.core.way_of(q.method) == .Http { fail doe.core.problem("Only WS and GRPC have messages, and this is ${q.method}. Give -X WS or -X GRPC with it.") }
+    let rows: Vec<doe.core.Pair> = []
+    if q.body is .Messages { rows: old } { rows = old.clone() }
+    for name in a.all("no-message") {
+        if !rows.any({ p => p.name == name }) { fail doe.core.problem("There is no message named $name.") }
+        rows.retain({ p => p.name != name })
+    }
+    for f in a.flags {
+        if f.name != "message" && f.name != "later" { continue }
+        let fresh = message_of(f.value, f.name == "message")
+        let at = rows.len()
+        for i in 0..rows.len() { if !fresh.name.is_empty() && rows[i].name == fresh.name { at = i } }
+        if at < rows.len() { rows[at] = move fresh } else { rows.push(move fresh) }
+    }
+    q.body = .Messages { rows: move rows }
+}
+
+/// `--say` in place of the messages of the file, for this time only.
+priv fn say_instead(mut q: doe.core.Request, ask: Ask) needs { std.sys.Fs, std.sys.Stdio } fails { doe.core.Problem } {
+    for name in ["say", "count", "for", "quiet"] {
+        if ask.args.has(name) && doe.core.way_of(q.method) == .Http { fail doe.core.problem("--$name is for WS and GRPC, and ${q.id} is ${q.method}.") }
+    }
+    if !ask.args.has("say") { return }
+    if q.body is .GraphQL { .. } { fail doe.core.problem("${q.id} is a subscription: its query is all it says. Change it with: doe set ${q.id} --graphql QUERY") }
+    let rows: Vec<doe.core.Pair> = []
+    for text in ask.args.all("say") {
+        if text == "-" {
+            for line in input(ask)?.split("\n") { if !line.trim().is_empty() { rows.push(doe.core.Pair { name: "", value: line.trim_end().clone() }) } }
+        } else if text.starts_with("@") {
+            rows.push(doe.core.Pair { name: "", value: read_text(text[1..].clone(), ask)? })
+        } else { rows.push(doe.core.Pair { name: "", value: text.clone() }) }
+    }
+    q.body = .Messages { rows: move rows }
+}
+
+priv fn until_asked(a: Args, ready: doe.core.Ready) -> doe.talk.Until fails { doe.core.Problem } {
+    let until = doe.talk.until_of(ready)
+    if a.has("count") { until.count = number(a.one("count"), "--count")? }
+    if a.has("for") { until.open_ms = millis(a.one("for"), "--for")?; until.quiet_ms = 0 }
+    if a.has("quiet") { until.quiet_ms = millis(a.one("quiet"), "--quiet")? }
+    until
+}
+
+priv fn talk(ready: doe.core.Ready, root: str, ask: Ask, streamed: bool, state: str) -> (doe.core.Run, Vec<u8>)
+    needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { doe.core.Problem } {
+    let terminal = std.sys.Stdio.is_tty(1)
+    let until = until_asked(ask.args, ready)?
+    doe.talk.hold(ready, root, until, ask.source.clone(), state, { line, text =>
+        if !streamed { return true }
+        let words = std.bytes.of_str("${live_line(line, text)}\n")
+        let wrote = if terminal { try std.sys.Stdio.write_out(visible(words).view_of()) } else { try std.sys.Stdio.write_out(words) }
+        wrote is .Ok(_)
+    })?
+}
+
+pub fn live_line(line: doe.talk.Line, text: str) -> str {
+    let ms = line.at_us / 1000
+    let thousandths = ""
+    std.text.push_u64_pad_start(mut thousandths, ms % 1000, 3, std.text.Char('0'))
+    let sign = match line.from { .You => "→", .Server => "←", .Note => "·" }
+    "${ms / 1000}.$thousandths $sign ${if line.binary { "${size_text(line.size)} of bytes, base64: " } else { "" }}$text"
+}

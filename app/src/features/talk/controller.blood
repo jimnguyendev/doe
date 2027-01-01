@@ -1,0 +1,324 @@
+namespace doe.app
+
+pub const SAID_H: f32 = doe.blocks.SAID_H
+priv const LOG_LEAST: f32 = 72.0
+priv const MESSAGE_LEAST: f32 = 110.0
+
+/// The conversation of the open request.
+pub fn talking(s: App) -> Option<u64> { talk_of(s, s.open) }
+
+pub fn talk_of(s: App, id: str) -> Option<u64> {
+    for i in 0..s.talks.len() { if s.talks[i].tab == id && s.talks[i].until is .None && !s.talks[i].left { return .Some(i) } }
+    .None
+}
+
+pub fn is_learning(s: App, key: str) -> bool { s.learns.any({ l => l.key == key }) }
+
+/// What a server can do does not hang on the message, the query or the checks.
+pub fn api_key(s: App, r: doe.core.Request) -> str {
+    let grpc = doe.core.way_of(r.method) == .Grpc
+    "${if grpc { "grpc" } else { "graphql" }}\n${s.env}\n${if grpc { r.url.clone() } else { doe.talk.asking(r).url }}\n${r.proto}"
+}
+
+pub fn api_of(s: App) -> Option<u64> {
+    let key = api_key(s, s.draft)
+    for i in 0..s.apis.len() { if s.apis[i].key == key { return .Some(i) } }
+    .None
+}
+
+pub fn has_schema(r: doe.core.Request) -> bool { doe.core.way_of(r.method) == .Grpc || r.body is .GraphQL { .. } }
+
+/// Messages are written and read, not one body.
+pub fn says_messages(r: doe.core.Request) -> bool { doe.core.way_of(r.method) != .Http && !(r.body is .GraphQL { .. }) }
+
+pub fn messages_of(r: doe.core.Request) -> Vec<doe.core.Pair> { if r.body is .Messages { rows } { rows.clone() } else { [] } }
+
+pub fn message_now(s: App) -> str { let all = messages_of(s.draft); if s.message < all.len() { all[s.message].value.clone() } else { "" } }
+
+pub fn message_name(l: doe.tokens.Look, rows: Vec<doe.core.Pair>, ix: u64) -> str { if ix < rows.len() && !rows[ix].name.is_empty() { rows[ix].name.clone() } else { l.say("Message ${ix + 1}") } }
+
+/// The gRPC method of the open request, when it is known.
+pub fn call_now(s: App) -> Option<(u64, u64, u64)> {
+    let at = api_of(s)?
+    if s.apis[at].knows is .Types { types } && types.call(s.draft.call) is .Some((i, j)) { return .Some((at, i, j)) }
+    .None
+}
+
+/// Whether the method takes a stream. Unknown methods are given the room for one only when they have it already.
+pub fn sends_many(s: App) -> bool {
+    if doe.core.way_of(s.draft.method) == .Socket { return true }
+    if call_now(s) is .Some((at, i, j)) && s.apis[at].knows is .Types { types } { return types.services[i].calls[j].sends_many }
+    messages_of(s.draft).len() > 1
+}
+
+pub fn log_h(s: App, x: Shown) -> f32 {
+    if s.mode != .Body { return 0.0 }
+    let .Some(g) = x.log else { return 0.0 }
+    let room = panes_h(s) - 2.0 * doe.tokens.BAR - 2.0 - foot_h(s, x)
+    if g.laid is .None { return room }
+    std.f32.round(within(room * s.log_share, LOG_LEAST, std.num.max<f32>(LOG_LEAST, room - MESSAGE_LEAST)))
+}
+
+pub fn log_rows(g: Log) -> u64 { if g.held is .Some(h) { h.len() } else { g.said.len() } }
+pub fn log_row(g: Log, row: u64) -> u64 { if g.held is .Some(h) { h[row] } else { row } }
+
+pub fn with_log(mut s: App, change: |mut Log| -> ()) {
+    with_shown(mut s) { mut x => if std.mem.replace(mut x.log, .None) is .Some(g) { let y = g; change(mut y); x.log = .Some(move y) } }
+}
+
+priv fn most_log_top(s: App) -> f64 {
+    let .Some(x) = s.shown else { return 0.0 }
+    let .Some(g) = x.log else { return 0.0 }
+    std.num.max<f64>(0.0, (log_rows(g).to_f32() * SAID_H + 2.0 * doe.tokens.S4 - log_h(s, x)).to_f64())
+}
+
+pub fn scroll_log(mut s: App, dy: f32) {
+    let most = most_log_top(s)
+    with_log(mut s) { mut g => g.top = std.num.max<f64>(0.0, std.num.min<f64>(most, g.top + dy.to_f64())) }
+}
+
+priv fn log_at_end(s: App) -> bool { if s.shown is .Some(x) && x.log is .Some(g) { g.top >= most_log_top(s) - 1.0 } else { true } }
+
+/// Takes what is new in conversation `i` into the list, when that is what is looked at.
+pub fn log_grow(mut s: App, i: u64) {
+    let t = s.talks[i]
+    if t.tab != s.open || t.until.is_some() || t.left || t.away || !t.chat.open || !t.chat.streams { return }
+    let going = s.shown is .Some(x) && x.log is .Some(g) && g.now
+    if !going {
+        let status: u64 = if doe.core.way_of(t.before.plan.ready.method) == .Socket { 101 } else { 200 }
+        let run = doe.core.Run { status, method: t.before.plan.ready.method.clone(), url: t.before.plan.ready.url.clone(), at_ms: t.at_ms }
+        s.shown = .Some(Shown { run, lines: doe.core.raw_lines([]), log: .Some(Log { now: true }) })
+        s.top = 0.0
+        s.left = 0.0
+        s.sel = .None
+        s.hits = []
+    }
+    let end = !going || log_at_end(s)
+    let .Some(x0) = std.mem.replace(mut s.shown, .None) else { return }
+    let x = x0
+    if std.mem.replace(mut x.log, .None) is .Some(g0) {
+        let g = g0
+        take_in(mut g, s.talks[i].chat, s.find)
+        x.log = .Some(move g)
+    }
+    x.run.timing.total = (s.now_ns - std.num.min<u64>(s.now_ns, s.talks[i].since_ns)) / 1000
+    s.shown = .Some(move x)
+    lay_said(mut s)
+    if end { scroll_log(mut s, 1.0e9) }
+}
+
+/// How long the conversation in the open tab has lasted.
+pub fn talk_s(s: App) -> u64 { if talking(s) is .Some(i) { (s.now_ns - std.num.min<u64>(s.now_ns, s.talks[i].since_ns)) / 1_000_000_000 } else { 0 } }
+
+pub fn open_words(l: doe.tokens.Look, seconds: u64) -> str {
+    let (m, rest) = (seconds / 60, seconds % 60)
+    if m == 0 { l.say("$rest s") } else { l.say("$m min $rest s") }
+}
+
+fn take_in(mut g: Log, c: doe.talk.Chat, find: str) {
+    if c.dropped > g.gone {
+        let n = std.num.min(c.dropped - g.gone, g.said.len())
+        g.said = g.said.slice(n, g.said.len()).clone()
+        g.gone = c.dropped
+        g.top = std.num.max<f64>(0.0, g.top - n.to_f64() * SAID_H.to_f64())
+        if g.picked is .Some(at) { g.picked = if at < g.gone { .None } else { .Some(at) } }
+        if g.held is .Some(h) { let left: Vec<u64> = []; for r in h { if r >= n { left.push(r - n) } }; g.held = .Some(left) }
+    }
+    let low = std.text.lower(find)
+    while g.said.len() < c.lines.len() {
+        let at = g.said.len()
+        let line = c.lines[at]
+        g.said.push(Said { from: line.from.clone(), at_us: line.at_us, head: c.head(at), size: line.size })
+        if g.held is .Some(h) && holds(line.text, low) { let more = h.clone(); more.push(at); g.held = .Some(more) }
+    }
+}
+
+priv fn holds(text: str, low: str) -> bool { std.text.lower(text).contains(low) }
+
+/// The message under the list: the one that was picked, else the newest.
+priv fn wanted_said(g: Log) -> Option<u64> {
+    if g.picked is .Some(at) && at >= g.gone { return .Some(at - g.gone) }
+    let i = g.said.len()
+    while i > 0 { i -= 1; if g.said[i].from != .Note { return .Some(i) } }
+    .None
+}
+
+/// The whole text of message `ix` of the list, and whether it is the base64 of bytes.
+pub fn said_text(s: App, g: Log, ix: u64) -> (str, bool) {
+    if ix >= g.said.len() { return ("", false) }
+    if !g.now { return if g.said[ix].from == .Note { (g.said[ix].head.clone(), false) } else { doe.talk.Old { from: g.said[ix].from.clone(), at_us: 0, start: g.said[ix].start, end: g.said[ix].end }.text(g.document) } }
+    let .Some(i) = talking(s) else { return ("", false) }
+    let c = s.talks[i].chat
+    if ix < c.lines.len() { (c.shown(ix), c.lines[ix].binary) } else { ("", false) }
+}
+
+pub fn lay_said(mut s: App) {
+    let .Some(x) = s.shown else { return }
+    let .Some(g) = x.log else { return }
+    let want = wanted_said(g)
+    let number: Option<u64> = if want is .Some(ix) { .Some(ix + g.gone) } else { .None }
+    if number == g.laid { return }
+    let had = g.laid.is_some()
+    let (text, _) = if want is .Some(ix) { said_text(s, g, ix) } else { ("", false) }
+    let picked = g.picked.is_some()
+    with_shown(mut s) { mut x => {
+        x.lines = doe.core.lay_out(std.bytes.of_str(text).clone(), if looks_json(text) { "application/json" } else { "text/plain" })
+        x.folds = doe.core.no_folds()
+    } }
+    with_log(mut s) { mut g => g.laid = number }
+    s.sel = .None
+    if picked || !had { s.top = 0.0; s.left = 0.0 }
+    hold(mut s)
+    if s.finding { let at = s.top; find_in_lines(mut s); s.top = at }
+}
+
+priv fn looks_json(text: str) -> bool { let t = text.trim(); t.starts_with("{") || t.starts_with("[") || t.starts_with("\"") }
+
+pub fn pick_said(mut s: App, ix: Option<u64>) {
+    with_log(mut s) { mut g => g.picked = if ix is .Some(at) { .Some(at + g.gone) } else { .None } }
+    s.focus = .Log
+    lay_said(mut s)
+    if ix is .None { scroll_log(mut s, 1.0e9) } else { into_sight(mut s) }
+}
+
+pub fn step_said(mut s: App, by: i64) {
+    let .Some(x) = s.shown else { return }
+    let .Some(g) = x.log else { return }
+    let n = log_rows(g)
+    if n == 0 { return }
+    let at: u64 = if by < 0 { 0 } else { n - 1 }
+    if wanted_said(g) is .Some(ix) { for r in 0..n { if log_row(g, r) == ix { let to = r.to_i64() + by; at = if to < 0 { 0 } else if to >= n.to_i64() { n - 1 } else { to.to_u64() } } } }
+    pick_said(mut s, .Some(log_row(g, at)))
+}
+
+priv fn into_sight(mut s: App) {
+    let .Some(x) = s.shown else { return }
+    let .Some(g) = x.log else { return }
+    let .Some(ix) = wanted_said(g) else { return }
+    let h = log_h(s, x).to_f64() - 2.0 * doe.tokens.S4.to_f64()
+    for r in 0..log_rows(g) {
+        if log_row(g, r) != ix { continue }
+        let y = r.to_f64() * SAID_H.to_f64()
+        let to = if y < g.top { y } else if y + SAID_H.to_f64() > g.top + h { y + SAID_H.to_f64() - h } else { g.top }
+        with_log(mut s) { mut g => g.top = to }
+        return
+    }
+}
+
+/// Leaves only the messages that hold what is in the find box.
+pub fn sift_log(mut s: App) {
+    let .Some(x) = s.shown else { return }
+    let .Some(g) = x.log else { return }
+    let held: Option<Vec<u64>> = .None
+    if !s.find.is_empty() {
+        let low = std.text.lower(s.find)
+        let rows: Vec<u64> = []
+        for ix in 0..g.said.len() { let (text, _) = said_text(s, g, ix); if holds(text, low) { rows.push(ix) } }
+        held = .Some(rows)
+    }
+    with_log(mut s) { mut g => g.held = held.clone() }
+    scroll_log(mut s, 0.0)
+}
+
+/// The list for a conversation from the history. `as_was` is the list it was shown in while it went on.
+pub fn past_log(past: doe.talk.Past, move document: Vec<u8>, as_was: Option<Log>) -> Log {
+    let g = Log { gone: past.dropped }
+    if past.dropped > 0 { g.said.push(Said { from: .Note, at_us: 0, head: if past.dropped == 1 { "1 older message was not kept." } else { "${past.dropped} older messages were not kept." }, size: 0 }) }
+    for o in past.said {
+        let (text, _) = o.text(document)
+        g.said.push(Said { from: o.from.clone(), at_us: o.at_us, head: doe.talk.head_of(text, []), size: text.len(), start: o.start, end: o.end })
+    }
+    if !past.closing.is_empty() { g.said.push(Said { from: .Note, at_us: 0, head: past.closing.clone(), size: 0 }) }
+    g.document = move document
+    if as_was is .Some(was) {
+        g.top = was.top
+        if was.picked is .Some(number) && number >= was.gone && number - was.gone < was.said.len() {
+            let at = number - was.gone
+            let (nth, i) = (0u64, 0u64)
+            for k in 0..at { if was.said[k].from == was.said[at].from { nth += 1 } }
+            for k in 0..g.said.len() { if g.said[k].from == was.said[at].from { if i == nth { g.picked = .Some(g.gone + k) }; i += 1 } }
+        }
+    }
+    g
+}
+
+pub fn message_edit(mut s: App, change: |mut Vec<doe.core.Pair>| -> ()) {
+    let rows = messages_of(s.draft)
+    change(mut rows)
+    s.draft.body = .Messages { rows }
+}
+
+pub fn message_to(mut s: App, ix: u64) { s.menu = .None; s.message = ix; lay_texts(mut s) }
+
+pub fn message_add(mut s: App) {
+    let n = messages_of(s.draft).len()
+    message_edit(mut s) { mut rows => { if rows.is_empty() { rows.push(doe.core.Pair { name: "", value: "" }) }; rows.push(doe.core.Pair { name: "", value: "", on: false }) } }
+    message_to(mut s, std.num.max<u64>(n, 1))
+    s.focus = .Upper
+}
+
+pub fn message_gone(mut s: App, ix: u64) {
+    message_edit(mut s) { mut rows => if ix < rows.len() { let _ = try rows.remove(ix) } }
+    message_to(mut s, if s.message > 0 && s.message >= ix { s.message - 1 } else { s.message })
+}
+
+pub fn say_message(mut s: App) {
+    let text = message_now(s)
+    if text.is_empty() { s.say("The message is empty.", false); return }
+    s.ask(.Say { text })
+}
+
+/// Takes the method, and its example when nothing was written for another one.
+pub fn call_to(mut s: App, path: str) {
+    s.menu = .None
+    let bare = messages_of(s.draft).all({ m => m.value.trim().is_empty() || m.value == s.tree.example })
+    s.draft.call = path.clone()
+    if s.draft.name.is_empty() && is_new(s.open) { s.draft.name = leaf(path) }
+    s.message = 0
+    if bare { example_in(mut s) } else { lay_texts(mut s) }
+}
+
+pub fn example_in(mut s: App) {
+    let .Some((at, i, j)) = call_now(s) else { return }
+    let text = match s.apis[at].knows { .Types(types) => (try doe.proto.example(types, types.services[i].calls[j].input)).ok() ?? "{}", _ => "{}" }
+    s.tree.example = text.clone()
+    let ix = s.message
+    message_edit(mut s) { mut rows => if ix < rows.len() { rows[ix].value = text.clone() } else { rows.push(doe.core.Pair { name: "", value: text.clone() }) } }
+    lay_texts(mut s)
+}
+
+/// Another method keeps what was written, and what cannot be sent with it gives way.
+pub fn method_to(mut s: App, name: str) {
+    let was = doe.core.way_of(s.draft.method)
+    s.draft.method = name.clone()
+    if doe.core.way_of(name) == was { return }
+    let body = doe.core.body_for(name, s.draft.body)
+    s.draft.body = if doe.core.way_of(name) == .Http || body is .Messages { .. } || (body is .GraphQL { .. } && doe.core.way_of(name) == .Socket) { body } else { .Empty }
+    s.message = 0
+    if s.tab == .Params && doe.core.way_of(name) != .Http { s.tab = .Body }
+    lay_texts(mut s)
+}
+
+/// A subscription written for POST goes over a WebSocket, at the same address.
+pub fn use_socket(mut s: App) {
+    let low = std.text.ascii_lower_str(s.draft.url)
+    if low.starts_with("http") && low.contains("://") { s.draft.url = "ws${s.draft.url[4..]}" }
+    method_to(mut s, "WS")
+}
+
+pub fn log_now(s: App) -> Option<view Log> { if s.shown is .Some(x) && x.log is .Some(g) { .Some(g) } else { .None } }
+
+/// Whether ⌘↩ says the message instead of connecting.
+pub fn says_now(s: App) -> bool { says_messages(s.draft) && (if talking(s) is .Some(i) { s.talks[i].chat.open && !s.talks[i].chat.said_all && s.talks[i].leaving_ns == 0 } else { false }) }
+
+pub fn back_to_talk(mut s: App) {
+    let .Some(i) = talking(s) else { return }
+    s.talks[i].away = false
+    log_grow(mut s, i)
+}
+
+/// The method that an address asks for by how it starts.
+pub fn way_written(url: str) -> Option<str> {
+    let low = std.text.ascii_lower_str(url.trim())
+    if low.starts_with("ws://") || low.starts_with("wss://") { .Some("WS") } else if low.starts_with("grpc://") || low.starts_with("grpcs://") { .Some("GRPC") } else { .None }
+}

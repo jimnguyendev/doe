@@ -7,6 +7,9 @@ Package {
         Dep { name: "doe.wire", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
         Dep { name: "doe.script", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
         Dep { name: "doe.load", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
+        Dep { name: "doe.talk", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
+        Dep { name: "doe.graph", caps: [.Fs, .Clock, .Random, .Env, .Process] }
+        Dep { name: "doe.proto", caps: [.Fs, .Clock, .Random, .Env, .Process] }
         Dep { name: "mcp", source: .Blood }
         Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }
     ]

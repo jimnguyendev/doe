@@ -73,3 +73,4 @@ int32_t doe_art_open(const uint8_t *path, size_t n, uint8_t as_text) {
 void doe_art_menu(const uint8_t *spec, size_t n, int fd) { (void)spec; (void)n; (void)fd; }
 void doe_art_menu_on(const uint8_t *on, size_t n) { (void)on; (void)n; }
 int32_t doe_art_menu_next(void) { return -1; }
+void doe_art_han(const uint8_t *language, size_t n) { (void)language; (void)n; }

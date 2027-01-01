@@ -1,0 +1,31 @@
+namespace doe.proto
+
+const MOST_FILES: u64 = 2000
+
+/// Reads `first` and everything it imports. `load` gets the name as the import writes it;
+/// `google/protobuf/*.proto` need not be found by it.
+pub fn read_files(first: str, load: str -> Option<str>) -> Types fails { doe.core.Problem } {
+    let d = Draft { types: Types {} }
+    let queue: Vec<(str, str)> = [(first.clone(), "")]
+    let seen: Set<str> = []
+    seen.insert(first.clone())
+    let next: u64 = 0
+    while next < queue.len() {
+        let (name, from) = (queue[next].0.clone(), queue[next].1.clone())
+        next += 1
+        let text = source(name, from, load)?
+        for (import, _, line) in parse_file(mut d, name, text)? {
+            if !seen.insert(import.clone()) { continue }
+            if queue.len() >= MOST_FILES { fail doe.core.problem("$name:$line: more than 2000 files are imported.") }
+            queue.push((import.clone(), "$name:$line"))
+        }
+    }
+    link(move d)?
+}
+
+fn source(name: str, from: str, load: str -> Option<str>) -> str fails { doe.core.Problem } {
+    if load(name) is .Some(text) { return text.clone() }
+    if built_in(name) is .Some(text) { return text.clone() }
+    let place = if from.is_empty() { "" } else { "$from: " }
+    fail doe.core.problem("$place$name was not found; put it where the other .proto files are or fix the import.")
+}

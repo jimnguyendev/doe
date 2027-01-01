@@ -1,0 +1,67 @@
+namespace doe.app
+
+/// A conversation that is open, or about to be.
+pub struct Talking {
+    pub chat: doe.talk.Chat
+    pub tab: str
+    pub before: doe.script.Before
+    pub since_ns: u64
+    pub at_ms: u64
+    /// Set in a run of a folder, where nobody sits at it.
+    pub until: Option<doe.talk.Until> = .None
+    /// Its workspace was closed, so nothing of it is kept.
+    pub left: bool = false
+    /// An older run is being read instead.
+    pub away: bool = false
+    /// When goodbye was said, 0 before that.
+    pub leaving_ns: u64 = 0
+}
+
+/// A row in the list of messages. `start` and `end` are bytes of `Log.document`, for one from the history.
+pub struct Said {
+    pub from: doe.talk.From
+    pub at_us: u64
+    pub head: str
+    pub size: u64
+    pub start: u64 = 0
+    pub end: u64 = 0
+}
+
+pub struct Log {
+    pub said: Vec<Said> = []
+    /// How many older messages were let go to save memory.
+    pub gone: u64 = 0
+    pub picked: Option<u64> = .None
+    /// The message that is laid out below the list, counted from the first one ever.
+    pub laid: Option<u64> = .None
+    pub top: f64 = 0.0
+    pub now: bool = false
+    pub document: Vec<u8> = []
+    /// What the find box leaves over; `.None` when it is empty.
+    pub held: Option<Vec<u64>> = .None
+}
+
+/// A server being asked what it can do.
+pub struct Learn {
+    pub tab: str
+    pub key: str
+    pub url: str
+    pub since_ns: u64
+    pub asking: Option<Asking>
+    /// Sent as soon as the answer is here.
+    pub then: Option<Waiting> = .None
+}
+
+pub enum Asking { Types { learning: doe.talk.Learning }, Graph { flight: doe.wire.Flight } }
+
+pub struct Waiting { pub before: doe.script.Before, pub until: Option<doe.talk.Until> }
+
+/// What a server can do, or why it did not say.
+pub struct Api {
+    /// The request in its own words, before variables: see `api_key`.
+    pub key: str
+    pub url: str
+    pub knows: Knows
+}
+
+pub enum Knows { Graph { schema: doe.graph.Schema }, Types { types: doe.proto.Types }, Nothing { why: str } }

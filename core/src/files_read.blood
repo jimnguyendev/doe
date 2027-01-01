@@ -14,12 +14,14 @@ priv struct Node {
 pub fn parse_request(id: str, text: str) -> Request fails { Broken } {
     let s = Source_ { id: id.clone(), path: "${id}.toml", text: text.clone() }
     let top = document(s)?
-    only(s, top, ["name", "method", "url", "notes", "expect", "path", "path_off", "query", "query_off", "headers", "headers_off", "auth", "body", "capture", "capture_off", "options", "script"])?
+    only(s, top, ["name", "method", "url", "call", "proto", "notes", "expect", "path", "path_off", "query", "query_off", "headers", "headers_off", "auth", "body", "capture", "capture_off", "options", "script"])?
     Request {
         id: id.clone(),
         name: string(s, top, "name", "")?,
         method: string(s, top, "method", "GET")?,
         url: string(s, top, "url", "")?,
+        call: string(s, top, "call", "")?,
+        proto: string(s, top, "proto", "")?,
         notes: string(s, top, "notes", "")?,
         path: pairs(s, top, "path")?,
         query: pairs(s, top, "query")?,
@@ -306,7 +308,8 @@ priv fn body(s: Source_, top: Node) -> Body fails { Broken } {
         "multipart" => ["fields", "files", "fields_off", "files_off"],
         "file" => ["path", "mime"],
         "graphql" => ["query", "variables"],
-        _ => fail broken(s, ["body", "type"], "`body.type` must be json, text, form, multipart, file or graphql."),
+        "messages" => ["messages"],
+        _ => fail broken(s, ["body", "type"], "`body.type` must be json, text, form, multipart, file, graphql or messages."),
     }
     keys.push("type")
     only(s, t, keys)?
@@ -316,8 +319,23 @@ priv fn body(s: Source_, top: Node) -> Body fails { Broken } {
         "form" => .Form { rows: pairs(s, t, "fields")? },
         "multipart" => .Multipart { rows: parts(s, t)? },
         "file" => .File { path: string(s, t, "path", "")?, mime: string(s, t, "mime", "")? },
+        "messages" => .Messages { rows: messages(s, t)? },
         _ => .GraphQL { query: string(s, t, "query", "")?, variables: string(s, t, "variables", "")? },
     }
+}
+
+priv fn messages(s: Source_, t: Node) -> Vec<Pair> fails { Broken } {
+    let .Some(v) = find(t, "messages") else { return [] }
+    let at = below_key(t.at, "messages")
+    let .Array { items } = v else { fail broken(s, at, "`body.messages` must be rows: [[body.messages]].") }
+    let out: Vec<Pair> = []
+    for i in 0..items.len() {
+        let .Table { entries } = items[i] else { fail broken(s, at, "Each row of `body.messages` must be a table with text.") }
+        let row = Node { at: below_key(at, "$i"), entries: entries.clone() }
+        only(s, row, ["name", "text", "on_connect"])?
+        out.push(Pair { name: string(s, row, "name", "")?, value: string(s, row, "text", "")?, on: flag(s, row, "on_connect", false)? })
+    }
+    out
 }
 
 priv fn parts(s: Source_, t: Node) -> Vec<Part> fails { Broken } {
@@ -331,7 +349,7 @@ priv fn parts(s: Source_, t: Node) -> Vec<Part> fails { Broken } {
 
 priv fn options(s: Source_, top: Node) -> Options fails { Broken } {
     let t = table(s, top, "options")?
-    only(s, t, ["timeout", "follow", "verify", "proxy", "cert", "key", "cookies"])?
+    only(s, t, ["timeout", "follow", "verify", "proxy", "cert", "key", "ca", "cookies", "stop_after"])?
     let d = Options {}
     Options {
         timeout_ms: timeout(s, t, d.timeout_ms)?,
@@ -340,7 +358,9 @@ priv fn options(s: Source_, top: Node) -> Options fails { Broken } {
         proxy: string(s, t, "proxy", "")?,
         cert: string(s, t, "cert", "")?,
         key: string(s, t, "key", "")?,
+        ca: string(s, t, "ca", "")?,
         cookies: flag(s, t, "cookies", d.cookies)?,
+        stop_after: count(s, t, "stop_after", 0)?,
     }
 }
 

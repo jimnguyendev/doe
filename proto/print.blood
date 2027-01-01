@@ -1,0 +1,136 @@
+namespace doe.proto
+
+/// `name` as .proto text: a message with what is declared inside it, an enum or a service.
+pub fn print_type(t: Types, name: str) -> str fails { doe.core.Problem } {
+    let bare = without_dot(name)
+    let out = std.bytes.Bytes.new()
+    if t.message(bare) is .Some(at) {
+        print_message(t, at, "", mut out)
+    } else if t.enumeration(bare) is .Some(at) {
+        print_enum(t.enums[at], "", mut out)
+    } else if t.service_index(bare) is .Some(at) {
+        print_service(t.services[at], mut out)
+    } else {
+        fail doe.core.problem("There is no message, enum or service named $bare.")
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn print_line(mut out: std.bytes.Bytes, indent: str, line: str) {
+    out.push_str(indent)
+    out.push_str(line)
+    out.push_str("\n")
+}
+
+fn print_about(mut out: std.bytes.Bytes, indent: str, about: str) {
+    if about.is_empty() { return }
+    for line in about.split("\n") {
+        print_line(mut out, indent, if line.is_empty() { "//" } else { "// $line" })
+    }
+}
+
+fn is_child(name: str, parent: str) -> bool {
+    name.len() > parent.len() + 1 && name.starts_with(parent) && name.byte(parent.len()) == '.' && !name[parent.len() + 1..].contains(".")
+}
+
+fn short_name(name: str, scope: str) -> str {
+    let outer = scope.clone()
+    loop {
+        if outer.is_empty() { break name.clone() }
+        if name.len() > outer.len() && name.starts_with(outer) && name.byte(outer.len()) == '.' {
+            break name[outer.len() + 1..].clone()
+        }
+        let cut = std.text.rfind(outer, ".") catch { NotFound {} => 0 }
+        outer = outer[0..cut].clone()
+    }
+}
+
+fn print_message(t: Types, message: u64, indent: str, mut out: std.bytes.Bytes) {
+    let name = t.messages[message].name.clone()
+    let inner = "$indent  "
+    print_about(mut out, indent, t.messages[message].about)
+    print_line(mut out, indent, "message ${last_part(name)} {")
+    if t.messages[message].deprecated { print_line(mut out, inner, "option deprecated = true;") }
+    for i in 0..t.messages.len() {
+        if !t.messages[i].map_entry && is_child(t.messages[i].name, name) { print_message(t, i, inner, mut out) }
+    }
+    for e in t.enums {
+        if is_child(e.name, name) { print_enum(e, inner, mut out) }
+    }
+    let shown: Set<u64> = []
+    for i in 0..t.messages[message].fields.len() {
+        if t.messages[message].fields[i].oneof is .Some(one) {
+            if !shown.insert(one) { continue }
+            print_line(mut out, inner, "oneof ${t.messages[message].oneofs[one]} {")
+            for f in t.messages[message].fields {
+                if f.oneof == .Some(one) { print_field(t, f, name, "$inner  ", mut out) }
+            }
+            print_line(mut out, inner, "}")
+        } else {
+            print_field(t, t.messages[message].fields[i], name, inner, mut out)
+        }
+    }
+    print_line(mut out, indent, "}")
+}
+
+fn type_word(f: Field, scope: str) -> str {
+    if f.kind is .Message | .Enum { short_name(f.type_name, scope) } else { scalar_word(f.kind) }
+}
+
+fn label_word(f: Field) -> str {
+    if f.map || f.oneof.is_some() { return "" }
+    if f.repeated { return "repeated " }
+    if f.required { return "required " }
+    if f.presence && !(f.kind is .Message) { "optional " } else { "" }
+}
+
+fn print_field(t: Types, f: Field, scope: str, indent: str, mut out: std.bytes.Bytes) {
+    print_about(mut out, indent, f.about)
+    let kind = type_word(f, scope)
+    if f.map && t.message(f.type_name) is .Some(entry) && t.messages[entry].fields.len() == 2 {
+        let key = type_word(t.messages[entry].fields[0], scope)
+        let value = type_word(t.messages[entry].fields[1], scope)
+        kind = "map<$key, $value>"
+    }
+    let options: Vec<str> = []
+    if !f.default_text.is_empty() {
+        let value = if f.kind is .String | .Bytes { json_text(f.default_text) } else { f.default_text.clone() }
+        options.push("default = $value")
+    }
+    if f.json_name != default_json_name(f.name) { options.push("json_name = ${json_text(f.json_name)}") }
+    if f.deprecated { options.push("deprecated = true") }
+    let tail = if options.is_empty() { "" } else { " [${std.text.join(options, ", ")}]" }
+    print_line(mut out, indent, "${label_word(f)}$kind ${f.name} = ${f.number}$tail;")
+}
+
+fn print_enum(e: Enum, indent: str, mut out: std.bytes.Bytes) {
+    let inner = "$indent  "
+    print_about(mut out, indent, e.about)
+    print_line(mut out, indent, "enum ${last_part(e.name)} {")
+    if e.deprecated { print_line(mut out, inner, "option deprecated = true;") }
+    for v in e.values {
+        print_about(mut out, inner, v.about)
+        let tail = if v.deprecated { " [deprecated = true]" } else { "" }
+        print_line(mut out, inner, "${v.name} = ${v.number}$tail;")
+    }
+    print_line(mut out, indent, "}")
+}
+
+fn print_service(s: Service, mut out: std.bytes.Bytes) {
+    print_about(mut out, "", s.about)
+    print_line(mut out, "", "service ${last_part(s.name)} {")
+    if s.deprecated { print_line(mut out, "  ", "option deprecated = true;") }
+    for c in s.calls {
+        print_about(mut out, "  ", c.about)
+        let input = "${if c.sends_many { "stream " } else { "" }}${short_name(c.input, s.name)}"
+        let output = "${if c.gets_many { "stream " } else { "" }}${short_name(c.output, s.name)}"
+        let tail = if c.deprecated { " {\n    option deprecated = true;\n  }" } else { ";" }
+        print_line(mut out, "  ", "rpc ${c.name}($input) returns ($output)$tail")
+    }
+    print_line(mut out, "", "}")
+}
+
+/// The call on one line, such as `Watch (WatchRequest) returns (stream Order)`, without the package of its messages.
+pub fn Call.line(c: Call) -> str {
+    "${c.name} (${if c.sends_many { "stream " } else { "" }}${last_part(c.input)}) returns (${if c.gets_many { "stream " } else { "" }}${last_part(c.output)})"
+}

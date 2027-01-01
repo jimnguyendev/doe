@@ -10,6 +10,11 @@ doe: send, check and keep HTTP requests. A workspace is a folder with doe.toml.
   show ID                          print a file: a request, FOLDER/folder or env/NAME
   send ID [--full] [--pick PATH] [-o FILE] [--head] [--stream] [--yes] [--path id=7]
       --sent                       also what went out: address, headers, body, secrets hidden
+      --say TEXT|@FILE|-           for WS and GRPC: says this instead of what the file holds;
+                                   again for one more, and `-` is one message on each line
+      --count N --for 30s --quiet 5s   when to leave; otherwise after 5 s of silence
+  schema ID [--find WORDS] [--type NAME]
+                                   what a GraphQL or gRPC server can do; --example METHOD
   run [FOLDER] [--yes]             send in order, captures flowing on
       --data F.csv|F.json          once for each row; -n N times; --bail; --delay MS
       --report F.xml|F.html        write a JUnit or HTML report
@@ -44,10 +49,12 @@ doe: send, check and keep HTTP requests. A workspace is a folder with doe.toml.
 
 Everywhere: -e ENV, --var NAME=VALUE, -w PATH, --json
 Flags of new and set:
-  -X METHOD --url URL --name TEXT --notes TEXT
+  -X METHOD --url URL (ws://… makes it WS, grpc://… GRPC) --name TEXT --notes TEXT
   -H 'Name: value' --no-header NAME    -q name=value --no-query NAME
   --path id=7 --no-path NAME       the :id in an address such as {{base}}/users/:id
   -d TEXT|@FILE|-   --form k=v   -F k=v|k=@FILE   --body-file PATH   --graphql QUERY [--variables JSON]  [--mime TYPE]
+  WS and GRPC: --message [NAME=]TEXT|@FILE said at the start; --later [NAME=]TEXT kept for a click;
+  --no-message NAME  --stop-after N   and for GRPC --call pkg.Service/Method  --proto FILE
   --bearer TOKEN  --basic user:password  --api-key name=value  --no-auth  --inherit
   --expect 'status == 201' --no-expect CHECK   --capture name=json.id --no-capture NAME
   --timeout 30s --follow N --insecure --verify   --clear headers|path|query|expect|capture|body|auth
@@ -85,7 +92,8 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.E
 priv fn flags_of(name: str) -> (str, str) fails { doe.core.Problem } {
     match name {
         "init" => ("name", ""),
-        "send" => ("output path", "full head stream sent yes"),
+        "send" => ("output path say count for quiet", "full head stream sent yes"),
+        "schema" => ("find type example", "full"),
         "run" => ("data iterations delay report", "yes bail"),
         "load" => (doe.load.TAKES, doe.load.SWITCHES),
         "new" | "set" => (FIELD_VALUES, FIELD_SWITCHES),
@@ -140,6 +148,7 @@ pub fn command(name: str, ask: Ask, mut r: Reply)
         "ls" => list(ask, mut r)?,
         "show" => show(ask, mut r)?,
         "send" => send(ask, mut r)?,
+        "schema" => schema(ask, mut r)?,
         "run" => run_folder(ask, mut r)?,
         "load" => load(ask, mut r)?,
         "new" => new_item(ask, mut r)?,

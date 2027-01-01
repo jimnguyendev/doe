@@ -1,5 +1,13 @@
 namespace doe.core
 
+/// Which file of words serves a language of the system, such as "zh" for "zh-Hans-CN".
+/// Traditional Chinese is a language of its own, "zh-Hant", however the system writes it.
+pub fn talk_code(system: str) -> str {
+    let parts = std.text.ascii_lower_str(system).split("-")
+    let hant = !parts.contains("hans") && ["hant", "tw", "hk", "mo"].any({ p => parts.contains(p) })
+    if parts[0] == "zh" && hant { "zh-Hant" } else { parts[0].clone() }
+}
+
 priv struct Shape { from: Vec<str>, to: Vec<str> }
 
 pub fn english() -> Talk { Talk {} }

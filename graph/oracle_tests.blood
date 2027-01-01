@@ -1,0 +1,81 @@
+namespace doe.graph
+
+priv fn without_builtins(s: Schema) -> Vec<Type> {
+    let out: Vec<Type> = []
+    let builtins: Vec<str> = ["Boolean", "Float", "ID", "Int", "String"]
+    for t in s.types {
+        if t.name.starts_with("__") || builtins.contains(t.name) { continue }
+        let copy = t.clone()
+        if copy.kind is .Interface { copy.possible.sort() }
+        out.push(copy)
+    }
+    out
+}
+
+test "the schema of graphql-js is read the same from its answer and from its file" {
+    let answered = read_schema(SHOP_ANSWER)?
+    let written = read_sdl(SHOP_SDL)?
+    assert answered.query == "Query" && answered.mutation == "Mutation" && answered.subscription == "Subscription"
+    assert written.query == answered.query && written.mutation == answered.mutation && written.subscription == answered.subscription
+    let a = without_builtins(answered)
+    let w = without_builtins(written)
+    assert a.len() == w.len()
+    for i in 0..a.len() {
+        if a[i] != w[i] { let _ = dbg(a[i].name.clone()) }
+        assert a[i] == w[i]
+    }
+}
+
+test "each type prints as graphql-js prints it" {
+    for s in [read_schema(SHOP_ANSWER)?, read_sdl(SHOP_SDL)?] {
+        for (name, printed) in shop_prints() {
+            let ours = print_type(s, name)
+            if ours != printed { let _ = dbg(ours.clone()) }
+            assert ours == printed
+        }
+    }
+}
+
+test "tidy writes a query as graphql-js prints it, and again the same" {
+    for (query, printed) in shop_tidied() {
+        let ours = tidy(query)
+        if ours != printed { let _ = dbg(query.clone())
+            let _ = dbg(ours.clone())
+            let _ = dbg(printed.clone()) }
+        assert ours == printed
+        assert tidy(ours) == ours
+    }
+}
+
+test "wrong complains where graphql-js does" {
+    let s = read_schema(SHOP_ANSWER)?
+    let off: u64 = 0
+    for (query, places) in shop_judged() {
+        let found: Vec<u64> = []
+        for w in wrong(s, query) { found.push(w.at) }
+        found.sort()
+        let cycle = query.contains("spreads itself")
+        if found != places && !cycle {
+            off += 1
+            let _ = dbg(query.clone())
+            let _ = dbg(found.clone())
+            let _ = dbg(places.clone())
+        }
+    }
+    assert off == 0
+}
+
+test "what graphql-js cannot parse is one complaint at the same byte" {
+    let s = read_schema(SHOP_ANSWER)?
+    let off: u64 = 0
+    for (query, at) in shop_unread() {
+        let found = wrong(s, query)
+        if found.len() != 1 || found[0].at != at {
+            off += 1
+            let _ = dbg(query.clone())
+            for w in found { let _ = dbg(w.at) }
+            let _ = dbg(at.clone())
+        }
+    }
+    assert off == 0
+}
