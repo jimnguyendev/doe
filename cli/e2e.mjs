@@ -202,6 +202,20 @@ const commandLine = async () => {
   ok('open.json says what to show', opened.id === 'users/create' && opened.root.endsWith('/shop') && opened.run === '', JSON.stringify(opened))
   doe(['open', 'nothing/here'], 2)
 
+  if (process.platform === 'darwin') {
+    const inside = join(realpathSync(top), 'Cellar/Doe.app/Contents/Resources'), linked = join(top, 'doe-linked'), seen = join(top, 'seen'), opener = join(top, 'opener')
+    mkdirSync(inside, { recursive: true })
+    copyFileSync(binary, join(inside, 'doe'))
+    symlinkSync(join(inside, 'doe'), linked)
+    writeFileSync(opener, `#!/bin/sh\necho "$@" > '${seen}'\n`, { mode: 0o755 })
+    const which = program => {
+      spawnSync(program, ['open'], { cwd: ws, env: { ...env, DOE_OPEN: opener } })
+      return readFileSync(seen, 'utf8').trim()
+    }
+    ok('doe inside an app opens that app', which(linked) === `-a ${join(inside, '../..')}`, which(linked))
+    ok('doe elsewhere opens the app of this Mac', which(binary) === '-b dev.doe.app', which(binary))
+  }
+
   has(doe(['import', `curl ${base}/echo -H 'X-From: curl' -d a=1`, '--into', 'pasted', '--as', 'pasted/one']), 'pasted/one')
   has(doe(['send', 'pasted/one']), '200')
   const real = name => join(here, '../core/fixtures', name)
