@@ -48,7 +48,7 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.
         if framed != s.framed || maximized != s.maximized { s.framed = framed; s.maximized = maximized; r.invalidate_all() }
         if s.picked { s.picked = false; let _ = doe.wire.Sys.drain(picked); from_bar(mut s); r.invalidate_all() }
         let busy = s.on_pipe_ready || s.changed || s.jobs.len() > 0 || touring(s)
-        if s.on_pipe_ready { s.on_pipe_ready = false; let _ = doe.wire.Sys.drain(out); on_pipe_ready(mut s) }
+        if s.on_pipe_ready { s.on_pipe_ready = false; let _ = doe.wire.Sys.drain(out); on_pipe_ready(mut s, p) }
         if s.changed {
             s.changed = false
             let _ = doe.wire.Sys.drain(saw)
@@ -90,7 +90,7 @@ pub fn wall_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_0
 
 /// `Doe.app [folder] [--state folder] [--home folder]`
 pub fn begin(args: Vec<str>) -> App needs { doe.art.Shelf, std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
-    let theme = doe.core.parse_theme(doe.core.NIGHT)?
+    let theme = doe.core.parse_theme(doe.core.SILVER_DOE)?
     let s = App { look: doe.tokens.look_of(theme), theme, half_color: ("", "") }
     s.state = flag(args, "--state") ?? doe.core.state_dir()?
     s.home = flag(args, "--home") ?? doe.core.doe_home()?
@@ -110,7 +110,7 @@ pub fn begin(args: Vec<str>) -> App needs { doe.art.Shelf, std.sys.Fs, std.sys.E
     speak(mut s)
     for l in read_state(s, "recent").split("\n") { if !l.is_empty() { s.recent.push(l.clone()) } }
     let edges = read_state(s, "edges").split(" ")
-    if edges.len() == 3 {
+    if edges.len() >= 3 {
         s.side = within(part_of(edges[0], SIDE_W), 180.0, 460.0)
         s.across = within(part_of(edges[1], 0.46), 0.1, 0.9)
         s.down = within(part_of(edges[2], 0.62), 0.1, 0.9)
@@ -175,7 +175,7 @@ priv fn shell(s: App, mut sh: ui.app.Shell<Win, Msg>) {
     if s.choosing || !s.errands.is_empty() || s.load.reports.any({ r => r.state == .Going && r.ran == 0 }) { sh.every("chooser", std.time.millis(150), .Tick) }
     if s.plug_wait { sh.every("plugins", std.time.millis(50), .Plugged) }
     if s.now_ms < s.json_error_quiet_until_ms { sh.every("patience", std.time.millis(300), .Tick) }
-    if s.toast.is_empty() && s.flying.is_empty() { sh.every("rest", std.time.seconds(20), .Tick) } else { sh.every("tick", std.time.seconds(1), .Tick) }
+    if s.toast.is_empty() && s.flying.is_empty() && s.talks.is_empty() && s.learns.is_empty() { sh.every("rest", std.time.seconds(20), .Tick) } else { sh.every("tick", std.time.seconds(1), .Tick) }
 }
 
 fn turn(mut s: App, move m: Msg, mut c: ui.Cmds<Msg>) {
@@ -187,6 +187,7 @@ fn turn(mut s: App, move m: Msg, mut c: ui.Cmds<Msg>) {
         .Go => c.focus(win.child("go").child("down").child("across").child("go").child("f").child("f"))
         .Url => c.focus(win.child("cols").child("work").child("address").child("url").child("f").child("f"))
         .Answer => c.focus(win.child("cols").child("work").child("panes").child("answer").child("pane").child("text"))
+        .Log => c.focus(win.child("cols").child("work").child("panes").child("answer").child("pane").child("log"))
         .Upper => c.focus(win.child("cols").child("work").child("panes").child("ask").child("upper").child("text").child("in").child("text").child("doc"))
         .Lower => c.focus(win.child("cols").child("work").child("panes").child("ask").child("lower").child("code").child("in").child("text").child("doc"))
         .Find => c.focus(win.child("cols").child("work").child("panes").child("answer").child("pane").child("head").child("fb").child("f").child("f"))

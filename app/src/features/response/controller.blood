@@ -2,7 +2,7 @@ namespace doe.app
 
 pub const AIR: f32 = 8.0
 
-pub fn view_h(s: App) -> f32 { panes_h(s) - AIR - 2.0 * doe.tokens.BAR - 2.0 - (if s.shown is .Some(x) { foot_h(s, x) } else { 0.0 }) }
+pub fn view_h(s: App) -> f32 { panes_h(s) - AIR - 2.0 * doe.tokens.BAR - 2.0 - (if s.shown is .Some(x) { foot_h(s, x) + (if x.log is .Some(_) && s.mode == .Body { log_h(s, x) + 1.0 } else { 0.0 }) } else { 0.0 }) }
 
 pub fn foot_h(s: App, x: Shown) -> f32 { (if broke_off(x) { 32.0 } else { 0.0 }) + (if offers_json(s, x) { 37.0 } else { 0.0 }) + (if s.mode == .Sent && !x.sent_note.is_empty() { 32.0 } else { 0.0 }) + (if x.run.checks.is_empty() { 0.0 } else { 32.0 }) }
 
@@ -18,7 +18,7 @@ pub fn broke_off(x: Shown) -> bool { !x.live && x.run.status != 0 && !x.run.erro
 
 pub fn sheet(x: Shown, m: Mode) -> view doe.core.Lines { match m { .Headers => x.head, .Sent => x.sent, _ => x.lines } }
 
-pub fn is_sheet(s: App, x: Shown) -> bool { match s.mode { .Headers | .Sent => true, .Body => x.kind is .Text && x.run.status != 0, _ => false } }
+pub fn is_sheet(s: App, x: Shown) -> bool { match s.mode { .Headers | .Sent => true, .Body => x.kind is .Text && (x.run.status != 0 || x.log.is_some()), _ => false } }
 
 pub fn row_count(s: App) -> u64 {
     let .Some(x) = s.shown else { return 0 }
@@ -195,10 +195,17 @@ pub fn copy(mut s: App) {
     let .Some(r) = s.shown else { return }
     if ordered(s.sel) is .Some(_) { s.ask(.Clip { text: selected(s) }); return }
     s.ask(.Clip { text: std.text.from_utf8_lossy(sheet(r, s.mode).body) })
-    s.say(match s.mode { .Headers => "Copied the headers", .Sent => "Copied the request", _ => "Copied the response" }, false)
+    s.say(match s.mode { .Headers => "Copied the headers", .Sent => "Copied the request", _ => if r.log is .None { "Copied the response" } else { "Copied the message" } }, false)
 }
 
+pub fn find_close(mut s: App) { s.finding = false; s.find = ""; search(mut s) }
+
 pub fn search(mut s: App) {
+    sift_log(mut s)
+    find_in_lines(mut s)
+}
+
+pub fn find_in_lines(mut s: App) {
     s.hits = []
     s.hit = 0
     if s.find.is_empty() { return }
@@ -214,6 +221,7 @@ pub fn pick_run(mut s: App, ix: u64) {
     s.sel = .None
     s.hits = []
     for f in mut s.flying { if f.tab == s.open { f.live.away = true } }
+    for t in mut s.talks { if t.tab == s.open { t.away = true } }
     s.ask(.Body { key: s.runs[s.run].key.clone() })
 }
 
@@ -226,7 +234,7 @@ pub fn read_act(mut s: App, act: ReadAct) {
             with_shown(mut s) { mut x => {
                 x.raw = !x.raw
                 let body = std.mem.replace(mut x.lines, doe.core.raw_lines([])).into_source()
-                x.lines = if x.raw { doe.core.raw_lines(move body) } else { doe.core.lay_out(move body, x.run.mime) }
+                x.lines = if x.raw { doe.core.raw_lines(move body) } else { doe.core.lay_out(move body, if x.log is .None { x.run.mime.clone() } else { "application/json" }) }
                 x.folds = doe.core.no_folds()
             } }
             s.top = 0.0
@@ -333,8 +341,15 @@ pub const WORDS: [(u64, str); 24] = [
     (409, "Conflict"), (413, "Too large"), (422, "Unprocessable"), (429, "Too many requests"), (500, "Server error"), (502, "Bad gateway"), (503, "Unavailable"), (504, "Gateway timeout"),
 ]
 
+pub fn grpc_bad(run: doe.core.Run) -> bool { doe.core.way_of(run.method) == .Grpc && (doe.wire.grpc_said(run.response_head) ?? 0) != 0 }
+
+/// What the text of a response is, and for a conversation what its message is.
+pub fn shown_mime(x: Shown) -> str { if x.log is .None { x.run.mime.clone() } else if x.lines.is_json() { "application/json" } else { "text/plain" } }
+
 pub fn status_words(run: doe.core.Run) -> str {
     if run.status == 0 { return "No response" }
+    if run.status == 101 && doe.core.way_of(run.method) == .Socket { return "Closed" }
+    if doe.core.way_of(run.method) == .Grpc && doe.wire.grpc_said(run.response_head) is .Some(code) { return "$code ${doe.wire.grpc_word(code)}" }
     for w in WORDS { if w.0 == run.status { return "${run.status} ${w.1}" } }
     "${run.status}"
 }

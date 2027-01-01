@@ -17,7 +17,13 @@ pub fn edit_pairs(mut rows: Vec<doe.core.Pair>, e: doe.blocks.PairEdit) {
     }
 }
 
-pub const BODY_KINDS: [str; 7] = ["No body", "JSON", "Text", "Form", "Multipart", "File", "GraphQL"]
+pub const BODY_KINDS: [str; 8] = ["No body", "JSON", "Text", "Form", "Multipart", "File", "GraphQL", "Messages"]
+
+/// The kinds of body the method can send, as places in `BODY_KINDS`.
+pub fn body_kinds_for(method: str) -> Vec<u64> {
+    match doe.core.way_of(method) { .Http => [0, 1, 2, 3, 4, 5, 6], .Socket => [7, 6], .Grpc => [] }
+}
+
 /// Above the workspace is nothing to take the auth from.
 pub fn folder_auth_kind(s: App) -> u64 { let k = auth_kind(s.folder.auth); if k == 0 && s.folder.id.is_empty() { 1 } else { k } }
 
@@ -28,7 +34,7 @@ pub fn body_kind(b: doe.core.Body) -> u64 {
 }
 
 pub fn body_as(b: doe.core.Body, kind: u64) -> doe.core.Body {
-    let text = match b { .Json(text) => text.clone(), .Text { text, .. } => text.clone(), .GraphQL { query, .. } => query.clone(), _ => "" }
+    let text = match b { .Json(text) => text.clone(), .Text { text, .. } => text.clone(), .GraphQL { query, .. } => query.clone(), .Messages { rows } => if rows.is_empty() { "" } else { rows[0].value.clone() }, _ => "" }
     match kind {
         0 => .Empty
         1 => .Json { text }
@@ -36,6 +42,7 @@ pub fn body_as(b: doe.core.Body, kind: u64) -> doe.core.Body {
         3 => .Form { rows: [] }
         4 => .Multipart { rows: [] }
         5 => .File { path: "", mime: "" }
+        7 => .Messages { rows: if text.is_empty() { [] } else { [doe.core.Pair { name: "", value: text }] } }
         _ => .GraphQL { query: text, variables: "" }
     }
 }

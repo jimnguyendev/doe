@@ -2,19 +2,26 @@ namespace doe.app
 
 pub fn show(mut s: App, run: doe.core.Run, move body: Vec<u8>) {
     let arrived = s.shown is .Some(was) && was.live
-    let x = Shown { run: run.clone(), lines: doe.core.raw_lines([]), kind: kind_of(body, run.mime) }
-    x.lines = if x.kind is .Text { doe.core.lay_out(move body, run.mime) } else { doe.core.raw_lines(move body) }
+    let was_now = s.shown is .Some(was) && was.log is .Some(g) && g.now
+    let was: Option<Log> = .None
+    if std.mem.replace(mut s.shown, .None) is .Some(old) { let gone = old; was = std.mem.replace(mut gone.log, .None) }
+    if was is .Some(g) && !g.now { was = .None }
+    let past: Option<doe.talk.Past> = if run.mime == doe.talk.TALK_MIME { (try doe.talk.read_past(body)).ok() } else { .None }
+    let x = Shown { run: run.clone(), lines: doe.core.raw_lines([]), kind: if past is .Some(_) { .Text } else { kind_of(body, run.mime) } }
+    if past is .Some(all) { x.log = .Some(past_log(all, move body, run.size, was)) }
+    else { x.lines = if x.kind is .Text { doe.core.lay_out(move body, run.mime) } else { doe.core.raw_lines(move body) } }
     x.head = doe.core.raw_lines(std.bytes.of_str(std.text.join(header_lines(run.response_head), "\n")))
     let sent: Option<str> = .None
     for b in s.bodies { if b.0 == run.key { sent = .Some(b.1.clone()) } }
     lay_sent(mut x, sent)
-    let same = arrived && !x.lines.has_parts()
+    let same = (arrived && !x.lines.has_parts()) || (x.log is .Some(_) && was_now)
     s.shown = .Some(move x)
     if !same { s.top = 0.0; s.left = 0.0; s.sel = .None }
     s.before = .None
     s.notes = Map.new()
     s.panels = []
     s.plug_asks.push(.Shown)
+    lay_said(mut s)
     if same { hold(mut s) }
     if s.finding { let at = s.top; search(mut s); if same { s.top = at } }
 }
@@ -88,7 +95,7 @@ priv fn is_events(b: [u8]) -> bool {
 pub fn save_body(mut s: App, name: str) needs { ui.desktop.Host, std.sys.Env, std.sys.Fs } fails { doe.core.Problem } {
     let .Some(x) = s.shown else { return }
     let .Some(path) = pick(mut s, .SaveBody { name: name.clone() }, .Save { name: name.clone() }, s.look.say("Save"))? else { return }
-    std.sys.Fs.write_atomic(path, x.lines.source()) catch { _ => fail doe.core.problem("$path cannot be written.") }
+    std.sys.Fs.write_atomic(path, if x.log is .Some(g) && !g.now { g.document[0..g.document.len()] } else { x.lines.source() }) catch { _ => fail doe.core.problem("$path cannot be written.") }
     let words = if x.run.truncated { "Saved ${leaf(path)}, as far as it came" } else { "Saved ${leaf(path)}" }
     s.say(words, false)
 }

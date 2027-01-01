@@ -3,8 +3,8 @@ namespace doe.app
 /// Lets what was sent come to its end.
 fn Sat.land(mut d: Sat) needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     for _ in 0..400u64 {
-        if d.s.flying.is_empty() && !touring(d.s) { break }
-        on_pipe_ready(mut d.s)
+        if d.s.flying.is_empty() && d.s.talks.is_empty() && d.s.learns.is_empty() && !touring(d.s) { break }
+        on_pipe_ready(mut d.s, d.p)
         work(mut d.s, d.p, 0)
         std.sys.Clock.sleep(std.time.millis(5))
     }

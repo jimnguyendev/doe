@@ -1,11 +1,18 @@
 namespace doe.app
 
-pub const MODES: [(Mode, str); 7] = [(Mode.Body, "Body"), (Mode.Headers, "Headers"), (Mode.Sent, "Sent"), (Mode.Tests, "Tests"), (Mode.Timing, "Timing"), (Mode.Compare, "Compare"), (Mode.Panel, "Plugins")]
+pub const MODES: [(Mode, str); 8] = [(Mode.Body, "Body"), (Mode.Headers, "Headers"), (Mode.Sent, "Sent"), (Mode.Tests, "Tests"), (Mode.Schema, "Schema"), (Mode.Timing, "Timing"), (Mode.Compare, "Compare"), (Mode.Panel, "Plugins")]
 
 pub fn answer_view(s: App, mut v: ui.View<Msg>, w: f32) {
     let l = s.look
     doe.parts.pane(mut v, l, "pane", .Fill, s.held == .Answer) { mut v =>
-        let .Some(x) = s.shown else { not_sent(s, mut v); return }
+        let .Some(x) = s.shown else {
+            if has_schema(s.draft) {
+                doe.parts.pane_head(mut v, l, "head") { mut v => doe.parts.tabs(mut v, l, "t", [doe.parts.Tab { name: l.say("Response") }, doe.parts.Tab { name: l.say("Schema") }], if s.mode == .Schema { 1 } else { 0 }) { i => Msg.Mode { mode: if i == 0 { .Body } else { .Schema } } } }
+                if s.mode == .Schema { schema_view(s, mut v, w); return }
+            }
+            not_sent(s, mut v)
+            return
+        }
         doe.parts.pane_head(mut v, l, "status") { mut v => status_row(s, mut v, x) }
         doe.parts.pane_head(mut v, l, "head") { mut v => if s.finding { find_box(s, mut v) } else { mode_tabs(s, mut v, x, w) } }
         match s.mode {
@@ -15,6 +22,7 @@ pub fn answer_view(s: App, mut v: ui.View<Msg>, w: f32) {
             .Timing => timing_view(mut v, l, x.run, w)
             .Compare => compare_view(s, mut v, x)
             .Panel => panels_view(s, mut v)
+            .Schema => schema_view(s, mut v, w)
         }
         if offers_json(s, x) {
             doe.parts.rule(mut v, l, "page line")
@@ -37,8 +45,8 @@ priv fn mode_tabs(s: App, mut v: ui.View<Msg>, x: Shown, w: f32) {
     let left = w - 44.0
     let held = x.run.checks.all({ c => c.ok })
     for m in MODES {
-        if m.0 == .Panel && !has_hook(s, "panel") { continue }
-        let t = doe.parts.Tab { name: l.say(m.1), note: match m.0 { .Headers => if x.live { "" } else { "${std.num.max<u64>(x.head.len(), 1) - 1}" }, .Tests => checks_words(x.run), _ => "" }, tone: if m.0 == .Tests { if held { .Good } else { .Bad } } else { .Faint } }
+        if (m.0 == .Panel && !has_hook(s, "panel")) || (m.0 == .Schema && !has_schema(s.draft)) { continue }
+        let t = doe.parts.Tab { name: l.say(m.1), note: match m.0 { .Headers => if x.live || x.log is .Some(g) && g.now { "" } else { "${std.num.max<u64>(x.head.len(), 1) - 1}" }, .Tests => checks_words(x.run), _ => "" }, tone: if m.0 == .Tests { if held { .Good } else { .Bad } } else { .Faint } }
         left -= doe.parts.tabs_w(mut v, l, [t.clone()])
         if left < 0.0 { break }
         if m.0 == s.mode { at = tabs.len() }
@@ -53,24 +61,27 @@ priv fn status_row(s: App, mut v: ui.View<Msg>, x: Shown) {
     let l = s.look
     let run = x.run
     let going = is_flying(s, s.open)
-    let status = if going && !x.live { l.say("Sending") } else { l.say(status_words(run)) }
+    let open = x.log is .Some(g) && g.now
+    let busy = going && !x.live && !open
+    let status = if open { l.say("Connected") } else if busy { if doe.core.way_of(s.draft.method) == .Socket { l.say("Connecting") } else { l.say("Sending") } } else { l.say(status_words(run)) }
+    let many = if x.log is .Some(g) { said_words(l, g) } else { size_words(run.size) }
     let who = match run.source { .App => "", .Cli => "${l.say("terminal")}${l.say(", ")}", .Agent => if run.who.is_empty() { "${l.say("agent")}${l.say(", ")}" } else { "${run.who}${l.say(", ")}" } }
     let when = "$who${l.say(ago_words(run.at_ms, s.now_ms))}"
     let web = s.mode == .Body && run.mime.contains("html") && !x.live
     let need = 28.0 + v.measure_text(status, l.data_strong()) + 10.0 + v.measure_text(doe.core.time_words(run.timing.total), l.body()) + (if web { 4.0 } else { 3.0 }) * (doe.tokens.CONTROL + 2.0)
-    let size_w = 10.0 + v.measure_text(size_words(run.size), l.body())
+    let size_w = 10.0 + v.measure_text(many, l.body())
     let when_w = 38.0 + v.measure_text(when, l.label())
     let says_who = need + when_w <= answer_w(s)
     let sized = need + size_w + (if says_who { when_w } else { doe.tokens.CONTROL + 2.0 }) <= answer_w(s)
     v.row("st", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets { left: 8.0 } }) { mut v =>
-        doe.parts.text(mut v, l, "s", status, if going && !x.live { .Strong } else if run.status == 0 || run.status >= 400 { .BadStrong } else { .GoodStrong })
-        if run.status > 0 && (!going || x.live) {
+        doe.parts.text(mut v, l, "s", status, if busy { .Strong } else if run.status == 0 || run.status >= 400 || grpc_bad(run) { .BadStrong } else { .GoodStrong })
+        if run.status > 0 && !busy {
             doe.parts.text(mut v, l, "ms", doe.core.time_words(run.timing.total), .Quiet)
-            if sized { doe.parts.text(mut v, l, "sz", size_words(run.size), .Quiet) }
+            if sized { doe.parts.text(mut v, l, "sz", many, .Quiet) }
         }
     }
     v.space()
-    if going { doe.parts.button(mut v, l, "stop", l.say("Stop"), doe.parts.Button { icon: "stop.fill" }, .Cancel) } else {
+    if going && x.log is .None { doe.parts.button(mut v, l, "stop", l.say("Stop"), doe.parts.Button { icon: "stop.fill" }, .Cancel) } else {
         if says_who { doe.parts.button(mut v, l, "when", when, doe.parts.Button { icon: "clock", on: s.menu is .Runs }, .Show { menu: .Runs }) }
         else { doe.parts.icon_button(mut v, l, "when", "clock", when, s.menu is .Runs, .Show { menu: .Runs }) }
     }
@@ -135,6 +146,7 @@ priv fn find_box(s: App, mut v: ui.View<Msg>) {
 
 priv fn body_view(s: App, mut v: ui.View<Msg>, x: Shown, w: f32) {
     let l = s.look
+    if x.log is .Some(g) { log_view(s, mut v, x, g, w); return }
     if x.run.status == 0 { v.col("err", ui.Box { pad: ui.Insets.all(16.0) }) { mut v => doe.parts.para(mut v, l, "t", l.say(x.run.error), .Bad) }; return }
     if x.lines.len() == 0 { v.col("nob", ui.Box { pad: ui.Insets.all(16.0) }) { mut v => doe.parts.text(mut v, l, "t", l.say("The response has no body."), .Quiet) }; return }
     match x.kind {
@@ -199,8 +211,8 @@ priv fn text_view(s: App, mut v: ui.View<Msg>, x: Shown) {
     let seen = pieces(s, x, by)
     let first = (s.top / h.to_f64()).to_u64()
     let sel = ordered(s.sel)
-    let mime = if x.live { "text/plain" } else if x.lines.is_dump() { doe.core.DUMP_MIME.clone() } else { x.run.mime.clone() }
-    v.spacer("air", .Fill, .Fixed { pt: AIR })
+    let mime = if x.live { "text/plain" } else if x.lines.is_dump() { doe.core.DUMP_MIME.clone() } else { shown_mime(x) }
+    if x.log is .None || s.mode != .Body { v.spacer("air", .Fill, .Fixed { pt: AIR }) }
     doe.parts.clipped(mut v, "text") { mut v =>
         for p in seen {
             let x0 = gutter - off

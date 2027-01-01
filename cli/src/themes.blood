@@ -38,7 +38,7 @@ pub fn theme(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env } fails { d
             let id = doe.core.clean_id(name)?
             let path = std.path.join(folder, "$id.toml")
             if std.sys.Fs.exists(path) ?? false { fail doe.core.problem("$path is already there.") }
-            let base = if ask.args.has("from") { ask.args.one("from") } else { doe.core.parse_theme(doe.core.bundled()[0])?.name.clone() }
+            let base = if ask.args.has("from") { ask.args.one("from") } else { "Night" }
             let t = doe.core.parse_theme(theme_text(folder, base)?)?
             t.name = name.clone()
             try {

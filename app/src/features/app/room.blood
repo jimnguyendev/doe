@@ -28,11 +28,15 @@ pub fn split(mut s: App, edge: Edge, to: f32) {
             s.across = within(to - work_x(s), least, all - least) / all
         }
         .Down => { let all = panes_h(s) - GAP; s.down = within(to - panes_y(s), PANE_LOW, all - PANE_LOW) / all }
+        .Log => if s.shown is .Some(x) { s.log_share = within((to - log_y(s)) / (panes_h(s) - 2.0 * doe.tokens.BAR - 2.0 - foot_h(s, x)), 0.1, 0.9); hold(mut s); scroll_log(mut s, 0.0) }
     }
 }
 
 pub fn edge_at(s: App, edge: Edge) -> f32 {
-    match edge { .Side => s.side, .Across => work_x(s) + ask_w(s), .Down => panes_y(s) + upper_h(s) }
+    match edge { .Side => s.side, .Across => work_x(s) + ask_w(s), .Down => panes_y(s) + upper_h(s), .Log => log_y(s) + (if s.shown is .Some(x) { log_h(s, x) } else { 0.0 }) }
+}
+
+priv fn log_y(s: App) -> f32 { panes_y(s) + 2.0 * doe.tokens.BAR + 1.0
 }
 
 pub fn band(s: App) -> f32 { if s.theme.header.is_empty() || s.no_top { 0.0 } else { s.theme.header_h.to_f32() } }

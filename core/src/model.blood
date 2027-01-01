@@ -44,6 +44,16 @@ pub fn way_of(method: str) -> Way {
     match std.text.ascii_upper_str(method.trim()) { "WS" => .Socket, "GRPC" => .Grpc, _ => .Http }
 }
 
+/// The body to keep when a request gets this method: text becomes a message and a message text. Any other kind stays, also one the method cannot send.
+pub fn body_for(method: str, body: Body) -> Body {
+    let way = way_of(method)
+    match body {
+        .Messages { rows } if way == .Http => if rows.is_empty() { .Empty } else { .Json { text: rows[0].value.clone() } },
+        .Json { text } | .Text { text, .. } if way != .Http => .Messages { rows: [Pair { name: "", value: text.clone() }] },
+        _ => body.clone(),
+    }
+}
+
 @derive(std.Eq)
 pub struct Part {
     pub name: str

@@ -13,7 +13,11 @@ pub fn inks(line: [u8], mime: str) -> Vec<(u64, u64, Ink)> {
     } else if mime.contains("html") || mime.contains("xml") {
         markup_inks(line, mut spans)
     } else if mime.contains("javascript") {
-        script_inks(line, mut spans)
+        code_inks(line, SCRIPT_WORDS.to_vec(), "//", mut spans)
+    } else if mime.contains("graphql") {
+        code_inks(line, GRAPHQL_WORDS.to_vec(), "#", mut spans)
+    } else if mime.contains("protobuf") {
+        code_inks(line, PROTO_WORDS.to_vec(), "//", mut spans)
     }
     let done = if spans.is_empty() { 0 } else { spans[spans.len() - 1].1 }
     if done < line.len() { spans.push((done, line.len(), .Plain)) }
@@ -54,7 +58,7 @@ fn json_inks(s: [u8], mut spans: Vec<(u64, u64, Ink)>) {
     }
 }
 
-fn script_inks(s: [u8], mut spans: Vec<(u64, u64, Ink)>) {
+fn code_inks(s: [u8], words: Vec<str>, comment: str, mut spans: Vec<(u64, u64, Ink)>) {
     let at: u64 = 0
     while at < s.len() {
         let c = s[at]
@@ -62,7 +66,7 @@ fn script_inks(s: [u8], mut spans: Vec<(u64, u64, Ink)>) {
             let end = std.num.min<u64>(quoted_end(s, at), s.len())
             ink_span(mut spans, at, end, .Str)
             at = end
-        } else if c == '/' && at + 1 < s.len() && (s[at + 1] == '/' || s[at + 1] == '*') {
+        } else if (c == '#' && comment == "#") || (c == '/' && comment == "//" && at + 1 < s.len() && (s[at + 1] == '/' || s[at + 1] == '*')) {
             ink_span(mut spans, at, s.len(), .Comment)
             at = s.len()
         } else if is_digit(c) {
@@ -70,13 +74,13 @@ fn script_inks(s: [u8], mut spans: Vec<(u64, u64, Ink)>) {
             while end < s.len() && (is_name(s[end]) || s[end] == '.') { end += 1 }
             ink_span(mut spans, at, end, .Num)
             at = end
-        } else if is_name(c) || c == '$' {
+        } else if is_name(c) || c == '$' || c == '@' {
             let end = at + 1
             while end < s.len() && (is_name(s[end]) || s[end] == '$') { end += 1 }
             let member = at > 0 && s[at - 1] == '.'
             let t = std.text.from_utf8_lossy(s[at..end])
-            if !member && (t == "pm" || t == "true" || t == "false" || t == "null" || t == "undefined" || t == "this") { ink_span(mut spans, at, end, .Word) }
-            else if !member && SCRIPT_WORDS.to_vec().contains(t) { ink_span(mut spans, at, end, .Key) }
+            if !member && (t == "pm" || t == "true" || t == "false" || t == "null" || t == "undefined" || t == "this" || (c == '$' && comment == "#") || c == '@') { ink_span(mut spans, at, end, .Word) }
+            else if !member && words.contains(t) { ink_span(mut spans, at, end, .Key) }
             at = end
         } else { at += 1 }
     }
@@ -86,6 +90,12 @@ const SCRIPT_WORDS: [str; 25] = [
     "const", "let", "var", "function", "return", "if", "else", "for", "while", "of", "in", "new", "await", "async"
     "try", "catch", "finally", "throw", "typeof", "instanceof", "switch", "case", "break", "continue", "class",
 ]
+
+const GRAPHQL_WORDS: [str; 15] = [
+    "query", "mutation", "subscription", "fragment", "on", "type", "interface", "union", "enum", "input", "scalar", "directive", "schema", "extend", "implements",
+]
+
+const PROTO_WORDS: [str; 12] = ["message", "enum", "service", "rpc", "returns", "stream", "repeated", "optional", "oneof", "map", "reserved", "extend"]
 
 fn is_word(w: [u8]) -> bool {
     let t = std.text.from_utf8_lossy(w)

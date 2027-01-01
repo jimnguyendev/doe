@@ -21,7 +21,7 @@ last good version and shows the line that is wrong.
 ## look.toml
 
     layout = "side-by-side"   # side-by-side and stream come with Doe, or a file in layouts
-    theme = "night"           # night, day, opencode, tokyo-night, catppuccin, gruvbox, rose-pine, sakura, jade-night and misty-peaks, or a file in themes
+    theme = "silver-doe"      # silver-doe, night, day, opencode, tokyo-night, catppuccin, gruvbox, rose-pine, sakura, jade-night and misty-peaks, or a file in themes
     plugins = ["human-times"] # in the order they run
     font = "Inter"            # over the font of the theme; "system" is the system's. Leave out to follow the theme
     code_font = "JetBrains Mono"

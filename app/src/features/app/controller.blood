@@ -18,7 +18,7 @@ pub fn update(mut s: App, move m: Msg) {
         .LinkNo => s.link = ""
         .Frame(act) => s.frame_asks.push(act)
         .Quit => {}
-        .Tick => { s.on_pipe_ready = s.on_pipe_ready || !s.flying.is_empty(); if !s.toast.is_empty() && s.now_ms >= s.toast_until { s.toast = ""; s.undo_env = .None } }
+        .Tick => { s.on_pipe_ready = s.on_pipe_ready || !s.flying.is_empty() || !s.talks.is_empty() || !s.learns.is_empty(); if !s.toast.is_empty() && s.now_ms >= s.toast_until { s.toast = ""; s.undo_env = .None } }
         .Sized { w, h } => { s.w_pt = w; s.h_pt = h }
         .Type { slot, text } => typed(mut s, slot, text)
         .Pairs { table, edit } => { if s.menu is .Pair { .. } { s.menu = .None }; with_rows(mut s, table) { mut rows => edit_pairs(mut rows, edit) } }
@@ -58,7 +58,7 @@ pub fn update(mut s: App, move m: Msg) {
             search(mut s)
             if mode == .Compare && s.run + 1 < s.runs.len() { s.ask(.Before { key: s.runs[s.run + 1].key.clone() }) }
         }
-        .Method(name) => { s.draft.method = name.clone(); s.menu = .None }
+        .Method(name) => { s.menu = .None; method_to(mut s, name) }
         .UseEnv(name) => { s.env = name.clone(); if s.load.on { load_open(mut s, "") }; s.menu = .None; s.confirm = false; s.reach = .None }
         .BodyKind(ix) => { s.draft.body = body_as(s.draft.body, ix); s.menu = .None; lay_texts(mut s) }
         .AuthKind { ix, folder } => { if folder { s.folder.auth = auth_as(ix) } else { s.draft.auth = auth_as(ix) }; s.menu = .None }
@@ -68,8 +68,26 @@ pub fn update(mut s: App, move m: Msg) {
         .Dismiss => s.problem = ""
         .LeftOutSeen => s.left_out = []
         .CopyLeftOut => { s.ask(.Clip { text: std.text.join(s.left_out, "\n") }); s.say("Copied", false) }
-        .Send => send(mut s, false)
+        .Send => if says_now(s) { say_message(mut s) } else { send(mut s, false) }
         .AskJson => ask_for_json(mut s)
+        .PickSaid(ix) => pick_said(mut s, ix)
+        .StepSaid(by) => step_said(mut s, by)
+        .LogScroll(dy) => scroll_log(mut s, dy)
+        .CopySaid(ix) => { s.menu = .None; if log_now(s) is .Some(g) { let (text, _) = said_text(s, g, ix); s.ask(.Clip { text }); s.say("Copied", false) } }
+        .SayAgain(ix) => { s.menu = .None; if log_now(s) is .Some(g) { let (text, _) = said_text(s, g, ix); s.ask(.Say { text }) } }
+        .Message(ix) => message_to(mut s, ix)
+        .MessageAdd => message_add(mut s)
+        .MessageGone(ix) => message_gone(mut s, ix)
+        .MessageAtOnce(ix) => message_edit(mut s) { mut rows => if ix < rows.len() { rows[ix].on = !rows[ix].on } else { rows.push(doe.core.Pair { name: "", value: "", on: false }) } }
+        .Say => say_message(mut s)
+        .DoneSaying => s.ask(.DoneSaying)
+        .Call(path) => call_to(mut s, path)
+        .Example => example_in(mut s)
+        .Learn => s.ask(.Learn { request: s.draft.clone() })
+        .PickProto => { s.menu = .None; s.ask(.PickProto) }
+        .AskServer => { s.menu = .None; s.draft.proto = ""; s.ask(.Learn { request: s.draft.clone() }) }
+        .UseSocket => use_socket(mut s)
+        .Branch(act) => branch(mut s, act)
         .TakeQuery => { s.menu = .None; doe.core.take_query(mut s.draft) ; s.tab = .Params }
         .PutTyped(name) => put_typed(mut s, name)
         .PasteAddress => { s.menu = .None; s.ask(.PasteAddress) }
@@ -239,11 +257,11 @@ pub fn update(mut s: App, move m: Msg) {
         .SelectAll => select_all(mut s)
         .Copy => { s.menu = .None; copy(mut s) }
         .FindOpen => if s.shown is .Some(_) { s.finding = true; s.focus = .Find }
-        .FindStep(by) => if s.hits.len() > 0 {
+        .FindStep(by) => if log_now(s).is_some() && (s.hits.is_empty() || (by > 0 && s.hit + 1 == s.hits.len()) || (by < 0 && s.hit == 0)) { step_said(mut s, by) } else if s.hits.len() > 0 {
             s.hit = wrap(s.hit, by, s.hits.len())
             reach(mut s, s.hits[s.hit].0)
         }
-        .FindClose => { s.finding = false; s.find = ""; s.hits = [] }
+        .FindClose => find_close(mut s)
         .GoOpen(within) => if s.going && s.go_in == within { go_close(mut s) } else { go_open(mut s, within) }
         .MenuStep(by) => {
             let n = menu_items(s).len()
@@ -360,6 +378,7 @@ priv fn typed(mut s: App, slot: Slot, text: str) {
     let t = text.clone()
     match slot {
         .Url => {
+            if way_written(t) is .Some(name) && doe.core.way_of(name) != doe.core.way_of(s.draft.method) { method_to(mut s, name) }
             let pasted = t.len() > s.draft.url.len() + 6 && doe.core.looks_like_curl(t)
             let was = std.mem.replace(mut s.draft.url, t)
             if pasted { s.problem = ""; s.ask(.Import) } else { suggest(mut s, was) }
@@ -377,6 +396,11 @@ priv fn typed(mut s: App, slot: Slot, text: str) {
         .Proxy => s.draft.options.proxy = t
         .Cert => s.draft.options.cert = t
         .Key => s.draft.options.key = t
+        .Ca => s.draft.options.ca = t
+        .StopAfter => if digits(t) is .Some(n) { s.draft.options.stop_after = n }
+        .Proto => s.draft.proto = t
+        .MessageName => { let ix = s.message; message_edit(mut s) { mut rows => if ix < rows.len() { rows[ix].name = t.clone() } else { rows.push(doe.core.Pair { name: t.clone(), value: "" }) } } }
+        .SchemaFind => s.tree.find = t
         .BodyFile => if s.draft.body is .File { mime, .. } { s.draft.body = .File { path: t, mime: mime.clone() } }
         .BodyMime => match s.draft.body {
             .File { path, .. } => s.draft.body = .File { path: path.clone(), mime: t }
@@ -458,6 +482,7 @@ pub fn open_request(mut s: App, id: str) {
     if !held { s.tab = if !(s.draft.body is .Empty) { .Body } else { .Params } }
     s.desk = if s.draft.script.after.is_empty() && !(s.draft.expect.is_empty() && s.draft.capture.is_empty()) { .Checks } else { .After }
     show_draft(mut s)
+    back_to_talk(mut s)
     s.ask(.Runs { id: id.clone() })
 }
 
@@ -481,6 +506,8 @@ pub fn show_draft(mut s: App) {
     s.left = 0.0
     s.confirm = false
     s.reach = .None
+    s.message = 0
+    if s.mode == .Schema && !has_schema(s.draft) { s.mode = .Body }
     lay_texts(mut s)
 }
 
@@ -489,6 +516,7 @@ pub fn lay_texts(mut s: App) {
         .Json(text) => (text.clone(), "")
         .Text { text, .. } => (text.clone(), "")
         .GraphQL { query, variables } => (query.clone(), variables.clone())
+        .Messages { .. } => (message_now(s), "")
         _ => ("", "")
     }
     s.texts = []
@@ -509,6 +537,11 @@ pub fn wrote(mut s: App, which: u64, change: ui.EditorChange) {
     if which >= s.texts.len() { return }
     let _ = s.texts[which].doc.apply_change(change)
     let text = s.texts[which].doc.text().to_owned()
+    if which == 0 && says_messages(s.draft) {
+        let at = s.message
+        message_edit(mut s) { mut rows => if at < rows.len() { rows[at].value = text.clone() } else if !text.is_empty() { rows.push(doe.core.Pair { name: "", value: text.clone() }) } }
+        return
+    }
     match which { 2 => { s.draft.notes = text; return }, 3 => { s.draft.script.after = text; return }, 4 => { s.draft.script.before = text; return }, _ => {} }
     match s.draft.body {
         .Json { text: before } => {
@@ -550,6 +583,8 @@ pub fn save(mut s: App, then_send: bool) {
         s.draft.name = name
         s.open = s.draft.id.clone()
         for i in 0..s.flying.len() { if s.flying[i].tab == was { s.flying[i].tab = s.open.clone() } }
+        for i in 0..s.talks.len() { if s.talks[i].tab == was { s.talks[i].tab = s.open.clone() } }
+        for i in 0..s.learns.len() { if s.learns[i].tab == was { s.learns[i].tab = s.open.clone() } }
         for i in 0..s.tabs.len() { if s.tabs[i] == was { s.tabs[i] = s.open.clone() } }
         s.renaming = s.open.clone()
         s.rename_text = s.draft.name.clone()
@@ -639,8 +674,7 @@ priv fn close_tab(mut s: App, ix: u64) {
 }
 
 pub fn is_flying(s: App, id: str) -> bool {
-    for f in s.flying { if f.tab == id { return true } }
-    false
+    s.flying.any({ f => f.tab == id }) || s.talks.any({ t => t.tab == id && !t.left }) || s.learns.any({ l => l.tab == id && l.then is .Some(_) })
 }
 
 priv fn clamp(x: f32, lo: f32, hi: f32) -> f32 { std.num.max<f32>(lo, std.num.min<f32>(hi, x)) }
@@ -704,7 +738,7 @@ priv fn close(mut s: App) {
     else if s.reach.is_some() { s.reach = .None }
     else if !s.renaming.is_empty() { s.renaming = "" }
     else if !s.marked.is_empty() { unmark(mut s) }
-    else if s.finding { s.finding = false; s.find = ""; s.hits = [] }
+    else if s.finding { find_close(mut s) }
     else if !s.problem.is_empty() { s.problem = "" }
     else { s.sel = .None }
 }
@@ -718,7 +752,7 @@ priv fn spot(s: App, m: Menu) -> (f32, f32) {
     let left = work_x(s)
     let panes = panes_y(s)
     match m {
-        .Methods => (left, title_y(s) + doe.tokens.CONTROL_L + 2.0)
+        .Methods | .Calls => (left, title_y(s) + doe.tokens.CONTROL_L + 2.0)
         .Spaces => (if band(s) > 0.0 || !doe.tokens.on_mac() { 8.0 } else { 78.0 }, title_y(s) - 8.0)
         .Envs => (s.w_pt - 210.0 - frame_w(s), title_y(s) - 8.0)
         .BodyKinds | .AuthKinds => (left + ask_w(s) - 190.0, panes + doe.tokens.BAR)

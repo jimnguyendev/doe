@@ -12,7 +12,7 @@ pub fn ask_view(s: App, mut v: ui.View<Msg>) {
             let at: u64 = 0
             for i in 0..TABS.len() { if TABS[i] == s.tab { at = i } }
             let (body, auth) = (l.say(BODY_KINDS[body_kind(s.draft.body)]), l.say(AUTH_KINDS[auth_kind(s.draft.auth)]))
-            let menu: Option<(str, Msg)> = if s.tab == .Body { .Some((body.clone(), .Show { menu: .BodyKinds })) } else if s.tab == .Auth { .Some((auth.clone(), .Show { menu: .AuthKinds })) } else { .None }
+            let menu: Option<(str, Msg)> = if s.tab == .Body && doe.core.way_of(s.draft.method) != .Grpc { .Some((body.clone(), .Show { menu: .BodyKinds })) } else if s.tab == .Auth { .Some((auth.clone(), .Show { menu: .AuthKinds })) } else { .None }
             let tidy: Option<Msg> = if s.tab == .Body && tidied(s) is .Some(which) { .Some(.Edit { which, act: .Tidy }) } else { .None }
             tabs_and_menu(mut v, l, w, ask_tabs(l, s.w, s.draft), at, body, menu, tidied(s) is .Some(_), tidy) { i => Msg.Tab { tab: TABS[i] } }
         }
@@ -85,7 +85,7 @@ priv fn padded(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
     v.scroll(key, ui.Box { h: .Fill, gap: doe.tokens.S10, pad: ui.Insets { left: 12.0, right: 12.0, top: 12.0, bottom: 20.0 } }) { mut v => body(mut v) }
 }
 
-priv fn code(s: App, mut v: ui.View<Msg>, key: str, label: str, hint: str, which: u64, mime: str, w: f32, h: f32) {
+pub fn code(s: App, mut v: ui.View<Msg>, key: str, label: str, hint: str, which: u64, mime: str, w: f32, h: f32) {
     if which >= s.texts.len() { return }
     let by: Holder = if which < 3 { .Upper } else { .Lower }
     doe.blocks.code_edit(mut v, s.look, key, label, hint, s.texts[which].doc, s.texts[which].pane, mime, w, h, s.composing, { move change => Msg.Doc { which, change } }, .Held { by, on: true }, .Held { by, on: false })
@@ -158,6 +158,7 @@ priv fn inherited(s: App) -> str {
 
 priv fn body_form(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let l = s.look
+    if says_messages(s.draft) { messages_form(s, mut v, w, h); return }
     match s.draft.body {
         .Messages { .. } => {}
         .Empty => padded(mut v, "none") { mut v => doe.parts.para(mut v, l, "t", l.say("Nothing is sent after the headers. Choose JSON or another kind on the right."), .Quiet) }
@@ -190,11 +191,14 @@ priv fn body_form(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
             form_row(mut v, l, 92, l.say("Type")) { mut v => form_field(mut v, l, l.say("Type"), l.say("from the file's name"), mime, .BodyMime) }
         }
         .GraphQL { .. } => {
+            let said = query_trouble(s)
+            let h = h - (if said is .None { 0.0 } else { 37.0 })
             let low = std.f32.round(h * 0.34)
             v.col("q", ui.Box { h: .Fixed { pt: h - low - 27.0 } }) { mut v => code(s, mut v, "text", l.say("Query"), "query { }", 0, "application/graphql", w, h - low - 27.0) }
             doe.parts.rule(mut v, l, "r")
             v.row("vl", ui.Box { h: .Fixed { pt: 26.0 }, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => doe.parts.text(mut v, l, "t", l.say("Variables"), .Faint) }
             code(s, mut v, "vars", l.say("Variables"), "{ }", 1, "application/json", w, low)
+            if said is .Some(why) { query_foot(s, mut v, why) }
         }
     }
 }
@@ -270,4 +274,10 @@ priv fn settings_form(s: App, mut v: ui.View<Msg>) {
     form_row(mut v, l, 5, l.say("Proxy")) { mut v => form_field(mut v, l, l.say("Proxy"), "http://localhost:8888", o.proxy, .Proxy) }
     form_row(mut v, l, 6, l.say("Client certificate")) { mut v => form_field(mut v, l, l.say("Client certificate"), l.say("path to a .pem"), o.cert, .Cert) }
     form_row(mut v, l, 7, l.say("Client key")) { mut v => form_field(mut v, l, l.say("Client key"), l.say("path to a .pem"), o.key, .Key) }
+    form_row(mut v, l, 8, l.say("Authority")) { mut v => form_field(mut v, l, l.say("Certificate of an authority to trust"), l.say("path to a .pem"), o.ca, .Ca) }
+    if doe.core.way_of(s.draft.method) == .Http { return }
+    form_row(mut v, l, 9, l.say("Stop after")) { mut v => form_field(mut v, l, l.say("Stop after this many messages in a run of a folder"), "0", "${o.stop_after}", .StopAfter); doe.parts.text(mut v, l, "u", l.say("messages, in a run"), .Quiet) }
+    if doe.core.way_of(s.draft.method) == .Grpc {
+        form_row(mut v, l, 10, l.say("Proto file")) { mut v => form_field(mut v, l, l.say("Proto file"), l.say("empty asks the server"), s.draft.proto, .Proto); doe.parts.button(mut v, l, "b", l.say("Choose"), doe.parts.Button { kind: .Framed }, .PickProto) }
+    }
 }

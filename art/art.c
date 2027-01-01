@@ -11,6 +11,12 @@
 #include <string.h>
 #include <unistd.h>
 
+static const uint8_t SILVER_DOE[] = {
+#embed "silver-doe.jpg"
+};
+static const uint8_t SILVER_DOE_TOP[] = {
+#embed "silver-doe-top.jpg"
+};
 static const uint8_t TU_TIEN[] = {
 #embed "tu-tien.jpg"
 };
@@ -43,6 +49,8 @@ static const uint8_t ZH[] = {
 };
 
 static const struct { const char *name; const uint8_t *at; size_t size; } SHELF[] = {
+    {"silver-doe.jpg", SILVER_DOE, sizeof SILVER_DOE},
+    {"silver-doe-top.jpg", SILVER_DOE_TOP, sizeof SILVER_DOE_TOP},
     {"tu-tien.jpg", TU_TIEN, sizeof TU_TIEN},
     {"tien-canh.jpg", TIEN_CANH, sizeof TIEN_CANH},
     {"tu-tien-top.jpg", TU_TIEN_TOP, sizeof TU_TIEN_TOP},

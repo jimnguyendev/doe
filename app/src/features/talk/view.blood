@@ -1,0 +1,146 @@
+namespace doe.app
+
+pub fn said_words(l: doe.tokens.Look, g: Log) -> str {
+    let n = g.gone
+    for r in g.said { if r.from != .Note { n += 1 } }
+    if n == 1 { l.say("1 message") } else { l.say("$n messages") }
+}
+
+pub fn log_view(s: App, mut v: ui.View<Msg>, x: Shown, g: Log, w: f32) {
+    let l = s.look
+    let h = log_h(s, x)
+    let n = log_rows(g)
+    if n == 0 {
+        v.col("quiet", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+            if g.held is .Some(_) { doe.parts.text(mut v, l, "t", l.say("No message has that."), .Quiet) }
+            else { doe.parts.text(mut v, l, "t", if g.now { l.say("Connected. No messages yet.") } else { l.say("No messages.") }, .Quiet) }
+        }
+        return
+    }
+    let first = std.num.min<u64>(n - 1, (g.top / SAID_H.to_f64()).to_u64())
+    let end = std.num.min<u64>(n, first + (h / SAID_H).to_u64() + 2)
+    let chosen: Option<u64> = if g.laid is .Some(at) && at >= g.gone { .Some(at - g.gone) } else { .None }
+    doe.parts.clipped_to(mut v, "log", h) { mut v =>
+        v.list("rows", ui.Box { h: .Fill }, ui.ListAt { first, end, anchor: first, top: (first.to_f64() * SAID_H.to_f64() - g.top).to_f32(), count: n, sticky: .None }) { mut v =>
+            for row in first..end {
+                let ix = log_row(g, row)
+                let r = g.said[ix]
+                let way: doe.blocks.Said = match r.from { .You => .Out, .Server => .In, .Note => .Note }
+                doe.blocks.said_row(mut v, l, row, doe.blocks.SaidRow {
+                    way, time: if r.at_us == 0 && r.from == .Note { "" } else { doe.core.time_words(r.at_us) }, head: r.head.clone(), note: if r.size >= 1000 { size_words(r.size) } else { "" }, on: chosen == .Some(ix)
+                }, w - 2.0, .PickSaid { ix: .Some(ix) }, { px, py => Msg.ShowAt { menu: .Said { ix }, x: px, y: py } })
+            }
+        }
+        if g.now && g.picked.is_some() { doe.parts.in_corner(mut v, "newest") { mut v => doe.parts.button(mut v, l, "b", l.say("Newest"), doe.parts.Button { kind: .Framed, icon: "arrow.down" }, .PickSaid { ix: .None }) } }
+    }
+    v.on_input { move e => match e.kind {
+        .Wheel { dy, .. } => .Send(Msg.LogScroll { dy })
+        .Focus => .Send(Msg.Held { by: .Answer, on: true })
+        .Blur => .Send(Msg.Held { by: .Answer, on: false })
+        .Key { key: .Down, .. } => .Send(Msg.StepSaid { by: 1 })
+        .Key { key: .Up, .. } => .Send(Msg.StepSaid { by: -1 })
+        .Key { key: .PageDown, .. } => .Send(Msg.StepSaid { by: 10 })
+        .Key { key: .PageUp, .. } => .Send(Msg.StepSaid { by: -10 })
+        .Key { key: .Home, .. } => .Send(Msg.StepSaid { by: -1_000_000_000 })
+        .Key { key: .End, .. } => .Send(Msg.PickSaid { ix: .None })
+        _ => .Pass
+    } }
+    if g.laid is .None { return }
+    doe.parts.rule(mut v, l, "log line")
+    doe.parts.splitter(mut v, "log edge", l.say("Resize the messages"), false, AIR) { to, done => Msg.Split { edge: .Log, to, done } }
+    text_view(s, mut v, x)
+}
+
+pub fn said_items(s: App, ix: u64) -> Vec<doe.parts.Item<Msg>> {
+    let l = s.look
+    let out: Vec<doe.parts.Item<Msg>> = []
+    let .Some(g) = log_now(s) else { return out }
+    if ix >= g.said.len() { return out }
+    out.push(doe.parts.Item { label: l.say("Copy the message"), msg: .CopySaid { ix } })
+    let (text, binary) = said_text(s, g, ix)
+    if says_now(s) && g.said[ix].from != .Note && !binary && !text.contains("••••") { out.push(doe.parts.Item { label: l.say("Send it again"), msg: .SayAgain { ix } }) }
+    out
+}
+
+pub fn messages_items(s: App) -> Vec<doe.parts.Item<Msg>> {
+    let out: Vec<doe.parts.Item<Msg>> = []
+    let rows = messages_of(s.draft)
+    for i in 0..rows.len() { out.push(doe.parts.Item { label: message_name(s.look, rows, i), note: if rows[i].on { "" } else { s.look.say("later") }, on: i == s.message, msg: .Message { ix: i } }) }
+    out
+}
+
+pub fn calls_items(s: App) -> Vec<doe.parts.Item<Msg>> {
+    let l = s.look
+    let out: Vec<doe.parts.Item<Msg>> = []
+    if api_of(s) is .Some(at) && s.apis[at].knows is .Types { types } {
+        for v in types.services { for c in v.calls { let path = "${v.name}/${c.name}"; out.push(doe.parts.Item { label: c.name.clone(), note: if types.services.len() > 1 { leaf_of(v.name) } else { "" }, on: path == s.draft.call, msg: .Call { path } }) } }
+    }
+    out.push(doe.parts.Item { label: if out.is_empty() { l.say("Ask the server for its methods") } else { l.say("Ask the server again") }, rule_above: !out.is_empty(), msg: .AskServer })
+    out.push(doe.parts.Item { label: l.say("Choose a .proto file"), msg: .PickProto })
+    out
+}
+
+priv fn leaf_of(name: str) -> str { if (try name.rfind(".")).ok() is .Some(at) { name[at + 1..].clone() } else { name.clone() } }
+
+pub fn messages_form(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let l = s.look
+    let rows = messages_of(s.draft)
+    let grpc = doe.core.way_of(s.draft.method) == .Grpc
+    let many = sends_many(s)
+    let strip = many || rows.len() > 1
+    let left = h
+    if grpc {
+        left -= doe.tokens.BAR
+        doe.parts.pane_head(mut v, l, "call") { mut v =>
+            doe.parts.button(mut v, l, "pick", if s.draft.call.is_empty() { l.say("Choose a method") } else { s.draft.call.clone() }, doe.parts.Button { opens: true, on: s.menu is .Calls }, .Show { menu: .Calls })
+            v.space()
+            if call_now(s) is .Some(_) { doe.parts.button(mut v, l, "example", l.say("Example"), doe.parts.Button {}, .Example) }
+        }
+    }
+    if strip { left -= doe.tokens.BAR; doe.parts.pane_head(mut v, l, "messages") { mut v => message_tabs(s, mut v, rows, w) } }
+    let text = message_now(s)
+    let tries_json = grpc || text.trim().starts_with("{") || text.trim().starts_with("[")
+    let why = if tries_json && s.now_ms >= s.json_error_quiet_until_ms { l.say(json_trouble(text)) } else { "" }
+    if !why.is_empty() { left -= 32.0 }
+    let foots = !grpc || strip
+    if foots { left -= 37.0 }
+    code(s, mut v, "text", l.say("Message"), if grpc { "{ }" } else { l.say("What to say, as text or JSON") }, 0, if tries_json { "application/json" } else { "text/plain" }, w, left)
+    if !why.is_empty() { foot(s, mut v, "foot", why, .Bad) }
+    if !foots { return }
+    doe.parts.rule(mut v, l, "say line")
+    v.row("say", ui.Box { h: .Fixed { pt: 36.0 }, align: .Center, gap: 8.0, pad: ui.Insets { left: 12.0, right: 6.0 } }) { mut v => message_foot(s, mut v, rows, strip, grpc && many, w) }
+}
+
+priv fn message_foot(s: App, mut v: ui.View<Msg>, rows: Vec<doe.core.Pair>, strip: bool, ends: bool, w: f32) {
+    let l = s.look
+    let open = says_now(s)
+    if strip {
+        let on = s.message >= rows.len() || rows[s.message].on
+        doe.parts.switch(mut v, l, "s", l.say("Say it when connected"), on, .MessageAtOnce { ix: s.message })
+        if w > (if open && ends { 680.0 } else { 460.0 }) { doe.parts.text(mut v, l, "t", l.say("Say it when connected"), .Quiet) }
+        if rows.len() > 1 { doe.parts.icon_button(mut v, l, "x", "trash", l.say("Remove this message"), false, .MessageGone { ix: s.message }) }
+    } else { doe.parts.text_line(mut v, l, "t", if open { "" } else { l.say("Connect, then say it.") }, .Faint) }
+    v.space()
+    if !open { return }
+    if ends { doe.parts.button(mut v, l, "end", l.say("Finish sending"), doe.parts.Button { kind: .Framed }, .DoneSaying) }
+    doe.parts.button(mut v, l, "say", l.say("Send message"), doe.parts.Button { kind: .Primary, hint: s.sign("send") }, .Say)
+}
+
+priv fn message_tabs(s: App, mut v: ui.View<Msg>, rows: Vec<doe.core.Pair>, w: f32) {
+    let l = s.look
+    let tabs: Vec<doe.parts.Tab> = []
+    let n = std.num.max<u64>(rows.len(), 1)
+    let (from, room) = (0u64, w - 86.0)
+    for i in 0..n {
+        let t = doe.parts.Tab { name: doe.parts.middle_cut(message_name(l, rows, i), 18), note: if i < rows.len() && !rows[i].on { l.say("later") } else { "" } }
+        tabs.push(t)
+        while from < s.message && doe.parts.tabs_tight_w(mut v, l, tabs[from..].to_vec()) > room { from += 1 }
+        if i >= s.message && doe.parts.tabs_tight_w(mut v, l, tabs[from..].to_vec()) > room { tabs.truncate(tabs.len() - 1); break }
+    }
+    let base = from
+    let seen = tabs[from..].to_vec()
+    doe.parts.tabs_tight(mut v, l, "t", seen, if s.message >= base { s.message - base } else { 999 }) { i => Msg.Message { ix: base + i } }
+    doe.parts.icon_button(mut v, l, "add", "plus", l.say("Add a message"), false, .MessageAdd)
+    v.space()
+    if seen.len() < n { doe.parts.icon_button(mut v, l, "all", "chevron.down", l.say("All messages"), s.menu is .Messages, .Show { menu: .Messages }) }
+}

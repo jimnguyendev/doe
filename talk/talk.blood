@@ -76,6 +76,7 @@ fn open_grpc(ready: doe.core.Ready, move types: doe.proto.Types, stays: bool, so
     for text in first { coded.push(doe.proto.encode(types, input, text)?) }
     let talk = doe.wire.call_grpc(ready, ready.call, source, state, fd)?
     let c = Chat { talk: move talk, way: .Grpc, ready: ready.clone(), types: move types, input, output, started_ns: std.sys.Clock.now(), many, streams }
+    if !streams { c.talk.one_answer() }
     for i in 0..coded.len() {
         let _ = c.talk.say(coded[i], false)
         c.keep(.You, first[i], coded[i].len())
@@ -107,18 +108,12 @@ pub fn Chat.hear(mut c: Chat) -> bool needs { doe.wire.Sys, std.sys.Clock } {
             .Closed { code, why } => {
                 c.over = true
                 c.status = .Some((code, why.clone()))
-                c.keep(.Note, c.closing(code, why), 0)
+                c.keep(.Note, closing_words(code, why), 0)
             },
             .Fell { why } => { c.over = true; c.keep(.Note, why, 0) },
         }
     }
     !news.is_empty()
-}
-
-fn Chat.closing(c: Chat, code: u64, why: str) -> str {
-    let more = if why.is_empty() { "" } else { ": $why" }
-    if c.way == .Grpc { return if code == 0 { "OK" } else { "${doe.wire.grpc_word(code)} ($code)$more" } }
-    match code { 1000 | 1005 => "Closed$more", 1006 => "The connection was lost$more", _ => "Closed with $code$more" }
 }
 
 fn Chat.greet(mut c: Chat) needs { doe.wire.Sys, std.sys.Clock } {
@@ -203,6 +198,11 @@ pub fn Chat.hang_up(mut c: Chat) needs { doe.wire.Sys } { c.talk.hang_up() }
 
 /// Waits this long for something to `hear`.
 pub fn Chat.wait(c: Chat, ms: u64) -> bool needs { doe.wire.Sys, std.sys.Clock } { c.talk.wait(ms) }
+
+/// What is masked besides the secrets of the request, such as one in a message written later.
+pub fn Chat.hide(mut c: Chat, more: Vec<str>) { for x in more { if !c.ready.secrets.contains(x) { c.ready.secrets.push(x.clone()) } } }
+
+pub fn Chat.head(c: Chat, at: u64) -> str { head_of(c.lines[at].text, c.ready.secrets) }
 
 /// A line as it may be shown.
 pub fn Chat.shown(c: Chat, at: u64) -> str { doe.core.mask(c.lines[at].text, c.ready.secrets) }

@@ -113,7 +113,7 @@ pub fn edit_request(mut q: doe.core.Request, a: Args, data: Option<str>) fails {
     put_rows(mut q.capture, a.all("capture"), a.all("no-capture"), "=", "capture", false)?
     if auth_of(a)? is .Some(auth) { q.auth = auth.clone() }
     if body_of(a, data)? is .Some(body) {
-        q.body = spoken(q.method, body)
+        q.body = doe.core.body_for(q.method, body)
         if !a.has("method") && q.method == "GET" { q.method = "POST" }
     }
     edit_messages(mut q, a)?

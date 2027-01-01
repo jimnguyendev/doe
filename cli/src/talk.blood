@@ -1,14 +1,5 @@
 namespace doe.cli
 
-/// A conversation keeps its text as messages, whichever flag it came in.
-priv fn spoken(method: str, body: doe.core.Body) -> doe.core.Body {
-    if doe.core.way_of(method) == .Http { return body.clone() }
-    match body {
-        .Json { text } | .Text { text, .. } => .Messages { rows: [doe.core.Pair { name: "", value: text.clone() }] },
-        _ => body.clone(),
-    }
-}
-
 /// `NAME=TEXT` when what is before the `=` could be a name; JSON and the like are all text.
 priv fn message_of(typed: str, on: bool) -> doe.core.Pair {
     if (try std.text.split_once(typed, "=")) is .Ok(halves) {

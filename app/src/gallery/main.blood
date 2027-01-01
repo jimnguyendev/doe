@@ -1,4 +1,4 @@
-/// `gallery <folder>` writes `parts-<theme>.png`, `more-<theme>.png` and `load-<theme>.png`.
+/// `gallery <folder>` writes `parts-`, `more-`, `load-` and `talk-<theme>.png`.
 /// `gallery --open <workspace> --state <folder> [--id <request>]` draws the window itself.
 namespace doe.gallery
 
@@ -17,7 +17,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Ra
             all.push(try { doe.core.parse_theme(text)? } catch { doe.core.Problem { message } => { std.sys.Stdio.eprintln(message); return 1 } })
         }
         for t in all {
-            for page in ["parts", "more", "load"] {
+            for page in ["parts", "more", "load", "talk"] {
                 let (w, h): (f32, f32) = (1120.0, 940.0)
                 let id = ui.key("sample")
                 let .Some(doc) = ui.SharedDocument.new(id, "{\n  \"name\": \"An Nguyen\",\n  \"role\": \"admin\"\n}", ui.doc.HistoryLimit { edits: 10 }, 1) else { return 1 }

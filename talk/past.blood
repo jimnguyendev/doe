@@ -1,0 +1,76 @@
+namespace doe.talk
+
+/// One message in a kept conversation: which bytes of the document it is.
+pub struct Old { pub from: From, pub at_us: u64, pub start: u64, pub end: u64 }
+
+/// A conversation from the history, in the order it went.
+pub struct Past { pub said: Vec<Old> = [], pub dropped: u64 = 0, pub closing: str = "" }
+
+/// Reads what `document` wrote.
+pub fn read_past(document: [u8]) -> Past fails { doe.core.Problem } {
+    try {
+        let all = std.json.Cursor.new(document)
+        let out = Past { dropped: all.u64_or("dropped", 0)? }
+        let (came, went): (Vec<Old>, Vec<Old>) = ([], [])
+        let times = all.field("at_ms")?
+        let walk = all
+        while walk.next_field()? is .Some(f) {
+            let base = walk.offset() - f.value.raw()?.len
+            if std.json.key_eq(f.key_raw, "received") { came = side_of(f.value, base, times.field("received")?, .Server)? }
+            if std.json.key_eq(f.key_raw, "sent") { went = side_of(f.value, base, times.field("sent")?, .You)? }
+        }
+        let (i, j) = (0u64, 0u64)
+        while i < came.len() || j < went.len() {
+            let theirs = j == went.len() || (i < came.len() && came[i].at_us < went[j].at_us)
+            if theirs { out.said.push(came[i].clone()); i += 1 } else { out.said.push(went[j].clone()); j += 1 }
+        }
+        if all.opt_field("closed")? is .Some(c) { out.closing = closing_words(c.u64_or("code", 0)?, c.str_or("why", "")?) }
+        out
+    } catch { _ => fail doe.core.problem("This conversation in the history cannot be read.") }
+}
+
+/// A cursor of an element counts from that element, and the one that walks the list from the list, which is at `base`.
+fn side_of(list: std.json.Cursor, base: u64, at_ms: std.json.Cursor, from: From) -> Vec<Old> fails { std.json.Bad } {
+    let out: Vec<Old> = []
+    let (messages, times) = (list, at_ms)
+    while messages.next_elem()? is .Some(one) {
+        let at = match times.next_elem()? { .Some(t) => t.as_f64()?, .None => 0.0 }
+        let end = base + messages.offset()
+        out.push(Old { from: from.clone(), at_us: std.f64.round(at * 1000.0).to_u64(), start: end - one.raw()?.len, end })
+    }
+    out
+}
+
+/// The message as it was. True when that was bytes, and then it is their base64.
+pub fn Old.text(o: Old, document: [u8]) -> (str, bool) {
+    let raw = document[o.start..o.end]
+    let c = std.json.Cursor.new(raw)
+    if raw.len > 0 && raw[0] == '"' { return (c.as_str() catch { _ => std.text.from_utf8_lossy(raw) }, false) }
+    if raw.starts_with("{\"base64\":\"") && (c.opt_str("base64") catch { _ => .None }) is .Some(bytes) { return (bytes, true) }
+    (std.text.from_utf8_lossy(raw), false)
+}
+
+/// gRPC ends with a status up to 16, a WebSocket with a code from 1000.
+pub fn closing_words(code: u64, why: str) -> str {
+    if code == 0 { return "OK" }
+    let more = if why.is_empty() { "" } else { ": $why" }
+    if code < 1000 { return "${doe.wire.grpc_word(code)} ($code)$more" }
+    match code { 1000 | 1005 => "Closed$more", 1006 => "The connection was lost$more", _ => "Closed with $code$more" }
+}
+
+priv const HEAD_MASKED: u64 = 16_384
+priv const HEAD_SHOWN: u64 = 300
+
+/// The start of a message on one line, with its secrets hidden.
+pub fn head_of(text: str, secrets: Vec<str>) -> str {
+    let some = doe.core.mask(text[0..std.text.floor_char_boundary(text, std.num.min(text.len(), HEAD_MASKED))], secrets)
+    let out = std.bytes.Bytes.new()
+    let gap = false
+    for b in std.bytes.of_str(some) {
+        if b <= ' ' { gap = out.len() > 0; continue }
+        if out.len() >= HEAD_SHOWN && (b & 0xC0) != 0x80 { break }
+        if gap { out.push_byte(' '); gap = false }
+        out.push_byte(b)
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}

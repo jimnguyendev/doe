@@ -9,7 +9,7 @@ pub enum Tab { Body, Params, Headers, Auth, Settings }
 @derive(std.Copy, std.Eq)
 pub enum Desk { After, Before, Checks }
 @derive(std.Copy, std.Eq)
-pub enum Mode { Body, Headers, Sent, Tests, Timing, Compare, Panel }
+pub enum Mode { Body, Headers, Sent, Tests, Timing, Compare, Schema, Panel }
 
 /// Where the name of a variable is put.
 @derive(Copy, Eq)
@@ -22,7 +22,8 @@ pub enum Table { Query, Headers, Form, Parts, Capture, FolderHeaders, FolderVars
 pub enum Slot {
     Url, Name, Find, Go, Rename
     Auth { ix: u64 }, FolderAuth { ix: u64 }, Check { ix: u64 }
-    Timeout, Follow, Proxy, Cert, Key, BodyFile, BodyMime
+    Timeout, Follow, Proxy, Cert, Key, Ca, StopAfter, Proto, BodyFile, BodyMime
+    MessageName, SchemaFind
     FolderName, EnvName, SecretName, Secret { ix: u64 }
     Color { name: str }, ThemeName
     Load { what: LoadField }
@@ -32,10 +33,10 @@ pub enum Slot {
 pub enum LoadField { Users, Length, Pause, P95, Errors }
 
 @derive(std.Eq)
-pub enum Menu { None, Methods, Envs, Spaces, BodyKinds, AuthKinds, FolderAuthKinds, More, Runs, Reading, Modes, Snippets, Languages, Row { id: str, folder: bool }, Marked, MoveTo, TabMenu { id: str }, ListMenu, Opened, Reply { line: u64 }, Pair { table: Table, ix: u64 }, Editor { which: u64 }, Address, Names { into: NamePlace }, Typed, PastRun { ix: u64 }, Env { name: str } }
+pub enum Menu { None, Methods, Envs, Spaces, BodyKinds, AuthKinds, FolderAuthKinds, More, Runs, Reading, Modes, Snippets, Languages, Row { id: str, folder: bool }, Marked, MoveTo, TabMenu { id: str }, ListMenu, Opened, Reply { line: u64 }, Pair { table: Table, ix: u64 }, Editor { which: u64 }, Address, Names { into: NamePlace }, Typed, PastRun { ix: u64 }, Env { name: str }, Calls, Messages, Said { ix: u64 } }
 
 @derive(std.Copy, std.Eq)
-pub enum Focus { None, Go, Find, Rename, Url, Answer, Upper, Lower }
+pub enum Focus { None, Go, Find, Rename, Url, Answer, Log, Upper, Lower }
 
 @derive(Copy, Eq)
 pub enum Holder { Nothing, Address, Upper, Lower, Answer }
@@ -70,6 +71,11 @@ pub enum Msg {
     ShowAt { menu: Menu, x: f32, y: f32 }
     Close, Dismiss, LeftOutSeen, CopyLeftOut
     Send, Cancel, SendAnyway, AskJson, TakeQuery, PutTyped { name: str }
+    /// A message of the log; the newest one is followed when it is `.None`.
+    PickSaid { ix: Option<u64> }, StepSaid { by: i64 }, LogScroll { dy: f32 }, CopySaid { ix: u64 }, SayAgain { ix: u64 }
+    Message { ix: u64 }, MessageAdd, MessageGone { ix: u64 }, MessageAtOnce { ix: u64 }, Say, DoneSaying
+    Call { path: str }, Example, Learn, PickProto, AskServer, UseSocket
+    Branch { act: BranchAct }
     PasteAddress, Name { into: NamePlace, name: str }, PickBody { part: Option<u64> }
     ReachAllow, ReachNo
     Save
@@ -161,6 +167,8 @@ pub enum Job {
     Send { request: doe.core.Request, sure: bool }
     Allow { reach: doe.core.Reach, request: doe.core.Request, sure: bool }
     Cancel
+    Say { text: str }, DoneSaying
+    Learn { request: doe.core.Request }, PickProto
     Runs { id: str }
     Body { key: str }
     Before { key: str }
@@ -193,7 +201,7 @@ pub enum Job {
 }
 
 @derive(std.Copy, std.Eq)
-pub enum Edge { Side, Across, Down }
+pub enum Edge { Side, Across, Down, Log }
 
 @derive(std.Copy, std.Eq)
 pub enum PicturePlace { Theme, Window, Header }
@@ -219,6 +227,10 @@ pub struct Flying {
     pub left: bool = false
     pub live: Live = Live {}
 }
+
+/// What was stopped to ask whether a file, a secret or a value of the shell may go out.
+@derive(Copy, Eq)
+pub enum ReachFor { Send, Learn, Say }
 
 pub struct Tour {
     pub folder: str
@@ -332,6 +344,8 @@ pub struct App {
     pub side: f32 = SIDE_W
     pub across: f32 = 0.46
     pub down: f32 = 0.62
+    /// The share of the list of messages in the height under the tabs of the response.
+    pub log_share: f32 = 0.45
     pub texts: Vec<Text> = []
     pub texts_made: u64 = 0
     pub env: str = ""
@@ -376,12 +390,19 @@ pub struct App {
     pub json_error_quiet_until_ms: u64 = 0
     pub selecting: bool = false
     pub flying: Vec<Flying> = []
+    pub talks: Vec<Talking> = []
+    pub learns: Vec<Learn> = []
+    pub apis: Vec<Api> = []
+    pub tree: Tree = Tree {}
+    /// Which message of the request is being written.
+    pub message: u64 = 0
     pub tour: Option<Tour> = .None
     pub load: LoadDesk = LoadDesk {}
     pub reloaded_ms: u64 = 0
     pub confirm: bool = false
     pub reach: Option<doe.core.Reach> = .None
     pub reach_sure: bool = false
+    pub reach_for: ReachFor = .Send
     pub menu: Menu = .None
     pub menu_x: f32 = 0.0
     pub framed: bool = false
