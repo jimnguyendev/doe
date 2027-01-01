@@ -1,0 +1,69 @@
+# Builds, tests and packs Doe. It only runs when somebody starts it: gh workflow run packages
+name: packages
+on: workflow_dispatch
+permissions: { contents: read }
+
+env:
+  BLOOD_TOOLCHAIN: "0.0.30"
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, on: ubuntu-24.04, sha256: 634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab }
+          - { arch: arm64, on: ubuntu-24.04-arm, sha256: db755c912a1de54152ba1cb7bebcc0cf7266356416df4f29e650df3bae96a387 }
+    name: linux-${{ matrix.arch }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 24 }
+      - name: Install what the build needs
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy clang-19 lld-19 pkg-config libcurl4-openssl-dev zlib1g-dev libbrotli-dev \
+            libwayland-dev wayland-protocols libxcb1-dev libxcb-randr0-dev libxkbcommon-dev \
+            libfreetype-dev libharfbuzz-dev libfontconfig-dev \
+            bubblewrap xvfb imagemagick mesa-vulkan-drivers libsecret-tools
+          for tool in clang clang++; do sudo ln -sf "/usr/bin/$tool-19" "/usr/local/bin/$tool"; done
+          for tool in lld ld.lld; do sudo ln -sf "/usr/bin/$tool-19" "/usr/local/bin/$tool"; done
+      - name: Install Blood
+        run: |
+          file=blood-$BLOOD_TOOLCHAIN-linux-${{ matrix.arch }}.tar.gz
+          curl -fsSLO "https://github.com/anomalyco/blood/releases/download/v$BLOOD_TOOLCHAIN/$file"
+          echo "${{ matrix.sha256 }}  $file" | sha256sum -c
+          mkdir -p "$HOME/.blood/new" "$HOME/.blood/toolchains" "$HOME/.blood/bin"
+          tar -xzf "$file" -C "$HOME/.blood/new" && rm "$file"
+          mv "$(dirname "$(find "$HOME/.blood/new" -name blood -type f | head -1)")" "$HOME/.blood/toolchains/v$BLOOD_TOOLCHAIN"
+          ln -s "../toolchains/v$BLOOD_TOOLCHAIN/blood" "$HOME/.blood/bin/blood"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          sh tools/linux/setup.sh
+          echo "BLOOD_CC=$HOME/.local/share/doe-build/bin/doe-clang" >> "$GITHUB_ENV"
+      - name: Unit tests
+        run: for p in core cli wire script load app; do blood test "doe.$p"; done
+      - name: Pack
+        run: node tools/linux/package.mjs
+      - name: Install the archive and test the command in it
+        run: |
+          mkdir try && tar -xzf build/doe-*.tar.gz -C try
+          sh try/doe-*/install.sh
+          ~/.local/bin/doe --version
+          node cli/e2e.mjs ~/.local/bin/doe
+      - name: Open the window
+        run: |
+          xvfb-run -a -s "-screen 0 1280x800x24" sh -c '
+            "$HOME/.local/bin/doe-app" examples/shop > app.log 2>&1 &
+            app=$!; sleep 12; import -window root window.png; kill $app' || true
+          cat app.log
+          colours=$(identify -format %k window.png); echo "$colours colours"; test "$colours" -gt 50
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            build/doe-*.tar.gz
+            window.png
+            app.log
