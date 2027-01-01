@@ -1,0 +1,246 @@
+namespace doe.talk
+
+const KEPT_MOST: u64 = 20_000
+const DROPPED_AT_ONCE: u64 = 2_000
+const SUBSCRIBED: str = "graphql-transport-ws"
+
+@derive(std.Eq)
+pub enum From { You, Server, Note }
+
+/// One message, as it was: a secret still shows in `text`.
+pub struct Line {
+    pub from: From
+    /// Microseconds since the start.
+    pub at_us: u64
+    pub text: str
+    pub size: u64
+    /// The bytes were not text; `text` is their base64.
+    pub binary: bool = false
+}
+
+/// A conversation that is going on, or that is over and not put away yet.
+pub struct Chat {
+    priv talk: doe.wire.Talk
+    priv way: doe.core.Way
+    priv ready: doe.core.Ready
+    priv types: doe.proto.Types
+    priv input: str = ""
+    priv output: str = ""
+    priv started_ns: u64
+    priv graph: bool = false
+    priv status: Option<(u64, str)> = .None
+    pub lines: Vec<Line> = []
+    /// How many of the first lines were let go to save memory.
+    pub dropped: u64 = 0
+    pub open: bool = false
+    pub over: bool = false
+    /// Nothing more can be said.
+    pub said_all: bool = false
+    /// Several messages may be sent. False for a gRPC method that takes one.
+    pub many: bool = true
+    /// Several messages may come.
+    pub streams: bool = true
+}
+
+/// Connects, and says the messages in the body as soon as it can. `types` are needed for gRPC only.
+/// `stays` keeps a gRPC method that takes many messages open for more.
+pub fn open(ready: doe.core.Ready, move types: doe.proto.Types, stays: bool, source: doe.core.Source, state: str, fd: i32) -> Chat
+    needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
+    let way = doe.core.way_of(ready.method)
+    if way == .Grpc { return open_grpc(ready, move types, stays, source, state, fd)? }
+    let graph = ready.body is .GraphQL { .. }
+    let sent = ready.clone()
+    if graph && !sent.headers.any({ h => std.text.eq_ignore_ascii_case(h.name, "sec-websocket-protocol") }) { sent.headers.push(doe.core.Pair { name: "Sec-WebSocket-Protocol", value: SUBSCRIBED }) }
+    let talk = doe.wire.call_ws(sent, source, state, fd)?
+    Chat { talk: move talk, way, ready: ready.clone(), types: move types, started_ns: std.sys.Clock.now(), graph, many: !graph }
+}
+
+fn open_grpc(ready: doe.core.Ready, move types: doe.proto.Types, stays: bool, source: doe.core.Source, state: str, fd: i32) -> Chat
+    needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+    let .Some((service, at)) = types.call(ready.call) else {
+        let all = calls_of(types)
+        let some = std.text.join(all.slice(0, std.num.min(all.len(), 12)), ", ")
+        fail doe.core.problem("${if ready.call.is_empty() { "This request has no method." } else { "There is no method ${ready.call}." }} ${if all.is_empty() { "No service was found." } else { "Set call to one of: $some${if all.len() > 12 { " and ${all.len() - 12} more" } else { "" }}." }}")
+    }
+    let call = types.services[service].calls[at]
+    let (input, output, many, streams) = (call.input.clone(), call.output.clone(), call.sends_many, call.gets_many)
+    let first: Vec<str> = []
+    if ready.body is .Messages { rows } { for p in rows { for text in doe.proto.split_json(p.value) { first.push(text.clone()) } } }
+    if ready.body is .Json { text } { for one in doe.proto.split_json(text) { first.push(one.clone()) } }
+    if first.is_empty() && !many { first.push("{}") }
+    if first.len() > 1 && !many { fail doe.core.problem("${ready.call} takes one message and the request has ${first.len()}. Keep one of them.") }
+    let coded: Vec<Vec<u8>> = []
+    for text in first { coded.push(doe.proto.encode(types, input, text)?) }
+    let talk = doe.wire.call_grpc(ready, ready.call, source, state, fd)?
+    let c = Chat { talk: move talk, way: .Grpc, ready: ready.clone(), types: move types, input, output, started_ns: std.sys.Clock.now(), many, streams }
+    for i in 0..coded.len() {
+        let _ = c.talk.say(coded[i], false)
+        c.keep(.You, first[i], coded[i].len())
+    }
+    if !many || !stays { c.done_saying() }
+    c
+}
+
+fn Chat.keep(mut c: Chat, from: From, text: str, size: u64) needs { std.sys.Clock } {
+    c.put(Line { from: from.clone(), at_us: (std.sys.Clock.now() - c.started_ns) / 1000, text: text.clone(), size })
+}
+
+fn Chat.put(mut c: Chat, move line: Line) {
+    c.lines.push(move line)
+    if c.lines.len() < KEPT_MOST + DROPPED_AT_ONCE { return }
+    c.lines = c.lines.slice(DROPPED_AT_ONCE, c.lines.len()).clone()
+    c.dropped += DROPPED_AT_ONCE
+}
+
+/// Takes in everything new. True when there was something.
+pub fn Chat.hear(mut c: Chat) -> bool needs { doe.wire.Sys, std.sys.Clock } {
+    let news = c.talk.heard()
+    for x in news {
+        match x {
+            .Open { .. } => { c.open = true; c.greet() },
+            .Came { bytes, text, at_us } => c.take(bytes, text, at_us),
+            .Closed { code, why } => {
+                c.over = true
+                c.status = .Some((code, why.clone()))
+                c.keep(.Note, c.closing(code, why), 0)
+            },
+            .Fell { why } => { c.over = true; c.keep(.Note, why, 0) },
+        }
+    }
+    !news.is_empty()
+}
+
+fn Chat.closing(c: Chat, code: u64, why: str) -> str {
+    let more = if why.is_empty() { "" } else { ": $why" }
+    if c.way == .Grpc { return "${doe.wire.grpc_word(code)} ($code)$more" }
+    match code { 1000 | 1005 => "Closed$more", 1006 => "The connection was lost$more", _ => "Closed with $code$more" }
+}
+
+fn Chat.greet(mut c: Chat) needs { doe.wire.Sys, std.sys.Clock } {
+    if c.way == .Grpc { return }
+    if c.graph { c.say_raw(hello(c.ready.headers)); return }
+    if c.ready.body is .Messages { rows } { for p in rows.clone() { let _ = c.say_text(p.value) } }
+    if c.ready.body is .Json { text } | .Text { text, .. } { let _ = c.say_text(text.clone()) }
+}
+
+/// A server of subscriptions often looks for the token here, because a browser cannot set headers on a WebSocket.
+fn hello(headers: Vec<doe.core.Pair>) -> str {
+    for h in headers { if std.text.eq_ignore_ascii_case(h.name, "authorization") { return "{\"type\":\"connection_init\",\"payload\":{\"Authorization\":${std.json.encode(h.value)}}}" } }
+    "{\"type\":\"connection_init\"}"
+}
+
+fn Chat.say_raw(mut c: Chat, text: str) needs { doe.wire.Sys } { let _ = c.talk.say(std.bytes.of_str(text), true) }
+
+fn Chat.say_text(mut c: Chat, text: str) -> bool needs { doe.wire.Sys, std.sys.Clock } {
+    if !c.talk.say(std.bytes.of_str(text), true) { return false }
+    c.keep(.You, text, text.len())
+    true
+}
+
+fn Chat.take(mut c: Chat, bytes: [u8], text: bool, at_us: u64) needs { doe.wire.Sys, std.sys.Clock } {
+    if c.way == .Grpc {
+        let words = match try doe.proto.decode(c.types, c.output, bytes) { .Ok(json) => json, .Err(p) => "{\"@base64\":\"${std.enc.base64_str(bytes, .Standard)}\",\"why\":${std.json.encode(p.message)}}" }
+        c.put(Line { from: .Server, at_us, text: move words, size: bytes.len })
+        return
+    }
+    if !text { c.put(Line { from: .Server, at_us, text: std.enc.base64_str(bytes, .Standard), size: bytes.len, binary: true }); return }
+    let words = std.text.from_utf8_lossy(bytes)
+    if c.graph { c.take_subscribed(words, at_us) } else { c.put(Line { from: .Server, at_us, text: move words, size: bytes.len }) }
+}
+
+fn Chat.take_subscribed(mut c: Chat, words: str, at_us: u64) needs { doe.wire.Sys, std.sys.Clock } {
+    let kind = std.json.Cursor.new(words).str_or("type", "") ?? ""
+    match kind {
+        "connection_ack" => if c.ready.body is .GraphQL { query, variables } {
+            let asked = doe.core.graphql_json(query, variables) catch { p => { c.keep(.Note, p.message, 0); c.talk.hang_up(); return } }
+            c.say_raw("{\"id\":\"1\",\"type\":\"subscribe\",\"payload\":$asked}")
+            c.keep(.Note, "Subscribed", 0)
+        },
+        "ping" => c.say_raw("{\"type\":\"pong\"}"),
+        "pong" => {},
+        "next" | "error" => c.put(Line { from: .Server, at_us, text: payload_of(words), size: words.len() }),
+        "complete" => c.done_saying(),
+        _ => c.put(Line { from: .Server, at_us, text: words.clone(), size: words.len() }),
+    }
+}
+
+fn payload_of(words: str) -> str {
+    let all = std.json.Cursor.new(words)
+    let at = all.field("payload") catch { _ => return words.clone() }
+    let from = at.offset()
+    at.skip_value() catch { _ => return words.clone() }
+    words[from..at.offset()].trim().clone()
+}
+
+/// Says one thing more. For gRPC `text` is JSON, and may be several documents one after the other.
+pub fn Chat.say(mut c: Chat, text: str) needs { doe.wire.Sys, std.sys.Clock } fails { doe.core.Problem } {
+    if c.over || c.said_all { fail doe.core.problem("This conversation is over. Connect again first.") }
+    if c.way != .Grpc {
+        if !c.say_text(text) { fail doe.core.problem("The message was not taken. It is larger than 64 MB, or that much is waiting already.") }
+        return
+    }
+    let coded: Vec<(str, Vec<u8>)> = []
+    for one in doe.proto.split_json(text) { coded.push((one.clone(), doe.proto.encode(c.types, c.input, one)?)) }
+    for (one, bytes) in coded {
+        if !c.talk.say(bytes, false) { fail doe.core.problem("The message was not taken. It is larger than 64 MB, or that much is waiting already.") }
+        c.keep(.You, one, bytes.len())
+    }
+}
+
+/// No more will be said: closes a WebSocket, and tells a gRPC server that it has everything.
+pub fn Chat.done_saying(mut c: Chat) needs { doe.wire.Sys } {
+    c.said_all = true
+    c.talk.done_saying()
+}
+
+pub fn Chat.hang_up(mut c: Chat) needs { doe.wire.Sys } { c.talk.hang_up() }
+
+/// Waits this long for something to `hear`.
+pub fn Chat.wait(c: Chat, ms: u64) -> bool needs { doe.wire.Sys, std.sys.Clock } { c.talk.wait(ms) }
+
+/// A line as it may be shown.
+pub fn Chat.shown(c: Chat, at: u64) -> str { doe.core.mask(c.lines[at].text, c.ready.secrets) }
+
+/// The run and the body for the history. Hangs up first when it is not over.
+/// A call with one answer has that answer for a body, anything else the whole conversation: see `document`.
+pub fn Chat.finish(move c: Chat) -> (doe.core.Run, Vec<u8>) needs { doe.wire.Sys, std.sys.Random } {
+    let refused = if c.open { [] } else { c.talk.refusal() }
+    let (text, mime) = c.document()
+    let Chat { talk, .. } = move c
+    let run = (move talk).finish()
+    if !refused.is_empty() { run.size = refused.len(); return (run, refused) }
+    run.mime = mime
+    run.size = text.len()
+    (run, std.bytes.of_str(text).clone())
+}
+
+fn Chat.document(c: Chat) -> (str, str) {
+    if c.way == .Grpc && !c.streams {
+        for l in c.lines { if l.from == .Server { return (l.text.clone(), "application/json") } }
+        if c.status is .Some((code, why)) { return ("{\"code\":$code,\"status\":\"${doe.wire.grpc_word(code)}\",\"message\":${std.json.encode(why)}}", "application/json") }
+    }
+    (document(c.lines), TALK_MIME)
+}
+
+pub const TALK_MIME: str = "application/vnd.doe.talk+json"
+
+/// A conversation as JSON: rows of `at_ms`, `from` and `message`, which is JSON when it was JSON and a string otherwise.
+pub fn document(lines: Vec<Line>) -> str {
+    let out = "["
+    for i in 0..lines.len() {
+        let l = lines[i]
+        if i > 0 { out.push(",\n") }
+        out.push("{\"at_ms\":${l.at_us / 1000},\"from\":\"${match l.from { .You => "you", .Server => "server", .Note => "note" }}\",")
+        out.push(if l.binary { "\"base64\":" } else { "\"message\":" })
+        out.push(if !l.binary && l.from != .Note && is_json(l.text) { l.text.trim() } else { std.json.encode(l.text) })
+        out.push("}")
+    }
+    out.push("]")
+    out
+}
+
+fn is_json(text: str) -> bool {
+    let c = std.json.Cursor.new(text)
+    if (try c.skip_value()) is .Err(_) { return false }
+    text[c.offset()..].trim().is_empty()
+}

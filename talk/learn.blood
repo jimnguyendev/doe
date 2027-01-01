@@ -1,0 +1,140 @@
+namespace doe.talk
+
+const PROTO_MOST: u64 = 4 * 1024 * 1024
+const FILES_MOST: u64 = 2000
+
+/// A gRPC server being asked what it can do.
+pub struct Learning {
+    priv talk: doe.wire.Talk
+    priv ready: doe.core.Ready
+    priv state: str
+    priv fd: i32
+    /// A service, or "" for all of them.
+    priv service: str
+    /// The older name of the same service is tried when the server does not know the new one.
+    priv older: bool = false
+    priv waiting: u64 = 0
+    priv found: Vec<Vec<u8>> = []
+    priv asked: Vec<str> = []
+    priv ended: bool = false
+}
+
+/// The types in a .proto file and in those it imports from its own folder, or from one above it up to the workspace.
+pub fn from_file(root: str, path: str) -> doe.proto.Types needs { std.sys.Fs } fails { doe.core.Problem } {
+    let absent: Vec<str> = []
+    let first = std.path.file_name(path) ?? path
+    let from = std.path.parent(path) ?? root
+    if read_proto(path) is .None { fail doe.core.problem("There is no file $path. Set proto to the .proto file of this service, or leave it empty to ask the server.") }
+    let types = try doe.proto.read_files(first, { name =>
+        let text = import_of(root, from, name)
+        if text is .None { absent.push(name.clone()); .Some("syntax = \"proto3\";") } else { text }
+    })
+    match types {
+        .Ok(t) => t,
+        .Err(p) => fail if absent.is_empty() { p } else { doe.core.problem("${p.message} These imports were not found: ${std.text.join(absent, ", ")}.") },
+    }
+}
+
+fn import_of(root: str, from: str, name: str) -> Option<str> needs { std.sys.Fs } {
+    if name.starts_with("/") || name.split("/").any({ part => part == ".." }) { return .None }
+    let at = from.clone()
+    loop {
+        if read_proto("$at/$name") is .Some(text) { return .Some(text) }
+        if at == root || !at.starts_with(root) { return .None }
+        at = std.path.parent(at) ?? root
+    }
+}
+
+fn read_proto(path: str) -> Option<str> needs { std.sys.Fs } {
+    if !path.ends_with(".proto") { return .None }
+    match try std.sys.Fs.read_regular_bounded_nofollow(path, PROTO_MOST) { .Ok(bytes) => .Some(std.text.from_utf8_lossy(bytes)), .Err(_) => .None }
+}
+
+/// Asks the server about one service, or about all of them with "". Ask `hear` after every byte on `fd`.
+pub fn learn(ready: doe.core.Ready, service: str, state: str, fd: i32) -> Learning needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+    let l = Learning { talk: ask_server(ready, false, state, fd)?, ready: ready.clone(), state: state.clone(), fd, service: service.clone() }
+    l.begin()
+    l
+}
+
+fn ask_server(ready: doe.core.Ready, older: bool, state: str, fd: i32) -> doe.wire.Talk needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+    doe.wire.call_grpc(ready, if older { doe.proto.REFLECTION_ALPHA_PATH } else { doe.proto.REFLECTION_PATH }, .App, state, fd)?
+}
+
+fn Learning.begin(mut l: Learning) needs { doe.wire.Sys } {
+    if l.service.is_empty() { l.ask(doe.proto.list_services_request()) } else { l.ask(doe.proto.symbol_request(l.service)) }
+}
+
+fn Learning.ask(mut l: Learning, bytes: [u8]) needs { doe.wire.Sys } { if l.talk.say(bytes, false) { l.waiting += 1 } }
+
+/// The types once all of them are known, nothing before.
+pub fn Learning.hear(mut l: Learning) -> Option<doe.proto.Types> needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+    for x in l.talk.heard() {
+        match x {
+            .Open { .. } => {},
+            .Came { bytes, .. } => { l.waiting -= 1; l.take(bytes)? },
+            .Closed { code, why } => {
+                if code == 12 && !l.older { return l.try_older()? }
+                l.ended = true
+                if l.found.is_empty() { fail doe.core.problem(silent(code, why)) }
+            },
+            .Fell { why } => fail doe.core.problem(why),
+        }
+    }
+    if l.waiting > 0 && !l.ended { return .None }
+    for name in doe.proto.missing_files(l.found)? {
+        if l.asked.contains(name) { continue }
+        if l.asked.len() > FILES_MOST { fail doe.core.problem("This server describes more than $FILES_MOST files. Set proto to the .proto file of the service.") }
+        l.asked.push(name.clone())
+        l.ask(doe.proto.file_request(name))
+    }
+    if l.waiting > 0 && !l.ended { return .None }
+    l.talk.hang_up()
+    .Some(doe.proto.read_descriptors(l.found)?)
+}
+
+fn silent(code: u64, why: str) -> str {
+    if code == 12 { return "This server does not say what it can do: it has no reflection. Set proto to the .proto file of the service." }
+    "The server did not say what it can do: ${doe.wire.grpc_word(code)}${if why.is_empty() { "" } else { ", $why" }}."
+}
+
+fn Learning.try_older(mut l: Learning) -> Option<doe.proto.Types> needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+    l.older = true
+    l.waiting = 0
+    l.talk = ask_server(l.ready, true, l.state, l.fd)?
+    l.begin()
+    .None
+}
+
+fn Learning.take(mut l: Learning, bytes: [u8]) needs { doe.wire.Sys } fails { doe.core.Problem } {
+    match doe.proto.read_reflection(bytes)? {
+        .Services { names } => for name in names {
+            if !name.starts_with("grpc.reflection.") { l.ask(doe.proto.symbol_request(name)) }
+        },
+        .Files { descriptors } => for d in descriptors { if !l.found.contains(d) { l.found.push(d.clone()) } },
+        .Refused { code, message } => if l.asked.is_empty() {
+            fail doe.core.problem("The server does not know ${if l.service.is_empty() { "its own services" } else { l.service.clone() }}: ${doe.wire.grpc_word(code)}, $message.")
+        },
+    }
+}
+
+/// Waits this long for an answer. False when none came.
+pub fn Learning.wait(l: Learning, ms: u64) -> bool needs { doe.wire.Sys, std.sys.Clock } { l.talk.wait(ms) }
+
+pub fn Learning.stop(move l: Learning) needs { doe.wire.Sys, std.sys.Random } {
+    let Learning { talk, .. } = move l
+    let _ = (move talk).finish()
+}
+
+/// The methods of a server as `package.Service/Method`.
+pub fn calls_of(t: doe.proto.Types) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in t.services { for c in s.calls { out.push("${s.name}/${c.name}") } }
+    out
+}
+
+/// The service in `package.Service/Method`.
+pub fn service_of(call: str) -> str {
+    let plain = if call.starts_with("/") { call[1..].clone() } else { call.clone() }
+    plain[..plain.find("/") ?? 0].clone()
+}

@@ -1,0 +1,11 @@
+/// Conversations: WebSocket, gRPC and GraphQL subscriptions, from the request in a file to the document in the history.
+Package {
+    name: "doe.talk"
+    src: "."
+    caps: [.Fs, .Clock, .Random, .Env, .Process]
+    deps: [
+        Dep { name: "doe.core", caps: [.Fs, .Clock, .Random, .Env, .Process] }
+        Dep { name: "doe.wire", caps: [.Fs, .Clock, .Random, .Env, .Process], allow_ffi: true }
+        Dep { name: "doe.proto", caps: [.Fs, .Clock, .Random, .Env, .Process] }
+    ]
+}
