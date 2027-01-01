@@ -13,6 +13,7 @@ Jobs (`docs/1-jobs.md`), journeys (`docs/2-journeys.md`), `DESIGN.md`, then code
 - Fixing one place means searching for its siblings, and naming them.
 - Write each design choice the request did not settle into `docs/plans/<date>-<work>-quyet-dinh.md` when it is made.
 - Errors are never swallowed.
+- Comments are the exception. What stays: a licence; what a system, library or protocol outside this repo forces and the code cannot show; the `///` head of a file in `app/src/components` and `app/src/blocks`, which `ui.mjs docs` prints; and one `///` on a `pub` item for a contract its signature cannot carry, such as a unit, what "" means, or what is left unmasked. Anything else becomes a better name or a test.
 
 ## Layout
 
