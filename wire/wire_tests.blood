@@ -164,7 +164,7 @@ test "each way to sign in is accepted by a server that checks it" {
         r.url = s.at("/ntlm")
         r.auth = .Ntlm { user: "ada", password: "made-up-pass" }
         let ntlm = s.ask(r)?
-        assert ntlm.run.status == 200 && said(ntlm).contains("\"ada\"")
+        assert has_all("${ntlm.run.error} ${ntlm.run.response_head} ${said(ntlm)}", ["\"ada\""]) && ntlm.run.status == 200
         r.url = s.at("/bearer")
         r.auth = .Bearer { token: "made-up-token" }
         assert s.ask(r)?.run.status == 200
@@ -299,7 +299,8 @@ test "https: HTTP/2, the certificate, and a client certificate" {
         assert o.run.status == 200 && o.run.http == 20 && said(o).contains("\"http\":\"2.0\"") && said(o).contains("\"cert\":\"\"")
         r.options.cert = s.cert.clone()
         r.options.key = s.key.clone()
-        assert said(s.ask(r)?).contains("\"cert\":\"localhost\"")
+        let known = s.ask(r)?
+        assert has_all("${known.run.error} ${said(known)}", ["\"cert\":\"localhost\""])
         r.options.key = "/nope.pem"
         assert s.ask(r)?.run.error == "Cannot read the file /nope.pem: No such file or directory."
         assert s.ask(get("https://127.0.0.1:${s.http}/"))?.run.error.starts_with("No secure connection to 127.0.0.1:${s.http}: ")

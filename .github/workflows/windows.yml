@@ -78,12 +78,45 @@ jobs:
         shell: pwsh
         run: |
           $env:DOE_STATE = "$env:RUNNER_TEMP\state"; $env:DOE_HOME = "$env:RUNNER_TEMP\home"
+          Copy-Item -Recurse -Force app\fonts build\fonts
           Start-Process -FilePath build\doe-app.exe -ArgumentList 'examples/shop' -RedirectStandardError app-err.log -RedirectStandardOutput app.log
           Start-Sleep 15
           node tools/windows/shot.mjs window.png
           Get-Process doe-app | Format-List Id, MainWindowTitle, Responding, WorkingSet64
+          $server = Start-Process -PassThru -NoNewWindow node examples/shop/server.mjs
+          Start-Sleep 2
+          Push-Location examples\shop
+          ..\..\build\doe.exe send 1-sign-in/1-get-token
+          ..\..\build\doe.exe send 2-orders/1-create
+          ..\..\build\doe.exe open 2-orders/1-create
+          Pop-Location
+          Start-Sleep 4
+          node tools/windows/shot.mjs window-2.png
           Get-Content app.log, app-err.log
-          Stop-Process -Name doe-app
+          Stop-Process -Name doe-app; $server | Stop-Process
+      - name: Pack
+        id: pack
+        if: always() && steps.app.outcome == 'success'
+        run: node tools/windows/package.mjs
+      - name: Install the zip, test the command in it and take it away
+        if: always() && steps.pack.outcome == 'success'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive (Get-Item build\doe-*.zip) try
+          powershell -NoProfile -ExecutionPolicy Bypass -File (Get-Item try\doe-*\install.ps1)
+          if ($LASTEXITCODE) { exit 1 }
+          $bin = "$env:LOCALAPPDATA\Programs\Doe\bin"
+          $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (($path -split ';') -notcontains $bin) { throw 'not on the PATH' }
+          & "$bin\doe.exe" --version
+          node cli/e2e.mjs "$bin\doe.exe"
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem -Recurse "$env:LOCALAPPDATA\Programs\Doe" -File | ForEach-Object { '{0,10}  {1}' -f $_.Length, $_.FullName }
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\Doe\install.ps1" -Uninstall
+          if ($LASTEXITCODE) { exit 1 }
+          if (Test-Path "$env:LOCALAPPDATA\Programs\Doe") { throw 'something is left' }
+          if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains $bin) { throw 'still on the PATH' }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
