@@ -1,0 +1,42 @@
+namespace doe.app
+
+priv fn laid(bg: ui.Color, c: ui.Color) -> ui.Color {
+    ui.Color { r: bg.r + (c.r - bg.r) * c.a, g: bg.g + (c.g - bg.g) * c.a, b: bg.b + (c.b - bg.b) * c.a, a: 1.0 }
+}
+
+test "words keep 4.5:1, and signs and selected words 3:1, on every ground the window lays them on, in every theme" {
+    let low: Vec<str> = []
+    for text in doe.core.bundled() {
+        let t = doe.core.parse_theme(text)?
+        let l = doe.tokens.look_of(t)
+        let pairs: Vec<(str, ui.Color, ui.Color, f32)> = []
+        for m in ["GET", "POST", "PUT", "PATCH", "DELETE"] {
+            pairs.push(("$m in the list", l.method(m), l.chrome, 4.5))
+            pairs.push(("$m chosen", l.method(m), laid(l.chrome, l.chosen()), 4.5))
+            pairs.push(("$m hovered", l.method(m), laid(l.chrome, l.hover), 4.5))
+        }
+        for i in 0..6u64 { pairs.push(("letter on folder $i", l.on_swatch(), l.swatch(i), 4.5)) }
+        for (name, ground) in [("list", l.chrome), ("pane", l.panel), ("card", l.raise)] {
+            pairs.push(("danger button on $name", l.bad, laid(ground, l.thin(l.bad, 0.09)), 4.5))
+            pairs.push(("quiet, hovered on $name", l.quiet, laid(ground, l.hover), 4.5))
+            pairs.push(("faint, hovered on $name", l.faint, laid(ground, l.hover), 4.5))
+            pairs.push(("focus line on $name", l.live, ground, 3.0))
+        }
+        pairs.push(("failed chip", l.warn, l.tint(l.warn), 4.5))
+        pairs.push(("variable in the address", l.ink, l.tint(l.live), 4.5))
+        pairs.push(("status chosen", l.faint, laid(l.chrome, l.chosen()), 4.5))
+        pairs.push(("bad status chosen", l.bad, laid(l.chrome, l.chosen()), 4.5))
+        pairs.push(("name marked", l.ink, laid(l.chrome, l.marked()), 4.5))
+        pairs.push(("status marked", l.faint, laid(l.chrome, l.marked()), 4.5))
+        pairs.push(("toast", l.panel, l.ink, 4.5))
+        for (name, c) in [("key", l.key), ("string", l.string), ("number", l.number), ("word", l.word), ("punctuation", l.quiet)] {
+            pairs.push(("$name selected", c, laid(l.panel, l.taken()), 3.0))
+        }
+        for (what, c, ground, least) in pairs {
+            let got = doe.tokens.apart(c, ground)
+            if got < least { low.push("${t.name}: $what is ${(got * 100.0).to_u64()}/100, needs $least") }
+        }
+    }
+    for x in low { dbg(x.clone()) }
+    assert low.is_empty()
+}

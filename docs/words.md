@@ -34,7 +34,7 @@ One principle: **say what happened and what to press next, in the words a develo
 | folder | thư mục | |
 | environment | môi trường | |
 | variable | biến | |
-| check | kiểm tra | one line such as `status == 200` |
+| check | điều kiện | one line such as `status == 200`; never "test", which is the JavaScript |
 | run | lần chạy | one send and what came back |
 | round | vòng | once through a folder |
 | address | địa chỉ | the URL box |

@@ -40,7 +40,7 @@ priv fn line_row<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u6
     v.row_ix(ix, ui.Box { h: .Fixed { pt: l.line_h() }, align: .Center, style: v.style(ui.Style { bg: .Some(bg) }) }) { mut v =>
         let size: ui.Sizing = .Fixed { pt: line.gutter }
         if msg is .Some(m) {
-            v.row("fold", ui.Box { w: size, h: .Fill, align: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) }) }) { mut v =>
+            v.row("fold", ui.Box { w: size, h: .Fill, align: .Center, style: v.style(l.pressable(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover) })) }) { mut v =>
                 v.on_click(m.clone())
                 v.cursor(.Pointer)
                 v.describe_label(label)
@@ -52,7 +52,7 @@ priv fn line_row<Msg: std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u6
         // As wide as its text, or the row would shrink the parts of a long line, each with its own "…".
         v.row("ink", ui.Box { w: .Fixed { pt: wide }, h: .Fill, align: .Center }) { mut v => inked(mut v, l, l.data(), line.text, doe.core.inks(line.text, line.mime), from, to) }
         if msg is .Some(m) && opens is .Folded(tail) {
-            v.row("more", ui.Box { w: .Hug, h: .Fixed { pt: l.line_h() - 4.0 }, align: .Center, pad: ui.Insets.xy(5.0, 0.0), style: v.style(ui.Style { radius: 4.0, bg: .Some(l.hover), hover_bg: .Some(l.press), pressed_bg: .Some(l.pick) }) }) { mut v =>
+            v.row("more", ui.Box { w: .Hug, h: .Fixed { pt: l.line_h() - 4.0 }, align: .Center, pad: ui.Insets.xy(5.0, 0.0), style: v.style(l.pressable(ui.Style { radius: 4.0, bg: .Some(l.hover), hover_bg: .Some(l.press), pressed_bg: .Some(l.pick) })) }) { mut v =>
                 v.on_click(m.clone())
                 v.cursor(.Pointer)
                 v.describe_label(label)

@@ -33,8 +33,8 @@ pub fn ask_view(s: App, mut v: ui.View<Msg>) {
         doe.parts.pane_head(mut v, l, "head") { mut v =>
             let n = s.draft.expect.len() + s.draft.capture.len()
             let tabs: Vec<doe.parts.Tab> = [
-                doe.parts.Tab { name: l.say("Test"), note: if s.draft.script.after.trim().is_empty() { "" } else { "JavaScript" } }
-                doe.parts.Tab { name: l.say("Before sending"), note: if s.draft.script.before.trim().is_empty() { "" } else { "JavaScript" } }
+                doe.parts.Tab { name: l.say("Test script"), note: if s.draft.script.after.trim().is_empty() { "" } else { "•" } }
+                doe.parts.Tab { name: l.say("Before sending"), note: if s.draft.script.before.trim().is_empty() { "" } else { "•" } }
                 doe.parts.Tab { name: l.say("Checks"), note: if n == 0 { "" } else { "$n" } },
             ]
             let at: u64 = 0

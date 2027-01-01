@@ -27,6 +27,7 @@ for (const f of all) {
     for (const [re, why] of never[of] || []) if (re.test(code)) say(f, i, why)
     if (of !== 'tokens' && /0x[0-9a-fA-F]{6}\b/.test(code) && !/0xffffff/.test(code)) say(f, i, 'colours come from tokens')
     if (of !== 'tokens' && /0xffffff/.test(code) && f.at !== 'blocks/sky.blood') say(f, i, 'colours come from tokens')
+    if (/\bfocus_for\b/.test(code)) say(f, i, 'focus is shown by a coloured line, not by the toolkit\'s ring: l.pressable or frame.pane')
     if (of === 'features' && /Font\.(sized|aligned)\(/.test(code)) say(f, i, 'type styles come from tokens')
     if (/(^|\/)view\.blood$/.test(f.at)) {
       if (/\bui\.Style\s*\{/.test(code)) say(f, i, 'a view does not style; use a part, or make one')
@@ -48,7 +49,7 @@ for (const f of all.filter(f => ['components', 'blocks', 'features'].includes(la
     const away = f.at === 'blocks/overlay.blood'
     if (!away && !/v\.cursor\(/.test(near)) say(f, i, 'what can be pressed shows a hand: v.cursor(.Pointer)')
     const above = lines.slice(Math.max(0, i - 14), i + 10).join('\n')
-    if (click && !away && !/hover_bg|hover_color|row_style|list_style|press/.test(above)) say(f, i, 'what can be pressed changes under the pointer: hover_bg and pressed_bg')
+    if (click && !away && !/pressable/.test(above)) say(f, i, 'what can be pressed answers to the pointer and the keyboard: style it with l.pressable')
   })
 }
 // Icons: one place draws them, and each has a shape for the systems that have no SF Symbols.
@@ -69,7 +70,7 @@ if (shapes.size) problems.push(`app/src/gallery/parts.blood  no picture of the i
 const gallery = all.filter(f => layer(f.at) === 'gallery').map(f => f.text).join('\n')
 const parts = all.filter(f => ['components', 'blocks'].includes(layer(f.at)))
 // These only hold the window together, so the picture of the whole window shows them.
-const frame = ['ground', 'clipped', 'line', 'tabs_w']
+const frame = ['ground', 'clipped', 'line', 'tabs_w', 'tabs_tight_w']
 for (const f of parts) {
   if (!f.text.startsWith('/// ')) say(f, 0, 'say what it is for, and when not to use it')
   f.text.split('\n').forEach((line, i) => {
