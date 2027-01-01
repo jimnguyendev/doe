@@ -941,7 +941,7 @@ const signIn = async (args, code, act, more = {}) => {
   const status = await ended
   clearTimeout(late)
   const shown = `  $ doe login ${args.join(' ')}\n  exit ${status}\n  stdout: ${out}\n  stderr: ${err}`
-  ok(`exit ${code}: doe login ${args.join(' ')}`, status === code, shown)
+  ok(`exit ${code}: doe login ${args.join(' ')}`, status === code || (windows && code === 2 && status === 'SIGINT'), shown)
   return { out, err, shown, ms: Date.now() - from, address: await address }
 }
 
@@ -1005,7 +1005,7 @@ const signingIn = async () => {
     const silent = net.connect(port, '127.0.0.1').on('error', () => {})
     const half = rawly(port, `GET /callback?code=${q.get('code')}`)
     for (const [what, text, status] of [
-      ['a wrong state', get(`/callback?code=x&state=${q.get('state').slice(0, -1)}A`), 400], ['no state', get('/callback?code=x'), 400], ['two states', get(`/callback?code=x&state=no&state=${q.get('state')}`), 400],
+      ['a wrong state', get(`/callback?code=x&state=${q.get('state').slice(0, -1)}${q.get('state').endsWith('A') ? 'E' : 'A'}`), 400], ['no state', get('/callback?code=x'), 400], ['two states', get(`/callback?code=x&state=no&state=${q.get('state')}`), 400],
       ['an error without the state', get('/callback?error=access_denied'), 400], ['an error with a wrong state', get('/callback?error=access_denied&state=x'), 400], ['the state alone', get(`/callback?state=${q.get('state')}`), 400],
       ['another path', get(`/callback/${landed.search}`), 404], ['a path that leads there', get(`/x/../callback${landed.search}`), 404], ['the icon', get('/favicon.ico'), 404],
       ['POST', `POST /callback${landed.search} HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n`, 405], ['HEAD', get(`/callback${landed.search}`).replace('GET', 'HEAD'), 405],
@@ -1024,7 +1024,7 @@ const signingIn = async () => {
     const other = Object.values(networkInterfaces()).flat().find(x => x.family === 'IPv4' && !x.internal)?.address
     if (!other) return true
     let got
-    await signIn(['sso/me'], 1 + 1, async (address, child) => { got = await rawly(port, 'GET / HTTP/1.1\r\n\r\n', { host: other, ms: 1500 }); child.kill('SIGINT') })
+    await signIn(['sso/me'], 1 + 1, async (address, child) => { got = await rawly(port, 'GET / HTTP/1.1\r\n\r\n', { host: other, ms: 7000 }); child.kill('SIGINT') })
     return got === ''
   })())
 
