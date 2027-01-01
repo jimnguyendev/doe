@@ -107,7 +107,6 @@ priv fn door(at: std.sys.SocketAddr, port: u16) -> std.os.Fd needs { std.sys.Net
     let fd = std.sys.Net.listen(at, std.sys.ListenOptions { reuse_addr: true, backlog: 16, v6_only: if at.is_v6() { .Some(true) } else { .None } }) catch {
         std.sys.IoError { kind, .. } => match kind {
             .Other { code } if code == std.os.EADDRINUSE => fail doe.core.problem(taken),
-            .Exists => fail doe.core.problem(taken),
             .Other { code } if at.is_v6() && (code == std.os.EAFNOSUPPORT || code == std.os.EADDRNOTAVAIL) => fail doe.core.problem("${NO_V6}. Use 127.0.0.1 in `redirect`, here and at the API."),
             .Denied | .NotPermitted => fail doe.core.problem("The system does not let Doe listen on port ${port}, or another program holds it. Give `redirect` a port above 1024, here and at the API."),
             _ => fail doe.core.problem("Doe could not listen on port ${port}, where the browser has to come back to. Give `redirect` another port, here and at the API."),

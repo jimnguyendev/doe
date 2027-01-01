@@ -148,7 +148,6 @@ function usersRoute(req, id, data, res) {
   json(res, 405, { error: 'Method not allowed' })
 }
 
-// The browser's half of RFC 6749 4.1 and RFC 7636. `/app` says which one callback an app may use, as a person does at a real API.
 function authorize(req, url, res) {
   const q = url.searchParams, app = apps.get(q.get('client_id'))
   if (!app || q.get('redirect_uri') !== app.redirect) return json(res, 400, { error: 'invalid_request', error_description: 'This callback address was not added' })
@@ -166,7 +165,6 @@ function authorize(req, url, res) {
   res.end()
 }
 
-// Hands out a token for a code, once, and a new refresh token each time the last one is used. One used twice ends them all.
 function grant(req, url, data, res) {
   const form = new URLSearchParams(data.toString()), no = (error, why, status = 400) => json(res, status, { error, error_description: why })
   const basic = req.headers.authorization?.startsWith('Basic ') ? Buffer.from(req.headers.authorization.slice(6), 'base64').toString().split(':').map(decodeURIComponent) : null
