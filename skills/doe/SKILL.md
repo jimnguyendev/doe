@@ -141,10 +141,10 @@ client_id = "{{client_id}}"
 scope = "openid orders"
 ```
 
-- You cannot sign in. When a send fails with `Sign in first: doe login ID` or `Sign in again: …`, give the user that command and wait. Then send again.
+- You cannot sign in. When a send fails with `Sign in first: doe login ID` or `Sign in again: …`, give the user that command, or ask them to press Send in the window, which signs in too. Wait, then send again.
 - The user has to add `http://127.0.0.1:4977/callback` once at the API, as an allowed callback address. For another one set `redirect`: only `http` on `127.0.0.1`, `[::1]` or `localhost`.
 - Parameters the API wants besides, such as `audience` or `prompt`, go into the query of `auth_url`.
-- A sign-in goes only to the hosts of the request it was made for. Another host fails with the `doe allow sign-in …` command for the user.
+- A sign-in goes only to the hosts and ports of the request it was made for. Another one fails with the `doe allow sign-in …` command for the user.
 
 ## Import
 
@@ -186,7 +186,7 @@ doe plugin log ID               # also: off ID, on ID
 
 - Exit codes: 0 ok, 1 a check failed, 2 usage or setup, 3 nothing came back.
 - Never write a credential into a file. Name it `{{token}}` and ask the user to run `doe secret set token -e dev`. Output hides its value. A secret goes only to hosts where the user has sent it, so a first send may be refused: show the user the address and ask them to press Send in Doe once. Do not look for a way around it.
-- A careful environment (usually prod) takes no write from you, also with `--yes`. Say what the request changes and show it: `doe open users/create -e prod`. The user presses Send. Do not look for a way around it.
+- A careful environment (usually prod) takes no write from you, also with `--yes`. Nor can you make it ask for an OAuth2 token at a `token_url` where the user never got one: the message has the `doe allow token …` command for them. Say what the request changes and show it: `doe open users/create -e prod`. The user presses Send. Do not look for a way around it.
 - A missing `{{name}}` means nothing was sent. The message says how to set it.
 - `doe help` lists every command and flag.
 

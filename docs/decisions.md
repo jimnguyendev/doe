@@ -27,6 +27,7 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | --- | --- | --- |
 | The system's secret store. Files hold names only | An encrypted file | No extra key to look after |
 | A secret goes only to a host the person sent it to or allowed | To any address in the request | A request changed by somebody else could send a token anywhere |
+| In a careful environment an agent cannot make Doe ask for a token at an address where the person never got one | Letting it, as it is no request of the workspace | It is a POST with the client secret |
 | Credentials in an imported file become `{{token}}`, `{{password}}`, with the command that sets them | Writing them and warning | Request files live in Git |
 | An OpenAPI import is left alone | The same rule | Its values are examples from documentation |
 | Deleting an environment holds its secrets in memory until the undo is gone | Keeping them in the store | Gone means gone, and a slip can still be undone |
@@ -36,6 +37,8 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | Chosen | Instead of | Why |
 | --- | --- | --- |
 | A sign-in belongs to its app, the host where the person signed in and the environment, and goes to the hosts they signed in for. Another host is asked about | Trusting any request with the same client | An app often has no secret, so the rule for secrets never asks. A changed request could take the token, or the code, to another host |
+| The place of a token is the host with its port, and says `http://` or `unverified-https://` when the way there is open | The host alone, as for secrets | A token is made by a server and goes to few places, so asking once more costs little |
+| A question before the browser opens, only when the token goes further than the server of the page | Always, or never | Most requests for a first sign-in are fine, and a page of a known company says nothing of where the token goes |
 | `localhost` listens on `127.0.0.1` and `::1`, and fails when either is taken | `127.0.0.1` only | A browser may pick either. Another program on the free one would be given the code |
 | Before it listens, Doe tries to connect to the port | Relying on the system to refuse | A Mac lets Doe take the port next to a program that listens on every address, and the callers of that program would come to Doe |
 | A page in the browser before the code is traded | After | The port closes sooner, and the page cannot say anything that turns out wrong. Doe says what came of it |
@@ -46,6 +49,10 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | A token without `expires_in` is used until the API answers 401 | 5 minutes, as for other tokens | Nobody can be asked to sign in every 5 minutes |
 | A refused renewal first looks whether another Doe renewed it, then says "Sign in again" | Saying so at once | Refresh tokens are often good for one use, and the window and the terminal share them |
 | A wrong client, or a token server in trouble, keeps the sign-in | Forgetting it | Signing in again would not help |
+| Without a token from another Doe within 1.5 s the sign-in is forgotten | At once | The one that was first may still be writing it down |
+| In the window Send starts the sign-in and then sends | An error that says to sign in | One press is enough |
+| The Auth tab hides the fields that a sign-in with a browser does not use, unless they hold something | Showing all of OAuth2 | Nobody has to wonder whether a user and a password belong there |
+| A `token_url` without a scheme gets `https` | libcurl's guess, which is `http` | The client secret goes there |
 | An agent cannot sign out either | Letting it | Only the person can undo that |
 | `doe login` sends nothing but the sign-in, runs no script and asks only for the values that the host and the auth need | Planning the whole request | A value captured from an earlier response may be missing until somebody is signed in |
 | A client id may be in the address although it is marked as a secret | Refusing | OAuth2 puts it there, and Bruno marks it as one |

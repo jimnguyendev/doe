@@ -31,7 +31,10 @@ pub fn allow(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys.St
         "sign-in" => {
             let cut = what.find("/") catch { _ => fail doe.core.problem(ALLOW_USE) }
             let (from, host) = (std.text.ascii_lower_str(words[at + 2]), std.text.ascii_lower_str(words[at + 3]))
-            for x in [from.clone(), host.clone()] { if x.is_empty() || x.contains("/") || x.contains(" ") { fail doe.core.problem(ALLOW_USE) } }
+            for x in [from.clone(), host.clone()] {
+                let bare = x.replace("unverified-https://", "").replace("http://", "")
+                if bare.is_empty() || bare.contains("/") || bare.contains(" ") { fail doe.core.problem(ALLOW_USE) }
+            }
             let given = words[at + 1]
             .SignIn { env: given[..cut].clone(), client: given[cut + 1..].clone(), from: move from, host: move host }
         },

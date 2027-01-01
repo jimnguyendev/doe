@@ -133,3 +133,90 @@ test "a renewal that fails for another reason keeps the sign-in, and the newest 
         assert kept_token(path, wall_ms()).token == good.token
     }
 }
+
+test "the host a person allowed is the one libcurl goes to, or nothing goes" {
+    provide { Sys, std.sys.Host } {
+        let s = serve()?
+        defer stop(move s)
+        for (asked, url) in [("https://api.shop.vn/x?u=http://b/", "https://api.shop.vn/x?u=http://b/"), ("http://127.1:81/", "http://127.1:81/"), ("[2001:DB8::1]:81", "[2001:DB8::1]:81"), ("https://u:p@Api.shop.vn", "https://u:p@Api.shop.vn"), ("wss://api.shop.vn", "wss://api.shop.vn")] {
+            check_host(asked, url, "unclear")?
+        }
+        for bad in ["https:///evil.example", "https:/evil.example", "http:/evil.example:81/http://api.shop.vn"] {
+            assert (try check_host(bad, bad, "unclear")) is .Err(p) && p.message == "unclear"
+            let r = get(s.at("/echo"))
+            r.options.proxy = bad.clone()
+            assert (try s.ask(r)) is .Err(p) && p.message.starts_with("The host of this proxy is not clear")
+        }
+        let r = get(s.at("/echo"))
+        r.auth = .OAuth2 { token_url: "https:///evil.example/token", client_id: "doe", client_secret: "", scope: "", user: "", password: "" }
+        assert (try s.ask(r)) is .Err(p) && p.message.starts_with("The host of this address is not clear")
+        assert !s.get("/stats")?.contains("/echo")
+    }
+}
+
+test "the token of an app and the sign-in of a person never share a file" {
+    provide { Sys, std.sys.Host } {
+        let s = serve()?
+        defer stop(move s)
+        let person = doe.core.Ready { env: "dev", auth: .OAuth2 { auth_url: "https://id/a", token_url: "https://id/t", client_id: "desk", client_secret: "", scope: "read", user: "", password: "" } }
+        let app = doe.core.Ready { env: "dev", auth: .OAuth2 { auth_url: "", token_url: "code", client_id: "dev", client_secret: "https://id/a", scope: "https://id/t", user: "desk", password: "read" } }
+        let shifted = doe.core.Ready { env: "dev", auth: .OAuth2 { auth_url: "", token_url: "code", client_id: "dev\0https://id/a", client_secret: "", scope: "https://id/t", user: "desk", password: "read" } }
+        let (a, b, c) = (token_path(person, s.state)?, token_path(app, s.state)?, token_path(shifted, s.state)?)
+        assert a != b && b != c && a != c
+    }
+}
+
+test "a token that comes back in a body is gone before anybody can keep it" {
+    provide { Sys, std.sys.Host } {
+        let s = serve()?
+        defer stop(move s)
+        let r = s.app(free_port()?, "")?
+        r.url = s.at("/leak")
+        let g = sign_in(r, s.state, 20_000)?
+        defer (move g).close()
+        let (now, _) = browse(mut g, s.state)?
+        assert now is .Done
+        let out = s.ask(r)?
+        let token = kept_token(token_path(r, s.state)?, wall_ms()).token
+        assert token.len() == 32 && said(out) == "{\"given\":\"••••\"}" && out.run.hidden && out.run.size == 44
+    }
+}
+
+test "a token with a line break in it, and a long speech instead of one" {
+    provide { Sys, std.sys.Host } {
+        let s = serve()?
+        defer stop(move s)
+        for (query, words) in [("?torn", "with an access_token that no header can hold"), ("?wordy", "No token from the token server: it answered 400")] {
+            let r = s.app(free_port()?, query)?
+            let g = sign_in(r, s.state, 20_000)?
+            defer (move g).close()
+            let (now, _) = browse(mut g, s.state)?
+            assert now is .Failed { why } && why.contains(words) && why.len() < 410 && !why.contains("\n")
+            assert !signed_in(r, s.state)?
+        }
+    }
+}
+
+test "a refused renewal waits for another Doe that is writing down the new token" {
+    provide { Sys, std.sys.Host } {
+        let s = serve()?
+        defer stop(move s)
+        let r = s.app(free_port()?, "")?
+        let g = sign_in(r, s.state, 20_000)?
+        defer (move g).close()
+        let (now, _) = browse(mut g, s.state)?
+        assert now is .Done
+        let path = token_path(r, s.state)?
+        let good = kept_token(path, wall_ms())
+        assert keep_token(path, Grant { token: "", life_ms: 1, refresh: "made-up-old" }, "", 0, true)
+        let f = start(r, .App, s.state, -1)?
+        let until = std.sys.Clock.now() + 600_000_000
+        while std.sys.Clock.now() < until { assert !f.done(); pause(10) }
+        assert keep_token(path, good, "", wall_ms(), true)
+        while !f.done() { pause(5) }
+        assert (move f).finish().run.status == 200
+
+        assert keep_token(path, Grant { token: "", life_ms: 1, refresh: "made-up-old" }, "", 0, true)
+        assert s.ask(r)?.run.error.starts_with("Sign in again: doe login me -e dev") && !signed_in(r, s.state)?
+    }
+}

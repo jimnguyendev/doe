@@ -38,7 +38,6 @@ priv const HEAD_MOST: u64 = 16_384
 priv const GUESTS_MOST: u64 = 32
 priv const GUEST_NS: u64 = 5_000_000_000
 priv const LEAVING_NS: u64 = 1_000_000_000
-priv const WHY_MOST: u64 = 400
 priv const UNGUESSABLE: u64 = 32
 
 /// Listens where the browser comes back to, on this computer only. `ready` is from `core.plan_sign_in`, `state` the folder `send` gets.
@@ -232,9 +231,13 @@ fn SignIn.judge(s: SignIn, heard: [u8]) -> Verdict {
     let strange = Verdict.Refused { status: "400 Bad Request", words: "This is not the answer Doe waits for. Go back to Doe and sign in from there." }
     let query = if cut == target.len() { "" } else { target[cut + 1..].clone() }
     let asked = std.url.QueryParams.parse(query) catch { _ => return strange }
-    for name in ["state", "code", "error", "error_description"] { if asked.get_all(name).len() > 1 { return strange } }
+    for name in ["state", "code", "error", "error_description", "iss"] { if asked.get_all(name).len() > 1 { return strange } }
     let given = (asked.get("state") ?? "").to_owned()
     if !std.crypto.ct_eq(given, s.state) { return strange }
+    let issuer = (asked.get("iss") ?? "").to_owned()
+    if issuer != "" && s.ready.auth is .OAuth2 { auth_url, .. } && !doe.core.is_issuer(issuer, auth_url) {
+        return .Error { why: "the answer says it is from ${issuer}, and you signed in at ${doe.core.host_at(auth_url)}." }
+    }
     let error = (asked.get("error") ?? "").to_owned()
     if error != "" {
         let more = (asked.get("error_description") ?? "").to_owned()
@@ -247,8 +250,7 @@ fn SignIn.judge(s: SignIn, heard: [u8]) -> Verdict {
 fn SignIn.told(s: SignIn, text: str) -> str {
     let hide = hidden(s.ready)
     for x in [s.code.clone(), s.verifier.clone(), s.state.clone()] { hide.push(x.clone()) }
-    let line = doe.core.mask(doe.core.plain(text).replace("\n", " ").replace("\t", " "), hide)
-    if line.len() <= WHY_MOST { line } else { "${line[..std.text.floor_char_boundary(line, WHY_MOST)]}…" }
+    in_short(doe.core.mask(text, hide))
 }
 
 fn SignIn.begin_trade(mut s: SignIn, code: str) needs { Sys, std.sys.Net, std.sys.Fs } {

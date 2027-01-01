@@ -248,6 +248,27 @@ static char *far_host(const char *here, const char *to) {
   return far;
 }
 
+static char *host_read(const char *url) {
+  char *host = NULL;
+  CURLU *u = curl_url();
+  if (u && !curl_url_set(u, CURLUPART_URL, url, CURLU_GUESS_SCHEME | CURLU_NON_SUPPORT_SCHEME)) curl_url_get(u, CURLUPART_HOST, &host, 0);
+  curl_url_cleanup(u);
+  return host;
+}
+
+// Whether libcurl finds this host in an address. It reads both, so that 127.1 is 127.0.0.1 on either side.
+// What it cannot read at all passes, for it will not send that either.
+int32_t sd_leads_to(const uint8_t *url, size_t n, const uint8_t *host, size_t hn) {
+  char *full = cstr(url, n), *name = cstr(host, hn), *plain = malloc(hn + 12);
+  if (!full || !name || !plain) { free(full); free(name); free(plain); return 0; }
+  snprintf(plain, hn + 12, strchr(name, ':') ? "http://[%s]/" : "http://%s/", name);
+  char *to = host_read(full), *said = *name ? host_read(plain) : NULL;
+  int32_t same = !to || !*to || (said && !strcasecmp(to, said));
+  curl_free(to); curl_free(said);
+  free(full); free(name); free(plain);
+  return same;
+}
+
 static size_t on_head(char *p, size_t s, size_t n, void *u) {
   job *j = u;
   size_t len = s * n;

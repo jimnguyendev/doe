@@ -182,7 +182,7 @@ pub fn pick_proto(mut s: App) needs { ui.desktop.Host, std.sys.Env, std.sys.Fs }
     s.ask(.Learn { request: s.draft.clone() })
 }
 
-pub fn stop_learning(move l: Learn) needs { doe.wire.Sys, std.sys.Random, std.sys.Fs } {
+pub fn stop_learning(move l: Learn) needs { doe.wire.Sys, std.sys.Random, std.sys.Fs, std.sys.Clock } {
     let Learn { asking, .. } = move l
     match move asking {
         .Some(.Types(learning)) => (move learning).stop()

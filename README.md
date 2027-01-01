@@ -170,7 +170,7 @@ Plugins travel the same way. A plugin is any program that reads and writes lines
 
 ## What is missing
 
-Signing in with a browser (OAuth2) starts in the terminal, not yet in the window. No page to look at cookies. On Windows, no plugins yet. [limits.md](docs/limits.md) has the whole list and [roadmap.md](docs/roadmap.md) what comes next. If one of them keeps you from moving, [open an issue](https://github.com/jimnguyendev/doe/issues) and say what you need it for.
+No page to look at cookies. On Windows, no plugins yet. [limits.md](docs/limits.md) has the whole list and [roadmap.md](docs/roadmap.md) what comes next. If one of them keeps you from moving, [open an issue](https://github.com/jimnguyendev/doe/issues) and say what you need it for.
 
 ## Build it
 

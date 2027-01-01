@@ -237,16 +237,21 @@ pub fn Chat.hides(c: Chat) -> Vec<str> needs { doe.wire.Sys, std.sys.Fs } { c.ta
 
 /// The run and the body for the history. Hangs up first when it is not over.
 /// A call with one answer has that answer for a body, anything else the whole conversation: see `document`.
-pub fn Chat.finish(move c: Chat) -> (doe.core.Run, Vec<u8>) needs { doe.wire.Sys, std.sys.Random, std.sys.Fs } {
+pub fn Chat.finish(move c: Chat) -> (doe.core.Run, Vec<u8>) needs { doe.wire.Sys, std.sys.Random, std.sys.Fs, std.sys.Clock } {
     let refused = if c.open { [] } else { c.talk.refusal() }
     let (text, mime) = c.document()
+    let tokens = c.talk.tokens()
     let Chat { talk, ready, .. } = move c
     let run = (move talk).finish()
     run.method = ready.method.clone()
-    if !refused.is_empty() { run.size = refused.len(); return (run, refused) }
-    run.mime = mime
-    run.size = text.len()
-    (run, std.bytes.of_str(text).clone())
+    if refused.is_empty() { run.mime = mime }
+    let body = if refused.is_empty() { std.bytes.of_str(text).clone() } else { refused }
+    run.size = body.len()
+    if doe.core.masked(body, tokens) is .Some(clean) {
+        run.hidden = true
+        body = clean
+    }
+    (run, body)
 }
 
 fn Chat.document(c: Chat) -> (str, str) {

@@ -98,8 +98,11 @@ priv fn below(url: str, path: str) -> str {
 /// What nobody may read in what is said: the secrets of the request and the tokens it was opened with. Whole once it is open.
 pub fn Talk.hides(t: Talk) -> Vec<str> needs { Sys, std.sys.Fs } { t.f.hides() }
 
+/// The tokens it was opened with, which nobody may keep from what was said either.
+pub fn Talk.tokens(t: Talk) -> Vec<str> needs { Sys, std.sys.Fs } { t.f.tokens_known() }
+
 /// Everything new, in order. Never blocks.
-pub fn Talk.heard(mut t: Talk) -> Vec<Heard> needs { Sys, std.sys.Fs } {
+pub fn Talk.heard(mut t: Talk) -> Vec<Heard> needs { Sys, std.sys.Fs, std.sys.Clock } {
     let out: Vec<Heard> = []
     if t.over { return out }
     let done = t.f.done()
@@ -158,11 +161,11 @@ pub fn Talk.close(mut t: Talk, code: u64, why: str) needs { Sys } { Sys.leave(t.
 pub fn Talk.hang_up(mut t: Talk) needs { Sys } { t.f.cancel() }
 
 /// What a server sent in place of a WebSocket or of gRPC, such as a page that says 404: its first 16 KB, as they came. Empty until the talk fell.
-pub fn Talk.refusal(t: Talk) -> Vec<u8> needs { Sys, std.sys.Fs } { if t.f.done() { read(t.f.main, R_BODY, 0, stat(t.f.main, BYTES)) } else { [] } }
+pub fn Talk.refusal(t: Talk) -> Vec<u8> needs { Sys, std.sys.Fs, std.sys.Clock } { if t.f.done() { read(t.f.main, R_BODY, 0, stat(t.f.main, BYTES)) } else { [] } }
 
 /// The run for the history. A talk that is not over is hung up first, which is an error only before it was open. For gRPC `status` is the HTTP status that goes with
 /// the grpc-status, 0 when none came; the real one is at the end of `response_head`.
-pub fn Talk.finish(move t: Talk) -> doe.core.Run needs { Sys, std.sys.Random, std.sys.Fs } {
+pub fn Talk.finish(move t: Talk) -> doe.core.Run needs { Sys, std.sys.Random, std.sys.Fs, std.sys.Clock } {
     let Talk { f, url, grpc, .. } = move t
     f.halt()
     let shown = doe.core.mask(url, f.hides())

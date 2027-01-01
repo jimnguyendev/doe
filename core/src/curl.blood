@@ -547,9 +547,7 @@ pub fn from_curl(text: str) -> Imported fails { Problem } {
 }
 
 fn url_path(url: str) -> str {
-    let from = url.find("://") catch { NotFound {} => 0 }
-    if from > 0 { from += 3 }
-    let slash = url.find_from("/", from) catch { NotFound {} => return "/" }
+    let slash = url.find_from("/", past_scheme(url)) catch { NotFound {} => return "/" }
     url[slash..].clone()
 }
 
@@ -994,7 +992,7 @@ fn to_talker(r: Ready, move w: Writer) -> str {
     if r.auth is .Basic { user, password } { w.arg(if grpc { "-H" } else { "--basic-auth" }, if grpc { "Authorization: Basic ${w.credential(std.enc.base64_str("$user:$password", .Standard))}" } else { "${w.shown(user)}:${w.credential(password)}" }) }
     if grpc && !said.is_empty() { w.arg("-d", std.text.join(said, "\n")) }
     let url = w.shown(r.url)
-    let host = url[(url.find("://") ?? 0) + 3..].clone()
+    let host = url[past_scheme(url)..].clone()
     let port = if host.contains(":") { "" } else if r.url.starts_with("http://") { ":80" } else { ":443" }
     let out = if grpc || said.is_empty() { "" } else { "echo ${quote(said[0])} | " }
     out.push(if grpc { "grpcurl" } else { "websocat" })

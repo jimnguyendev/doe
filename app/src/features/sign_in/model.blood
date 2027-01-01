@@ -23,10 +23,12 @@ pub fn sign_turn(mut s: App, mut all: Signers) -> bool
         let how = all.live[0].step()
         let over = match how { .Done | .Failed { .. } => true, _ => false }
         if over {
-            let ask = w.ask.clone()
+            let (ask, consent) = (w.ask.clone(), w.consent.clone())
             s.sign.wait = .None
             leave_signers(std.mem.replace(mut all, no_signers()))
-            if how is .Failed { why } { s.problem = why.clone() } else { signed(mut s, ask) }
+            if how is .Failed { why } { s.problem = why.clone() }
+            else if (try doe.core.keep_consent(s.state, ask.root, consent)) is .Err(why) { s.problem = why.message.clone() }
+            else { signed(mut s, ask) }
             news = true
         }
     }
@@ -45,15 +47,16 @@ pub fn leave_signers(move all: Signers) needs { doe.wire.Sys, std.sys.Net } {
 
 priv fn begin_sign_in(mut s: App, mut all: Signers, a: SignAsk)
     needs { doe.core.CredStore, doe.wire.Sys, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
-    let first = doe.core.wanted_to_sign_in(s.w, a.request, a.env, [], s.state)?
-    if !first.is_empty() { s.reach = .Some(first[0].clone()); s.reach_sure = a.sure; s.reach_for = a.what.clone(); return }
-    let ready = doe.core.plan_sign_in(s.w, a.request, a.env, [], s.state)?
+    let consent = doe.core.wanted_to_sign_in(s.w, a.request, a.env, [], s.state)?
+    if !consent.ask.is_empty() { s.reach = .Some(consent.ask[0].clone()); s.reach_sure = a.sure; s.reach_for = a.what.clone(); return }
+    let ready = doe.core.plan_sign_in(s.w, a.request, a.env, [], s.state, consent)?
     let (from, to) = doe.core.sign_in_hosts(ready)
     let x = doe.wire.sign_in(ready, doe.core.history_dir(s.state, s.w.root), doe.wire.PATIENCE_MS)?
     let address = x.address()
     all.live.push_linear(move x)
-    s.sign.wait = .Some(SignWait { ask: a.clone(), from, to: std.text.join(to, ", "), address: address.clone() })
-    s.ask(.OpenLink { url: address })
+    let held_back = consent.goes_further()
+    s.sign.wait = .Some(SignWait { ask: a.clone(), from, to: std.text.join(to, ", "), address: address.clone(), consent, held_back })
+    if !held_back { s.ask(.OpenLink { url: address }) }
 }
 
 priv fn sign_out_now(mut s: App) needs { doe.core.CredStore, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {

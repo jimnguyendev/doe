@@ -71,6 +71,12 @@ pub fn sign_in_address(r: Ready, state: str, challenge: str) -> str fails { Prob
 const NO_SIGN_IN: str = "This request does not sign in with a browser. Give its OAuth2 an auth_url first."
 const BAD_PAGE: str = "The auth_url has to be a web address that starts with https:// or http://, without a user, a # part or spaces."
 
+/// Whether an answer that says it comes from `issuer` can be from the server whose page is `auth_url`.
+pub fn is_issuer(issuer: str, auth_url: str) -> bool {
+    let (named, page) = (host_at(issuer), host_at(auth_url))
+    !named.is_empty() && (named == page || named.ends_with(".$page") || page.ends_with(".$named"))
+}
+
 /// A browser reads a strange address in its own way, `\` as `/` for one, and would then open another host than the one Doe names.
 fn check_page(auth_url: str) fails { Problem } {
     let from: u64 = if auth_url.starts_with("https://") { 8 } else if auth_url.starts_with("http://") { 7 } else { 0 }
@@ -105,7 +111,7 @@ pub fn kept_sign_in(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, st
     plan_to_show(own, q, env, overrides, state)?.ready
 }
 
-/// The host where the person signs in, and the hosts that get what came of it.
+/// Where the person signs in, and what gets what came of it.
 pub fn sign_in_hosts(r: Ready) -> (str, Vec<str>) {
     let to: Vec<str> = []
     let from = ""
@@ -113,20 +119,36 @@ pub fn sign_in_hosts(r: Ready) -> (str, Vec<str>) {
     (from, to)
 }
 
-/// What the person still has to allow before signing in for `r`. The first sign-in of an app at a server is
-/// theirs to start, and its token may from then on go to the hosts of this request; any other host is asked about.
-pub fn wanted_to_sign_in(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str) -> Vec<Reach>
+/// What a sign-in needs that is not allowed yet.
+pub struct Consent {
+    /// To be allowed by the person before anything starts.
+    pub ask: Vec<Reach> = []
+    /// What the first sign-in of an app at a server gives by being done. Nothing of it holds until `keep_consent`.
+    pub first: Vec<Reach> = []
+}
+
+/// Whether the token would also go somewhere else than where the person signs in, which they have to be told before a browser opens.
+pub fn Consent.goes_further(c: Consent) -> bool { c.first.any({ x => x is .SignIn { from, host, .. } && from != host }) }
+
+pub fn keep_consent(state: str, root: str, c: Consent) needs { std.sys.Fs } fails { Problem } { for x in c.first { allow(state, root, x)? } }
+
+pub fn wanted_to_sign_in(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str) -> Consent
     needs { CredStore, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
     let (own, q) = for_sign_in(w, r)?
     let _ = sign_in_address(plan_to_show(own, q, env, overrides, state)?.ready, "", "")?
-    left_to_ask(state, w.root, wanted(own, q, env, overrides, state)?, true)?
+    let before = allowed_in(state, w.root)?
+    let out = Consent {}
+    for x in wanted(own, q, env, overrides, state)? { if is_first(x, before) { out.first.push(x.clone()) } else { out.ask.push(x.clone()) } }
+    out
 }
 
-/// What to sign in with. Fails when something of `wanted_to_sign_in` is not allowed yet.
-pub fn plan_sign_in(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str) -> Ready
+/// What to sign in with. Fails when something that `c` asks is not allowed yet.
+pub fn plan_sign_in(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: str, c: Consent) -> Ready
     needs { CredStore, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { Problem } {
     let (own, q) = for_sign_in(w, r)?
-    let ready = plan(own, q, env, overrides, state)?.ready
+    let known = known_in(own, env, state)?
+    for x in c.first { known.allowed.push(x.clone()) }
+    let ready = plan_known(own, q, env, overrides, mut known)?.ready
     let _ = sign_in_address(ready, "", "")?
     ready
 }

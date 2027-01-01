@@ -180,7 +180,6 @@ pub fn judge(p: Plan, mut run: Run, body: [u8], said: Said) -> Judged {
 pub fn keep_run(p: Plan, mut run: Run, body: [u8], root: str, state: str, secrets: Vec<str>) needs { std.sys.Fs } fails { Problem } {
     hide_in_run(mut run, secrets)
     run.request_body = body_sent(p.ready, secrets)
-    run.hidden = false
     match masked(body, secrets) {
         .Some(hidden) => { run.hidden = true; history_add(state, root, run, hidden)? }
         .None => history_add(state, root, run, body)?

@@ -1,6 +1,6 @@
 namespace doe.cli
 
-const VERSION: str = "0.2.0"
+const VERSION: str = "0.3.0"
 
 const HELP: str = """
 doe: send, check and keep HTTP requests. A workspace is a folder with doe.toml.
@@ -111,7 +111,8 @@ priv fn flags_of(name: str) -> (str, str) fails { doe.core.Problem } {
         "add" | "plugin" | "allow" => ("", "yes"),
         "share" => ("", ""),
         "mv" => ("before after", ""),
-        "ls" | "show" | "rm" | "cp" | "secret" | "export" | "login" | "logout" => ("", ""),
+        "ls" | "show" | "rm" | "cp" | "secret" | "export" | "logout" => ("", ""),
+        "login" => ("", "yes"),
         _ => fail doe.core.problem("There is no command `$name`. See: doe help"),
     }
 }

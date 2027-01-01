@@ -12,6 +12,13 @@ pub fn sign_in(mut s: App) {
     s.sign.ask = .Some(sign_ask(s, s.draft, .SignIn, true))
 }
 
+pub fn open_sign_in(mut s: App) {
+    let .Some(w) = s.sign.wait.clone() else { return }
+    w.held_back = false
+    s.ask(.OpenLink { url: w.address.clone() })
+    s.sign.wait = .Some(w)
+}
+
 /// What waited goes on, unless the person went to another workspace or environment meanwhile.
 pub fn signed(mut s: App, a: SignAsk) {
     s.sign.looked = ""

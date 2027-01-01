@@ -3,7 +3,15 @@ namespace doe.app
 /// Somebody is about to sign in with a browser, and what waits for it.
 pub struct SignAsk { pub root: str, pub env: str, pub request: doe.core.Request, pub what: ReachFor, pub sure: bool }
 
-pub struct SignWait { pub ask: SignAsk, pub from: str, pub to: str, pub address: str }
+pub struct SignWait {
+    pub ask: SignAsk
+    pub from: str
+    pub to: str
+    pub address: str
+    pub consent: doe.core.Consent = doe.core.Consent {}
+    /// The token would also go somewhere else than `from`, so the browser waits for a yes.
+    pub held_back: bool = false
+}
 
 pub struct SignDesk {
     pub ask: Option<SignAsk> = .None

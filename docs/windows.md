@@ -11,7 +11,7 @@ irm https://raw.githubusercontent.com/jimnguyendev/doe/main/install.ps1 | iex
 It checks the download, puts Doe in `%LOCALAPPDATA%\Programs\Doe` and in the Start menu, adds its folder to your PATH, and does not ask for an administrator. `DOE_PREFIX` puts it elsewhere. From a zip you downloaded yourself:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File doe-0.2.0-windows-x86_64\install.ps1
+powershell -ExecutionPolicy Bypass -File doe-0.3.0-windows-x86_64\install.ps1
 ```
 
 The programs are not signed. Windows may warn about a zip that came through a browser.

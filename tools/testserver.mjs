@@ -189,6 +189,8 @@ function grant(req, url, data, res) {
     family = last.family
     count.renewed++
   } else return no('unsupported_grant_type', '')
+  if (url.searchParams.has('torn')) return json(res, 200, { access_token: 'made-up\r\nX-Evil: 1', token_type: 'Bearer' })
+  if (url.searchParams.has('wordy')) return json(res, 400, { error: 'invalid_grant', error_description: 'word \n'.repeat(400_000) })
   const life = Number(url.searchParams.get('life') ?? 3600), made = randomBytes(16).toString('hex'), more = randomBytes(16).toString('hex')
   tokens.set(made, Date.now() + (life || 3600) * 1000)
   if (!url.searchParams.has('once')) families.set(more, { family, used: false })

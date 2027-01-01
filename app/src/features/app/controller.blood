@@ -97,6 +97,7 @@ pub fn update(mut s: App, move m: Msg) {
         .SignIn => sign_in(mut s)
         .SignOut => s.sign.out = true
         .SignStop => s.sign.stop = true
+        .OpenSignIn => open_sign_in(mut s)
         .CopyCallback => if doe.core.effective(s.w, s.draft).auth is .OAuth2 { redirect, .. } { s.ask(.Clip { text: if redirect.is_empty() { doe.core.CALLBACK } else { redirect.clone() } }); s.say("Copied", false) }
         .CopySignIn => if s.sign.wait is .Some(w) { s.ask(.Clip { text: w.address.clone() }); s.say("Copied", false) }
         .ReachAllow => {

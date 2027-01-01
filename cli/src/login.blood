@@ -7,14 +7,16 @@ pub fn login(ask: Ask, mut r: Reply)
     let s = open_space(ask)?
     let q = request_of(s, id)?
     let (env, values) = (ask.args.one("env"), overrides(ask.args)?)
-    let _ = doe.core.wanted_to_sign_in(s.w, q, env, values, s.state)?
-    let ready = doe.core.plan_sign_in(s.w, q, env, values, s.state)?
+    let consent = doe.core.wanted_to_sign_in(s.w, q, env, values, s.state)?
+    let ready = doe.core.plan_sign_in(s.w, q, env, values, s.state, consent)?
     let (at, to) = doe.core.sign_in_hosts(ready)
+    let where = "You sign in at $at. What comes of it goes to ${std.text.join(to, " and ")}."
+    if consent.goes_further() { agreed(ask, "$where\nOpen the browser?", "$where\nNo browser was opened.", doe.core.login_command(q.id, ready.env))? }
     doe.wire.listen_for_stop()
     let signing = doe.wire.sign_in(ready, doe.core.history_dir(s.state, s.root), doe.wire.PATIENCE_MS)?
     defer (move signing).close()
     let address = signing.address()
-    std.sys.Stdio.eprintln("You sign in at $at. What comes of it goes to ${std.text.join(to, " and ")}.\nIf no browser opens, open this address on this computer:\n$address")
+    std.sys.Stdio.eprintln("$where\nIf no browser opens, open this address on this computer:\n$address")
     if (try browse(address)) is .Err(why) { std.sys.Stdio.eprintln(why.message) }
     loop {
         match signing.step() {
@@ -25,6 +27,7 @@ pub fn login(ask: Ask, mut r: Reply)
         if doe.wire.stop_asked() { fail doe.core.problem("Cancelled. Nobody was signed in.") }
         std.time.sleep(std.time.millis(50))
     }
+    doe.core.keep_consent(s.state, s.root, consent)?
     if ask.args.has("json") { r.say("{\"signed_in\":true,\"id\":${quoted(q.id)},\"env\":${quoted(ready.env)}}") } else { r.note("Signed in. Now run: doe send ${q.id}${if env.is_empty() { "" } else { " -e $env" }}") }
 }
 

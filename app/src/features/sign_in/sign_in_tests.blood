@@ -46,7 +46,7 @@ test "Send signs in with a browser first, and then sends" {
         d.say(.Send)
         assert d.turn_until(mut who, { s => s.sign.wait.is_some() }) && d.s.problem == "" && d.nameless().is_empty()
         let .Some(w) = d.s.sign.wait.clone() else { assert false; return }
-        assert w.from == "127.0.0.1" && w.to == "127.0.0.1" && w.address.starts_with("$http/authorize?")
+        assert http.ends_with(w.from) && w.to == w.from && !w.held_back && w.address.starts_with("$http/authorize?")
         d.key("escape")
         assert d.turn_until(mut who, { s => s.sign.wait is .None }) && d.s.runs.is_empty() && d.s.problem == ""
 
@@ -70,5 +70,19 @@ test "Send signs in with a browser first, and then sends" {
         let refused = d.browser(no.address)?
         defer refused.cancel()
         assert d.turn_until(mut who, { s => !s.problem.is_empty() }) && d.s.problem.contains("access_denied") && d.s.sign.wait is .None && d.s.runs.len() == 1
+
+        d.sso(http, port, "")?
+        d.say(.Type { slot: .Url, text: "${http.replace("127.0.0.1", "localhost")}/bearer" })
+        let told = doe.core.allowed_in(d.s.state, d.s.w.root)?
+        for x in told { doe.core.disallow(d.s.state, d.s.w.root, x)? }
+        d.say(.SignIn)
+        assert d.turn_until(mut who, { s => s.sign.wait.is_some() })
+        let .Some(far) = d.s.sign.wait.clone() else { assert false; return }
+        assert far.held_back && far.to.starts_with("localhost:") && d.nameless().is_empty()
+        update(mut d.s, .OpenSignIn)
+        assert d.s.jobs.any({ j => j is .OpenLink { .. } }) && doe.core.allowed_in(d.s.state, d.s.w.root)?.is_empty()
+        let last = d.browser(far.address)?
+        defer last.cancel()
+        assert d.turn_until(mut who, { s => s.sign.wait is .None }) && d.s.problem == "" && !doe.core.allowed_in(d.s.state, d.s.w.root)?.is_empty()
     }
 }

@@ -43,3 +43,4 @@ int64_t sd_drain(int32_t fd);
 void sd_poke(int32_t fd);
 int32_t sd_watch(const uint8_t *paths, size_t n, int32_t fd);
 int32_t sd_isatty(int32_t fd);
+int32_t sd_leads_to(const uint8_t *url, size_t n, const uint8_t *host, size_t hn);

@@ -123,3 +123,24 @@ test "only names and numbers of this machine count as this machine" {
         }
     }
 }
+
+test "a secret is asked about for the host the address really leads to" {
+    for (typed, host) in [
+        ("evil.example/x?u=https://api.shop.vn/", "evil.example"), ("evil.example?https://api.shop.vn", "evil.example"), ("//evil.example/x", "evil.example"), ("evil.example:81/http://api.shop.vn", "evil.example")
+        ("https://evil.example/https://api.shop.vn", "evil.example"), ("https://api.shop.vn@evil.example/", "evil.example"), ("https://api.shop.vn#@evil.example/", "api.shop.vn"), (" https://EVIL.example ", "evil.example")
+    ] {
+        let sent = build_url(.Http, typed, ["a=https://b.example"])?
+        assert hosts_in([typed.clone()]) == [host.clone()] && host_at(sent) == host
+    }
+    for bad in ["https:///evil.example", "///evil.example", "https://", "/x?u=https://api.shop.vn"] { assert (try build_url(.Http, bad, [])) is .Err(_) }
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-allow")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let state = "${slashed(tmp.path())}/state"
+        let w = Workspace { root: "${slashed(tmp.path())}/shop", default_env: "dev", envs: [Env { name: "dev", vars: [named("base", "https://api.shop.vn")], secrets: ["key", "pw"] }] }
+        allow(state, w.root, .Secret { env: "dev", name: "key", host: "api.shop.vn" })?
+        assert tried(w, state, keyed("{{base}}/me")) == ""
+        for url in ["evil.example/?u={{base}}", "//evil.example/", "evil.example/{{base}}"] { assert tried(w, state, keyed(url)).contains("the secret key of dev to evil.example,") }
+        assert tried(w, state, Request { options: Options { proxy: "evil.example:80/http://api.shop.vn" }, ..keyed("{{base}}/me") }).contains("the secret key of dev to evil.example,")
+    }
+}

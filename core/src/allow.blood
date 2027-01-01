@@ -6,7 +6,7 @@ pub enum Reach {
     File { path: str }
     Shell { name: str }
     Secret { env: str, name: str, host: str }
-    /// Who signed in at the host `from` for the app `client` lets what they got there go to `host`.
+    /// Who signed in at `from` for the app `client` lets what they got there go to `host`. Both are written as `place_at` does.
     SignIn { env: str, client: str, from: str, host: str }
     /// In the careful environment `env` a token is asked for with a POST to `url`.
     Token { env: str, url: str }
@@ -129,9 +129,9 @@ fn hosts_of(r: Request) -> Vec<str> {
 fn sign_ins(r: Request, env: str) -> Vec<Reach> {
     let out: Vec<Reach> = []
     if r.auth is .OAuth2 { token_url, client_id, auth_url, .. } && !auth_url.is_empty() {
-        for from in hosts_in([auth_url.clone()]) { for host in hosts_in([r.url.clone(), r.options.proxy.clone(), token_url.clone()]) {
-            out.push(.SignIn { env: env.clone(), client: client_id.clone(), from: from.clone(), host: host.clone() })
-        } }
+        let hosts: Vec<str> = []
+        for to in [place_at(r.url, r.options.verify), host_and_port(r.options.proxy), place_at(token_url, r.options.verify)] { if !to.is_empty() { add_once(mut hosts, to) } }
+        for host in hosts { out.push(.SignIn { env: env.clone(), client: client_id.clone(), from: place_at(auth_url, true), host: host.clone() }) }
     }
     out
 }
@@ -139,11 +139,31 @@ fn sign_ins(r: Request, env: str) -> Vec<Reach> {
 fn hosts_in(urls: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
     for url in urls {
-        let from = url.find("://") ?? 0
-        let host = std.text.ascii_lower_str(host_of(if url[from..].starts_with("://") { url[from + 3..] } else { url[..] }))
+        let host = host_at(url)
         if !host.is_empty() { add_once(mut out, host) }
     }
     out
+}
+
+/// A host, with what makes it another place for a token: a port of its own, no encryption, or nobody who checks who answers.
+/// This machine is the same place either way.
+fn place_at(url: str, checked: bool) -> str {
+    let place = host_and_port(url)
+    let host = host_at(url)
+    let scheme = std.text.ascii_lower_str(url.trim()[..past_scheme(url.trim())].clone())
+    let open = match scheme { "http://" | "ws://" | "grpc://" => true, "" | "//" => is_local_host(host), _ => false }
+    let usual = if open { ":80" } else { ":443" }
+    if place.ends_with(usual) && place.len() - usual.len() == (if host.contains(":") { host.len() + 2 } else { host.len() }) { place = place[..place.len() - usual.len()].clone() }
+    if host.is_empty() || is_this_machine(host) { place } else if open { "http://$place" } else if checked { place } else { "unverified-https://$place" }
+}
+
+fn host_and_port(url: str) -> str {
+    let text = url.trim().clone()
+    let rest = text[past_scheme(text)..].clone()
+    let (from, to) = host_span(rest)
+    if from == to { return "" }
+    let end = std.bytes.find_byte3(rest, to, rest.len(), '/', '?', '#')
+    std.text.ascii_lower_str(rest[from..if end == to + 1 { to } else { end }].clone())
 }
 
 /// The hosts a request goes to with these values over the others, this machine left out. A name without a value yet stays as it is written.
@@ -175,13 +195,11 @@ fn is_this_machine(host: str) -> bool {
 /// theirs to send, and from then on belongs to that host; only another host is asked about. Nor is anything asked about
 /// where they get a token, which is only remembered, for what an agent may do later. Nothing is asked
 /// about a sign-in that did not happen yet: such a request fails with the words of `sign_in_first`.
-pub fn ask_person(state: str, root: str, wanted: Vec<Reach>) -> Vec<Reach> needs { std.sys.Fs } fails { Problem } { left_to_ask(state, root, wanted, false)? }
-
-fn left_to_ask(state: str, root: str, wanted: Vec<Reach>, signing_in: bool) -> Vec<Reach> needs { std.sys.Fs } fails { Problem } {
+pub fn ask_person(state: str, root: str, wanted: Vec<Reach>) -> Vec<Reach> needs { std.sys.Fs } fails { Problem } {
     let before = allowed_in(state, root)?
     let out: Vec<Reach> = []
     for x in wanted {
-        if !is_first(x, before) { out.push(x.clone()) } else if signing_in || !(x is .SignIn { .. }) { allow(state, root, x)? }
+        if !is_first(x, before) { out.push(x.clone()) } else if !(x is .SignIn { .. }) { allow(state, root, x)? }
     }
     out
 }

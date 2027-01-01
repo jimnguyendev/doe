@@ -170,7 +170,7 @@ doe add you/my-look        # 别人这样安装
 
 ## 还缺什么
 
-OAuth2 的浏览器登录目前要从终端开始，窗口里还不行。没有查看 cookie 的页面。Windows 上暂时没有插件。完整列表见 [limits.md](docs/limits.md)。如果其中某一项让你无法迁移，请[提交 issue](https://github.com/jimnguyendev/doe/issues)，说明你的用途。
+没有查看 cookie 的页面。Windows 上暂时没有插件。完整列表见 [limits.md](docs/limits.md)。如果其中某一项让你无法迁移，请[提交 issue](https://github.com/jimnguyendev/doe/issues)，说明你的用途。
 
 ## 构建
 

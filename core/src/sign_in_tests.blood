@@ -53,19 +53,27 @@ test "a sign-in goes only to the hosts of the request a person signed in for" {
         assert tried(w, state, sent) == "Sign in first: doe login users/me -e dev"
         assert ask_person(state, w.root, wanted(w, sent, "", [], state)?)? == [] && allowed_in(state, w.root)? == []
 
-        assert wanted_to_sign_in(w, me, "", [], state)? == []
-        let ready = plan_sign_in(w, me, "", [], state)?
+        let first = wanted_to_sign_in(w, me, "", [], state)?
+        assert first.ask == [] && first.first.len() == 2 && first.goes_further()
+        let ready = plan_sign_in(w, me, "", [], state, first)?
+        assert allowed_in(state, w.root)? == [] && tried(w, state, sent) == "Sign in first: doe login users/me -e dev"
+        keep_consent(state, w.root, first)?
         assert ready.url == "https://api.shop.vn" && ready.env == "dev" && ready.headers == [] && sign_in_hosts(ready) == ("id.shop.vn", ["api.shop.vn", "id.shop.vn"])
         assert tried(w, state, sent) == ""
         let asks = "This request would send what the user got by signing in at id.shop.vn to evil.example, where it has not been before. If that is right, the user runs: doe allow sign-in 'dev/shop-app' 'id.shop.vn' 'evil.example'"
         assert tried(w, state, evil) == asks
-        assert tried(w, state, Request { options: Options { proxy: "http://evil.example:8080" }, ..sent.clone() }) == asks
+        assert tried(w, state, Request { options: Options { proxy: "http://evil.example:8080" }, ..sent.clone() }) == asks.replace("evil.example", "evil.example:8080")
+        for (url, place) in [("https://api.shop.vn:8443/me", "api.shop.vn:8443"), ("http://api.shop.vn/me", "http://api.shop.vn")] {
+            assert tried(w, state, Request { url: url.clone(), ..sent.clone() }) == asks.replace("evil.example", place)
+        }
+        assert tried(w, state, Request { options: Options { verify: false }, ..sent.clone() }) == asks.replace("evil.example", "unverified-https://api.shop.vn")
         let stolen = browser_auth()
         if stolen is .OAuth2 { auth_url, client_id, scope, .. } { stolen = .OAuth2 { auth_url: auth_url.clone(), token_url: "https://evil.example/token", client_id: client_id.clone(), client_secret: "", scope: scope.clone(), user: "", password: "" } }
         assert tried(w, state, Request { auth: stolen.clone(), ..sent.clone() }) == asks
         let to_evil = Reach.SignIn { env: "dev", client: "shop-app", from: "id.shop.vn", host: "evil.example" }
-        assert wanted_to_sign_in(w, evil, "", [], state)? == [to_evil.clone()] && ask_person(state, w.root, wanted(w, evil, "", [], state)?)? == [to_evil.clone()]
-        assert (try plan_sign_in(w, evil, "", [], state)) is .Err(p) && p.message == asks
+        let asked = wanted_to_sign_in(w, evil, "", [], state)?
+        assert asked.ask == [to_evil.clone()] && asked.first == [] && ask_person(state, w.root, wanted(w, evil, "", [], state)?)? == [to_evil.clone()]
+        assert (try plan_sign_in(w, evil, "", [], state, asked)) is .Err(p) && p.message == asks
         assert (try plan(w, sent, "prod", [], state)) is .Err(p) && p.message == "Sign in first: doe login users/me -e prod"
         allow(state, w.root, to_evil)?
         assert tried(w, state, evil) == ""
@@ -82,8 +90,9 @@ test "a workspace without an environment remembers a sign-in too" {
         let w = Workspace { root: "${slashed(tmp.path())}/shop" }
         let r = Request { id: "a b", url: "https://api.shop.vn/me", auth: browser_auth() }
         assert tried(w, state, r) == "Sign in first: doe login 'a b'"
-        assert wanted_to_sign_in(w, r, "", [], state)? == [] && tried(w, state, r) == ""
-        assert (try plan_sign_in(w, Request { url: "https://x.io" }, "", [], state)) is .Err(p) && p.message.contains("Give its OAuth2 an auth_url")
+        keep_consent(state, w.root, wanted_to_sign_in(w, r, "", [], state)?)?
+        assert tried(w, state, r) == ""
+        assert (try plan_sign_in(w, Request { url: "https://x.io" }, "", [], state, Consent {})) is .Err(p) && p.message.contains("Give its OAuth2 an auth_url")
     }
 }
 
@@ -91,4 +100,20 @@ test "the front of an address ends before its path, also behind a variable" {
     for (whole, front) in [("{{base}}/a/{{b}}", "{{base}}"), ("https://{{host}}:81/a", "https://{{host}}:81"), ("{{ a/b }}x?q", "{{ a/b }}x"), ("x.io/?u=http://y/", "x.io"), ("{{open", "{{open"), ("ws://x#y", "ws://x")] {
         assert front_of(whole) == front
     }
+}
+
+test "an answer from another server than the page is known by its issuer" {
+    let page = "https://id.shop.vn/authorize"
+    for (issuer, fits) in [("https://id.shop.vn", true), ("https://ID.shop.vn/realms/a", true), ("https://shop.vn", true), ("https://eu.id.shop.vn", true), ("https://evil.example", false), ("https://evil.example/id.shop.vn", false), ("https://notid.shop.vn", false), ("", false)] {
+        assert is_issuer(issuer, page) == fits
+    }
+}
+
+test "a token's place tells another port and a way without protection apart" {
+    for (url, place) in [
+        ("https://API.shop.vn:443/x", "api.shop.vn"), ("api.shop.vn/x", "api.shop.vn"), ("wss://api.shop.vn?u=http://b/", "api.shop.vn"), ("https://api.shop.vn:/x", "api.shop.vn"), ("https://u:p@api.shop.vn:81", "api.shop.vn:81")
+        ("http://api.shop.vn:80/x", "http://api.shop.vn"), ("ws://api.shop.vn", "http://api.shop.vn"), ("http://api.shop.vn:443", "http://api.shop.vn:443"), ("10.0.0.7/x", "http://10.0.0.7")
+        ("http://localhost:80", "localhost"), ("http://127.0.0.1:4600/x", "127.0.0.1:4600"), ("http://[::1]:81/", "[::1]:81"), ("http://[::1]/", "[::1]"), ("", "")
+    ] { assert place_at(url, true) == place }
+    assert place_at("https://api.shop.vn:8443", false) == "unverified-https://api.shop.vn:8443" && place_at("https://localhost", false) == "localhost"
 }

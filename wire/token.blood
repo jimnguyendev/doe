@@ -15,6 +15,7 @@ priv enum Answer {
 
 priv const UNKNOWN_LIFE_MS: u64 = 300_000
 priv const LONGEST_LIFE_MS: u64 = 31_536_000_000
+priv const ANSWER_MOST: i64 = 1_048_576
 
 priv fn token_asks(r: doe.core.Ready) -> Vec<Handle> needs { Sys, std.sys.Fs } fails { doe.core.Problem } {
     if r.auth is .OAuth2 { token_url, scope, user, password, .. } {
@@ -40,7 +41,7 @@ priv fn client_asks(r: doe.core.Ready, asked: Vec<doe.core.Pair>) -> Vec<Handle>
     let out: Vec<Handle> = []
     let rows = asked.clone()
     if r.auth is .OAuth2 { token_url, client_id, client_secret, .. } {
-        let ask = doe.core.Ready { method: "POST", url: token_url.clone(), headers: [doe.core.Pair { name: "Accept", value: "application/json" }], options: r.options.clone() }
+        let ask = doe.core.Ready { method: "POST", url: doe.core.web_address(token_url)?, headers: [doe.core.Pair { name: "Accept", value: "application/json" }], options: r.options.clone() }
         ask.options.follow = 0
         ask.options.cookies = false
         if client_secret != "" {
@@ -65,6 +66,7 @@ priv fn token_ask(ask: doe.core.Ready, rows: Vec<doe.core.Pair>, login: Option<d
     let h = Sys.open()
     errdefer Sys.close(h)
     fill(h, r, "")?
+    Sys.num(h, CAP, ANSWER_MOST)
     h
 }
 
@@ -77,6 +79,7 @@ priv fn answer_of(h: Handle, o: doe.core.Options) -> Answer needs { Sys } {
     let error = doe.core.plain(word(c, "error"))
     if status / 100 == 2 {
         if token == "" { return .Refused("it answered ${status} without an access_token${if error == "" { "" } else { ": ${error}" }}.") }
+        if !is_plain_word(token) { return .Refused("it answered ${status} with an access_token that no header can hold.") }
         return .Got(Grant { token: move token, life_ms: life_ms(c), refresh: word(c, "refresh_token") })
     }
     let why = doe.core.plain(word(c, "error_description"))
@@ -89,6 +92,11 @@ priv fn answer_of(h: Handle, o: doe.core.Options) -> Answer needs { Sys } {
         _ if status == 400 || status == 401 => .TryNext(said),
         _ => .Refused(said),
     }
+}
+
+priv fn is_plain_word(text: str) -> bool {
+    for b in std.bytes.of_str(text) { if b <= ' ' || b >= 127 { return false } }
+    true
 }
 
 priv fn word(c: std.json.Cursor, key: str) -> str { c.str_or(key, "") ?? "" }
@@ -117,20 +125,21 @@ priv fn token_error(f: Flight) -> str needs { Sys } {
         }
     }
     if f.signed && f.tokens.any({ t => Sys.stat(t, DONE) == 1 && is_turned_down(t) }) {
-        return "Sign in again: ${doe.core.login_command(f.ready.id, f.ready.env)}. The token server did not renew the last sign-in: ${said}"
+        return "Sign in again: ${doe.core.login_command(f.ready.id, f.ready.env)}. The token server did not renew the last sign-in: ${in_short(said)}"
     }
-    "No token from the token server: ${said}"
+    "No token from the token server: ${in_short(said)}"
 }
 
 priv fn token_path(r: doe.core.Ready, state: str) -> str needs { std.sys.Fs } fails { doe.core.Problem } {
-    let all = ""
+    let parts: Vec<str> = []
     if r.auth is .OAuth2 { token_url, client_id, client_secret, scope, user, password, auth_url, .. } {
-        let parts: Vec<str> = if auth_url == "" { [token_url.clone(), client_id.clone(), client_secret.clone(), scope.clone(), user.clone(), password.clone()] } else { ["code", r.env.clone(), auth_url.clone(), token_url.clone(), client_id.clone(), scope.clone()] }
-        all = std.text.join(parts, "\0")
+        parts = if auth_url == "" { ["app", token_url.clone(), client_id.clone(), client_secret.clone(), scope.clone(), user.clone(), password.clone()] } else { ["code", r.env.clone(), auth_url.clone(), token_url.clone(), client_id.clone(), scope.clone()] }
     }
     let dir = std.path.join(state, "tokens")
     private_dir(dir)?
-    std.path.join(dir, std.enc.hex_32(std.crypto.sha256(all)))
+    let whole = ""
+    for p in parts { whole.push("${p.len()}:${p}") }
+    std.path.join(dir, std.enc.hex_32(std.crypto.sha256(whole)))
 }
 
 /// Its `token` is "" once it is over.
@@ -160,6 +169,6 @@ fn Flight.drop_token(f: Flight) needs { Sys, std.sys.Fs } {
     if f.token_file == "" { return }
     if !f.signed { forget_token(f.token_file); return }
     let kept = kept_token(f.token_file, f.at_ms)
-    if kept.token == "" || !f.hides().contains(kept.token) { return }
+    if kept.token == "" || !text(f.main, R_SENT, LEN_SENT).contains("Bearer ${kept.token}") { return }
     if kept.refresh == "" { forget_token(f.token_file) } else { let _ = keep_token(f.token_file, Grant { token: "", life_ms: 1, refresh: kept.refresh.clone() }, "", 0, true) }
 }

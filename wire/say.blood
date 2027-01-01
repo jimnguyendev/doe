@@ -63,8 +63,7 @@ priv fn length(ms: u64) -> str {
 }
 
 priv fn authority(url: str) -> (str, str) {
-    let rest = url.clone()
-    if (try url.find("://")) is .Ok(at) { rest = url[at + 3..].clone() }
+    let rest = url[doe.core.past_scheme(url)..].clone()
     for stop in ["/", "?", "#"] { if (try rest.find(stop)) is .Ok(at) { rest = rest[0..at].clone() } }
     match std.bytes.rfind_byte(rest, '@') {
         .Some(at) => {
@@ -111,6 +110,14 @@ priv fn header_value(head: str, name: str) -> str {
         if (try line.find(":")) is .Ok(at) && std.text.eq_ignore_ascii_case(line[0..at], name) { return line[at + 1..].trim().clone() }
     }
     ""
+}
+
+priv const SAID_MOST: u64 = 400
+
+/// What a stranger's server said, on one line that is not too long.
+priv fn in_short(text: str) -> str {
+    let line = doe.core.plain(text).replace("\n", " ").replace("\t", " ")
+    if line.len() <= SAID_MOST { line } else { "${line[..std.text.floor_char_boundary(line, SAID_MOST)]}…" }
 }
 
 priv fn hidden(r: doe.core.Ready) -> Vec<str> {

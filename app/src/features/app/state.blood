@@ -78,7 +78,7 @@ pub enum Msg {
     Branch { act: BranchAct }
     PasteAddress, Name { into: NamePlace, name: str }, PickBody { part: Option<u64> }
     ReachAllow, ReachNo
-    SignIn, SignOut, SignStop, CopySignIn, CopyCallback
+    SignIn, SignOut, SignStop, OpenSignIn, CopySignIn, CopyCallback
     Save
     New { folder: str }, NewFolder { folder: str }, Duplicate { id: str }, DropEdits { id: str }, SendFirst, AddValue, Delete { id: str }, Undo
     StartRename { id: str }, EndRename
