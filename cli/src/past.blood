@@ -100,8 +100,30 @@ pub fn open_app(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys
         std.sys.Fs.make_dir_all(s.state)?
         std.sys.Fs.write_atomic(path, std.bytes.of_str("{\"root\":${quoted(s.root)},\"id\":${quoted(id)},\"run\":${quoted(key)}}\n"))?
     } catch { e => fail doe.core.problem("Could not write $path: ${e}") }
-    let opener = std.sys.Env.var("DOE_OPEN") ?? "/usr/bin/open"
-    let launch = std.sys.Command { args: ["-b", "dev.doe.app"], ..std.sys.command(opener) }
-    std.sys.Process.run(launch) catch { _ => fail doe.core.problem("Doe.app did not open. Install it, then open it yourself: it will show what you asked for.") }
+    if std.os.macos() || std.sys.Env.var("DOE_OPEN").is_some() {
+        let opener = std.sys.Env.var("DOE_OPEN") ?? "/usr/bin/open"
+        let launch = std.sys.Command { args: ["-b", "dev.doe.app"], ..std.sys.command(opener) }
+        std.sys.Process.run(launch) catch { _ => fail doe.core.problem("Doe.app did not open. Install it, then open it yourself: it will show what you asked for.") }
+    } else { start_window()? }
     r.note("Opening Doe${if id.is_empty() { "" } else { " at $id" }}.")
+}
+
+/// The window is a program beside `doe`, or else one in PATH. It is left to itself.
+priv fn start_window() needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let fault = "The window did not open. Install doe-app beside doe, then open it yourself: it will show what you asked for."
+    let places: Vec<str> = []
+    if (try std.path.resolve("/proc/self/exe")) is .Ok(own) { places.push(std.path.parent(own) ?? "/usr/bin") }
+    for f in (std.sys.Env.var("PATH") ?? "").split(":") { if f.starts_with("/") { places.push(f.clone()) } }
+    for folder in places {
+        let program = std.path.join(folder, "doe-app")
+        if !(std.sys.Fs.exists(program) ?? false) { continue }
+        let alone = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, detached: true, ..std.sys.SpawnOptions.piped() }
+        let child = std.sys.spawn_io(std.sys.command(program), alone) catch { _ => fail doe.core.problem(fault) }
+        match child.detach() {
+            .Ok(_) => { return }
+            .Err(std.sys.IoDetachError { child, error: _ }) => child.abort(),
+        }
+        fail doe.core.problem(fault)
+    }
+    fail doe.core.problem(fault)
 }
