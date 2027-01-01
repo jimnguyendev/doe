@@ -16,13 +16,13 @@ pub fn converse(mut s: App, tab: str, move before: doe.script.Before, until: Opt
     for a in s.apis { if a.url == ready.url && a.knows is .Types { types } && types.call(ready.call) is .Some(_) { begin_talk(mut s, tab, move before, types.clone(), until, p)?; return } }
     let key = api_key(s, if tab == s.open { s.draft.clone() } else { edited(s, tab) })
     let learning = doe.talk.learn(ready, "", doe.core.history_dir(s.state, s.w.root), p.into)?
-    s.learns.push(Learn { tab: tab.clone(), key, url: ready.url.clone(), since_ns: s.now_ns, asking: .Some(.Types { learning: move learning }), then: .Some(Waiting { before: move before, until: until.clone() }) })
+    s.learns.push(Learn { tab: tab.clone(), key, url: ready.url.clone(), since_ns: std.sys.Clock.now(), asking: .Some(.Types { learning: move learning }), then: .Some(Waiting { before: move before, until: until.clone() }) })
 }
 
 priv fn begin_talk(mut s: App, tab: str, move before: doe.script.Before, move types: doe.proto.Types, until: Option<doe.talk.Until>, p: Pipes)
     needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { doe.core.Problem } {
     let chat = doe.talk.open(before.plan.ready, move types, until is .None, .App, doe.core.history_dir(s.state, s.w.root), p.into)?
-    s.talks.push(Talking { chat: move chat, tab: tab.clone(), before: move before, since_ns: s.now_ns, at_ms: s.now_ms, until: until.clone() })
+    s.talks.push(Talking { chat: move chat, tab: tab.clone(), before: move before, since_ns: std.sys.Clock.now(), at_ms: s.now_ms, until: until.clone() })
 }
 
 pub fn talks_turn(mut s: App) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
@@ -81,26 +81,26 @@ pub fn learn_now(mut s: App, r: doe.core.Request, p: Pipes) needs { doe.wire.Sys
     }
     let jar = doe.core.history_dir(s.state, s.w.root)
     let asking: Asking = if grpc { .Types { learning: doe.talk.learn(ready, "", jar, p.into)? } } else { .Graph { flight: doe.wire.start(ready, .App, jar, p.into)? } }
-    s.learns.push(Learn { tab: r.id.clone(), key, url: ready.url.clone(), since_ns: s.now_ns, asking: .Some(move asking) })
+    s.learns.push(Learn { tab: r.id.clone(), key, url: ready.url.clone(), since_ns: std.sys.Clock.now(), asking: .Some(move asking) })
 }
 
 pub fn learns_turn(mut s: App, p: Pipes) needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     let i: u64 = 0
     while i < s.learns.len() {
-        let .Some(known) = heard_of(mut s.learns[i], s.now_ns) else { i += 1; continue }
+        let .Some(known) = heard_of(mut s.learns[i]) else { i += 1; continue }
         if (try s.learns.remove(i)).ok() is .Some(l) { learned(mut s, move l, move known, p) }
     }
 }
 
 /// `.None` while the answer is not all here.
-priv fn heard_of(mut l: Learn, now_ns: u64) -> Option<Knows> needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock } {
+priv fn heard_of(mut l: Learn) -> Option<Knows> needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock } {
     let .Some(asking) = std.mem.replace(mut l.asking, .None) else { return .None }
     match move asking {
         .Types(was) => {
             let learning = was
             let found: Option<Knows> = match try learning.hear() {
                 .Ok(.Some(types)) => .Some(.Types { types: move types })
-                .Ok(.None) => if now_ns > l.since_ns + LEARN_NS { .Some(.Nothing { why: "The server did not say what it can do in time." }) } else { .None }
+                .Ok(.None) => if std.sys.Clock.now() > l.since_ns + LEARN_NS { .Some(.Nothing { why: "The server did not say what it can do in time." }) } else { .None }
                 .Err(why) => .Some(.Nothing { why: why.message.clone() })
             }
             l.asking = .Some(.Types { learning: move learning })

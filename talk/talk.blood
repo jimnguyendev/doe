@@ -101,9 +101,10 @@ fn Chat.put(mut c: Chat, move line: Line) {
 pub fn Chat.hear(mut c: Chat) -> bool needs { doe.wire.Sys, std.sys.Clock } {
     let news = c.talk.heard()
     if !news.is_empty() { c.news_ns = std.sys.Clock.now() }
+    let greets = false
     for x in news {
         match x {
-            .Open { .. } => { c.open = true; c.opened_ns = c.news_ns; c.greet() },
+            .Open { .. } => { c.open = true; c.opened_ns = c.news_ns; greets = true },
             .Came { bytes, text, at_us } => c.take(bytes, text, at_us),
             .Closed { code, why } => {
                 c.over = true
@@ -113,6 +114,7 @@ pub fn Chat.hear(mut c: Chat) -> bool needs { doe.wire.Sys, std.sys.Clock } {
             .Fell { why } => { c.over = true; c.keep(.Note, why, 0) },
         }
     }
+    if greets && !c.over { c.greet() }
     !news.is_empty()
 }
 

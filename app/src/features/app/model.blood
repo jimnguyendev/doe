@@ -303,6 +303,7 @@ priv fn load_runs(mut s: App, id: str) needs { std.sys.Fs, std.sys.Clock } fails
     s.runs = doe.core.history_list(s.state, s.w.root, id, 40)?
     if is_new(id) { let tried = s.tried.clone(); s.runs.retain() { r => tried.any({ t => t.0 == id && t.1 == r.key }) } }
     s.run = 0
+    if log_now(s) is .Some(g) && g.now { return }
     if s.runs.len() > 0 { load_body(mut s, s.runs[0].key)? } else { s.shown = .None }
 }
 

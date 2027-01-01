@@ -33,13 +33,13 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.
     fonts(mut r, worn(s))
     let _ = dress(mut s, mut r)
     let dressed = worn(s)
-    s.now_ms = wall_ms()
+    tell_time(mut s)
     let crew = no_crew()
     let errands = no_errands()
     let nowhere = false
     let bar = ("", "")
     while r.next(mut s, shell, view, turn) {
-        s.now_ms = wall_ms()
+        tell_time(mut s)
         // pkg/ui tries again without end when it finds no display or graphics driver.
         if !s.seen && !doe.tokens.on_mac() && r.window_handle(.Main) == 0 { nowhere = true; break }
         s.seen = true
@@ -87,6 +87,11 @@ priv fn run() -> u8 needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, doe.
 }
 
 pub fn wall_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
+
+pub fn tell_time(mut s: App) needs { std.sys.Clock } {
+    s.now_ms = wall_ms()
+    s.now_ns = std.sys.Clock.now()
+}
 
 /// `Doe.app [folder] [--state folder] [--home folder]`
 pub fn begin(args: Vec<str>) -> App needs { doe.art.Shelf, std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {

@@ -1,0 +1,130 @@
+namespace doe.app
+
+/// The server of the tests, and the workspace in the window with requests to it. It ends with this process.
+priv fn Sat.server(mut d: Sat) -> std.sys.IoChild needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem, std.sys.IoError, std.json.Bad } {
+    let cmd = std.sys.command("node")
+    cmd.args = ["tools/testserver.mjs", "0", "--with-parent"]
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    errdefer std.sys.IoChild.abort(move child)
+    let line = std.bytes.Bytes.new()
+    while std.bytes.find_byte_opt(line, '\n') is .None { if child.read_stdout_some(mut line)? == 0 { break } }
+    let c = std.json.Cursor.new(line)
+    let (http, grpc) = (c.field("http")?.as_u64()?, c.field("grpc")?.as_u64()?)
+    let root = d.own_space()?
+    let say: Vec<doe.core.Pair> = [doe.core.Pair { name: "hi", value: "{\"n\":1}" }, doe.core.Pair { name: "", value: "plain" }, doe.core.Pair { name: "bye", value: "see you", on: false }]
+    doe.core.save_request(root, doe.core.Request { id: "echo", name: "echo", method: "WS", url: "ws://127.0.0.1:$http/ws/echo", body: .Messages { rows: say } })?
+    doe.core.save_request(root, doe.core.Request { id: "query", name: "query", method: "POST", url: "http://127.0.0.1:$http/ws/graphql", body: .GraphQL { query: "", variables: "" } })?
+    doe.core.save_request(root, doe.core.Request { id: "call", name: "call", method: "GRPC", url: "127.0.0.1:$grpc", body: .Messages { rows: [] } })?
+    d.reread()
+    child
+}
+
+/// Takes in news until `done`, for two seconds at most.
+priv fn Sat.until(mut d: Sat, done: |App| -> bool) -> bool needs { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    for _ in 0..400u64 {
+        if done(d.s) { d.rest(); return true }
+        tell_time(mut d.s)
+        on_pipe_ready(mut d.s, d.p)
+        work(mut d.s, d.p, 0)
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    false
+}
+
+priv fn heads(s: App) -> str {
+    let out: Vec<str> = []
+    if log_now(s) is .Some(g) { for r in g.said { out.push("${match r.from { .You => ">", .Server => "<", .Note => "-" }}${r.head}") } }
+    std.text.join(out, " ")
+}
+priv fn answers(s: App) -> u64 { let n: u64 = 0; if log_now(s) is .Some(g) { for r in g.said { if r.from == .Server { n += 1 } } }; n }
+priv fn shown_text(s: App) -> str { if s.shown is .Some(x) { std.text.from_utf8_lossy(x.lines.source()) } else { "" } }
+
+test "a WebSocket is connected, spoken to, left and read again in the window" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let server = d.server()?
+        defer std.sys.IoChild.abort(move server)
+        d.say(.Open { id: "echo" })
+        assert d.s.draft.method == "WS" && !says_now(d.s)
+        d.say(.Send)
+        assert d.until({ s => answers(s) == 2 })
+        assert heads(d.s) == ">{\"n\":1} >plain <{\"n\":1} <plain" && shown_text(d.s) == "plain"
+        assert d.nameless().is_empty()
+
+        d.say(.Message { ix: 2 })
+        d.say(.Say)
+        assert d.until({ s => answers(s) == 3 })
+        assert heads(d.s).ends_with(">see you <see you") && shown_text(d.s) == "see you" && !dirty(d.s)
+
+        d.say(.PickSaid { ix: .Some(0) })
+        assert shown_text(d.s) == "{\"n\":1}"
+        d.say(.StepSaid { by: 1 })
+        assert shown_text(d.s) == "plain"
+        d.say(.Open { id: "a" })
+        assert log_now(d.s) is .None
+        d.say(.Open { id: "echo" })
+        assert answers(d.s) == 3 && says_now(d.s)
+
+        d.say(.Cancel)
+        assert d.until({ s => s.talks.is_empty() })
+        assert answers(d.s) == 3 && !says_now(d.s)
+        assert d.s.shown is .Some(x) && x.run.status == 101 && status_words(x.run) == "Closed" && x.run.error.is_empty()
+        d.say(.PickSaid { ix: .Some(1) })
+        assert shown_text(d.s) == "plain" && d.nameless().is_empty()
+        d.say(.Type { slot: .Find, text: "see" })
+        assert log_now(d.s) is .Some(g) && log_rows(g) == 2
+    }
+}
+
+test "what a GraphQL server knows is chosen from, checked and moved to a WebSocket" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let server = d.server()?
+        defer std.sys.IoChild.abort(move server)
+        d.say(.Open { id: "query" })
+        d.say(.Mode { mode: .Schema })
+        assert d.s.learns.is_empty() && branches(d.s).is_empty() && d.nameless().is_empty()
+        d.say(.Learn)
+        assert d.until({ s => api_of(s) is .Some(_) })
+        let rows = branches(d.s)
+        assert rows.len() > 1 && rows[0].row.name == "query" && rows[0].row.open
+        d.say(.Branch { act: .Open { key: "subscription" } })
+        d.say(.Branch { act: .Tick { path: ["subscription", "tick"] } })
+        let .Some((query, _)) = query_of(d.s) else { assert false; return }
+        assert query.contains("subscription") && query.contains("tick")
+        assert query_trouble(d.s) is .Some((_, true)) && d.nameless().is_empty()
+        d.say(.UseSocket)
+        assert d.s.draft.method == "WS" && d.s.draft.url.starts_with("ws://") && query_trouble(d.s) is .None
+        let wrong = "subscription {\n  nothing\n}"
+        d.s.draft.body = .GraphQL { query: wrong, variables: "" }
+        assert query_trouble(d.s) is .Some((why, false)) && why.starts_with("Line 2: ")
+        d.say(.Branch { act: .About { name: "Subscription" } })
+        assert about_lines(d.s).0[0] == "type Subscription {"
+    }
+}
+
+test "a gRPC method is found, filled in and called in the window" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let server = d.server()?
+        defer std.sys.IoChild.abort(move server)
+        d.say(.Open { id: "call" })
+        d.say(.AskServer)
+        assert d.until({ s => api_of(s) is .Some(_) })
+        d.say(.Show { menu: .Calls })
+        assert calls_items(d.s).len() > 4 && d.nameless().is_empty()
+        d.say(.Call { path: "shop.Echo/Unary" })
+        assert d.s.draft.call == "shop.Echo/Unary" && !sends_many(d.s) && message_now(d.s).contains("\"stars\"")
+        d.say(.Send)
+        assert d.until({ s => s.talks.is_empty() && s.learns.is_empty() && s.runs.len() > 0 })
+        assert shown_text(d.s).contains("\"stars\":1") && log_now(d.s) is .None
+        assert d.s.shown is .Some(x) && status_words(x.run) == "0 OK" && !grpc_bad(x.run)
+        d.say(.Call { path: "shop.Echo/Both" })
+        assert sends_many(d.s)
+        d.say(.Send)
+        assert d.until({ s => answers(s) == 1 && says_now(s) })
+        d.say(.DoneSaying)
+        assert d.until({ s => s.talks.is_empty() })
+        assert d.nameless().is_empty()
+    }
+}

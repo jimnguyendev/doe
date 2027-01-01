@@ -15,7 +15,7 @@ fn window_shots(dir: str, args: Vec<str>) -> u8 needs { doe.wire.Sys, doe.script
             s.theme = t.clone()
             doe.app.relook(mut s)
             for code in ["en", "vi", "zh"] { if args.contains("--$code") { s.language = code.clone(); doe.app.speak(mut s) } }
-            s.now_ms = doe.app.wall_ms()
+            doe.app.tell_time(mut s)
             if !root.is_empty() { doe.app.open_space(mut s, root, p)? }
             doe.app.work(mut s, p, 0)
             for x in id.split(",") { if !x.is_empty() { doe.app.open_request(mut s, x.clone()); doe.app.work(mut s, p, 0) } }
@@ -51,8 +51,7 @@ fn play(mut s: doe.app.App, p: doe.app.Pipes, act: str) needs { std.sys.Stdio, d
         for i in 0..200u64 {
             if (s.flying.is_empty() && s.talks.is_empty() && s.learns.is_empty()) || (act == "pause" && i > 10) { break }
             std.time.sleep(std.time.millis(100))
-            s.now_ms = doe.app.wall_ms()
-            s.now_ns = std.sys.Clock.now()
+            doe.app.tell_time(mut s)
             doe.app.on_pipe_ready(mut s, p)
             doe.app.work(mut s, p, 0)
         }
@@ -71,7 +70,7 @@ fn play(mut s: doe.app.App, p: doe.app.Pipes, act: str) needs { std.sys.Stdio, d
         _ => doe.app.act_msg(s, act)
     }
     if msg is .Some(m) { doe.app.update(mut s, m.clone()) } else { std.sys.Stdio.eprintln("no action $act here") }
-    s.now_ns = std.sys.Clock.now()
+    doe.app.tell_time(mut s)
     doe.app.work(mut s, p, 0)
 }
 
