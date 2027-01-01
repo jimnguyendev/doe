@@ -74,7 +74,7 @@ pub fn auth_fields(a: doe.core.Auth) -> Vec<(str, str)> {
         .OAuth2 { token_url, client_id, client_secret, scope, user, password, auth_url, redirect } => [
             ("Token address", token_url.clone()), ("Client id", client_id.clone()), ("Client secret", client_secret.clone())
             ("Scope", scope.clone()), ("User", user.clone()), ("Password", password.clone())
-            ("Sign-in address", auth_url.clone()), ("Callback address", redirect.clone())
+            ("Sign-in address", auth_url.clone()), ("Callback", redirect.clone())
         ]
         .AwsSigV4 { access_key, secret_key, session_token, aws_region, service } => [
             ("Access key", access_key.clone()), ("Secret key", secret_key.clone()), ("Session token", session_token.clone())
