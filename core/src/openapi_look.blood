@@ -1,0 +1,554 @@
+namespace doe.core
+
+const DEEPEST_MERGE: u64 = 24
+const DEEPEST_NAMED: u64 = 4
+const MOST_OPTIONAL: u64 = 80
+const MOST_ANSWERED: u64 = 30
+const MOST_LINES: u64 = 600
+const MOST_LINES_FULL: u64 = 4000
+const MOST_VARIANTS: u64 = 6
+
+/// An OpenAPI 3 or Swagger 2 document, to look at one part at a time.
+pub struct Spec {
+    priv root: std.json.Value
+    priv swagger: bool
+}
+
+@derive(std.Json)
+pub struct Operation {
+    pub method: str
+    pub path: str
+    pub summary: str
+    pub operation_id: str
+    pub tags: Vec<str>
+    pub deprecated: bool
+    /// The file or address that holds this path, which is not followed. "" when it is here.
+    pub elsewhere: str
+}
+
+@derive(std.Json)
+pub struct Field {
+    /// Dotted from the top: `items[].price`.
+    pub name: str
+    pub kind: str
+    pub required: bool
+    pub values: Vec<str>
+}
+
+@derive(std.Json)
+pub struct Parameter {
+    pub place: str
+    pub name: str
+    pub kind: str
+    pub required: bool
+    pub values: Vec<str>
+}
+
+@derive(std.Json)
+pub struct Payload {
+    /// The status of a response, "" for a request body.
+    pub status: str
+    pub mime: str
+    pub kind: str
+    pub required: bool
+    pub fields: Vec<Field>
+    /// Optional fields that were left out.
+    pub hidden: u64
+    /// Optional objects show only what they require.
+    pub trimmed: bool
+}
+
+@derive(std.Json)
+pub struct Described {
+    pub method: str
+    pub path: str
+    pub summary: str
+    pub operation_id: str
+    pub tags: Vec<str>
+    pub deprecated: bool
+    /// Each entry is one way to sign in; any one of them is enough. Empty when the document does not say.
+    pub login: Vec<str>
+    pub parameters: Vec<Parameter>
+    pub body: Option<Payload>
+    pub response: Option<Payload>
+    pub errors: Vec<str>
+    /// The request as a Doe file.
+    pub toml: str
+    pub notes: Vec<str>
+}
+
+@derive(std.Json)
+pub struct Named {
+    pub name: str
+    pub kind: str
+    pub fields: Vec<Field>
+    pub values: Vec<str>
+    pub hidden: u64
+}
+
+pub fn open_spec(bytes: [u8]) -> Spec fails { Problem } {
+    let doc = read_document(std.text.from_utf8_lossy(bytes[bom_len(bytes)..]))?
+    let swagger = text_of(doc, "swagger").starts_with("2")
+    if !swagger && !text_of(doc, "openapi").starts_with("3") { fail problem("This is not an OpenAPI 3 or Swagger 2 document.") }
+    Spec { root: doc, swagger }
+}
+
+pub fn Spec.operations(s: Spec) -> Vec<Operation> {
+    let out: Vec<Operation> = []
+    let paths = child_of(s.root, "paths")
+    for path in keys_of(paths) {
+        let raw = child_of(paths, path)
+        let far = far_ref(s.root, raw)
+        if !far.is_empty() {
+            out.push(Operation { method: "?", path: path.clone(), summary: "", operation_id: "", tags: [], deprecated: false, elsewhere: far })
+            continue
+        }
+        let item = deref(s.root, raw)
+        for method in keys_of(item) {
+            if !METHODS.split(" ").contains(method) { continue }
+            out.push(operation_of(path, method, child_of(item, method)))
+        }
+    }
+    out
+}
+
+fn operation_of(path: str, method: str, op: std.json.Value) -> Operation {
+    let tags: Vec<str> = []
+    for t in list_of(op, "tags") { tags.push(scalar_text(t)) }
+    Operation {
+        method: std.text.ascii_upper_str(method)
+        path: path.clone()
+        summary: one_line(text_of(op, "summary"))
+        operation_id: text_of(op, "operationId")
+        tags
+        deprecated: is_true(op, "deprecated")
+        elsewhere: ""
+    }
+}
+
+/// `wanted` is an operationId, or a method and a path as in `POST /orders`.
+pub fn Spec.find_operation(s: Spec, wanted: str) -> Option<Operation> {
+    let all = s.operations()
+    let word = wanted.trim()
+    let gap = word.find(" ") ?? 0
+    let method = std.text.ascii_upper_str(word[..gap].clone())
+    let path = word[gap..].trim().clone()
+    for o in all { if o.method == method && o.path == path { return .Some(o.clone()) } }
+    for o in all { if o.operation_id == word { return .Some(o.clone()) } }
+    for o in all { if std.text.eq_ignore_ascii_case(o.operation_id, word) { return .Some(o.clone()) } }
+    .None
+}
+
+/// With `full`, every optional field at every depth.
+pub fn Spec.describe(s: Spec, o: Operation, full: bool) -> Described {
+    let item = deref(s.root, child_of(child_of(s.root, "paths"), o.path))
+    let method = std.text.ascii_lower_str(o.method)
+    let op = child_of(item, method)
+    let a = Api {
+        root: s.root.clone()
+        swagger: s.swagger
+        brief: true
+        out: Imported {}
+        taken: Set.new<str>()
+        tags: Map.new<str, str>()
+        secrets: Set.new<str>()
+        plain: Set.new<str>()
+    }
+    let base = base_url(mut a)
+    let notes: Vec<str> = []
+    add_operation(mut a, o.path, method, item, op)
+    let request = a.out.requests[0].clone()
+    request.notes = ""
+    for line in a.out.skipped {
+        let own = "${request.name}: "
+        notes.push(if line.starts_with(own) { line[own.len()..].clone() } else { line.clone() })
+    }
+    if base.contains("://") && request.url.starts_with("{{base}}") { notes.push("{{base}} is ${without_login(base)} in the file; set it with: doe env set base ${without_login(base)} -e ENV") }
+    for name in ["token", "password", "api_key", "client_secret"] {
+        if a.secrets.contains(name) { notes.push("{{$name}} is a secret; set it with: doe secret set $name -e ENV") }
+    }
+    for name in ["username", "client_id"] {
+        if a.plain.contains(name) { notes.push("{{$name}}: set it with: doe env set $name VALUE -e ENV") }
+    }
+    let parameters_list: Vec<Parameter> = []
+    let form: Vec<Field> = []
+    let body: Option<Payload> = .None
+    for p in parameters(s.root, item, op) {
+        if !text_of(p, "$$ref").is_empty() {
+            parameters_list.push(Parameter { place: "?", name: "?", kind: kind_text(s.root, p, 0), required: false, values: [] })
+            continue
+        }
+        let place = text_of(p, "in")
+        let schema = parameter_schema(p)
+        let name = text_of(p, "name")
+        if place == "body" {
+            body = .Some(s.payload("", "application/json", child_of(p, "schema"), is_true(p, "required"), .Request, full))
+        } else if place == "formData" {
+            form.push(Field { name, kind: kind_text(s.root, schema, 0), required: is_true(p, "required"), values: allowed(s.root, schema) })
+        } else {
+            let required = is_true(p, "required") || place == "path"
+            parameters_list.push(Parameter { place, name: name.clone(), kind: kind_text(s.root, schema, 0), required, values: allowed(s.root, schema) })
+            let w = Walk { root: s.root.clone(), facing: .Request, full }
+            w.below(name, schema, 0, false)
+            for f in w.out { parameters_list.push(Parameter { place: text_of(p, "in"), name: f.name.clone(), kind: f.kind.clone(), required: f.required, values: f.values.clone() }) }
+        }
+    }
+    if !form.is_empty() {
+        let consumes = list_of(op, "consumes")
+        if consumes.is_empty() { consumes = list_of(s.root, "consumes") }
+        let mime = if consumes.is_empty() { "application/x-www-form-urlencoded" } else { scalar_text(consumes[0]) }
+        body = .Some(Payload { status: "", mime, kind: "form", required: form.any({ f => f.required }), fields: form, hidden: 0, trimmed: false })
+    }
+    if !s.swagger && op.get_view("requestBody").is_some() {
+        let far = far_ref(s.root, child_of(op, "requestBody"))
+        let given = deref(s.root, child_of(op, "requestBody"))
+        let content = child_of(given, "content")
+        let mime = preferred_mime(content)
+        let shown = if far.is_empty() {
+            s.payload("", mime, child_of(child_of(content, mime), "schema"), is_true(given, "required"), .Request, full)
+        } else {
+            Payload { status: "", mime: "", kind: "in $far, not followed", required: false, fields: [], hidden: 0, trimmed: false }
+        }
+        if o.method != "GET" || shown.required || !shown.fields.is_empty() { body = .Some(shown) }
+    }
+    let responses = child_of(op, "responses")
+    let errors: Vec<str> = []
+    let success = ""
+    for status in keys_of(responses) {
+        if status.starts_with("4") || status.starts_with("5") || status == "default" { errors.push(status.clone()) }
+        if !status.starts_with("2") { continue }
+        if success.is_empty() || (!s.answers(responses, success) && s.answers(responses, status)) { success = status.clone() }
+    }
+    if success.is_empty() && keys_of(responses).contains("default") { success = "default" }
+    let response: Option<Payload> = .None
+    if !success.is_empty() {
+        let far = far_ref(s.root, child_of(responses, success))
+        let given = deref(s.root, child_of(responses, success))
+        let (mime, schema) = s.answer(op, given)
+        response = .Some(if far.is_empty() {
+            s.payload(success, mime, schema, false, .Response, full)
+        } else {
+            Payload { status: success.clone(), mime: "", kind: "in $far, not followed", required: false, fields: [], hidden: 0, trimmed: false }
+        })
+    }
+    Described {
+        method: o.method.clone()
+        path: o.path.clone()
+        summary: o.summary.clone()
+        operation_id: o.operation_id.clone()
+        tags: o.tags.clone()
+        deprecated: o.deprecated
+        login: s.logins(op)
+        parameters: parameters_list
+        body
+        response
+        errors
+        toml: format_request(request)
+        notes
+    }
+}
+
+fn without_login(url: str) -> str {
+    let from = (url.find("://") catch { NotFound {} => return url.clone() }) + 3
+    let end = url.find_from("/", from) ?? url.len()
+    let at = url[..end].rfind("@") catch { NotFound {} => return url.clone() }
+    if at < from { return url.clone() }
+    "${url[..from]}${url[at + 1..]}"
+}
+
+fn parameter_schema(p: std.json.Value) -> std.json.Value {
+    if p.get_view("schema").is_some() { return child_of(p, "schema") }
+    let content = child_of(p, "content")
+    if !content.is_null() { return child_of(first_value(content), "schema") }
+    p.clone()
+}
+
+fn Spec.answer(s: Spec, op: std.json.Value, response: std.json.Value) -> (str, std.json.Value) {
+    if s.swagger {
+        let produces = list_of(op, "produces")
+        if produces.is_empty() { produces = list_of(s.root, "produces") }
+        if response.get_view("schema").is_none() { return ("", .Null) }
+        return (if produces.is_empty() { "application/json" } else { scalar_text(produces[0]) }, child_of(response, "schema"))
+    }
+    let content = child_of(response, "content")
+    let mime = preferred_mime(content)
+    let schema = child_of(child_of(content, mime), "schema")
+    (mime, schema)
+}
+
+fn Spec.answers(s: Spec, responses: std.json.Value, status: str) -> bool {
+    let given = deref(s.root, child_of(responses, status))
+    given.get_view("content").is_some() || given.get_view("schema").is_some()
+}
+
+fn Spec.payload(s: Spec, status: str, mime: str, schema: std.json.Value, required: bool, facing: Facing, full: bool) -> Payload {
+    let w = Walk { root: s.root.clone(), facing, full, optional_left: if facing is .Response { MOST_ANSWERED } else { MOST_OPTIONAL } }
+    w.top(schema)
+    let kind = if schema.is_null() { "" } else { kind_text(s.root, schema, 0) }
+    Payload { status: status.clone(), mime: mime.clone(), kind, required, fields: w.out.clone(), hidden: w.hidden, trimmed: w.trimmed }
+}
+
+fn Spec.logins(s: Spec, op: std.json.Value) -> Vec<str> {
+    let wanted = if op.get_view("security").is_some() { list_of(op, "security") } else { list_of(s.root, "security") }
+    let place = if s.swagger { "securityDefinitions" } else { "components/securitySchemes" }
+    let schemes = pointed(s.root, split_owned(place), 0)
+    let out: Vec<str> = []
+    if wanted.is_empty() && (op.get_view("security").is_some() || s.root.get_view("security").is_some()) { out.push("no login") }
+    for requirement in wanted {
+        let parts: Vec<str> = []
+        for name in keys_of(requirement) {
+            let scheme = deref(s.root, child_of(schemes, name))
+            let scopes: Vec<str> = []
+            for x in list_of(requirement, name) { scopes.push(scalar_text(x)) }
+            let kind = text_of(scheme, "type")
+            let http = std.text.ascii_lower_str(text_of(scheme, "scheme"))
+            let words = if kind == "basic" { "basic (username, password)" }
+                else if kind == "http" && (http == "basic" || http == "digest") { "$http (username, password)" }
+                else if kind == "http" { "$http token" }
+                else if kind == "apiKey" { "API key in the ${text_of(scheme, "in")} ${text_of(scheme, "name")}" }
+                else if kind == "oauth2" { "OAuth2" }
+                else if kind == "openIdConnect" { "OpenID Connect" }
+                else { "$name, which the file does not explain" }
+            parts.push(if scopes.is_empty() { words } else { "$words with ${std.text.join(scopes, " ")}" })
+        }
+        let line = if parts.is_empty() { "no login" } else { std.text.join(parts, " and ") }
+        if !out.contains(line) { out.push(line) }
+    }
+    out
+}
+
+fn schemas_of(s: Spec) -> std.json.Value { pointed(s.root, split_owned(if s.swagger { "definitions" } else { "components/schemas" }), 0) }
+
+pub fn Spec.schema_names(s: Spec) -> Vec<str> { keys_of(schemas_of(s)) }
+
+/// A named schema one level deep: what has a name of its own stays a name.
+pub fn Spec.named(s: Spec, wanted: str, full: bool) -> Option<Named> {
+    let names = s.schema_names()
+    let name = ""
+    for n in names { if n == wanted { name = n.clone() } }
+    if name.is_empty() { for n in names { if std.text.eq_ignore_ascii_case(n, wanted) { name = n.clone() } } }
+    if name.is_empty() { return .None }
+    let schema = child_of(schemas_of(s), name)
+    let w = Walk { root: s.root.clone(), facing: .Type, full }
+    w.top(schema)
+    let shape = merged(s.root, schema)
+    let kind = if shape.names.is_empty() { kind_text(s.root, schema, 0) } else { "object" }
+    .Some(Named { name, kind, fields: w.out.clone(), values: allowed(s.root, schema), hidden: w.hidden })
+}
+
+struct Merged {
+    names: Vec<str> = []
+    props: Map<str, std.json.Value> = Map.new<str, std.json.Value>()
+    required: Set<str> = Set.new<str>()
+    extra: std.json.Value = .Null
+    items: std.json.Value = .Null
+    choices: Vec<std.json.Value> = []
+    values: Vec<str> = []
+    kinds: Vec<str> = []
+    format: str = ""
+    nullable: bool = false
+    elsewhere: str = ""
+    missing: str = ""
+    seen: Set<str> = Set.new<str>()
+}
+
+fn merged(root: std.json.Value, node: std.json.Value) -> Merged {
+    let s = Merged {}
+    s.add(root, node, 0)
+    for name in s.required.items_view() { if !s.names.contains(name) { s.names.push(name.clone()) } }
+    s
+}
+
+fn Merged.add(mut s: Merged, root: std.json.Value, node: std.json.Value, depth: u64) {
+    if depth > DEEPEST_MERGE { return }
+    let target = text_of(node, "$$ref")
+    if !target.is_empty() {
+        if !target.starts_with("#/") {
+            s.elsewhere = target.clone()
+        } else if s.seen.insert(target.clone()) {
+            let found = pointed(root, split_owned(target[2..]), 0)
+            if found.is_null() { s.missing = target.clone() } else { s.add(root, found, depth + 1) }
+        }
+    }
+    for part in list_of(node, "allOf") { s.add(root, part, depth + 1) }
+    let properties = child_of(node, "properties")
+    for key in keys_of(properties) {
+        if s.props.contains(key) { continue }
+        s.names.push(key.clone())
+        s.props.insert(key.clone(), child_of(properties, key))
+    }
+    for r in list_of(node, "required") { s.required.insert(scalar_text(r)) }
+    let kind = text_of(node, "type")
+    if !kind.is_empty() && !s.kinds.contains(kind) { s.kinds.push(kind) }
+    for t in list_of(node, "type") {
+        let one = scalar_text(t)
+        if one == "null" { s.nullable = true } else if !s.kinds.contains(one) { s.kinds.push(one) }
+    }
+    if is_true(node, "nullable") || is_true(node, "x-nullable") { s.nullable = true }
+    if s.format.is_empty() { s.format = text_of(node, "format") }
+    if node.get_view("items") is .Some(items) { s.items = items.to_owned() }
+    if node.get_view("additionalProperties") is .Some(extra) && extra.is_object() { s.extra = extra.to_owned() }
+    for key in ["oneOf", "anyOf"] {
+        for c in list_of(node, key) {
+            if text_of(c, "type") == "null" { s.nullable = true } else { s.choices.push(c.clone()) }
+        }
+    }
+    for v in list_of(node, "enum") { s.value(scalar_text(v)) }
+    s.value(text_of(node, "const"))
+}
+
+fn Merged.value(mut s: Merged, text: str) {
+    if !text.is_empty() && !s.values.contains(text) { s.values.push(text.clone()) }
+}
+
+fn schema_name(target: str) -> str {
+    for prefix in ["#/components/schemas/", "#/definitions/"] {
+        if target.starts_with(prefix) && !target[prefix.len()..].contains("/") { return unescaped(target[prefix.len()..].clone()) }
+    }
+    ""
+}
+
+fn own_name(node: std.json.Value) -> str {
+    let name = schema_name(text_of(node, "$$ref"))
+    if !name.is_empty() { return name }
+    let parts = list_of(node, "allOf")
+    if parts.len() == 1 && node.get_view("properties").is_none() { schema_name(text_of(parts[0], "$$ref")) } else { "" }
+}
+
+fn kind_text(root: std.json.Value, node: std.json.Value, depth: u64) -> str {
+    let s = merged(root, node)
+    if !s.elsewhere.is_empty() { return "in ${s.elsewhere}, not followed" }
+    if !s.missing.is_empty() { return "${s.missing}, which is not in the file" }
+    let name = own_name(node)
+    let null = if s.nullable { " or null" } else { "" }
+    if !name.is_empty() && (!s.names.is_empty() || !s.choices.is_empty()) { return "$name$null" }
+    if s.names.is_empty() && !s.choices.is_empty() {
+        if depth >= DEEPEST_NAMED { return "one of several$null" }
+        let all: Vec<str> = []
+        for c in s.choices {
+            let one = kind_text(root, c, depth + 1)
+            if !all.contains(one) { all.push(one) }
+        }
+        let more = if all.len() > MOST_VARIANTS { " | … ${all.len() - MOST_VARIANTS} more" } else { "" }
+        if all.len() > MOST_VARIANTS { all = all.slice(0, MOST_VARIANTS) }
+        return "${std.text.join(all, " | ")}$more$null"
+    }
+    if !s.items.is_null() || s.kinds.contains("array") {
+        if s.items.is_null() || depth >= DEEPEST_NAMED { return "array$null" }
+        return "array of ${kind_text(root, s.items, depth + 1)}$null"
+    }
+    if s.names.is_empty() && !s.extra.is_null() && depth < DEEPEST_NAMED { return "map of ${kind_text(root, s.extra, depth + 1)}$null" }
+    let kind = if !s.kinds.is_empty() { std.text.join(s.kinds, " or ") } else if !s.names.is_empty() { "object" } else { "any" }
+    if s.format.is_empty() { "$kind$null" } else { "$kind (${s.format})$null" }
+}
+
+fn allowed(root: std.json.Value, node: std.json.Value) -> Vec<str> {
+    let s = merged(root, node)
+    if s.values.is_empty() && !s.items.is_null() { return merged(root, s.items).values.clone() }
+    s.values.clone()
+}
+
+@derive(Copy)
+enum Facing { Request, Response, Type }
+
+struct Walk {
+    root: std.json.Value
+    facing: Facing
+    full: bool
+    out: Vec<Field> = []
+    chain: Vec<str> = []
+    optional_left: u64 = MOST_OPTIONAL
+    hidden: u64 = 0
+    trimmed: bool = false
+}
+
+fn Walk.top(mut w: Walk, schema: std.json.Value) {
+    let s = merged(w.root, schema)
+    let name = own_name(schema)
+    if !name.is_empty() { w.chain.push(name) }
+    if !s.items.is_null() {
+        w.below("", s.items, 0, true)
+        return
+    }
+    w.object("", s, 0, false)
+}
+
+fn Walk.deepest(w: Walk) -> u64 { if w.full { 12 } else { 8 } }
+
+fn Walk.object(mut w: Walk, prefix: str, s: Merged, depth: u64, only_required: bool) {
+    for name in s.names {
+        let required = s.required.contains(name)
+        let node = s.props.lookup(name) ?? .Null
+        let property = merged(w.root, node)
+        if w.facing is .Request && w.marked(node, "readOnly") { continue }
+        if w.facing is .Response && w.marked(node, "writeOnly") { continue }
+        if only_required && !required {
+            w.trimmed = true
+            continue
+        }
+        if w.out.len() >= (if w.full { MOST_LINES_FULL } else { MOST_LINES }) {
+            w.hidden += 1
+            continue
+        }
+        if !required && !w.full {
+            if w.optional_left == 0 {
+                w.hidden += 1
+                continue
+            }
+            w.optional_left -= 1
+        }
+        let whole = "$prefix$name"
+        let known = own_name(node)
+        let again = !known.is_empty() && w.chain.contains(known) && !property.names.is_empty()
+        let kind = kind_text(w.root, node, 0)
+        w.out.push(Field { name: whole.clone(), kind: if again { "$kind (contains itself)" } else { kind }, required, values: allowed(w.root, node) })
+        w.below(whole, node, depth, required)
+    }
+    if s.choices.is_empty() || depth >= w.deepest() { return }
+    let objects: Vec<(str, std.json.Value)> = []
+    for i in 0..s.choices.len() {
+        let c = s.choices[i].clone()
+        if merged(w.root, c).names.is_empty() { continue }
+        let name = own_name(c)
+        objects.push((if name.is_empty() { "shape ${i + 1}" } else { name }, c))
+    }
+    let bare = if prefix.ends_with(".") { prefix[..prefix.len() - 1].clone() } else { prefix.clone() }
+    let shown: u64 = 0
+    for (name, c) in objects {
+        if shown >= MOST_VARIANTS && !w.full {
+            w.hidden += 1
+            continue
+        }
+        shown += 1
+        if w.facing is .Type && !own_name(c).is_empty() { continue }
+        let at = if objects.len() == 1 { prefix.clone() } else { "$bare($name)." }
+        w.inside(at, c, depth, only_required)
+    }
+}
+
+fn Walk.marked(w: Walk, node: std.json.Value, key: str) -> bool { is_true(node, key) || is_true(deref(w.root, node), key) }
+
+fn Walk.inside(mut w: Walk, prefix: str, node: std.json.Value, depth: u64, only_required: bool) {
+    let name = own_name(node)
+    if !name.is_empty() && w.chain.contains(name) { return }
+    if !name.is_empty() { w.chain.push(name.clone()) }
+    w.object(prefix, merged(w.root, node), depth + 1, only_required)
+    if !name.is_empty() { let _ = w.chain.pop() ?? "" }
+}
+
+fn Walk.below(mut w: Walk, name: str, node: std.json.Value, depth: u64, required: bool) {
+    if depth >= w.deepest() { return }
+    let s = merged(w.root, node)
+    if !s.items.is_null() {
+        w.below("$name[]", s.items, depth + 1, required)
+        return
+    }
+    if s.names.is_empty() && s.choices.is_empty() {
+        if !s.extra.is_null() { w.below("$name.*", s.extra, depth + 1, required) }
+        return
+    }
+    if !w.full && w.facing is .Response && !name.is_empty() { return }
+    if !w.full && w.facing is .Type && !own_name(node).is_empty() && !name.is_empty() { return }
+    let only_required = !w.full && w.facing is .Request && !required
+    w.inside(if name.is_empty() { "[]." } else { "$name." }, node, depth, only_required)
+}

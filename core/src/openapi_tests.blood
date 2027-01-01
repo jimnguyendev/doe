@@ -27,6 +27,19 @@ test "Swagger 2 security and servers" {
     }
 }
 
+test "an operation with a server of its own goes there" {
+    let doc = "openapi: 3.0.0\nservers: [{url: 'https://api.example.com/'}]\npaths:\n  /files/{id}:\n    post:\n      operationId: upload\n      servers: [{url: 'https://{part}.example.com', variables: {part: {default: files}}}]\n    get:\n      operationId: same\n      servers: [{url: 'https://api.example.com'}]\n    put:\n      operationId: beside\n      servers: [{url: /v2}]\n"
+    let i = from_openapi(doc)?
+    assert request_named(i, "upload").url == "https://files.example.com/files/:id" && request_named(i, "upload").path.len() == 1
+    assert request_named(i, "same").url == "{{base}}/files/:id"
+    assert i.skipped.contains("beside: is served from /v2, not from base")
+}
+
+test "a login is inherited only where the document is silent about it" {
+    let silent = from_openapi("openapi: 3.0.0\npaths: {/a: {get: {operationId: a}, post: {operationId: b, security: []}}}")?
+    assert request_named(silent, "a").auth == .Inherit && request_named(silent, "b").auth == .None
+}
+
 test "real documents import whole" {
     provide { std.sys.SystemFs } {
         assert import_fixture("openapi/httpbin.yaml")?.requests.len() == 78

@@ -15,6 +15,9 @@ doe: send, check and keep HTTP requests. A workspace is a folder with doe.toml.
       --count N --for 30s --quiet 5s   when to leave; otherwise after 5 s of silence, or 60 s
   schema ID [--find WORDS] [--type NAME]
                                    what a GraphQL or gRPC server can do; --example METHOD
+  schema FILE [--find WORDS] [--type NAME] [--full]
+                                   what an OpenAPI or Swagger file offers, one operation a line;
+                                   --example 'POST /orders' (or its operationId) explains one
   run [FOLDER] [--yes]             send in order, captures flowing on
       --data F.csv|F.json          once for each row; -n N times; --bail; --delay MS
       --report F.xml|F.html        write a JUnit or HTML report

@@ -60,6 +60,21 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 | `{{login.response.body.$.token}}` in a `.http` file becomes a capture in `login` | Reporting it as not supported | Doe has captures, and it is the only way those files join requests |
 | The window and the command line import through the same code | One each | The window used to lose the variables of a collection |
 
+## One operation out of an OpenAPI file
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| A name that ends in .json, .yaml or .yml is a file, and needs no workspace | Looking at whether it exists | A request id has no extension, and a missing file is said as a missing file |
+| The MCP tool takes the path in `id` | A new field | The tool does one thing with it, and the answer says what it was |
+| The request holds required body fields, or the example of the file when it is under 1500 bytes | Every field, as the import writes | Made-up values for optional fields are refused by real servers, and run to thousands of lines |
+| Every required field is printed, also below required objects. Optional ones stop at 80 in a body and 30 in a response | Cutting the list at 80 lines | A missing required field is a failed call |
+| Below an optional object only its required fields | All of them | One operation of a large API would print thousands of lines. `--full` has them |
+| A response is one level deep | Its whole shape | It is for reading the answer, and the answer itself comes with the first send |
+| An object in a form is `name[key]` when the file says deepObject, else JSON. Also in an import | An empty field | Stripe takes only the first, and an empty field lost the value |
+| Where the file never mentions a login, the request inherits the one of its folder. Also in an import | No login | GitHub publishes such a file, and most of its operations need a token |
+| An operation with a server of its own has that address in its request. Also in an import | `{{base}}` for all | Uploads often go to another host, and with `{{base}}` they fail |
+| `--json` gives every operation, uncut | The same cut as text | It is read by a program |
+
 ## Packs and plugins
 
 | Chosen | Instead of | Why |

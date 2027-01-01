@@ -129,7 +129,7 @@ pm.test('the voucher is taken off', () => {
 
 A conversation is a file like any other request, with its opening messages, its checks and its history. 200,000 messages in 3 seconds do not stop the window.
 
-For GraphQL and gRPC the window asks the server what it can do. Tick a field and it is in the query, pick a method and an example of its message is written for you. Without reflection, gRPC is read from your `.proto` files. In the terminal it is `doe schema ID`.
+For GraphQL and gRPC the window asks the server what it can do. Tick a field and it is in the query, pick a method and an example of its message is written for you. Without reflection, gRPC is read from your `.proto` files. In the terminal it is `doe schema ID`, and `doe schema openapi.yaml` explains one operation of a REST API without importing the rest.
 
 ![The schema of a GraphQL server as a tree, with the fields of the query ticked](docs/pictures/schema.jpg)
 

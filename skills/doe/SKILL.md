@@ -102,10 +102,13 @@ doe send live/follow --for 10s                 # without --for it leaves after 5
 doe send live/follow --say '{"type":"note"}'   # says this instead of what the file holds
 doe schema shop/orders --find order            # what a GraphQL or gRPC server can do; --type NAME for one type
 doe schema shop/orders --example orders        # a query, or a message, ready to send
+doe schema openapi.yaml --find "order cancel"  # REST: operations of an OpenAPI or Swagger file
+doe schema openapi.yaml --example "POST /orders"   # fields, login, responses, and the request as TOML
 doe new courier/get grpc://localhost:50051 --call shop.v1.Orders/Get --message '{"id":"7"}'
 ```
 
-- Look with `doe schema` before you write a query or a message. It is shorter than the documentation.
+- Look with `doe schema` before you write a query, a message or a REST request. It is shorter than the documentation.
+- To call one endpoint of an OpenAPI file, do not import all of it: `--example` gives the TOML for `doe set ID --file -` or the `write` tool. `--full` shows every optional field.
 - The response of a conversation is `{"received": […], "sent": […], "closed": …}`, so a check is `json.received[0].status == "packed"`.
 - gRPC is read from the server, or from a file in the workspace with `--proto FILE`. `grpcs://` is with TLS. Its outcome is the HTTP status that goes with the gRPC code: `status == 200` for OK, `status == 404` for NOT_FOUND.
 - A GraphQL subscription goes over `ws://`.
