@@ -8,7 +8,7 @@ pub enum Reach {
     /// The real path, with every link followed.
     File { path: str }
     Shell { name: str }
-    /// A secret of the Keychain, and the one host it goes to. An agent can write a request that
+    /// A stored secret, and the one host it goes to. An agent can write a request that
     /// carries it anywhere, so where it may go is the person's word and not the request's.
     Secret { env: str, name: str, host: str }
 }

@@ -28,7 +28,7 @@ const ok = (what, good, shown) => {
 const server = spawn('node', [join(here, '../tools/testserver.mjs'), '0', '0', '--with-parent'], { stdio: ['pipe', 'pipe', 'inherit'] })
 const ports = await new Promise(done => createInterface({ input: server.stdout }).once('line', line => done(JSON.parse(line))))
 const base = `http://127.0.0.1:${ports.http}`
-const stats = async () => (await fetch(`${base}/stats`)).json()
+const stats = async () => (await fetch(`${base}/stats`, { headers: { connection: 'close' } })).json()
 
 // Runs one command and checks its exit code.
 const doe = (args, code = 0, options = {}) => {
@@ -570,19 +570,43 @@ const mcp = async () => {
   ok('mcp ends with its input', code === 0, `${code}`)
 }
 
+const linux = async () => {
+  const alone = { env: { DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(top, 'no-bus')}` } }
+  const refused = doe(['secret', 'set', 'other_token'], 2, { ...alone, input: `${secret}\n` })
+  has(refused, 'Doe does not write secrets to a file', 'err')
+  has(doe(['send', 'me'], 2, alone), 'No keyring is open here', 'err')
+  ok('no secret in any file', everyFile(top).every(path => !readFileSync(path).includes(secret)))
+
+  const xdg = join(top, 'xdg'), bin = join(top, 'bin'), opened = join(top, 'opened')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'doe-app'), `#!/bin/sh\necho yes > '${opened}'\n`, { mode: 0o755 })
+  const own = { env: { DOE_STATE: undefined, XDG_STATE_HOME: xdg, DOE_OPEN: undefined, PATH: `${bin}:${process.env.PATH}` } }
+  doe(['send', 'users/get'], 0, own)
+  ok('state is kept under XDG_STATE_HOME', everyFile(join(xdg, 'doe')).length > 0)
+  // A window beside the binary would be found first.
+  if (!existsSync(join(dirname(binary), 'doe-app'))) {
+    doe(['open', 'me'], 0, own)
+    for (let i = 0; i < 50 && !existsSync(opened); i++) await new Promise(done => setTimeout(done, 100))
+    ok('doe open starts doe-app', existsSync(opened))
+    has(doe(['open', 'me'], 2, { env: { ...own.env, PATH: '/usr/bin:/bin' } }), 'Install doe-app beside doe', 'err')
+  }
+}
+
 try {
   await commandLine()
+  if (process.platform === 'linux') await linux()
   await walls()
   await scripts()
   await mcp()
   await sharing()
 } finally {
-  // The Keychain item this run made.
   doe(['secret', 'rm', 'api_token'])
   for (const root of [ws, join(realpathSync(top), 'shop')]) {
     const account = `${createHash('sha256').update(root).digest('hex').slice(0, 16)}/dev/api_token`
-    const found = spawnSync('/usr/bin/security', ['find-generic-password', '-s', 'Doe', '-a', account])
-    ok('no Keychain item is left', found.status === 44, `status ${found.status}`)
+    const mac = process.platform === 'darwin'
+    const found = mac ? spawnSync('/usr/bin/security', ['find-generic-password', '-s', 'Doe', '-a', account])
+      : spawnSync('/usr/bin/secret-tool', ['search', 'service', 'Doe', 'account', account])
+    ok('no secret is left', mac ? found.status === 44 : found.status === 0 && !`${found.stdout}${found.stderr}`, `status ${found.status}`)
   }
   server.stdin.end()
   rmSync(top, { recursive: true, force: true })

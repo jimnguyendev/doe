@@ -20,7 +20,7 @@ doe: send, check and keep HTTP requests. A workspace is a folder with doe.toml.
   mv ID --before OTHER|--after OTHER   change the order, also into another folder
   env [show|set NAME VALUE|unset NAME|new NAME [--careful]|use NAME|careful NAME on/off|rm NAME]
   env forget NAME|--all            drop values captured from responses and scripts
-  secret [ls|set NAME|rm NAME]     values go to the Keychain, read from a prompt or stdin
+  secret [ls|set NAME|rm NAME]     values go to PLACE, read from a prompt or stdin
   allow [file PATH|env NAME|secret ENV/NAME HOST|rm …]
                                    what requests may send, and where secrets may go
   import FILE|DIR|-|'curl …' [--into FOLDER] [--as ID]
@@ -29,7 +29,7 @@ doe: send, check and keep HTTP requests. A workspace is a folder with doe.toml.
   history [ID] [-n 20]             past runs
   last [ID] [--run KEY]            a past response, with --full, --pick, --sent, -o
   diff ID [KEY [KEY]]              what changed between two runs
-  open [ID] [--run KEY]            show it in Doe.app
+  open [ID] [--run KEY]            show it in the window
   theme [show|new|check NAME]      new NAME --picture FILE [--top] makes one from a picture
   add SOURCE [--yes]               take a look or a plugin: owner/repo[/folder][@tag] or ./folder
   share DIR                        write your look and plugins to a new folder, to push
@@ -102,7 +102,7 @@ priv fn flags_of(name: str) -> (str, str) fails { doe.core.Problem } {
 priv fn command_line(name: str, rest: Vec<str>, mut r: Reply)
     needs { doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } fails { doe.core.Problem } {
     if name == "help" || name == "--help" || name == "-h" {
-        r.out.push_str(HELP)
+        r.out.push_str(HELP.replace("PLACE", doe.core.secret_place()))
         return
     }
     if name == "version" || name == "--version" {
@@ -112,7 +112,7 @@ priv fn command_line(name: str, rest: Vec<str>, mut r: Reply)
     let (values, switches) = flags_of(name)?
     let args = parse_args(rest, "env var workspace pick $values", "json help $switches")?
     if args.has("help") {
-        r.out.push_str(HELP)
+        r.out.push_str(HELP.replace("PLACE", doe.core.secret_place()))
         return
     }
     let who = agent()

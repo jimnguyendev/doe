@@ -97,7 +97,7 @@ pub struct Folder {
     pub script: Script = Script {}
 }
 
-/// `env/NAME.toml`. A secret's value lives in the Keychain; the file holds only its name.
+/// `env/NAME.toml`. A secret's value lives in the secret store of the system; the file holds only its name.
 @derive(std.Eq)
 pub struct Env {
     pub name: str = ""

@@ -95,7 +95,7 @@ eq(atob(btoa('hi there')), 'hi there')
 test "scripts that go wrong say where, and nothing outlives them" {
     provide { Engine, std.sys.Clock.Live } {
         let input = ask(false, [], "")
-        assert bad(run([("it", "const a = 1\nnope()")], input, "")?).contains("Can't find variable: nope (line 2)")
+        assert bad(run([("it", "const a = 1\nnope()")], input, "")?).contains(if std.os.macos() { "Can't find variable: nope (line 2)" } else { "nope is not defined (line 2)" })
         assert bad(run([("it", "const a = 1\nconst b = ;")], input, "")?).contains("(line 2)")
         // A line of the library is not a line of the script.
         assert !bad(run([("it", "pm.response.json()")], ask(true, [], "<"), "<")?).contains("(line")
@@ -105,8 +105,12 @@ test "scripts that go wrong say where, and nothing outlives them" {
         let two = run([("folder", "const d = 1; pm.variables.set('a', d); return"), ("it", "const d = 2; console.log(pm.variables.get('a'), d)")], input, "")?
         assert bad(two) == "" && two.logs[0] == "1 2"
         // No file, process or network from inside.
-        let out = run([("it", "console.log(typeof fetch, typeof process, typeof XMLHttpRequest, typeof importScripts, typeof load, typeof readFile)")], input, "")?
-        assert out.logs[0] == "undefined undefined undefined undefined undefined undefined"
+        let out = run([("it", "console.log(typeof fetch, typeof process, typeof XMLHttpRequest, typeof importScripts, typeof load, typeof readFile, typeof std, typeof os, typeof print)")], input, "")?
+        assert out.logs[0] == "undefined undefined undefined undefined undefined undefined undefined undefined undefined"
+        assert run([("it", "await import('os').catch(() => console.log('refused'))")], input, "")?.logs == ["refused"]
+        assert bad(run([("it", "await null\nwhile (true) await null")], input, "")?).contains("more than 5 seconds")
+        // JavaScriptCore has no limit of its own to test.
+        if std.os.linux() { assert bad(run([("it", "const a = []\nwhile (true) a.push('x'.repeat(1e6) + a.length)")], input, "")?).contains("out of memory (line 2)") }
         assert trouble("pm.test('a', () => {") != "" && trouble("await 1\nreturn 2") == ""
     }
 }

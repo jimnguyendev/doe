@@ -17,7 +17,10 @@ pub fn state_dir() -> str needs { std.sys.Env } fails { Problem } {
         return std.path.normalize(own)
     }
     let .Some(home) = std.sys.home_dir() else { fail problem("HOME is not set, so Doe does not know where to keep history. Set HOME or DOE_STATE.") }
-    std.path.join(home, "Library/Application Support/Doe")
+    if std.os.macos() { return std.path.join(home, "Library/Application Support/Doe") }
+    // A relative path there is to be ignored, says the XDG base directory specification.
+    let own = std.sys.Env.var("XDG_STATE_HOME") ?? ""
+    std.path.join(if own.starts_with("/") { own } else { std.path.join(home, ".local/state") }, "doe")
 }
 
 pub fn history_dir(state: str, root: str) -> str {

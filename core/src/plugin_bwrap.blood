@@ -1,0 +1,127 @@
+/// The walls around a plugin on Linux: bubblewrap for what it can see, and a seccomp filter for what
+/// it can ask of the kernel.
+///
+/// The plugin gets an empty root of its own, and only what is written here is put into it: no home
+/// folder, no /run, no /tmp, no other program in /proc. The filter does what folders cannot: no
+/// child process, no socket, no way around the filter itself.
+namespace doe.core
+
+const BWRAP: str = "/usr/bin/bwrap"
+
+/// Read by any program on Linux, where it exists. None of these holds a person's files or settings.
+const LINUX_READS: [str; 21] = [
+    "/usr/bin", "/usr/sbin", "/usr/lib", "/usr/lib32", "/usr/lib64", "/usr/libexec", "/usr/share", "/usr/local/bin", "/usr/local/lib", "/usr/local/lib64",
+    "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc/ld.so.cache", "/etc/localtime", "/etc/alternatives",
+    "/home/linuxbrew/.linuxbrew/Cellar", "/home/linuxbrew/.linuxbrew/opt", "/home/linuxbrew/.linuxbrew/lib",
+]
+const LINUX_NETWORK_READS: [str; 10] = [
+    "/etc/hosts", "/etc/resolv.conf", "/etc/nsswitch.conf", "/etc/host.conf", "/etc/gai.conf", "/etc/services", "/etc/ssl", "/etc/pki", "/etc/ca-certificates", "/etc/crypto-policies",
+]
+const LINUX_DEVICES: [str; 5] = ["/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom"]
+
+/// As `PLUGIN_START`, and hands the filter to bwrap on a descriptor, since it takes it no other way.
+const LINUX_START: str = r#"for f in /dev/fd/*; do n=${f##*/}; case $n in 0|1|2) ;; *) eval "exec $n>&-" ;; esac; done; ulimit -c 0; ulimit -f 262144; filter=$1; shift; exec 9< <(printf "$filter"); exec /usr/bin/env -i "$@""#
+
+fn bwrap_args(p: Plugin, data: str, i: Interpreter) -> Vec<str> {
+    let out: Vec<str> = ["--unshare-user", "--unshare-ipc", "--unshare-pid", "--unshare-uts", "--unshare-cgroup-try", "--cap-drop", "ALL", "--new-session", "--die-with-parent", "--seccomp", "9", "--proc", "/proc"]
+    if !p.network { out.push("--unshare-net") }
+    bind(mut out, "--dev-bind", LINUX_DEVICES.to_vec())
+    bind(mut out, "--ro-bind-try", LINUX_READS.to_vec())
+    if p.network { bind(mut out, "--ro-bind-try", LINUX_NETWORK_READS.to_vec()) }
+    bind(mut out, "--ro-bind-try", i.reads)
+    bind(mut out, "--ro-bind", [i.program.clone(), p.folder.clone()])
+    bind(mut out, "--bind", [data.clone()])
+    for a in ["--remount-ro", "/", "--chdir", p.folder.clone(), "--"] { out.push(a.clone()) }
+    out
+}
+
+priv fn bind(mut out: Vec<str>, how: str, paths: Vec<str>) { for path in paths { for a in [how.clone(), path.clone(), path.clone()] { out.push(a.clone()) } } }
+
+
+/// The numbers of the system calls below, which differ between processors.
+struct Calls { arch: u32, clone: u32, socket: u32, refused: Vec<u32> }
+
+/// Refused on both: new processes, sockets that wait for others, new namespaces, other programs'
+/// memory, the kernel's own keyring, files by their number, and the parts of the kernel that attacks go for.
+fn calls_of(arch: std.os.CpuArch) -> Calls {
+    match arch {
+        // bind, listen, unshare, setns, ptrace, process_vm_readv, process_vm_writev, add_key, request_key, keyctl, open_by_handle_at, bpf, perf_event_open, userfaultfd
+        .Aarch64 => Calls { arch: 0xC00000B7, clone: 220, socket: 198, refused: [200, 201, 97, 268, 117, 270, 271, 217, 218, 219, 265, 280, 241, 282] },
+        // the same, then fork and vfork
+        .X86_64 => Calls { arch: 0xC000003E, clone: 56, socket: 41, refused: [49, 50, 272, 308, 101, 310, 311, 248, 249, 250, 304, 321, 298, 323, 57, 58] },
+    }
+}
+
+/// clone3 hides its flags from a filter, and io_uring opens sockets past it. Programs do without
+/// when the kernel says that it does not know them.
+const UNKNOWN_CALLS: [u32; 4] = [435, 425, 426, 427]
+
+const ALLOW: u32 = 0x7FFF0000
+const KILL: u32 = 0x80000000
+const SAY_EPERM: u32 = 0x00050001
+const SAY_ENOSYS: u32 = 0x00050026
+const X32_CALLS: u32 = 0x40000000
+const CLONE_THREAD: u32 = 0x00010000
+const CLONE_NEWUSER: u32 = 0x10000000
+const INET: u32 = 2
+const INET6: u32 = 10
+
+/// The filter as `printf` writes it. `children` lets it start processes, which only the tests ask for.
+fn plugin_filter(arch: std.os.CpuArch, network: bool, children: bool) -> str {
+    let c = calls_of(arch)
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    load(mut out, 4)
+    unless_equal(mut out, c.arch, KILL)
+    load(mut out, 0)
+    step(mut out, 0x35, 0, 1, X32_CALLS)
+    answer(mut out, KILL)
+    for n in UNKNOWN_CALLS { when_equal(mut out, n, SAY_ENOSYS) }
+    for n in c.refused { if !(children && (n == 57 || n == 58)) { when_equal(mut out, n, SAY_EPERM) } }
+    // A thread is a clone too, and a program cannot do without threads.
+    step(mut out, 0x15, 0, 4, c.clone)
+    load(mut out, 16)
+    if children { step(mut out, 0x45, 0, 1, CLONE_NEWUSER) } else { step(mut out, 0x45, 1, 0, CLONE_THREAD) }
+    answer(mut out, SAY_EPERM)
+    answer(mut out, ALLOW)
+    if network {
+        step(mut out, 0x15, 0, 5, c.socket)
+        load(mut out, 16)
+        step(mut out, 0x15, 2, 0, INET)
+        step(mut out, 0x15, 1, 0, INET6)
+        answer(mut out, SAY_EPERM)
+        answer(mut out, ALLOW)
+    } else { when_equal(mut out, c.socket, SAY_EPERM) }
+    answer(mut out, ALLOW)
+    let text = ""
+    for b in out.view_of() { text.push("\\x${std.enc.hex_str([b])}") }
+    text
+}
+
+/// One instruction of a classic BPF program: what to do, how far to jump when it holds and when not, and a number.
+priv fn step(mut out: std.bytes.Bytes, code: u8, yes: u8, no: u8, k: u32) {
+    for b in [code, 0, yes, no, (k & 255).to_u8(), (k >> 8 & 255).to_u8(), (k >> 16 & 255).to_u8(), (k >> 24).to_u8()] { out.push_byte(b) }
+}
+
+/// Byte 0 is the number of the call, 4 the processor, 16 the first argument.
+priv fn load(mut out: std.bytes.Bytes, at: u32) { step(mut out, 0x20, 0, 0, at) }
+priv fn answer(mut out: std.bytes.Bytes, what: u32) { step(mut out, 0x06, 0, 0, what) }
+
+priv fn when_equal(mut out: std.bytes.Bytes, k: u32, what: u32) {
+    step(mut out, 0x15, 0, 1, k)
+    answer(mut out, what)
+}
+
+priv fn unless_equal(mut out: std.bytes.Bytes, k: u32, what: u32) {
+    step(mut out, 0x15, 1, 0, k)
+    answer(mut out, what)
+}
+
+/// What to do about a system that refuses bwrap itself. Ubuntu has done so since 24.04.
+fn bwrap_advice(said: str) -> str {
+    for sign in ["uid map", "namespace", "RTM_NEWADDR", "Operation not permitted", "Permission denied"] {
+        if said.contains(sign) {
+            return " This system does not let bwrap make a user namespace. On Ubuntu 24.04 and newer, allow it with: sudo apt install apparmor-profiles && sudo ln -s /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/ && sudo systemctl reload apparmor"
+        }
+    }
+    ""
+}
