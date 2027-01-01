@@ -1,0 +1,84 @@
+namespace doe.core
+
+fn seen(f: Folds, l: Lines) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let i: u64 = 0
+    while i < l.len() { out.push(i); i = (f.end_of(i) ?? i) + 1 }
+    out
+}
+
+fn same_as_slow(f: Folds, l: Lines) -> bool {
+    let want = seen(f, l)
+    if f.rows(l) != want.len() { return false }
+    for r in 0..want.len() {
+        if f.line_of(r) != want[r] || f.row_of(want[r]) != r { return false }
+        let next = if r + 1 < want.len() { want[r + 1] } else { l.len() }
+        for hidden in want[r]..next { if f.row_of(hidden) != r { return false } }
+    }
+    true
+}
+
+test "closing and opening blocks keeps rows and lines in step" {
+    let r = std.rand.Rng { state: 11 }
+    for _ in 0..60 {
+        let m = Made { sent: "", shown: "" }
+        make(mut r, mut m, 0)
+        let l = lay_out(std.bytes.of_str(m.sent), "application/json")
+        let f = Folds {}
+        assert same_as_slow(f, l)
+        for _ in 0..12 {
+            if r.below(6) == 0 { f.close_all(l) } else if r.below(9) == 0 { f.open_all() } else if l.len() > 0 { f.flip(l, r.below(l.len())) }
+            assert same_as_slow(f, l)
+            let line = r.below(std.num.max<u64>(1, l.len()))
+            if r.below(4) == 0 { f.show(l, line); assert f.line_of(f.row_of(line)) == line && same_as_slow(f, l) }
+        }
+    }
+}
+
+test "a block ends at its own bracket, and everything closed leaves the outline" {
+    let l = lay_out(std.bytes.of_str("{\"a\":[1,{\"b\":2}],\"c\":{},\"d\":{\"e\":[3]}}"), "application/json")
+    assert l.block_end(0) == .Some(l.len() - 1)
+    assert l.block_end(1) == .Some(6)
+    assert l.block_end(3) == .Some(5)
+    assert l.block_end(7) is .None
+    let f = Folds {}
+    f.close_all(l)
+    assert seen(f, l) == [0, 1, 7, 8, 13]
+    f.flip(l, 1)
+    assert seen(f, l) == [0, 1, 2, 3, 6, 7, 8, 13]
+}
+
+fn taken(l: Lines, line: u64, col: u64) -> str {
+    let out = ""
+    if l.value_at(line, col) is .Some((a, b)) {
+        for i in a.0..b.0 + 1 { let s = l.at(i); out.push(std.text.from_utf8_lossy(s[if i == a.0 { a.1 } else { 0 }..if i == b.0 { b.1 } else { s.len() }])) }
+    }
+    out
+}
+
+test "a value is taken whole, also one cut over many lines" {
+    let long = ""
+    for i in 0..2900u64 { long.push("ab\\\"ờ$i") }
+    let l = lay_out(std.bytes.of_str("{\"k\": \"x y\", \"n\": -1.5e3, \"t\":true, \"long\":\"$long\", \"z\": [7]}"), "application/json")
+    assert taken(l, 1, 3) == "k" && taken(l, 1, 8) == "x y" && taken(l, 1, 9) == "x y" && taken(l, 1, 7) == "x y"
+    assert taken(l, 2, 9) == "-1.5e3" && taken(l, 3, 8) == "true" && taken(l, 1, 0) == ""
+    let at: u64 = 4
+    while l.at(at).len() > 3900 { assert taken(l, at, 2000) == long; at += 1 }
+    assert at > 5 && taken(l, at, 1) == long
+    assert taken(l, at + 2, 4) == "7"
+}
+
+test "a body that arrives in pieces has the lines it would have had at once" {
+    let r = std.rand.Rng { state: 5 }
+    for _ in 0..40 {
+        let text = ""
+        for _ in 0..r.below(200) { text.push(["data: ấ", "\n", "\n\n", "x"][r.below(4)]); if r.below(60) == 0 { for _ in 0..5000u64 { text.push("ờ") } } }
+        let whole = std.bytes.of_str(text)
+        let l = raw_lines([])
+        let at: u64 = 0
+        while at < whole.len() { let to = std.num.min(whole.len(), at + 1 + r.below(900)); l.add(whole[at..to]); at = to }
+        let once = raw_lines(whole.clone())
+        if text.len() < 4000 { assert l.len() == once.len(); for i in 0..l.len() { assert l.at(i) == once.at(i) } }
+        assert l.body == once.body
+    }
+}

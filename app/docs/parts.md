@@ -29,21 +29,24 @@ Field. One line of text.
 ```blood
 field(mut v, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg)
 seek_field(mut v, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg, by: |i64| -> Msg)
+held_field(mut v, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg, on: Msg, off: Msg)
 ```
 
 ### components/frame.blood
 
-Frames. `pane` is where work happens; give it the editor inside, so that it is ringed while
-typing. `boxed` groups rows that share lines.
+Frames. `pane` is where work happens; its line takes colour while it is `held`, which is when keys
+go to it. One thing in the window is held at a time. `boxed` groups rows that share lines.
 
 ```blood
-pane(mut v, l: doe.tokens.Look, key: str, h: ui.Sizing, typing: ui.Id, body: |mut ui.View<Msg>| -> ())
+pane(mut v, l: doe.tokens.Look, key: str, h: ui.Sizing, held: bool, body: |mut ui.View<Msg>| -> ())
 boxed(mut v, l: doe.tokens.Look, key: str, body: |mut ui.View<Msg>| -> ())
 grouped(mut v, l: doe.tokens.Look, key: str, framed: bool, body: |mut ui.View<Msg>| -> ())
 meter(mut v, l: doe.tokens.Look, key: str, w: f32, strong: bool)
+picture(mut v, l: doe.tokens.Look, key: str, p: Backdrop, size: ui.Size, room: ui.Size, label: str, about: str)
 ground(mut v, l: doe.tokens.Look, key: str, back: Option<Backdrop>, top: Option<Backdrop>, size: ui.Size, band: f32, body: |mut ui.View<Msg>| -> ())
 clipped(mut v, key: str, body: |mut ui.View<Msg>| -> ())
 splitter(mut v, key: str, label: str, across: bool, size: f32, moved: |f32, bool| -> Msg)
+tells_held(mut v, on: Msg, off: Msg)
 ```
 
 ### components/menu.blood
@@ -59,11 +62,13 @@ menu(mut v, l: doe.tokens.Look, key: str, w: f32, items: Vec<Item<Msg>>, at: u64
 ### components/notice.blood
 
 Notice. A sentence and what to do about it.
-- `bar` stays in the page until answered: a careful send, a file that changed underneath.
+- `bar` is part of a page and stays until answered.
+- `card` floats over the window until answered, so that nothing behind it moves.
 - `toast` passes by itself and is for what already happened. It may offer one way back.
 
 ```blood
 bar(mut v, l: doe.tokens.Look, key: str, words: str, bad: bool, actions: |mut ui.View<Msg>| -> ())
+card(mut v, l: doe.tokens.Look, key: str, words: str, bad: bool, actions: |mut ui.View<Msg>| -> ())
 toast(mut v, l: doe.tokens.Look, key: str, words: str, action: str, move msg: Msg)
 ```
 
@@ -74,6 +79,8 @@ The small text after a name says what is set there, so nothing set is hidden fro
 
 ```blood
 tabs(mut v, l: doe.tokens.Look, key: str, items: Vec<Tab>, at: u64, pick: |u64| -> Msg)
+tabs_tight(mut v, l: doe.tokens.Look, key: str, items: Vec<Tab>, at: u64, pick: |u64| -> Msg)
+tabs_w(mut v, l: doe.tokens.Look, items: Vec<Tab>)
 pane_head(mut v, l: doe.tokens.Look, key: str, body: |mut ui.View<Msg>| -> ())
 ```
 
@@ -127,7 +134,8 @@ Lines of data: numbers on the left, colours from the theme, and room for a plugi
 
 ```blood
 line(mut v, l: doe.tokens.Look, ix: u64, line: Line)
-code_edit(mut v, l: doe.tokens.Look, key: str, label: str, hint: str, doc: ui.SharedDocument, pane: ui.authority.Owner, mime: str, w: f32, h: f32, send: |move ui.EditorChange| -> Msg)
+fold_line(mut v, l: doe.tokens.Look, ix: u64, line: Line, opens: Opens, label: str, move msg: Msg)
+code_edit(mut v, l: doe.tokens.Look, key: str, label: str, hint: str, doc: ui.SharedDocument, pane: ui.authority.Owner, mime: str, w: f32, h: f32, send: |move ui.EditorChange| -> Msg, on: Msg, off: Msg)
 ```
 
 ### blocks/list.blood
@@ -136,7 +144,7 @@ The list on the left: section heads, folders, requests, and agents at work.
 
 ```blood
 section(mut v, l: doe.tokens.Look, key: str, name: str, body: |mut ui.View<Msg>| -> ())
-entry(mut v, l: doe.tokens.Look, ix: u64, e: Entry, move on_click: Msg, on_menu: |f32, f32| -> Msg)
+entry(mut v, l: doe.tokens.Look, ix: u64, e: Entry, move on_click: Msg, on_menu: |f32, f32| -> Msg, on_mark: |bool| -> Msg)
 square(mut v, l: doe.tokens.Look, key: str, name: str, tone: u64)
 chip(mut v, l: doe.tokens.Look, key: str, words: str)
 agent_row(mut v, l: doe.tokens.Look, ix: u64, who: str, when: str, doing: str, move msg: Msg)
@@ -160,7 +168,16 @@ real when typed in, so adding never needs a button. A row can be kept without be
 `flush` when it fills a pane, which has a frame already.
 
 ```blood
-pairs(mut v, l: doe.tokens.Look, key: str, rows: Vec<doe.core.Pair>, add: str, flush: bool, send: |move PairEdit| -> Msg)
+pairs(mut v, l: doe.tokens.Look, key: str, rows: Vec<doe.core.Pair>, add: str, flush: bool, send: |move PairEdit| -> Msg, on_menu: |u64, f32, f32| -> Msg)
+```
+
+### blocks/panel.blood
+
+What a plugin draws beside a response. It names parts, never colours or sizes, so it looks right
+in every theme and cannot pass itself off as the window.
+
+```blood
+panel_node(mut v, l: doe.tokens.Look, ix: u64, node: doe.core.PanelNode, send: |str, str| -> Msg)
 ```
 
 ### blocks/results.blood
@@ -168,7 +185,7 @@ pairs(mut v, l: doe.tokens.Look, key: str, rows: Vec<doe.core.Pair>, add: str, f
 What the checks and tests said: in a line under the response, or each on its own row.
 
 ```blood
-results_line(mut v, l: doe.tokens.Look, checks: Vec<doe.core.Check>, move msg: Msg)
+results_line(mut v, l: doe.tokens.Look, checks: Vec<doe.core.Check>, w: f32, move msg: Msg)
 result_row(mut v, l: doe.tokens.Look, ix: u64, c: doe.core.Check)
 ran_row(mut v, l: doe.tokens.Look, ix: u64, r: Ran, move msg: Msg)
 ```
@@ -178,7 +195,7 @@ ran_row(mut v, l: doe.tokens.Look, ix: u64, r: Ran, move msg: Msg)
 The open requests, along the top. Closing one never loses what was typed in it.
 
 ```blood
-strip(mut v, l: doe.tokens.Look, tabs: Vec<Opened>, open: |u64| -> Msg, close: |u64| -> Msg)
+strip(mut v, l: doe.tokens.Look, tabs: Vec<Opened>, open: |u64| -> Msg, close: |u64| -> Msg, menu: |u64, f32, f32| -> Msg)
 ```
 
 ### blocks/theme.blood
@@ -188,4 +205,5 @@ A theme to pick, shown in its own colours, and one of its colours to change.
 ```blood
 theme_row(mut v, l: doe.tokens.Look, ix: u64, t: doe.core.Theme, on: bool, move msg: Msg)
 color_row(mut v, l: doe.tokens.Look, ix: u64, name: str, now: u32, text: str, wrong: bool, send: |move str| -> Msg)
+theme_card(mut v, l: doe.tokens.Look, ix: u64, t: doe.core.Theme, on: bool, move msg: Msg)
 ```

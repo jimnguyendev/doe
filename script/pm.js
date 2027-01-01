@@ -235,7 +235,10 @@
   const row = dict(given.row)
   const random = (a, b) => a + Math.floor(Math.random() * (b - a + 1))
   const uuid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (c === 'x' ? random(0, 15) : random(8, 11)).toString(16))
-  const made = { $guid: uuid, $uuid: uuid, $randomUUID: uuid, $timestamp: () => Math.floor(Date.now() / 1000), $isoTimestamp: () => new Date().toISOString(), $iso: () => new Date().toISOString(), $randomInt: () => random(0, 1000), $random: () => random(0, 1000) }
+  const made = { $guid: uuid, $uuid: uuid, $randomUUID: uuid, $timestamp: () => Math.floor(Date.now() / 1000), $isoTimestamp: () => new Date().toISOString(), $iso: () => new Date().toISOString(), $timestamp_ms: () => Date.now(), $randomInt: () => random(0, 1000), $random: () => random(0, 1000) }
+  const ABC62 = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
+  const makeUp = t => t.replace(/\[([^\]]*)\]|%(.)/g, (_, list, k) => { if (list !== undefined) { const c = list.split('|'); return c[random(0, c.length - 1)] } return k === 'b' ? random(0, 255) : ABC62[random(0, { d: 9, h: 15 }[k] ?? 61)] })
+  for (const { key, value } of given.made) made[key] = () => makeUp(value)
   const look = k => Object.hasOwn(out.local, k) ? out.local[k] : k in row ? row[k] : names[k]
   const fill = (text, depth = 0) => String(text).replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (whole, k) => { const v = made[k] ? made[k]() : look(k); return v === undefined || depth > 9 ? whole : fill(v, depth + 1) })
   const plain = v => v === undefined ? '' : typeof v === 'string' ? v : show(v)

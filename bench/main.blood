@@ -1,4 +1,5 @@
 /// `bench lay FILE`: a body laid out, then read at a few hundred places, then searched.
+/// `bench fold FILE`: the same body with its parts closed and opened.
 namespace doe.bench
 
 fn since(t: u64) -> u64 needs { std.sys.Clock } { (tick() - t) / 1000 }
@@ -11,6 +12,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.En
     let t = tick()
     let lines = doe.core.lay_out(body, "application/json")
     let laid = since(t)
+    if args[0] == "fold" { std.sys.Stdio.eprintln("${lines.len()} lines, laid out in $laid us"); fold(lines); return 0 }
     t = tick()
     let sum: u64 = 0
     for i in 0..1000u64 { sum += lines.at(i * (lines.len() / 1000)).len() }
@@ -23,4 +25,23 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.En
     let found = since(t)
     std.sys.Stdio.eprintln("${lines.len()} lines, laid out in $laid us, 1000 jumps in $jumps us ($sum bytes), absent word searched in $absent us (${hits.len()}), common in $found us (${common.len()})")
     0
+}
+
+fn fold(l: doe.core.Lines) needs { std.sys.Stdio, std.sys.Clock } {
+    let f = doe.core.no_folds()
+    let t = tick()
+    f.flip(l, 0)
+    let whole = since(t)
+    f.flip(l, 0)
+    t = tick()
+    f.close_all(l)
+    let all = since(t)
+    let rows = f.rows(l)
+    t = tick()
+    f.flip(l, f.line_of(rows / 2))
+    let one = since(t)
+    t = tick()
+    let sum: u64 = 0
+    for i in 0..1000u64 { sum += l.at(f.line_of(i * (rows / 1000))).len() }
+    std.sys.Stdio.eprintln("the whole closed in $whole us, all its parts in $all us ($rows rows), one opened in $one us, 1000 jumps in ${since(t)} us ($sum bytes)")
 }

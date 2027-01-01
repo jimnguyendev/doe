@@ -75,7 +75,6 @@ pub fn start_plugin(p: Plugin, state: str) -> Running
     }
 }
 
-/// Why nothing can be run here, where the program that builds the walls is not there.
 fn walls_missing(name: str) -> Option<str> needs { std.sys.Fs } {
     match std.os.target() {
         .MacOs => if can_run(SANDBOX_EXEC) { .None } else { .Some("This Mac has no $SANDBOX_EXEC, so Doe cannot keep the plugin $name away from your files. It was not run.") },

@@ -1,4 +1,3 @@
-/// What a system is called, so that a sentence is right on each.
 namespace doe.core
 
 pub fn system_name() -> str {

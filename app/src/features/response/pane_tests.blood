@@ -1,0 +1,205 @@
+/// The response pane under the pointer and the keys: real view, no screen.
+namespace doe.app
+
+priv fn Sat.lay(mut d: Sat, body: str, mime: str) {
+    show(mut d.s, doe.core.Run { key: "k", status: 200, method: "GET", mime: mime.clone(), url: "http://x.io/a/list", request_head: "GET /b?c=1 HTTP/1.1\r\nHost: y.io\r\nContent-Type: application/json\r\n", response_head: "HTTP/1.1 200 OK\r\nA: 1\r\nB: 2\r\n" }, std.bytes.of_str(body))
+    ui.dispatch_with(mut d.scene, mut d.s, .Mode { mode: .Body }, draw_it, hear_it)
+    d.rest()
+}
+
+priv fn Sat.tap(mut d: Sat, x: f32, y: f32, times: u64) {
+    for _ in 0..times {
+        d.scene.input_with(mut d.s, .Move { x, y }, draw_it, hear_it)
+        d.scene.input_with(mut d.s, .Down { x, y }, draw_it, hear_it)
+        d.scene.input_with(mut d.s, .Up { x, y }, draw_it, hear_it)
+        let _ = d.scene.step_with(d.s, mut d.shell, ui.OutlineText {}, draw_it)
+    }
+    d.rest()
+}
+
+fn Sat.find_button(d: Sat, name: str) -> Option<(f32, f32)> {
+    let nodes: Vec<ui.engine.A11yNode> = []
+    let gone: Vec<u64> = []
+    let bytes: Vec<u8> = []
+    let _ = d.scene.a11y.pack_full(mut nodes, mut gone, mut bytes)
+    for n in nodes {
+        let at = n.label_at.to_u64()
+        if std.text.from_utf8_lossy(bytes[at..at + n.label_len.to_u64()]) == name {
+            let (x, y, up) = (n.x + n.w / 2.0, n.y + n.h / 2.0, n.parent)
+            // A node stands in its parent, and a parent comes before what is in it.
+            for k in 0..nodes.len() { let m = nodes[nodes.len() - 1 - k]; if m.id == up { x += m.x; y += m.y; up = m.parent } }
+            return .Some((x, y))
+        }
+    }
+    .None
+}
+
+test "a press on the number of a line folds it, and another brings it back" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.s.language = "en"
+        speak(mut d.s)
+        d.lay("{\"a\":{\"b\":1,\"c\":[1,2]},\"d\":\"two words\"}", "application/json")
+        assert row_count(d.s) == 10
+        let .Some((x, y)) = d.find_button("Fold line 2") else { assert false; return }
+        d.tap(x, y, 1)
+        assert row_count(d.s) == 4
+        assert d.s.sel is .None
+        d.tap(x + 130.0, y + d.s.look.line_h(), 2)
+        assert selected(d.s) == "two words"
+        d.tap(x + 130.0, y + d.s.look.line_h(), 3)
+        assert selected(d.s) == "  \"d\": \"two words\""
+        let .Some(_) = d.find_button("Unfold line 2") else { assert false; return }
+        d.tap(x, y, 1)
+        assert row_count(d.s) == 10
+        ui.dispatch_with(mut d.scene, mut d.s, .Read { act: .FoldAll }, draw_it, hear_it)
+        assert row_count(d.s) == 4
+        d.s.find = "two"
+        search(mut d.s)
+        assert d.s.hits.len() == 1 && row_count(d.s) > 1
+        ui.dispatch_with(mut d.scene, mut d.s, .Read { act: .UnfoldAll }, draw_it, hear_it)
+        assert row_count(d.s) == 10
+    }
+}
+
+test "what was sent names the last address, and keeps the body of this window" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.lay("{}", "application/json")
+        d.key("ctrl+shift+6")
+        assert d.s.mode == .Sent
+        select_all(mut d.s)
+        assert selected(d.s) == "GET http://y.io/b?c=1 HTTP/1.1\nHost: y.io\nContent-Type: application/json"
+        let .Some(x) = d.s.shown else { assert false; return }
+        assert x.sent_note.contains("not here")
+        keep_body(mut d.s, "k", doe.core.Ready { body: .Json { text: "{\"pass\":\"hunter2\"}" }, secrets: ["hunter2"] })
+        d.lay("{}", "application/json")
+        d.key("ctrl+shift+6")
+        select_all(mut d.s)
+        assert selected(d.s).contains("\"pass\":") && !selected(d.s).contains("hunter2")
+    }
+}
+
+test "long lines wrap, and the text can be had as it came" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let body = "{\"a\":\"${"xy ".repeat(900)}\",\"z\":1}"
+        d.lay(body, "application/json")
+        d.key("cmd+opt+z")
+        assert d.s.wrap
+        let had = d.s.top
+        for _ in 0..40u64 { d.scene.input_with(mut d.s, .Wheel { x: 1000.0, y: 400.0, dy: 60.0 }, draw_it, hear_it) }
+        d.rest()
+        assert d.s.top > had && d.s.top < 3.0 * d.s.look.line_h().to_f64()
+        for _ in 0..40u64 { d.scene.input_with(mut d.s, .Wheel { x: 1000.0, y: 400.0, dy: -60.0 }, draw_it, hear_it) }
+        assert d.s.top == 0.0
+        ui.dispatch_with(mut d.scene, mut d.s, .Read { act: .Raw }, draw_it, hear_it)
+        d.rest()
+        select_all(mut d.s)
+        assert selected(d.s) == body
+    }
+}
+
+test "a file is called as the server says, without a way out of its folder" {
+    assert clean_name("\"../../a b.pdf\"; x=1") == "response....a b.pdf"
+
+}
+
+priv fn labels(items: Vec<doe.parts.Item<Msg>>) -> str {
+    let out: Vec<str> = []
+    for i in items { out.push(i.label.clone()) }
+    std.text.join(out, ", ")
+}
+
+test "a right click on a value copies it, checks it or takes it" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.s.language = "en"
+        speak(mut d.s)
+        d.lay("{\"a\":[{\"id\":\"x\\\"1\"}]}", "application/json")
+        assert labels(reply_items(d.s, 3)) == "Copy the value, Copy the JSON path, Check that this value stays, Take it as a variable, Copy all, Save to a file"
+        assert labels(reply_items(d.s, 1)) == "Copy the value, Copy the JSON path, Take it as a variable, Copy all, Save to a file"
+        d.s.jobs = []
+        update(mut d.s, .Read { act: .Value { line: 3 } })
+        assert d.s.jobs[0] is .Clip(text) && text == "x\"1"
+        d.s.jobs = []
+        update(mut d.s, .Read { act: .Path { line: 3 } })
+        assert d.s.jobs[0] is .Clip(text) && text == "json.a[0].id"
+        let (checks, kept) = (d.s.draft.expect.len(), d.s.draft.capture.len())
+        update(mut d.s, .Read { act: .Expect { line: 3 } })
+        update(mut d.s, .Read { act: .Capture { line: 3 } })
+        assert d.s.draft.expect[checks] == "json.a[0].id == \"x\\\"1\"" && doe.core.check_syntax(d.s.draft.expect[checks]) is .None
+        assert d.s.draft.capture[kept].name == "id" && d.s.draft.capture[kept].value == "json.a[0].id"
+        d.say(.ShowAt { menu: .Reply { line: 3 }, x: 900.0, y: 300.0 })
+        assert d.nameless().is_empty()
+        d.say(.Mode { mode: .Headers })
+        assert labels(reply_items(d.s, 1)) == "Copy the value, Copy as name: value, Copy all"
+        d.s.jobs = []
+        update(mut d.s, .Read { act: .HeaderValue { line: 1 } })
+        assert d.s.jobs[0] is .Clip(text) && text == "1"
+    }
+}
+
+test "rows and editors have a menu of their own, and an edit from it can be undone" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.s.language = "en"
+        speak(mut d.s)
+        d.say(.BodyKind { ix: 1 })
+        d.s.draft.headers = [doe.core.Pair { name: "a", value: "{{b}}" }]
+        assert labels(pair_items(d.s, .Headers, 0)) == "Copy the value, Copy as name: value, Duplicate, Turn off, Delete"
+        update(mut d.s, .RowDo { table: .Headers, ix: 0, act: .Twice })
+        update(mut d.s, .Pairs { table: .Headers, edit: .Flip { ix: 1 } })
+        assert d.s.draft.headers.len() == 2 && d.s.draft.headers[0].on && !d.s.draft.headers[1].on
+        update(mut d.s, .Edit { which: 0, act: .All })
+        put_in(mut d.s, 0, "{\"n\":{{n}}}")
+        assert labels(text_items(d.s, 0)) == "Paste, Select all, Beautify"
+        update(mut d.s, .Edit { which: 0, act: .Tidy })
+        assert d.s.draft.body is .Json(text) && text == "{\n  \"n\": {{n}}\n}"
+        write_in(mut d.s, 0, .Undo, ui.doc.Selection {}, "")
+        assert d.s.draft.body is .Json(text) && text == "{\"n\":{{n}}}"
+        update(mut d.s, .Edit { which: 0, act: .All })
+        assert labels(text_items(d.s, 0)).starts_with("Cut, Copy, Paste")
+        update(mut d.s, .Edit { which: 0, act: .Cut })
+        assert d.s.draft.body is .Json(text) && text.is_empty()
+    }
+}
+
+test "a press anywhere in the text of the response gives it the keys" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.s.language = "en"
+        speak(mut d.s)
+        d.lay("{\"a\":{\"b\":1},\"d\":2}", "application/json")
+        let text = ui.key("window").child("cols").child("work").child("panes").child("answer").child("pane").child("text")
+        let .Some(room) = d.scene.rect_of(text) else { assert false; return }
+        let .Some((fx, fy)) = d.find_button("Fold line 2") else { assert false; return }
+        for at in [(room.x + 8.0, room.y + 4.0), (room.x + 200.0, room.y + room.h - 6.0), (room.x + 8.0, room.y + room.h - 6.0), (fx, fy)] {
+            d.say(.UrlFocus)
+            assert d.s.held == .Address
+            d.tap(at.0, at.1, 1)
+            assert d.s.held == .Answer
+        }
+        for mode in [Mode.Headers, .Sent] {
+            d.say(.Mode { mode })
+            d.say(.UrlFocus)
+            d.tap(room.x + 200.0, room.y + 4.0, 1)
+            assert d.s.held == .Answer
+            d.key("cmd+a")
+            assert !selected(d.s).is_empty()
+        }
+    }
+}
+
+test "end and home reach the last and the first line of wrapped text" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.lay("${"words that wrap ".repeat(60)}\n".repeat(300), "text/plain")
+        d.key("cmd+opt+z")
+        scroll_wrapped(mut d.s, LEAP, 60)
+        let top = (d.s.top / d.s.look.line_h().to_f64()).to_u64()
+        assert top > 250 && top < 300
+        scroll_wrapped(mut d.s, -LEAP, 60)
+        assert d.s.top == 0.0
+    }
+}

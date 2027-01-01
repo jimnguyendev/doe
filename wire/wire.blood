@@ -33,7 +33,7 @@ pub fn send(ready: doe.core.Ready, source: doe.core.Source, state: str) -> Outco
     f.finish()
 }
 
-/// Sends on another thread. A byte goes to `fd` when there is something new, at most 25 times a second,
+/// Sends on another thread. A byte goes to `fd` when there is something new, at most 15 times a second,
 /// and once at the end.
 pub fn start(ready: doe.core.Ready, source: doe.core.Source, state: str, fd: i32) -> Flight needs { Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
     let f = prepare(ready, source, state, fd)?

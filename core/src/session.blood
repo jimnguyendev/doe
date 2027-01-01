@@ -42,6 +42,7 @@ fn plan_with(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, state: st
 }
 
 fn no_such_env(w: Workspace, env: str) -> str {
+    for b in w.broken { if b.path == "env/$env.toml" { return "${b.path}:${b.line}: ${b.why}" } }
     let names: Vec<str> = []
     for e in w.envs { names.push(e.name.clone()) }
     let have = if names.is_empty() { "This workspace has none" } else { "Use ${std.text.join(names, ", ")}" }
@@ -110,13 +111,14 @@ pub fn settle_with(p: Plan, mut run: Run, body: [u8], root: str, state: str, sai
     for t in said.tests { run.checks.push(t.clone()) }
     run.logs = said.logs.clone()
     hide_in_run(mut run, secrets)
+    run.request_body = body_sent(p.ready, secrets)
     run.hidden = false
     let written = match masked(body, secrets) {
         .Some(hidden) => { run.hidden = true; try history_add(state, root, run, hidden) }
         .None => try history_add(state, root, run, body)
     }
     captured_forget(state, root, p.env, said.dropped)?
-    captured_save(state, root, p.env, taken)?
+    captured_save(state, root, p.env, taken, p.ready.id)?
     written?
 }
 

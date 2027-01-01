@@ -11,7 +11,7 @@ fn shelf(mut v: ui.View<Ev>, l: doe.tokens.Look, name: str, body: |mut ui.View<E
 fn parts(mut v: ui.View<Ev>, s: Shot) {
     let l = s.look
     v.col("page", ui.Box { h: .Fill, pad: ui.Insets.all(14.0), style: v.style(ui.Style { bg: .Some(l.chrome) }) }) { mut v =>
-        doe.parts.pane(mut v, l, "sheet", .Fill, ui.NO_KEY) { mut v =>
+        doe.parts.pane(mut v, l, "sheet", .Fill, false) { mut v =>
             v.col("in", ui.Box { pad: ui.Insets.all(20.0) }) { mut v => if s.page == "parts" { shelves(mut v, l) } else { more(mut v, s) } }
         }
     }
@@ -56,12 +56,16 @@ fn shelves(mut v: ui.View<Ev>, l: doe.tokens.Look) {
         ], { _i => Ev.Nothing }, { _i => Ev.Nothing }, { _i, _x, _y => Ev.Nothing })
     }
     shelf(mut v, l, "Pairs") { mut v =>
-        doe.blocks.pairs(mut v, l, "p", [pair("page", "2", true), pair("role", "admin", true), pair("debug", "1", false)], "Add a parameter", false) { move _e => Ev.Nothing }
+        doe.blocks.pairs(mut v, l, "p", [pair("page", "2", true), pair("role", "admin", true), pair("debug", "1", false)], "Add a parameter", false, { move _e => Ev.Nothing }, { _i, _x, _y => Ev.Nothing })
     }
     shelf(mut v, l, "Notice") { mut v =>
         doe.parts.bar(mut v, l, "b", "POST changes data in prod.", true) { mut v =>
             doe.parts.button(mut v, l, "n", "Keep editing", doe.parts.Button {}, .Nothing)
             doe.parts.button(mut v, l, "y", "Send to prod", doe.parts.Button { kind: .Danger }, .Nothing)
+        }
+        doe.parts.card(mut v, l, "c", "The file changed while you were editing.", false) { mut v =>
+            doe.parts.button(mut v, l, "n", "Keep mine", doe.parts.Button {}, .Nothing)
+            doe.parts.button(mut v, l, "y", "Use the file", doe.parts.Button { kind: .Primary }, .Nothing)
         }
         doe.parts.toast(mut v, l, "t", "Deleted Pay order", "Undo", .Nothing)
     }
@@ -116,7 +120,7 @@ fn more(mut v: ui.View<Ev>, s: Shot) {
         v.col("r", ui.Box {}) { mut v =>
             doe.blocks.result_row(mut v, l, 0, doe.core.Check { text: "Status is 200", ok: true })
             doe.blocks.result_row(mut v, l, 1, doe.core.Check { text: "The total is right", ok: false, got: "expected 618300 to equal 618301" })
-            doe.blocks.results_line(mut v, l, [doe.core.Check { text: "Status is 200", ok: true }, doe.core.Check { text: "The total is right", ok: false }], .Nothing)
+            doe.blocks.results_line(mut v, l, [doe.core.Check { text: "Status is 200", ok: true }, doe.core.Check { text: "The total is right", ok: false }], 420.0, .Nothing)
             doe.blocks.ran_row(mut v, l, 0, doe.blocks.Ran { method: "GET", name: "List orders", state: .Passed, status: "200", time: "12 ms" }, .Nothing)
             doe.blocks.ran_row(mut v, l, 1, doe.blocks.Ran { method: "PATCH", name: "Change the address", state: .Failed, status: "422", time: "9 ms", why: [doe.core.Check { text: "status == 200", ok: false, got: "422" }] }, .Nothing)
             doe.blocks.ran_row(mut v, l, 2, doe.blocks.Ran { method: "DELETE", name: "Cancel" }, .Nothing)
@@ -134,13 +138,22 @@ fn more(mut v: ui.View<Ev>, s: Shot) {
     shelf(mut v, l, "Pane") { mut v =>
         v.col("p", ui.Box { w: .Fixed { pt: 420.0 } }) { mut v =>
             doe.parts.pane_head(mut v, l, "head") { mut v => doe.parts.tabs(mut v, l, "t", [doe.parts.Tab { name: "Body" }, doe.parts.Tab { name: "Headers", note: "7" }], 0) { _i => Ev.Nothing } }
+            doe.parts.tabs_tight(mut v, l, "tight", [doe.parts.Tab { name: "Body" }, doe.parts.Tab { name: "Headers" }], 1) { _i => Ev.Nothing }
             doe.parts.seek_field(mut v, l, "seek", "Find", "", doe.parts.Field { hint: "Go to a request", icon: "magnifyingglass", bare: true }, { move _t => Ev.Nothing }, { _n => Ev.Nothing })
             doe.parts.splitter(mut v, "edge", "Resize", false, 8.0) { _to, _done => Ev.Nothing }
             doe.parts.para(mut v, l, "say", "A name on the left takes a value from the response, such as token from json.access_token.", .Faint)
         }
     }
     shelf(mut v, l, "Code") { mut v =>
-        v.col("c", ui.Box { h: .Fixed { pt: 96.0 } }) { mut v => doe.blocks.code_edit(mut v, l, "code", "JSON body", "{ }", s.doc, s.pane, "application/json", 700.0, 96.0) { move _c => Ev.Nothing } }
+        v.col("f", ui.Box {}) { mut v =>
+            doe.blocks.fold_line(mut v, l, 0, doe.blocks.Line { no: 1, text: "{" }, .Below, "Fold line 1", .Nothing)
+            doe.blocks.fold_line(mut v, l, 1, doe.blocks.Line { no: 2, text: "  \"items\": [", note: "19 lines" }, .Folded { tail: "]," }, "Unfold line 2", .Nothing)
+            doe.blocks.line(mut v, l, 2, doe.blocks.Line { no: 21, text: "  \"total\": 42" })
+        }
+        v.col("c", ui.Box { h: .Fixed { pt: 96.0 } }) { mut v => doe.blocks.code_edit(mut v, l, "code", "JSON body", "{ }", s.doc, s.pane, "application/json", 700.0, 96.0, { move _c => Ev.Nothing }, .Nothing, .Nothing) }
+    }
+    shelf(mut v, l, "Picture") { mut v =>
+        v.col("p", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 90.0 } }) { mut v => doe.parts.picture(mut v, l, "p", doe.parts.Backdrop { image: ui.ImageId.none(), w: 160.0, h: 60.0 }, ui.Size { w: 160.0, h: 60.0 }, ui.Size { w: 200.0, h: 60.0 }, "A picture", "PNG, 160 × 60, 2.1 KB") }
     }
     shelf(mut v, l, "Writing") { mut v =>
         doe.parts.writing(mut v, l, "w", "JSON body", s.doc, s.pane, true, 120.0) { move _c => Ev.Nothing }

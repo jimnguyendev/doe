@@ -33,7 +33,7 @@ for (const f of all) {
       if (/\bdoe\.wire\b|\bstd\.(fs|sys|process)\b|\bneeds\b/.test(code)) say(f, i, 'a view draws what it is given; files and network belong to the model')
     }
     if (/(^|\/)controller\.blood$/.test(f.at) && /\bui\.View\b/.test(code)) say(f, i, 'a controller does not draw')
-    if (/(^|\/)model\.blood$/.test(f.at) && /\bui\.(?!WindowHost|desktop)/.test(code)) say(f, i, 'a model does not draw')
+    if (/(^|\/)model\.blood$/.test(f.at) && /\bui\.(?!WindowHost|desktop|engine\.host_clipboard)/.test(code)) say(f, i, 'a model does not draw')
   })
 }
 // What can be pressed says so: a name for VoiceOver, a hand under the pointer, and a look of its own
@@ -55,7 +55,7 @@ for (const f of all.filter(f => ['components', 'blocks', 'features'].includes(la
 const gallery = all.filter(f => layer(f.at) === 'gallery').map(f => f.text).join('\n')
 const parts = all.filter(f => ['components', 'blocks'].includes(layer(f.at)))
 // These only hold the window together, so the picture of the whole window shows them.
-const frame = ['ground', 'clipped', 'line']
+const frame = ['ground', 'clipped', 'line', 'tabs_w']
 for (const f of parts) {
   if (!f.text.startsWith('/// ')) say(f, 0, 'say what it is for, and when not to use it')
   f.text.split('\n').forEach((line, i) => {

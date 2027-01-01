@@ -1,0 +1,113 @@
+/// What a browser or a proxy recorded (HAR 1.2), without the page around the calls.
+namespace doe.core
+
+fn from_har(doc: std.json.Value) -> Imported fails { Problem } {
+    let p = Intake {}
+    let entries = list_of(child_of(doc, "log"), "entries")
+    let seen: Set<str> = Set.new<str>()
+    let hosts: Set<str> = Set.new<str>()
+    let page: u64 = 0
+    let again: u64 = 0
+    let calls: Vec<std.json.Value> = []
+    for e in entries {
+        let q = child_of(e, "request")
+        if is_page_part(e) {
+            page += 1
+            continue
+        }
+        if !seen.insert("${text_of(q, "method")} ${text_of(q, "url")} ${child_of(q, "postData").encode()}") {
+            again += 1
+            continue
+        }
+        hosts.insert(host_in(text_of(q, "url")))
+        calls.push(q)
+    }
+    if calls.is_empty() { fail problem("This HAR file has no API calls, only parts of a page. Record again while the page calls its API.") }
+    if page > 0 { p.skip("HAR", "$page parts of pages, such as images, styles and scripts") }
+    if again > 0 { p.skip("HAR", "$again calls that were made before in the same way") }
+    let cookies: u64 = 0
+    let folders: Map<str, str> = Map.new<str, str>()
+    for q in calls {
+        let host = host_in(text_of(q, "url"))
+        let parent = folders.lookup(host) ?? ""
+        if parent.is_empty() && hosts.len() > 1 {
+            parent = unique_id("", host, mut p.taken)
+            p.out.order.push(parent.clone())
+            p.out.folders.push(Folder { id: parent.clone(), name: host.clone() })
+            folders.insert(host, parent.clone())
+        }
+        if har_request(mut p, q, parent) { cookies += 1 }
+    }
+    if cookies > 0 { p.skip("HAR", "the cookies of $cookies calls; sign in with a request here to get new ones") }
+    Ok_imported(p.out.clone())
+}
+
+fn host_in(url: str) -> str {
+    let from = url.find("://") catch { NotFound {} => return "" }
+    let end = url.find_from("/", from + 3) ?? url.len()
+    url[from + 3..end].clone()
+}
+
+/// Only Chrome writes `_resourceType`.
+fn is_page_part(e: std.json.Value) -> bool {
+    let q = child_of(e, "request")
+    if text_of(q, "method") == "OPTIONS" || !text_of(q, "url").starts_with("http") { return true }
+    if text_of(q, "url").ends_with("/favicon.ico") { return true }
+    match text_of(e, "_resourceType") {
+        "" | "other" => {},
+        "xhr" | "fetch" | "eventsource" => return false,
+        kind => return kind != "document" || text_of(q, "method") == "GET",
+    }
+    let mime = text_of(child_of(child_of(e, "response"), "content"), "mimeType")
+    for head in ["image/", "font/", "video/", "audio/", "text/css", "text/javascript", "application/javascript", "application/x-javascript", "application/font", "application/wasm"] { if mime.starts_with(head) { return true } }
+    false
+}
+
+fn har_request(mut p: Intake, q: std.json.Value, parent: str) -> bool {
+    let cookies = false
+    let url = text_of(q, "url")
+    let hash = url.find("#") ?? url.len()
+    url = url[..hash].clone()
+    let mark = url.find("?") ?? url.len()
+    let r = Request { method: text_of(q, "method"), url: url[..mark].clone() }
+    if mark < url.len() { add_query(mut r.query, url[mark + 1..].clone()) }
+    r.name = "${r.method} ${url_path(r.url)}"
+    r.id = unique_id(parent, r.name, mut p.taken)
+    for h in list_of(q, "headers") {
+        let name = text_of(h, "name")
+        let lower = std.text.ascii_lower_str(name)
+        if lower.starts_with(":") || lower.starts_with("sec-") || (lower == "accept" && text_of(h, "value") == "*/*") || ["host", "content-length", "connection", "accept-encoding", "priority", "upgrade-insecure-requests", "user-agent", "accept-language", "referer"].any({ x => x == lower }) { continue }
+        if lower == "cookie" {
+            cookies = true
+            continue
+        }
+        r.headers.push(Pair { name: name, value: text_of(h, "value") })
+    }
+    let data = child_of(q, "postData")
+    let mime = text_of(data, "mimeType")
+    let rows = list_of(data, "params")
+    if text_of(data, "text").is_empty() && !rows.is_empty() {
+        if mime.starts_with("multipart/") {
+            let parts: Vec<Part> = []
+            for x in rows {
+                let file = text_of(x, "fileName")
+                if !file.is_empty() { p.skip(r.name, "the content of $file; pick the file again") }
+                parts.push(Part { name: text_of(x, "name"), value: if file.is_empty() { text_of(x, "value") } else { file.clone() }, file: !file.is_empty() })
+            }
+            r.body = .Multipart { rows: parts }
+            drop_header(mut r.headers, "Content-Type")
+        } else {
+            let form: Vec<Pair> = []
+            for x in rows { form.push(Pair { name: text_of(x, "name"), value: text_of(x, "value") }) }
+            r.body = .Form { rows: form }
+        }
+    } else {
+        p.body(mut r, r.name.clone(), text_of(data, "text"), mime)
+    }
+    if auth_from_header(sent_header(r.headers, "Authorization")) is .Some(auth) {
+        r.auth = auth
+        drop_header(mut r.headers, "Authorization")
+    }
+    p.add(r.name.clone(), move r)
+    cookies
+}

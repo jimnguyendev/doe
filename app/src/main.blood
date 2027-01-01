@@ -152,6 +152,7 @@ priv fn shell(s: App, mut sh: ui.app.Shell<Win, Msg>) {
     sh.fd(s.bar_fd, .Picked)
     for fd in s.plug_fds { sh.fd(fd, .Plugged) }
     if s.plug_wait { sh.every("plugins", std.time.millis(50), .Plugged) }
+    if s.now_ms < s.patient_until { sh.every("patience", std.time.millis(300), .Tick) }
     // Every tick draws the window again, so at rest it only comes often enough for "5 min ago".
     if s.toast.is_empty() && s.flying.is_empty() { sh.every("rest", std.time.seconds(20), .Tick) } else { sh.every("tick", std.time.seconds(1), .Tick) }
 }
@@ -163,6 +164,7 @@ fn turn(mut s: App, move m: Msg, mut c: ui.Cmds<Msg>) {
         .None => {}
         .Go => c.focus(win.child("go").child("down").child("across").child("go").child("f").child("f"))
         .Url => c.focus(win.child("cols").child("work").child("address").child("url").child("f").child("f"))
+        .Answer => c.focus(win.child("cols").child("work").child("panes").child("answer").child("pane").child("text"))
         .Find => c.focus(win.child("cols").child("work").child("panes").child("answer").child("pane").child("head").child("fb").child("f").child("f"))
         .Rename => for i in 0..s.rows.len() { if s.rows[i].id == s.renaming { c.focus(win.child("cols").child("side").child("rows").index(i).child("f").child("f")) } }
     }

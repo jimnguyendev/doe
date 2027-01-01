@@ -10,6 +10,8 @@ pub struct Field {
     pub icon: str = ""
     pub mono: bool = false
     pub bare: bool = false
+    /// The box around it shows that it is typed in.
+    pub in_box: bool = false
     pub wrong: bool = false
     pub off: bool = false
     pub heading: bool = false
@@ -28,6 +30,11 @@ pub fn seek_field<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, ke
     })
 }
 
+/// A field that stands for the box around it, which shows when it is typed in.
+pub fn held_field<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg, on: Msg, off: Msg) {
+    field_with(mut v, l, key, label, value, f, send, { mut v => tells_held(mut v, on, off) })
+}
+
 priv fn field_with<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str, value: str, f: Field, send: |move str| -> Msg, on_field: |mut ui.View<Msg>| -> ()) {
     let font = if f.heading { l.heading() } else if f.mono { l.data() } else { l.body() }
     let ink = if value.is_empty() || f.off { l.faint } else if f.wrong { l.bad } else { l.ink }
@@ -36,7 +43,7 @@ priv fn field_with<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, k
         radius: if f.bare { 0.0 } else { l.corner() }, pad: ui.Insets { left, right: doe.tokens.S8 }
         bg: .Some(if f.bare { ui.Color.clear() } else { l.hover }), hover_bg: .Some(if f.bare { l.hover } else { l.press })
         pressed_bg: .Some(l.hover)
-        border_w: if f.bare && !f.wrong { 0.0 } else { 1.0 }, border: .Some(if f.wrong { l.bad } else { ui.Color.clear() }), pressed_border: .Some(l.ink)
+        border_w: if f.in_box { 0.0 } else { 1.0 }, border: .Some(if f.wrong { l.bad } else { ui.Color.clear() }), pressed_border: .Some(l.live)
         font, color: .Some(ink), caret_ink: .Some(l.ink)
     })
     v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: f.h }, align: .Center }) { mut v =>

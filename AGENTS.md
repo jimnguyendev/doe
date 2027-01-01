@@ -5,9 +5,10 @@ Product docs are in Vietnamese in `docs/`; code, `README.md` and `DESIGN.md` are
 
 ## Order of work
 
+Jobs (`docs/1-jobs.md`), journeys (`docs/2-journeys.md`), `DESIGN.md`, then code.
 
-- Implement one behaviour at a time, test first, through the real entry point (`tdd`).
-- A change that touches files, HTTP, the secret store or an import format is checked against the real thing: a real server, a real file, an export made by the other product. Never a fixture typed by hand (`reality-gate`).
+- Implement one behaviour at a time, test first, through the real entry point.
+- A change that touches files, HTTP, the secret store or an import format is checked against the real thing: a real server, a real file, an export made by the other product. Never a fixture typed by hand.
 - A screen is done after it was opened, used and photographed. Otherwise the report says "not checked in the app".
 - Fixing one place means searching for its siblings, and naming them.
 - Write each design choice the request did not settle into `docs/plans/<date>-<work>-quyet-dinh.md` when it is made.

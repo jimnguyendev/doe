@@ -9,6 +9,8 @@ pub struct Scope {
     /// Names whose value came from the secret store or from a response. It is sent as it is, so a
     /// server that answers `{{$env.AWS_SECRET}}` does not get it filled in.
     pub literal: Vec<str> = []
+    /// The names the environment keeps as secrets, with a value or without.
+    pub declared: Vec<str> = []
     /// What the person lets this workspace use beyond its own folder.
     pub allowed: Vec<Reach> = []
     pub env: str = ""
@@ -25,17 +27,16 @@ pub fn scope_for(w: Workspace, r: Request, env: str, overrides: Vec<Pair>, captu
     let by_hand: Vec<str> = []
     for p in s.names { by_hand.push(p.name.clone()) }
     add_names(mut s, secret_values, true)
-    let declared: Vec<str> = []
     for e in w.envs {
         if e.name != env { continue }
         add_names(mut s, e.vars, false)
-        declared = e.secrets.clone()
-        for n in declared { if !by_hand.contains(n) { s.sealed.push(n.clone()) } }
+        s.declared = e.secrets.clone()
+        for n in e.secrets { if !by_hand.contains(n) { s.sealed.push(n.clone()) } }
     }
     for f in folders_above(w, r.id) { add_names(mut s, f.vars, false) }
     add_names(mut s, w.vars, false)
     for p in secret_values { add_once(mut s.secrets, p.value) }
-    for p in s.names { if looks_secret(p.name) || declared.contains(p.name) { add_once(mut s.secrets, p.value) } }
+    for p in s.names { if looks_secret(p.name) || s.declared.contains(p.name) { add_once(mut s.secrets, p.value) } }
     s
 }
 
@@ -74,7 +75,7 @@ pub fn looks_secret(name: str) -> bool {
     for b in std.bytes.of_str(std.text.ascii_lower_str(name)) {
         if is_alnum(b) { plain.push("${std.text.from_utf8([b]) ?? ""}") }
     }
-    for tail in ["url", "uri", "type", "expiresin", "expiresat", "ttl", "count", "limit", "name", "maxtokens"] {
+    for tail in ["url", "uri", "type", "expiresin", "expiresat", "ttl", "count", "limit", "name", "maxtokens", "clientid", "scope"] {
         if plain.ends_with(tail) { return false }
     }
     for part in ["token", "secret", "password", "passwd", "apikey", "authorization", "credential", "privatekey", "accesskey", "cookie", "sessionid", "jwt"] {
@@ -122,10 +123,8 @@ const ENV_PREFIX: str = "$$env."
 fn is_everyday(name: str) -> bool { match name { "HOME" | "USER" | "LOGNAME" | "LANG" | "PWD" | "SHELL" => true, _ => false } }
 
 fn is_built_in(name: str) -> bool {
-    match name {
-        "$$uuid" | "$$timestamp" | "$$timestamp_ms" | "$$iso" | "$$random" => true,
-        _ => name.starts_with(ENV_PREFIX) && name.len() > ENV_PREFIX.len(),
-    }
+    if name.starts_with(ENV_PREFIX) { return name.len() > ENV_PREFIX.len() }
+    name == "$$random" || made_up_names().contains(name)
 }
 
 /// Every name a request reaches, also through other values.
@@ -185,13 +184,11 @@ fn fill_name(name: str, scope: Scope, now: std.time.Timestamp) -> str needs { st
     match name {
         "$$timestamp" => "${ms / 1000}",
         "$$timestamp_ms" => "$ms",
-        "$$iso" => std.time.format_rfc3339(std.time.Timestamp { ns: ms * 1_000_000 }),
-        "$$uuid" => uuid_of(random_bytes(16)?),
-        "$$random" => {
-            let b = random_bytes(4)?
-            "${std.bytes.load_u32_le(b, 0) % 1001}"
-        },
+        "$$iso" | "$$isoTimestamp" => std.time.format_rfc3339(std.time.Timestamp { ns: ms * 1_000_000 }),
+        "$$uuid" | "$$guid" | "$$randomUUID" => uuid_of(random_bytes(16)?),
+        "$$random" | "$$randomInt" => "${random_below(1001)?}",
         _ if name.starts_with(ENV_PREFIX) => std.sys.Env.var(name[ENV_PREFIX.len()..].clone()) ?? "",
+        _ if name.starts_with("$$") => fill_names(make_up(recipe_of(name) ?? "")?, scope, now)?,
         _ => {
             let value = value_of(scope, name) ?? ""
             if scope.literal.contains(name) { value } else { fill_names(value, scope, now)? }
@@ -235,7 +232,8 @@ pub fn effective(w: Workspace, r: Request) -> Request {
         },
         _ => r.body.clone(),
     }
-    Request { query: rows_on(r.query), headers: move headers, auth: move auth, body: move body, ..r.clone() }
+    let names = path_names(r.url)
+    Request { path: rows_on(r.path).filter({ p => names.contains(p.name) }), query: rows_on(r.query), headers: move headers, auth: move auth, body: move body, ..r.clone() }
 }
 
 /// Rows that are on and not blank.
@@ -252,8 +250,8 @@ fn has_header(rows: Vec<Pair>, name: str) -> bool {
     false
 }
 
-/// The request with `f` applied to every text that may hold names, except the query rows, which
-/// are encoded on the way.
+/// The request with `f` applied to every text that may hold names, except the path and query rows,
+/// which are encoded on the way.
 fn rewrite_texts(r: Request, f: str -> str fails E) -> Request fails E {
     Request {
         url: f(r.url)?,
@@ -313,6 +311,7 @@ fn texts_of(r: Request) -> Vec<str> {
         out.push(p.name.clone())
         out.push(p.value.clone())
     }
+    for p in r.path { out.push(p.value.clone()) }
     out.append_cloned(r.expect)
     for c in r.capture { if c.on { out.push(c.value.clone()) } }
     rewrite_texts(r) { t =>
@@ -341,8 +340,9 @@ fn resolve_at(w: Workspace, r: Request, env: str, scope: Scope, now: std.time.Ti
             .None => absent.push(name.clone()),
         }
     }
-    if !absent.is_empty() { fail problem(missing_sentence(absent, env)) }
+    if !absent.is_empty() { fail problem(missing_sentence(absent, env, scope.declared)) }
 
+    sent.url = fill_path(sent, scope, now, mut secrets) catch { Problem { message } => fail problem(mask(message, secrets)) }
     let full = rewrite_texts(sent) { t => fill_names(t, scope, now)? }?
     let asked = beyond(w, full, seen.used, scope)
     if !asked.is_empty() { fail problem(mask(ask_sentence(asked), secrets)) }
@@ -431,25 +431,29 @@ fn follows_operator(before: str) -> bool {
 
 fn is_bare(value: str) -> bool { !value.is_empty() && !value.starts_with("\"") && value.trim().len() == value.len() }
 
-fn missing_sentence(names: Vec<str>, env: str) -> str {
+fn missing_sentence(names: Vec<str>, env: str, declared: Vec<str>) -> str {
     let plain: Vec<str> = []
+    let secret: Vec<str> = []
     let shell: Vec<str> = []
     let unknown: Vec<str> = []
     for n in names {
         if n.starts_with(ENV_PREFIX) { shell.push(n[ENV_PREFIX.len()..].clone()) }
         else if n.starts_with("$$") { unknown.push(n.clone()) }
+        else if declared.contains(n) || looks_secret(n) { secret.push(n.clone()) }
         else { plain.push(n.clone()) }
     }
     let parts: Vec<str> = []
-    if !plain.is_empty() {
-        let (verb, them, what) = if plain.len() == 1 { ("has", "it", plain[0].clone()) } else { ("have", "them", "NAME") }
+    for (absent, command) in [(plain, "env set"), (secret, "secret set")] {
+        if absent.is_empty() { continue }
+        let (verb, them, what) = if absent.len() == 1 { ("has", "it", absent[0].clone()) } else { ("have", "them", "NAME") }
         let place = if env.is_empty() { "" } else { " in $env" }
         let flag = if env.is_empty() { "" } else { " -e $env" }
-        parts.push("${name_list(plain)} $verb no value$place. Add $them with: doe env set $what VALUE$flag")
+        // A secret's value is typed at a prompt and never stands in a command.
+        parts.push("${name_list(absent)} $verb no value$place. Add $them with: doe $command $what${if command == "env set" { " VALUE" } else { "" }}$flag")
     }
     if !shell.is_empty() { parts.push("${name_list(shell)} ${if shell.len() == 1 { "is" } else { "are" }} not set in the shell that started Doe") }
     if !unknown.is_empty() {
-        parts.push("${name_list(unknown)} is not built in; use $$uuid, $$timestamp, $$timestamp_ms, $$iso, $$random or $$env.NAME")
+        parts.push("${name_list(unknown)} ${if unknown.len() == 1 { "is" } else { "are" }} not built in. Use one such as $$uuid, $$timestamp, $$isoTimestamp, $$randomInt, $$randomEmail or $$env.NAME")
     }
     std.text.join(parts, "; ")
 }
@@ -549,6 +553,50 @@ fn graphql_json(query: str, variables: str) -> str fails { Problem } {
 }
 
 // ---- the address
+
+/// The `:name` parts of a path, `:` included. A port has digits and never follows a slash.
+fn path_refs(url: str) -> Vec<NameRef> {
+    let out: Vec<NameRef> = []
+    let end = std.bytes.find_byte3(url, 0, url.len(), '?', '#', '#')
+    let at: u64 = 0
+    while at + 2 < end {
+        let start = at + 1
+        at += 1
+        if url.byte(start - 1) != '/' || url.byte(start) != ':' || !starts_path_name(url.byte(start + 1)) { continue }
+        at = start + 1
+        while at < end && (starts_path_name(url.byte(at)) || url.byte(at) == '-' || (url.byte(at) >= '0' && url.byte(at) <= '9')) { at += 1 }
+        out.push(NameRef { start, end: at, name: url[start + 1..at].clone() })
+    }
+    out
+}
+
+fn starts_path_name(b: u8) -> bool { (is_alnum(b) && b > '9') || b == '_' || b >= 0x80 }
+
+/// What `:name` parts an address has, each once, for showing a row for each.
+pub fn path_names(url: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in path_refs(url) { add_once(mut out, x.name) }
+    out
+}
+
+/// The address with a value in each `:name`, encoded so that it stays one part of the path.
+fn fill_path(r: Request, scope: Scope, now: std.time.Timestamp, mut secrets: Vec<str>) -> str needs { std.sys.Random, std.sys.Env } fails { Problem } {
+    let out = ""
+    let at: u64 = 0
+    for x in path_refs(r.url) {
+        let value = ""
+        for p in r.path { if p.name == x.name { value = fill_encoded(p.value, scope, now)? } }
+        if value.is_empty() { fail problem("The address has :${x.name} and no value for it. Give it one in Params, or with: doe set ${r.id} --path ${x.name}=VALUE") }
+        if looks_secret(x.name) { for p in r.path { if p.name == x.name { add_once(mut secrets, fill_names(p.value, scope, now)?) } } }
+        let plain = std.text.ascii_lower_str(value).replace("%2e", ".")
+        if plain == "." || plain == ".." { fail problem("The value of :${x.name} is $plain, which would change the path. Use another value.") }
+        out.push(r.url[at..x.start])
+        out.push(value)
+        at = x.end
+    }
+    out.push(r.url[at..])
+    out
+}
 
 fn percent(text: str) -> str {
     let out = ""

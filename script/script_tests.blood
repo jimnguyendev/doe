@@ -2,7 +2,7 @@ namespace doe.script
 
 priv fn ask(after: bool, names: Vec<Named>, body: str) -> Input {
     Input {
-        after, names: names.clone(), row: [], cookies: [], info: Info { requestName: "R", requestId: "r", environment: "dev", iteration: 0, iterationCount: 1 }
+        after, names: names.clone(), row: [], made: names_in(doe.core.made_up_rows()), cookies: [], info: Info { requestName: "R", requestId: "r", environment: "dev", iteration: 0, iterationCount: 1 }
         request: Asked { method: "POST", url: "{{base}}/a", query: [], headers: [], mode: "raw", raw: "{}", form: [] }
         response: if after { .Some(Came { status: 201, reason: "Created", ms: 12.0, size: body.len(), headers: [Named { key: "Content-Type", value: "application/json" }] }) } else { .None }
     }
@@ -130,5 +130,17 @@ test "many quick timers do not outlast the limit" {
         let o = run([("it", "const again = () => { const t = Date.now(); while (Date.now() - t < 200); setTimeout(again, 0) }; again()")], ask(false, [], ""), "")?
         assert bad(o).contains("more than 5 seconds")
         assert std.sys.Clock.now() - from < 7_000_000_000
+    }
+}
+
+test "replaceIn makes the same values as a request" {
+    provide { Engine, std.sys.Clock.Live } {
+        let text = ""
+        for name in doe.core.made_up_names() { text.push("{{$name}}\\n") }
+        let o = run([("it", "console.log(pm.variables.replaceIn('$text'))")], ask(false, [], ""), "")?
+        assert bad(o) == ""
+        let lines = o.logs[0].trim().split("\n")
+        assert lines.len() == doe.core.made_up_names().len()
+        for line in lines { assert !line.is_empty() && !line.contains("{{") && !line.contains("[") && !line.contains("%") }
     }
 }

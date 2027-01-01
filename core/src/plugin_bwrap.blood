@@ -22,7 +22,6 @@ const LINUX_DEVICES: [str; 5] = ["/dev/null", "/dev/zero", "/dev/full", "/dev/ra
 /// As `PLUGIN_START`, and hands the filter to bwrap on a descriptor, since it takes it no other way.
 const LINUX_START: str = r#"for f in /dev/fd/*; do n=${f##*/}; case $n in 0|1|2) ;; *) eval "exec $n>&-" ;; esac; done; ulimit -c 0; ulimit -f 262144; filter=$1; shift; exec 9< <(printf "$filter"); exec /usr/bin/env -i "$@""#
 
-/// The arguments of bwrap up to the program. `data` is the one folder it may write.
 fn bwrap_args(p: Plugin, data: str, i: Interpreter) -> Vec<str> {
     let out: Vec<str> = ["--unshare-user", "--unshare-ipc", "--unshare-pid", "--unshare-uts", "--unshare-cgroup-try", "--cap-drop", "ALL", "--new-session", "--die-with-parent", "--seccomp", "9", "--proc", "/proc"]
     if !p.network { out.push("--unshare-net") }
@@ -38,7 +37,6 @@ fn bwrap_args(p: Plugin, data: str, i: Interpreter) -> Vec<str> {
 
 priv fn bind(mut out: Vec<str>, how: str, paths: Vec<str>) { for path in paths { for a in [how.clone(), path.clone(), path.clone()] { out.push(a.clone()) } } }
 
-// ---- the filter
 
 /// The numbers of the system calls below, which differ between processors.
 struct Calls { arch: u32, clone: u32, socket: u32, refused: Vec<u32> }

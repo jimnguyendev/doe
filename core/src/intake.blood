@@ -1,0 +1,249 @@
+/// What every importer shares, and the choice between them.
+namespace doe.core
+
+pub struct Imported {
+    pub name: str = ""
+    pub requests: Vec<Request> = []
+    pub folders: Vec<Folder> = []
+    pub envs: Vec<Env> = []
+    pub vars: Vec<Pair> = []
+    /// The ids of the folders and requests, in the order of the file.
+    pub order: Vec<str> = []
+    /// What did not carry over, each as a sentence the user can act on.
+    pub skipped: Vec<str> = []
+    /// Read from OpenAPI, whose values are samples and nobody's credentials.
+    from_description: bool = false
+}
+
+pub fn from_any(bytes: [u8]) -> Imported fails { Problem } {
+    let got = read_any(bytes)?
+    if got.from_description { got } else { without_secrets(got) }
+}
+
+fn read_any(bytes: [u8]) -> Imported fails { Problem } {
+    if bytes.len() > 4 && bytes[..4] == [0x50, 0x4b, 3, 4] { fail problem("This is a zip file. Unpack it, then import the files in it one at a time.") }
+    let text = std.text.from_utf8_lossy(bytes[bom_len(bytes)..])
+    if looks_like_curl(text) { return from_curl(text)? }
+    let head = text.trim()
+    if looks_like_bru(head) { return from_bru(text, "")? }
+    if head.starts_with("#%RAML") { fail foreign("RAML") }
+    if head.starts_with("<") { fail foreign(if head.contains("soapui") { "SoapUI" } else if head.contains("definitions") { "WSDL" } else { "XML" }) }
+    if !head.starts_with("{") && !head.starts_with("[") && !is_known_yaml(head) {
+        if looks_like_http(text) { return from_http(text)? }
+        fail unknown_file()
+    }
+    let doc = read_document(text)?
+    if holds(doc, "openapi") || holds(doc, "swagger") { return from_openapi(bytes)? }
+    if child_of(doc, "log").get_view("entries").is_some() { return from_har(doc)? }
+    if is_insomnia(doc) { return from_insomnia(text)? }
+    if holds(doc, "asyncapi") { fail foreign("AsyncAPI") }
+    if holds(doc, "opencollection") { fail foreign("OpenCollection") }
+    if holds(doc, "yaakVersion") || holds(doc, "yaakSchema") { fail foreign("Yaak") }
+    if text_of(doc, "clientName") == "Thunder Client" || text_of(doc, "client") == "Thunder Client" { fail foreign("Thunder Client") }
+    let first = if doc.is_array() && doc.len() > 0 && doc.at_view(0) is .Some(x) { x.to_owned() } else { doc.clone() }
+    if first.get_view("folders").is_some() && first.get_view("requests").is_some() {
+        if holds(doc, "order") { fail problem("This is an old Postman collection (v1). Open it in Postman and export it as Collection v2.1.") }
+        fail foreign("Hoppscotch")
+    }
+    if text_of(doc, "type") == "collection" && holds(doc, "version") { fail problem("This is only the settings of a Bruno collection. Import its folder.") }
+    if is_postman(doc) { return from_postman(bytes)? }
+    fail unknown_file()
+}
+
+fn holds(doc: std.json.Value, key: str) -> bool { doc.get_view(key).is_some() }
+
+fn unknown_file() -> Problem { problem("Doe cannot tell what this is. It imports curl, Postman, Insomnia, Bruno, OpenAPI, HAR and .http files.") }
+
+fn foreign(what: str) -> Problem { problem("This file is $what, which Doe cannot read. Export it as Postman, OpenAPI or HAR, then import that.") }
+
+fn is_known_yaml(text: str) -> bool {
+    for line in text.lines() {
+        for key in ["openapi:", "swagger:", "asyncapi:", "opencollection:", "type: collection.insomnia", "type: spec.insomnia", "type: environment.insomnia"] {
+            if line.replace("\"", "").replace("'", "").starts_with(key) { return true }
+        }
+    }
+    false
+}
+
+/// A file, or the folder of a Bruno collection, also given by the `bruno.json` in it.
+pub fn from_path(path: str) -> Imported needs { std.sys.Fs } fails { Problem } {
+    let about = std.sys.Fs.stat(path) catch { _ => fail problem("There is no file $path.") }
+    if about.kind is .Dir { return without_secrets(from_bruno_folder(path)?) }
+    let name = std.path.file_name(path) ?? ""
+    if name == "bruno.json" { return without_secrets(from_bruno_folder(std.path.parent(path) ?? ".")?) }
+    let bytes = std.sys.Fs.read(path) catch { e => fail problem("$path cannot be read: $e") }
+    let text = std.text.from_utf8_lossy(bytes[bom_len(bytes)..])
+    if name.ends_with(".bru") { return without_secrets(from_bru(text, name[..name.len() - 4])?) }
+    if name.ends_with(".http") || name.ends_with(".rest") { return without_secrets(from_http(text)?) }
+    from_any(bytes)?
+}
+
+fn swap_refs(text: str, f: str -> str) -> str {
+    let out = ""
+    let at: u64 = 0
+    loop {
+        let open = text.find_from("{{", at) ?? text.len()
+        let close = if open < text.len() { text.find_from("}}", open) ?? text.len() } else { text.len() }
+        if close == text.len() { break }
+        let inner = text[open + 2..close]
+        out.push(text[at..open])
+        if inner.contains("\n") || inner.contains("{") { out.push("{{"); at = open + 2; continue }
+        out.push(f(inner.trim().clone()))
+        at = close + 2
+    }
+    out.push(text[at..])
+    out
+}
+
+fn swap_calls(text: str, table: Vec<(str, str)>) -> str {
+    let out = text.clone()
+    for (from, to) in table {
+        let next = ""
+        let at: u64 = 0
+        loop {
+            let found = out.find_from(from, at) ?? out.len()
+            if found == out.len() { break }
+            let end = found + from.len()
+            let inside = found > 0 && (is_name(out.byte(found - 1)) || out.byte(found - 1) == '.')
+            let longer = is_name(from.byte(from.len() - 1)) && end < out.len() && is_name(out.byte(end))
+            next.push(out[at..found])
+            next.push(if inside || longer { from } else { to })
+            at = end
+        }
+        next.push(out[at..])
+        out = next
+    }
+    out
+}
+
+/// The id of a new request or folder below `parent`, unlike any in `taken`.
+fn unique_id(parent: str, name: str, mut taken: Set<str>) -> str {
+    let plain = name.replace("/", " ").replace("\\", " ").replace(".", " ")
+    let short = if plain.len() > 60 { plain[0..plain.floor_char_boundary(60)].clone() } else { plain }
+    // A name that is reserved for a file, such as `folder`, gets a number.
+    let base = clean_id(short.clone()) ?? if short.trim().is_empty() { "request" } else { clean_id("$short-1") ?? "request" }
+    let stem = if parent.is_empty() { base } else { "$parent/$base" }
+    let id = stem.clone()
+    let n: u64 = 2
+    while taken.contains(id) {
+        id = "$stem-$n"
+        n += 1
+    }
+    taken.insert(id.clone())
+    id
+}
+
+struct Intake {
+    out: Imported = Imported {}
+    taken: Set<str> = Set.new<str>()
+}
+
+/// Says which fields of `node` are neither read nor empty.
+fn Intake.leave(mut p: Intake, label: str, node: std.json.Value, known: str) {
+    let read = known.split(" ")
+    for key in keys_of(node) {
+        let v = child_of(node, key)
+        let empty = v.is_null() || (v.is_str() && scalar_text(v).is_empty()) || ((v.is_array() || v.is_object()) && v.len() == 0) || scalar_text(v) == "false"
+        if !read.contains(key) && !key.starts_with("_") && !empty { p.skip(label, "its $key") }
+    }
+}
+
+fn Intake.skip(mut p: Intake, label: str, what: str) {
+    p.out.skipped.push("$label: $what")
+}
+
+/// `of` gives a setting by the name Postman has for it.
+fn Intake.auth(mut p: Intake, label: str, kind: str, of: str -> str) -> Auth {
+    match kind {
+        "" => .Inherit,
+        "noauth" => .None,
+        "bearer" => .Bearer { token: of("token") },
+        "basic" => .Basic { user: of("username"), password: of("password") },
+        "digest" => .Digest { user: of("username"), password: of("password") },
+        "ntlm" => .Ntlm { user: of("username"), password: of("password") },
+        "apikey" => .ApiKey {
+            name: of("key"),
+            value: of("value"),
+            in_query: of("in") == "query",
+        },
+        "awsv4" => .AwsSigV4 {
+            access_key: of("accessKey"),
+            secret_key: of("secretKey"),
+            session_token: of("sessionToken"),
+            aws_region: of("region"),
+            service: of("service"),
+        },
+        "oauth2" => p.oauth(label, of),
+        _ => {
+            // Not `Inherit`: that would send the folder's credential in its place.
+            p.skip(label, "unsupported auth $kind")
+            .None
+        }
+    }
+}
+
+fn Intake.oauth(mut p: Intake, label: str, of: str -> str) -> Auth {
+    let grant = of("grant_type")
+    if grant == "client_credentials" || grant == "password_credentials" {
+        let asks = grant == "password_credentials"
+        return .OAuth2 {
+            token_url: of("accessTokenUrl"),
+            client_id: of("clientId"),
+            client_secret: of("clientSecret"),
+            scope: of("scope"),
+            user: if asks { of("username") } else { "" },
+            password: if asks { of("password") } else { "" },
+        }
+    }
+    let token = of("accessToken")
+    if token.is_empty() {
+        p.skip(label, "unsupported auth: OAuth2 that signs in through a browser")
+        return .None
+    }
+    p.skip(label, "OAuth2: only the current token was imported, it will expire")
+    .Bearer { token: token }
+}
+
+
+fn Intake.check_script(mut p: Intake, label: str, text: str) {
+    for name in ["pm.sendRequest", "pm.visualizer", "pm.cookies.jar", "pm.vault.set"] {
+        if text.contains(name) { p.skip(label, "its script was kept, but $name does not work here") }
+    }
+    for name in ["lodash", "moment", "cheerio", "xml2js", "ajv", "csv-parse"] {
+        if text.contains("require('$name") || text.contains("require(\"$name") { p.skip(label, "its script was kept, but require('$name') does not work here") }
+    }
+}
+
+fn Intake.script(mut p: Intake, label: str, text: str, table: Vec<(str, str)>, own: Vec<str>) -> str {
+    let out = swap_calls(text, table)
+    for word in own {
+        let marked = swap_calls(out, [(word.clone(), "\0")])
+        let at = marked.find("\0") catch { NotFound {} => continue }
+        let end = at + 1
+        while end < marked.len() && (is_name(marked.byte(end)) || marked.byte(end) == '.') { end += 1 }
+        p.skip(label, "its script was kept, but $word${marked[at + 1..end]} does not work here; change it to the pm API")
+    }
+    p.check_script(label, out)
+    out
+}
+
+fn Intake.add(mut p: Intake, label: str, move r: Request) {
+    if !r.script.after.trim().is_empty() && plain_checks(r.script.after) is .Some(simple) {
+        r.expect.append_cloned(simple.expect)
+        r.capture.append_cloned(simple.capture)
+        r.script.after = ""
+    }
+    for name in unknown_made_up(r) { p.skip(label, "Doe has no {{$name}}; put a value or a variable in its place") }
+    p.out.order.push(r.id.clone())
+    p.out.requests.push(move r)
+}
+
+fn Intake.body(mut p: Intake, mut r: Request, label: str, text: str, mime: str) {
+    if text.is_empty() { return }
+    let named = !sent_header(r.headers, "Content-Type").is_empty()
+    if !named && !mime.is_empty() { set_header(mut r.headers, "Content-Type", mime) }
+    let cmd = Command { data: [text.clone()] }
+    set_data(mut r, mut cmd, text)
+    for what in cmd.skipped { p.skip(label, what) }
+    if !named { drop_header(mut r.headers, "Content-Type") }
+}

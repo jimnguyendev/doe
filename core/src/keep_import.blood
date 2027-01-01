@@ -1,0 +1,94 @@
+/// What an import does to a workspace, the same for the window and the command line: it adds, and
+/// changes nothing that is there.
+namespace doe.core
+
+pub struct Kept {
+    /// The ids of the new requests, in order.
+    pub made: Vec<str> = []
+    /// What was there already, each as a few words.
+    pub left: Vec<str> = []
+}
+
+/// Writes `got` below the folder `into`, "" for the workspace itself. A request whose id is taken is
+/// left out, or with `rename` gets the next free name.
+pub fn keep_import(root: str, got: Imported, into: str, rename: bool) -> Kept needs { std.sys.Fs } fails { Problem } {
+    let w = open_workspace(root)?
+    for b in w.broken {
+        if (b.id == "doe" && !got.vars.is_empty()) || got.envs.any({ e => b.path == "env/${e.name}.toml" }) { fail problem("${b.path}: ${b.why} Fix it, then import again.") }
+    }
+    let out = Kept {}
+    for f in got.folders {
+        let id = if f.id == "" { into.clone() } else { id_in(into, f.id) }
+        let path = if id == "" { "folder.toml" } else { "$id/folder.toml" }
+        if !present(std.path.join(root, path))? {
+            save_folder(root, Folder { id, ..f.clone() })?
+            continue
+        }
+        let had = folder_at(root, id)?
+        add_missing(mut had.vars, f.vars)
+        save_folder(root, had)?
+        if !f.headers.is_empty() || f.auth != .Inherit || f.script != (Script {}) { out.left.push("the headers, auth and scripts of $path") }
+    }
+    let ids: Map<str, str> = Map.new()
+    for r in got.requests {
+        let id = id_in(into, r.id)
+        let free = id.clone()
+        let n: u64 = 2
+        while present(std.path.join(root, "$free.toml"))? {
+            free = "$id-$n"
+            n += 1
+        }
+        if free != id && !rename {
+            out.left.push("$id was already there")
+            continue
+        }
+        save_request(root, Request { id: free.clone(), ..r.clone() })?
+        ids.insert(r.id.clone(), free.clone())
+        out.made.push(free)
+    }
+    for e in got.envs {
+        let to = w.env(e.name) ?? Env { name: e.name.clone(), careful: e.careful }
+        add_missing(mut to.vars, e.vars)
+        to.vars.retain() { v => !to.secrets.contains(v.name) }
+        for name in e.secrets { add_once(mut to.secrets, name) }
+        save_env(root, to)?
+    }
+    if !got.vars.is_empty() {
+        let vars = w.vars.clone()
+        for v in got.vars { if vars.any({ x => x.name == v.name }) { out.left.push("variable ${v.name}") } }
+        add_missing(mut vars, got.vars)
+        save_settings(root, w.name, w.default_env, vars)?
+    }
+    keep_order(root, w, got, into, ids)?
+    out
+}
+
+fn add_missing(mut rows: Vec<Pair>, more: Vec<Pair>) {
+    for p in more { if !rows.any({ x => x.name == p.name }) { rows.push(p.clone()) } }
+}
+
+/// New items stand in the order of the file, after what the folder had. A list is written only where
+/// the order by name would say something else.
+fn keep_order(root: str, before: Workspace, got: Imported, into: str, ids: Map<str, str>) needs { std.sys.Fs } fails { Problem } {
+    let chosen: Map<str, Vec<str>> = Map.new()
+    let dirs: Vec<str> = []
+    for id in got.order {
+        let folder = got.folders.any({ f => f.id == id })
+        let .Some(to) = (if folder { Option.Some(id_in(into, id)) } else { ids.lookup(id) }) else { continue }
+        let dir = parent_of(to)
+        let names: Vec<str> = []
+        if chosen.lookup(dir) is .Some(so_far) { names = so_far.clone() } else {
+            dirs.push(dir.clone())
+            for x in before.items { if parent_of(x.id) == dir { add_once(mut names, leaf_of(x.id)) } }
+        }
+        add_once(mut names, leaf_of(to))
+        chosen.insert(dir, names)
+    }
+    for dir in dirs {
+        let f = folder_at(root, dir)?
+        let names = chosen.lookup(dir) ?? []
+        if names == names_in_folder(root, f)? { continue }
+        f.order = names
+        save_folder(root, f)?
+    }
+}
