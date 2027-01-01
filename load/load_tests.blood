@@ -58,6 +58,12 @@ test "a step where nobody answers counts as broken" {
     assert s.found.breaks == 4 && s.found.p95_us == 5_000_000
 }
 
+test "a request that left while the clock was read has not waited yet" {
+    let s = Search.new(Plan { users: 4 })
+    s.turn(8_000, [8_001])
+    assert !s.done && s.users == 4
+}
+
 test "a request that keeps a token is a login" {
     let login = doe.core.Request { id: "login", capture: [doe.core.Pair { name: "token", value: "json.token" }] }
     let list = doe.core.Request { id: "list", capture: [doe.core.Pair { name: "first_id", value: "json.0.id" }] }
