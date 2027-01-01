@@ -56,4 +56,13 @@ What Doe does not do, or does not do well yet.
 
 ## Windows
 
-There is no build yet.
+- Plugins do not run. There are no walls to put around them yet, so Doe refuses and says so. A request that a plugin has to see is not sent. Packs with layouts and themes work.
+- A secret is at most 8191 bytes.
+- A client certificate has to be a `.p12` or `.pfx` file. The TLS of Windows reads no `.pem` pair.
+- Modes such as 600 do not exist there. Doe's files are closed to other people because of the folder they are in, so a `DOE_STATE` elsewhere is as open as that folder.
+- The names `con`, `prn`, `aux`, `nul`, `com1` to `com9` and `lpt1` to `lpt9` cannot be the id of a request. A workspace from a Mac that has one cannot be checked out.
+- A folder above an open workspace cannot be renamed while Doe is open.
+- The window looks for answers by the clock, 30 times a second while a request is on its way and 4 times a second otherwise.
+- `doe open` shows the request in the window that is open, but cannot bring that window to the front.
+- There is no `Intl`, `Temporal` or WebAssembly in scripts, and long computations are slower.
+- There is no build for ARM, and the programs are not signed.

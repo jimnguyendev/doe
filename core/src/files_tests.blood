@@ -43,7 +43,7 @@ test "init, save, open and find_root" {
         assert w.folders.len() == 2
         assert ids(w.below("")) == "users/create"
         assert w.env("prod") is .Some(_) && w.env("dev") is .Some(_) && w.env("qa") is .None
-        assert find_root(std.path.join(root, "users"))? == std.path.resolve(root)?
+        assert find_root(std.path.join(root, "users"))? == resolved(root)?
         assert std.sys.Fs.list(std.path.join(root, "users"))?.len() == 2
     }
 }

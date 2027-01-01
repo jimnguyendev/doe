@@ -51,7 +51,7 @@ pub fn env_view(s: App, mut v: ui.View<Msg>) {
             else if !s.env_was.is_empty() { doe.parts.button(mut v, l, "d", l.say("Use first"), doe.parts.Button {}, .DefaultEnv { name: e.name.clone() }) }
         }
         part(mut v, l, "vars", l.say("Variables"), l.say("Saved in the workspace, so the team and agents see them.")) { mut v => rows_of_pairs(mut v, l, .EnvVars, e.vars, l.say("Add a variable")) }
-        part(mut v, l, "secrets", l.say("Secrets"), if doe.tokens.on_mac() { l.say("Values stay in this Mac's Keychain. The workspace only keeps their names.") } else { l.say("Values stay in this computer's keyring. The workspace only keeps their names.") }) { mut v =>
+        part(mut v, l, "secrets", l.say("Secrets"), if doe.tokens.on_mac() { l.say("Values stay in this Mac's Keychain. The workspace only keeps their names.") } else if std.os.windows() { l.say("Values stay in the Credential Manager of Windows. The workspace only keeps their names.") } else { l.say("Values stay in this computer's keyring. The workspace only keeps their names.") }) { mut v =>
             doe.parts.boxed(mut v, l, "rows") { mut v =>
                 for i in 0..e.secrets.len() {
                     let set = s.secret_set.contains(e.secrets[i])

@@ -43,7 +43,7 @@ An agent that has a shell can run `curl`, or the system's own tool for secrets. 
 
 A plugin is a program somebody else wrote. It runs only after its approval text was accepted, and any change to its folder asks again.
 
-It runs inside `sandbox-exec` on a Mac and `bubblewrap` on Linux. It may read the system's programs and its own folder, and write one data folder. Without `network = true` it has no network. If the walls cannot be built, it does not run.
+It runs inside `sandbox-exec` on a Mac and `bubblewrap` on Linux. It may read the system's programs and its own folder, and write one data folder. Without `network = true` it has no network. If the walls cannot be built, it does not run. Windows has none yet, so there no plugin runs.
 
 | Rule | Held by |
 | --- | --- |

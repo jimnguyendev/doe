@@ -65,3 +65,31 @@ jobs:
           failed=""
           for p in core cli wire script load; do echo "== doe.$p"; blood test "doe.$p" || failed="$failed $p"; done
           test -z "$failed" || { echo "failed:$failed"; exit 1; }
+
+      - name: Build the window
+        id: app
+        if: always() && steps.cli.outcome == 'success'
+        run: blood build doe.app.main -o build/doe-app.exe
+      - name: Test the window
+        if: always() && steps.app.outcome == 'success'
+        run: blood test doe.app
+      - name: Open the window
+        if: always() && steps.app.outcome == 'success'
+        shell: pwsh
+        run: |
+          $env:DOE_STATE = "$env:RUNNER_TEMP\state"; $env:DOE_HOME = "$env:RUNNER_TEMP\home"
+          Start-Process -FilePath build\doe-app.exe -ArgumentList 'examples/shop' -RedirectStandardError app-err.log -RedirectStandardOutput app.log
+          Start-Sleep 15
+          node tools/windows/shot.mjs window.png
+          Get-Process doe-app | Format-List Id, MainWindowTitle, Responding, WorkingSet64
+          Get-Content app.log, app-err.log
+          Stop-Process -Name doe-app
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: windows-x86_64
+          path: |
+            window*.png
+            app*.log
+            build/doe-*.zip
+          if-no-files-found: ignore

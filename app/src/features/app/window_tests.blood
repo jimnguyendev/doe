@@ -6,7 +6,7 @@ fn desk() -> Sat needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, do
     let (out, into) = doe.wire.wake_pipe()?
     let (saw, watch) = doe.wire.wake_pipe()?
     let p = Pipes { out, into, saw, watch }
-    let tmp = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/doe-window-${std.sys.Clock.wall().ns}"
+    let tmp = "${if std.os.windows() { doe.core.slashed(std.sys.temp_dir()) } else { std.sys.Env.var("TMPDIR") ?? "/tmp" }}/doe-window-${std.sys.Clock.wall().ns}"
     let s = begin(["--state", "$tmp/state", "--home", "$tmp/home"])?
     open_space(mut s, "examples/shop", p)?
     work(mut s, p, 0)

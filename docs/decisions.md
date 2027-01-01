@@ -103,19 +103,21 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 
 A Mac has what Doe needs. Linux and Windows get a replacement for each part.
 
-| Part | Mac | Linux | Windows, planned |
+| Part | Mac | Linux | Windows |
 | --- | --- | --- | --- |
-| Sending | The system's libcurl | The distribution's libcurl | libcurl, linked in |
+| Sending | The system's libcurl | The distribution's libcurl | libcurl, linked in, with the TLS of Windows |
 | JavaScript | JavaScriptCore | QuickJS-ng, in this repo | QuickJS-ng |
-| Changed files | FSEvents | inotify | ReadDirectoryChangesW |
-| Secrets | Keychain | Secret Service, through `secret-tool` | Credential Manager |
+| Changed files | FSEvents | inotify | ReadDirectoryChangesW. The window looks at its pipes by the clock, since pkg/ui cannot wait for one there |
+| Secrets | Keychain | Secret Service, through `secret-tool` | Credential Manager, called in the process, so no value is on a command line |
 | Walls around a plugin | sandbox-exec | bubblewrap | None yet, so plugins do not run |
 | Icons | SF Symbols | Shapes from Lucide, which Doe draws | The same shapes |
-| Keys | ⌘ | Ctrl, from the same `keys.toml`. `ctrl` in it is Ctrl+Alt, or Alt with an arrow | Open: Ctrl+Alt types letters there |
+| Keys | ⌘ | Ctrl, from the same `keys.toml`. `ctrl` in it is Ctrl+Alt, or Alt with an arrow | As on Linux. AltGr types letters and is never Ctrl+Alt |
 | Title bar | The system's | The system's, or Doe's own on GNOME, which draws none | The system's |
 | Choosing a file | The system's panel | `zenity` or `kdialog`, beside the window | The system's panel |
-| `doe open` | `open -b` | A lock in the state folder says whether a window is open. If not, `doe-app` beside `doe` starts | None yet |
-| Package | `Doe.app` | One archive with `install.sh`, for one person and without sudo | None yet |
+| `doe open` | `open -b` | A lock in the state folder says whether a window is open. If not, `doe-app` beside `doe` starts | As on Linux |
+| Package | `Doe.app` | One archive with `install.sh`, for one person and without sudo | One zip with `install.ps1`, for one person and without an administrator |
 | Window | Metal | Wayland or X11, Vulkan | D3D12 |
+
+Inside Doe a path has `/` on every system. What Windows gives with `\` is turned at the door, in `core/src/paths.blood`, so ids, history and the names of secrets do not depend on how a path was typed.
 
 When a part is missing Doe says which, and how to install it. It never falls back to something less safe without a word, such as secrets in a plain file or a plugin without walls.

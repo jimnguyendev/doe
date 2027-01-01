@@ -4,7 +4,7 @@ priv const SAMPLE_API: str = "https://jsonplaceholder.typicode.com"
 
 /// Not in Documents, which macOS asks about.
 priv fn spaces_dir() -> str needs { std.sys.Env } fails { doe.core.Problem } {
-    let .Some(home) = std.sys.Env.var("HOME") else { fail doe.core.problem("HOME is not set, so there is no place for a new workspace. Open a folder instead.") }
+    let .Some(home) = (if std.os.windows() { doe.core.user_folder() } else { std.sys.Env.var("HOME") }) else { fail doe.core.problem("HOME is not set, so there is no place for a new workspace. Open a folder instead.") }
     "$home/Doe"
 }
 

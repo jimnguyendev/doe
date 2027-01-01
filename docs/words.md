@@ -30,7 +30,7 @@ One principle: **say what happened and what to press next, in the words a develo
 | header, body, params, auth, cookie, token, proxy | same | |
 | test, script, console | same | |
 | theme, tab, agent, workspace | same | |
-| secret | secret | a value kept in the Keychain of a Mac or the keyring of Linux |
+| secret | secret | a value kept in the Keychain of a Mac, the keyring of Linux or the Credential Manager of Windows |
 | folder | thư mục | |
 | environment | môi trường | |
 | variable | biến | |

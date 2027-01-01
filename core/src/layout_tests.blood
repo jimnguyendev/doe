@@ -26,7 +26,7 @@ test "the look is kept, and a missing file is the look Doe comes with" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("look")?
         defer tmp.close_quiet()
-        let home = "${std.path.resolve(tmp.path())?}/doe"
+        let home = "${resolved(tmp.path())?}/doe"
         assert load_look(home)? == LookFile {}
         let mine = LookFile { layout: "mine", theme: "day", plugins: ["b", "a"] }
         save_look(home, mine)?
@@ -50,7 +50,7 @@ test "the guide for agents is the file, is short, and leaves the person's notes 
         assert text.lines().len() < 200
         let tmp = std.r#test.TempDir.with_prefix("look")?
         defer tmp.close_quiet()
-        let home = "${std.path.resolve(tmp.path())?}/doe"
+        let home = "${resolved(tmp.path())?}/doe"
         std.sys.Fs.make_dir_all(home)?
         std.sys.Fs.write("$home/AGENTS.local.md", std.bytes.of_str("mine"))?
         std.sys.Fs.write("$home/AGENTS.md", std.bytes.of_str("old"))?

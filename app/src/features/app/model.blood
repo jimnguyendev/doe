@@ -465,7 +465,7 @@ pub fn at_home(mut s: App) needs { std.sys.Fs } fails { doe.core.Problem } {
     if s.keymap.wrong.len() > 0 { s.problem = s.keymap.wrong[0].clone() }
 }
 
-priv fn change_keys(mut s: App) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+priv fn change_keys(mut s: App) needs { ui.desktop.Host, doe.art.Shelf, std.sys.Fs, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
     let path = "${s.home}/keys.toml"
     if !there(path) { if try { std.sys.Fs.make_dir_all(s.home)?; std.sys.Fs.write_atomic(path, keys_start())? } is .Err(_) { fail doe.core.problem("$path cannot be written.") } }
     open_outside(mut s, path, true)?

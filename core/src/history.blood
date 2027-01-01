@@ -376,6 +376,7 @@ pub fn make_private_folders(state: str, dir: str) needs { std.sys.Fs } fails { s
 }
 
 fn disk_problem(wish: str, path: str, e: std.sys.IoError) -> Problem {
+    dbg("DIAG $wish $path $e")
     let why = match e.kind {
         .Denied | .NotPermitted => "this user may not write or read there",
         .Other { code } if code == std.os.ENOSPC => "the disk is full",

@@ -140,8 +140,8 @@ test "files are streamed, alone and in a form" {
         r.body = .File { path: "/nope/missing.bin", mime: "" }
         let gone = s.ask(r)?
         assert gone.run.status == 0 && gone.run.error == "Cannot read the file /nope/missing.bin: No such file or directory."
-        r.body = .Multipart { rows: [doe.core.Part { name: "photo", value: "/tmp", file: true }] }
-        assert s.ask(r)?.run.error == "Cannot read the file /tmp: Is a directory."
+        r.body = .Multipart { rows: [doe.core.Part { name: "photo", value: s.state.clone(), file: true }] }
+        assert s.ask(r)?.run.error == "Cannot read the file ${s.state}: Is a directory."
         assert !s.get("/stats")?.contains("\"/upload\":2")
     }
 }
@@ -395,7 +395,7 @@ test "a token is fetched once and kept in a private file until it ends" {
         let dir = std.path.join(s.state, "tokens")
         let files = std.sys.Fs.list(dir)?
         assert files.len() == 1
-        assert std.sys.Fs.stat(std.path.join(dir, files[0].name))?.mode % 512 == 384
+        assert std.os.windows() || std.sys.Fs.stat(std.path.join(dir, files[0].name))?.mode % 512 == 384
         let _ = s.get("/forget-tokens")?
         assert s.ask(r)?.run.status == 401
         assert s.ask(r)?.run.status == 200
@@ -465,8 +465,8 @@ test "cookies stay in the jar of their environment" {
         assert s.ask(r)?.run.status == 200
         r.url = s.at("/cookies")
         assert said(s.ask(r)?) == "{\"cookies\":{\"theme\":\"dark\"}}"
-        assert std.sys.Fs.stat(std.path.join(s.state, "cookies-dev.txt"))?.mode % 512 == 384
-        assert std.sys.Fs.stat(s.state)?.mode % 512 == 448
+        assert std.os.windows() || std.sys.Fs.stat(std.path.join(s.state, "cookies-dev.txt"))?.mode % 512 == 384
+        assert std.os.windows() || std.sys.Fs.stat(s.state)?.mode % 512 == 448
     }
 }
 

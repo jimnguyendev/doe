@@ -1,0 +1,19 @@
+namespace doe.app
+
+/// pkg/ui cannot wait for a pipe on Windows, so there the window looks at its pipes by the clock.
+pub fn listen(mut sh: ui.app.Shell<Win, Msg>, s: App) {
+    if std.os.windows() {
+        sh.every("pipes", std.time.millis(if s.flying.is_empty() { 250 } else { 30 }), .Tick)
+        return
+    }
+    sh.fd(s.flights_fd, .Landed)
+    sh.fd(s.files_fd, .Changed)
+    sh.fd(s.bar_fd, .Picked)
+}
+
+pub fn look_at_pipes(mut s: App) needs { doe.wire.Sys } {
+    if !std.os.windows() { return }
+    if doe.wire.Sys.drain(s.flights_fd) > 0 { s.on_pipe_ready = true }
+    if doe.wire.Sys.drain(s.files_fd) > 0 { s.changed = true }
+    if doe.wire.Sys.drain(s.bar_fd) > 0 { s.picked = true }
+}

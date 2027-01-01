@@ -225,7 +225,7 @@ const ATTACKER_TOML: str = "id = \"attacker\"\nrun = [\"python3\", \"main.py\", 
 priv struct Field_ { home: str, state: str, plugin: Plugin, service: str, listener: std.sys.IoChild }
 
 priv fn battlefield(tmp: str, walls: bool) -> Field_ needs { CredStore, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random } fails { Problem, std.sys.IoError } {
-    let home = std.path.resolve(tmp)?
+    let home = resolved(tmp)?
     let state = "$home/state"
     std.sys.Fs.make_dir_all("$home/workspace")?
     std.sys.Fs.make_dir_all("$state/plugins/other")?
@@ -302,6 +302,7 @@ priv fn got_through(report: str) -> Vec<str> {
 }
 
 test "without the walls every attack works, so the next test means something" {
+    if std.os.windows() { return }
     provide { CredStore, std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("walls")?
         defer tmp.close_quiet()
@@ -313,6 +314,7 @@ test "without the walls every attack works, so the next test means something" {
 }
 
 test "behind the walls every attack is refused, and so is a child to make it" {
+    if std.os.windows() { return }
     provide { CredStore, std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("walls")?
         defer tmp.close_quiet()
@@ -326,6 +328,7 @@ test "behind the walls every attack is refused, and so is a child to make it" {
 }
 
 test "the walls hold for a child too" {
+    if std.os.windows() { return }
     provide { CredStore, std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("walls")?
         defer tmp.close_quiet()
@@ -337,10 +340,11 @@ test "the walls hold for a child too" {
 }
 
 test "the walls are refused to none: no profile, no plugin" {
+    if std.os.windows() { return }
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("walls")?
         defer tmp.close_quiet()
-        let home = std.path.resolve(tmp.path())?
+        let home = resolved(tmp.path())?
         let p = plugin_made(home, "attacker", ATTACKER_TOML, [("main.py", "open('ran', 'w')")])?
         let said = match try start_plugin(p, "$home/state") {
             .Ok(r) => {
@@ -365,6 +369,7 @@ test "the walls are refused to none: no profile, no plugin" {
 }
 
 test "a network plugin reaches the network and still nothing else" {
+    if std.os.windows() { return }
     provide { CredStore, std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("walls")?
         defer tmp.close_quiet()

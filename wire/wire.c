@@ -119,7 +119,7 @@ int64_t sd_drain(int32_t fd) {
 }
 int32_t sd_isatty(int32_t fd) { return isatty(fd); }
 
-static int tell(job *j) {
+static int to_wait(job *j) {
   if (!j->dirty || j->fd < 0) return 1000;
   int64_t now = sys_now_us() / 1000, left = j->last_poke + POKE_EVERY_MS - now;
   if (left > 0) return (int)left;
@@ -499,7 +499,7 @@ static int transfer(job *j) {
   if (curl_multi_add_handle(j->m, j->c)) return CURLE_OUT_OF_MEMORY;
   while (running && !atomic_load(&j->cancel)) {
     if (curl_multi_perform(j->m, &running)) { code = CURLE_OUT_OF_MEMORY; break; }
-    int sleep = tell(j);
+    int sleep = to_wait(j);
     if (running) curl_multi_poll(j->m, NULL, 0, sleep, NULL);
   }
   for (CURLMsg *m; (m = curl_multi_info_read(j->m, &left));) if (m->msg == CURLMSG_DONE) code = m->data.result;

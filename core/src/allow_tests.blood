@@ -19,7 +19,7 @@ test "a file outside the workspace is sent only after a yes" {
     provide { CredStore, std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("doe-allow")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        let at = std.path.resolve(tmp.path())?
+        let at = resolved(tmp.path())?
         let w = walled(at)?
         let state = "$at/state"
         assert said(w, posts("files/in.txt"), state) == ""
@@ -43,7 +43,7 @@ test "a value of the shell is sent only after a yes, and is hidden" {
     provide { CredStore, std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("doe-allow")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        let at = std.path.resolve(tmp.path())?
+        let at = resolved(tmp.path())?
         let w = walled(at)?
         let r = Request { url: "x.io/{{$$env.PATH}}", auth: .None }
         assert said(w, r, "$at/state") == "This request would send PATH from your shell, which is outside the workspace. If that is right, allow it: doe allow env 'PATH'"
