@@ -101,7 +101,8 @@ pub fn messages_form(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     }
     if strip { left -= doe.tokens.BAR; doe.parts.pane_head(mut v, l, "messages") { mut v => message_tabs(s, mut v, rows, w) } }
     let text = message_now(s)
-    let tries_json = grpc || text.trim().starts_with("{") || text.trim().starts_with("[")
+    let from = text.trim()
+    let tries_json = grpc || from.starts_with("[") || (from.starts_with("{") && !from.starts_with("{{"))
     let why = if tries_json && s.now_ms >= s.json_error_quiet_until_ms { l.say(json_trouble(text)) } else { "" }
     if !why.is_empty() { left -= 32.0 }
     let foots = !grpc || strip
