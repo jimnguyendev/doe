@@ -90,6 +90,7 @@ pub fn open_app(ask: Ask, mut r: Reply) needs { std.sys.Fs, std.sys.Env, std.sys
     let id = if typed.is_empty() { "" } else { request_of(s, typed)?.id.clone() }
     let key = ask.args.one("run")
     if !key.is_empty() { id = run_by_key(doe.core.history_list(s.state, s.root, id, std.u64.MAX)?, key)?.request.clone() }
+    if !key.is_empty() && s.w.request(id) is .None { fail doe.core.problem("The run $key is of $id, which is not in the workspace any more, so Doe cannot show it. Read it with: ${to_copy(["last", "--run", key], ask)}") }
     let env = ask.args.one("env")
     if !env.is_empty() { let _ = env_of(s, env)? }
     let path = std.path.join(s.state, "open.json")

@@ -58,6 +58,7 @@ priv const TIMEOUT_MS: u32 = 1
 priv const FOLLOW: u32 = 2
 priv const VERIFY: u32 = 3
 priv const AUTH: u32 = 4
+priv const NEAR: u32 = 6
 
 priv const STATUS: u32 = 1
 priv const T_DNS: u32 = 2

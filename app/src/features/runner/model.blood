@@ -15,7 +15,7 @@ pub fn tour_step(mut s: App, p: Pipes)
         let _ = doe.core.ask_person(s.state, s.w.root, doe.core.wanted(s.w, r, env, now.pass.row, s.state)?)?
         let before = doe.script.plan(s.w, r, env, now.pass.row, s.state, now.pass)?
         if before.skip { e.skipped = true; e.logs = before.said.logs.clone(); (before.next.clone(), false) }
-        else if !sure && asks_in(s, env, before.plan.ready.method) { fail doe.core.problem("Its script made it change data, and $env asks before that. Send it on its own.") }
+        else if !sure && asks_in(s, env, before.plan.ready.method, before.plan.ready.headers, before.plan.ready.body) { fail doe.core.problem("Its script made it change data, and $env asks before that. Send it on its own.") }
         else {
             before.plan.ready = past_plugins(s, before.plan.ready)?
             if doe.core.way_of(before.plan.ready.method) != .Http { let until = doe.talk.until_of(before.plan.ready); converse(mut s, r.id, move before, .Some(until), p)? } else {

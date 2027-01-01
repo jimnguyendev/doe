@@ -34,6 +34,7 @@ An agent that has a shell can run `curl`, or the system's own tool for secrets. 
 | --- | --- |
 | A `careful` environment sends no write without `--yes`, or a confirmation in the window | `cli/e2e.mjs`: "a careful environment sends no write without --yes" |
 | The `--yes` of an agent does not count there, and the MCP server has no such field. Only the person sends that write | `cli/e2e.mjs`: "an agent cannot say yes to a write in a careful environment", "an agent over MCP writes nothing to a careful environment" |
+| An environment is not replaced by one whose name this disk takes for the same, such as `PROD` for `prod`. An agent saves no response over a file that Doe reads | `files_tests`: "a name that this disk takes for another one is not written over it", `cli/e2e.mjs`: "another spelling of its name does not replace a careful environment" |
 | An agent starts no load test against another computer, or with writes in a careful environment | `cli/e2e.mjs`: "an agent cannot say yes to a load test" |
 | A script cannot turn a read into a write there | `cli/e2e.mjs`: "a script cannot turn a read into a write in prod" |
 | A load test sends no write to a careful environment, and nothing to a host that was not agreed to, also when a script or a CSV row asks for it | `cli/e2e.mjs`, the load checks |
@@ -70,7 +71,10 @@ Doe keeps an agent from using Doe for such a write. It does not keep the agent f
 
 - An agent with a shell can use curl, or start `doe` in a way that hides that it is an agent. Doe knows one by `DOE_AGENT` and by the variables that Claude Code, Codex, Cursor and others set.
 - An agent can send to the same address from an environment that is not careful.
-- What holds in every case is a credential the agent cannot get. Keep the one for prod as a secret of the careful environment, and give an agent's shell none of its own.
+- An agent with a shell can edit `env/prod.toml` itself and take `careful` out. It shows in the diff of the workspace.
+- A write is told by its method, by a header such as `X-HTTP-Method-Override`, or by a mutation of GraphQL. A server that changes something on a plain GET is not noticed.
+- Keeping the credential of prod as a secret of the careful environment means no agent reads it from a file. It does not keep an agent that passes for you from sending a request with it. Where that matters, give Doe a credential that may only read.
+- A command you type into the shell of an agent, such as `!doe send` in Claude Code, counts as the agent's.
 
 ## The agent's own settings
 

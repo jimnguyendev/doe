@@ -121,6 +121,8 @@ pub fn strangers(w: Workspace, r: Request, env: str, values: Vec<Pair>, captured
     let now = std.sys.Clock.wall()
     let sent = effective(w, r)
     sent.url = fill_names(sent.url, scope, now) ?? sent.url.clone()
+    sent.options.proxy = fill_names(sent.options.proxy, scope, now) ?? sent.options.proxy.clone()
+    sent.auth = rewrite_auth(sent.auth) { t => fill_names(t, scope, now) ?? t.clone() }
     let out: Vec<str> = []
     for host in hosts_of(sent) { if !is_this_machine(host) { out.push(host.clone()) } }
     out
@@ -134,7 +136,7 @@ pub fn strangers_of(r: Ready) -> Vec<str> {
 }
 
 fn is_this_machine(host: str) -> bool {
-    host == "localhost" || host.ends_with(".localhost") || host == "::1" || host == "0.0.0.0" || host.starts_with("127.")
+    host == "localhost" || host.ends_with(".localhost") || host == "::1" || host == "0.0.0.0" || (host.starts_with("127.") && std.bytes.of_str(host).all({ b => b == '.' || (b >= '0' && b <= '9') }))
 }
 
 /// What is left to ask when the person sends this themselves. A secret that never went anywhere is

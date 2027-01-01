@@ -555,15 +555,15 @@ pub fn wrote(mut s: App, which: u64, change: ui.EditorChange) {
     }
 }
 
-pub fn asks_first(s: App, method: str) -> bool { asks_in(s, s.env, method) }
+pub fn asks_first(s: App, r: doe.core.Request) -> bool { let sent = doe.core.effective(s.w, r); asks_in(s, s.env, sent.method, sent.headers, sent.body) }
 
-pub fn asks_in(s: App, env: str, method: str) -> bool { s.w.env(env) is .Some(e) && e.careful && doe.core.is_write(method) }
+pub fn asks_in(s: App, env: str, method: str, headers: Vec<doe.core.Pair>, body: doe.core.Body) -> bool { s.w.env(env) is .Some(e) && e.careful && doe.core.writes(method, headers, body) }
 
 pub fn send(mut s: App, sure: bool) {
     if is_flying(s, s.open) { return }
     if s.draft.url.trim().is_empty() { s.problem = "Enter an address first."; return }
     if doe.core.looks_like_curl(s.draft.url) { s.ask(.Import); return }
-    if !sure && asks_first(s, s.draft.method) { s.confirm = true; return }
+    if !sure && asks_first(s, s.draft) { s.confirm = true; return }
     s.reach = .None
     s.problem = ""
     s.queue = []

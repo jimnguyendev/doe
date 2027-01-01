@@ -849,7 +849,7 @@ fn Writer.header(w: Writer, h: Pair) -> str {
     w.shown(h.value)
 }
 
-fn quote(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
+pub fn quote(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
 
 fn Writer.arg(mut w: Writer, flag: str, value: str) {
     w.args.push("$flag ${quote(value)}")

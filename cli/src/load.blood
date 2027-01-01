@@ -95,7 +95,7 @@ priv fn may_load(s: Space, ask: Ask, p: doe.load.Plan, requests: Vec<doe.core.Re
         for h in doe.load.hosts_for(s.w, q, p.env, overrides(ask.args)?, rows, captured) { if !hosts.contains(h) { hosts.push(h.clone()) } }
         if ask.source != .Agent { let _ = doe.core.ask_person(s.state, s.root, doe.core.wanted(s.w, q, p.env, overrides(ask.args)?, s.state)?)? }
     }
-    let careful = s.w.env(p.env) is .Some(e) && e.careful && requests.any({ q => doe.core.is_write(q.method) })
+    let careful = s.w.env(p.env) is .Some(e) && e.careful && requests.any({ q => changes(s, q) })
     if hosts.is_empty() && !careful { return (hosts, careful) }
     if ask.source != .Agent && (ask.args.has("yes") || ask.args.has("asked")) { return (hosts, careful) }
     let what = "${doe.load.plan_words(doe.core.english(), p)}, to ${if hosts.is_empty() { p.env.clone() } else { std.text.join(hosts, ", ") }}"

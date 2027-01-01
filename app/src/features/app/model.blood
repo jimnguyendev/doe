@@ -336,7 +336,8 @@ pub fn plan_for(mut s: App, r: doe.core.Request, sure: bool, what: ReachFor) -> 
     if !reach.is_empty() { s.reach = .Some(reach[0].clone()); s.reach_sure = sure; s.reach_for = what.clone(); return .None }
     let before = match try doe.script.plan(s.w, r, s.env, [], s.state, doe.script.Pass {}) { .Ok(b) => move b, .Err(why) => { find_lacks(mut s, r)?; fail why } }
     if before.skip { s.say("Not sent: its script skipped it.", false); return .None }
-    if !sure && asks_first(s, before.plan.ready.method) { s.confirm = true; return .None }
+    let going = before.plan.ready.clone()
+    if !sure && asks_in(s, s.env, going.method, going.headers, going.body) { s.confirm = true; return .None }
     before.plan.ready = past_plugins(s, before.plan.ready)?
     hide_more(mut s, before.plan.ready.secrets)
     .Some(move before)
@@ -415,7 +416,11 @@ pub fn changed(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
     if listed is .Ok(runs) {
         let newest = if runs.is_empty() { "" } else { runs[0].key.clone() }
         let had = if s.runs.is_empty() { "" } else { s.runs[0].key.clone() }
-        if newest != had { s.runs = runs; s.run = 0; s.ask(.Body { key: newest }) }
+        if newest == had { return }
+        let kept = if s.run > 0 && s.run < s.runs.len() { s.runs[s.run].key.clone() } else { "" }
+        s.runs = runs
+        s.run = 0
+        if kept.is_empty() { s.ask(.Body { key: newest }) } else { s.ask(.Past { key: kept }) }
     }
 }
 

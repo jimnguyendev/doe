@@ -259,3 +259,26 @@ test "a folder that holds only other files is not in the list" {
         assert std.text.join(ids, " ") == "empty mixed mixed/r named" && !w.folders.any({ f => f.id.starts_with("protos") })
     }
 }
+
+test "a name that this disk takes for another one is not written over it" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-case")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = resolved(tmp.path())?
+        init_workspace(root, "Demo")?
+        save_env(root, Env { name: "prod", careful: true, vars: [pair_of("base", "x.io")] })?
+        save_request(root, Request { id: "users/create", method: "POST" })?
+        if !std.sys.Fs.exists("$root/env/PROD.toml")? { return }
+        for name in ["PROD", "Prod"] {
+            match try save_env(root, Env { name: name.clone() }) { .Ok(_) => { assert false }, .Err(p) => { assert p.message.contains("is there already as `prod.toml`") } }
+        }
+        for id in ["users/Create", "USERS/create", "Users/other"] { assert (try save_request(root, Request { id: id.clone() })) is .Err(_) }
+        let w = open_workspace(root)?
+        assert w.env("prod") is .Some(e) && e.careful && e.vars.len() == 1
+        let out = keep_import(root, Imported { envs: [Env { name: "PROD", vars: [pair_of("more", "1")] }] }, "", false)?
+        assert out.envs == ["prod"]
+        assert open_workspace(root)?.env("prod") is .Some(e) && e.careful && e.vars.len() == 2
+    }
+}
+
+priv fn pair_of(name: str, value: str) -> Pair { Pair { name: name.clone(), value: value.clone() } }

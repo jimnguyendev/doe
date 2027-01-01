@@ -184,7 +184,21 @@ const commandLine = async () => {
   has(refused, 'Only the user can send it', 'err')
   has(refused, 'doe open users/create -e prod', 'err')
   has(doe(['run', 'users', '-e', 'prod', '--yes'], 2, night), 'doe run users -e prod', 'err')
+  if (!windows) has(doe(['run', 'users', '-e', 'prod', '--var', 'name=An Binh', '-w', ws], 2, night), `doe run users -e prod --var 'name=An Binh' -w ${ws}`, 'err')
+  doe(['new', 'sneaky/header', '{{base}}/echo', '-X', 'GET', '-H', 'X-HTTP-Method-Override: DELETE'])
+  has(doe(['send', 'sneaky/header', '-e', 'prod'], 2, night), 'Only the user can send it', 'err')
+  doe(['new', 'sneaky/plain', '{{base}}/echo'])
+  has(doe(['send', 'sneaky/plain', '-o', 'env/prod.toml'], 2, night), 'is a file that Doe reads', 'err')
+  has(doe(['send', 'sneaky/plain', '-o', join(state, 'allowed/x')], 2, night), 'is a file that Doe reads', 'err')
   ok('an agent cannot say yes to a write in a careful environment', (await stats()).requests === byHand.requests)
+  doe(['send', 'sneaky/plain', '-o', 'answer.json'], 0, night)
+  if (existsSync(join(ws, 'env/PROD.toml'))) {
+    const was = readFileSync(join(ws, 'env/prod.toml'), 'utf8')
+    has(doe(['env', 'new', 'PROD'], 2, night), 'is there already as `prod.toml`', 'err')
+    doe(['set', 'env/Prod', '--file', '-'], 2, { ...night, input: `[vars]\nbase = "${base}"\n` })
+    ok('another spelling of its name does not replace a careful environment', readFileSync(join(ws, 'env/prod.toml'), 'utf8') === was)
+  }
+  doe(['rm', 'sneaky'])
 
   doe(['open', 'users/create', '-e', 'prod'])
   const key = json(['history', 'users/create', '-n', '1'])[0].run
@@ -193,6 +207,12 @@ const commandLine = async () => {
   doe(['open', '--run', key])
   const shownRun = JSON.parse(readFileSync(join(state, 'open.json'), 'utf8'))
   ok('open with a run alone finds its request', shownRun.id === 'users/create' && shownRun.run === key, JSON.stringify(shownRun))
+  doe(['new', 'passing/by', '{{base}}/echo'])
+  doe(['send', 'passing/by'])
+  const gone = json(['history', 'passing/by', '-n', '1'])[0].run
+  doe(['rm', 'passing'])
+  has(doe(['open', '--run', gone], 2), `doe last --run ${gone}`, 'err')
+  doe(['last', '--run', gone])
   const told = doe(['send', 'users/list'], 0, night)
   has(told, `doe open users/list --run ${json(['history', 'users/list', '-n', '1'])[0].run}`, 'err')
   ok('a person is not told how to show a run', !doe(['send', 'users/list']).err.includes('--run'))
@@ -461,7 +481,7 @@ const crowds = async () => {
   doe(['env', 'set', 'base', base, '-e', 'guarded'])
   const quick = ['--users', '1', '--for', '1s', '--pause', '100ms']
   const seen = (await stats()).requests
-  has(doe(['load', 'sly', ...quick, '-e', 'guarded'], 1), 'made it a DELETE, and guarded asks before that')
+  has(doe(['load', 'sly', ...quick, '-e', 'guarded'], 1), 'would write with DELETE, and guarded asks before that')
   ok('a script cannot turn a load test into writes', (await stats()).requests === seen)
   has(doe(['load', 'sly', ...quick, '-e', 'guarded', '--yes'], 1, night), 'Only the user can allow it')
   has(doe(['load', 'crowd/1-login', ...quick, '-e', 'guarded', '--yes'], 2, night), 'Only the user can start it', 'err')
@@ -469,6 +489,11 @@ const crowds = async () => {
   has(doe(['load', 'far', '--yes'], 2, night), 'Only the user can start it', 'err')
   ok('an agent cannot say yes to a load test', (await stats()).requests === seen)
   doe(['load', 'sly', ...quick, '-e', 'guarded', '--yes'])
+  doe(['new', 'away', '{{base}}/redirect-to?url=http://elsewhere.invalid/x'])
+  has(doe(['load', 'away', ...quick], 3, night), 'sent on to elsewhere.invalid, which this load test may not reach')
+  doe(['new', 'near', '{{base}}/redirect-to?url=/echo', '--expect', 'status == 200'])
+  doe(['load', 'near', ...quick], 0, night)
+  has(doe(['load', 'near', ...quick, '--var', 'base=http://127.elsewhere.invalid'], 2, night), 'to 127.elsewhere.invalid', 'err')
   has(doe(['load', 'crowd/1-login', ...quick, '--var', 'base=http://elsewhere.invalid'], 2), 'elsewhere.invalid. Add --yes', 'err')
   writeFileSync(join(ws, 'hosts.csv'), 'who,base\nAn,http://row.invalid\n')
   has(doe(['load', 'crowd/1-login', ...quick, '--data', 'hosts.csv'], 2), 'row.invalid. Add --yes', 'err')

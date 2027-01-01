@@ -798,6 +798,12 @@ test "a terminal opens the run, the environment and the workspace it names" {
         assert d.s.env == "asked-for"
         assert d.s.runs[d.s.run].key == oldest.key
         assert d.s.shown is .Some(x) && x.run.status == 200
+        doe.core.history_add(d.s.state, shop, doe.core.Run { key: doe.core.new_key(2_000), request: id.clone(), status: 299, method: "GET" }, std.bytes.of_str("{}"))?
+        changed(mut d.s)
+        work(mut d.s, d.p, 0)
+        assert d.s.runs[0].status == 299 && d.s.runs[d.s.run].key == oldest.key
+        show_asked(mut d.s, Asked { root: shop.clone(), env: "staging" }, d.p, 0)
+        assert d.s.env == "staging" && d.s.open == id
     }
 }
 

@@ -89,6 +89,16 @@ pub fn is_write(method: str) -> bool {
     }
 }
 
+/// Headers by which some servers take a request for another method than the one it came with.
+fn names_a_method(header: str) -> bool { ["x-http-method", "x-http-method-override", "x-method-override"].to_vec().contains(std.text.ascii_lower_str(header.trim())) }
+
+/// Whether this can change something at the server: by its method, a header that names another, or a mutation sent with GET.
+pub fn writes(method: str, headers: Vec<Pair>, body: Body) -> bool {
+    if is_write(method) { return true }
+    for h in headers { if h.on && names_a_method(h.name) && is_write(h.value) { return true } }
+    if body is .GraphQL { query, .. } { query.split("\n").any({ line => !line.trim().starts_with("#") && line.contains("mutation") }) } else { false }
+}
+
 struct NameRef { start: u64, end: u64, name: str }
 
 fn next_ref(text: str, from: u64) -> Option<NameRef> {

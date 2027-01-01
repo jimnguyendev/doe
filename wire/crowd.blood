@@ -16,10 +16,12 @@ pub fn Crowd.new(users: u64) -> Crowd needs { Sys } fails { doe.core.Problem } {
 }
 
 /// One request at a time for each user. A token the request needs is asked for here, and everybody waits for it.
-pub fn Crowd.send(mut c: Crowd, user: u64, ready: doe.core.Ready, source: doe.core.Source, state: str) needs { Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+/// `near` keeps a redirect from leading to another computer.
+pub fn Crowd.send(mut c: Crowd, user: u64, ready: doe.core.Ready, source: doe.core.Source, state: str, near: bool) needs { Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
     let own = ready.clone()
     own.options.cookies = false
     let f = prepare(own, source, state, -1)?
+    if near { Sys.num(f.main, NEAR, 1) }
     loop {
         match f.login(true) {
             .Asking => {},

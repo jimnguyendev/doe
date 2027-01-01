@@ -74,6 +74,7 @@ What was chosen, what else was possible, and why. Add a row when a change settle
 
 | Chosen | Instead of | Why |
 | --- | --- | --- |
+| A load test that nobody agreed to stays on this computer, also after a redirect | Following redirects, or none at all | A page on localhost could send every user of the test to another server |
 | Only the person sends a write in a careful environment. The agent shows it with `doe open ID -e ENV` | `confirm: true` over MCP and `--yes` from an agent | An agent could say yes without asking anybody, and the README said it could not |
 | The person presses the Send that is there | A list of writes waiting for approval | The request is a file, so the window can show it as it is. Nothing new to learn or to keep |
 | The same for approving a plugin, or adding a pack with one | `--yes` from an agent | A plugin may ask for secrets and the network, so an agent could have given itself both |

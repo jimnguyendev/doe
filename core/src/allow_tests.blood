@@ -95,3 +95,15 @@ test "a script does not put a secret away under another name" {
     assert (try refuse_secret_copies(scope, [named("user", "42")])) is .Ok(_)
     assert (try refuse_secret_copies(scope, [named("x", "id:made-up-key")])) is .Err(why) && why.message.contains("keep the secret key as x")
 }
+
+test "only names and numbers of this machine count as this machine" {
+    for host in ["localhost", "shop.localhost", "127.0.0.1", "127.9.8.7", "::1", "0.0.0.0"] { assert is_this_machine(host) }
+    for host in ["127.review.example", "127.0.0.1.example", "localhost.example", "example", "128.0.0.1"] { assert !is_this_machine(host) }
+    provide { std.sys.Host } {
+        let w = Workspace { root: "/tmp/none", envs: [Env { name: "dev", vars: [Pair { name: "base", value: "http://localhost:1" }, Pair { name: "far", value: "https://x.example" }] }], default_env: "dev" }
+        for (at, hosts) in [("{{base}}", ""), ("{{far}}", "x.example")] {
+            let r = Request { url: "{{base}}/a", auth: .OAuth2 { token_url: "$at/token", client_id: "", client_secret: "", scope: "", user: "", password: "" } }
+            assert std.text.join(strangers(w, r, "", [], []), " ") == hosts
+        }
+    }
+}

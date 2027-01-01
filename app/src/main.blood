@@ -25,9 +25,10 @@ priv fn run() -> u8 needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine,
     let first = if !given.is_empty() { given.clone() } else if !asked.root.is_empty() { asked.root.clone() } else if s.recent.is_empty() { "" } else { s.recent[0].clone() }
     if !first.is_empty() && there(first) { s.ask(.OpenSpace { root: first }) }
     work(mut s, p, 0)
+    let shown = asked.clone()
     if wall_ms() > asked.at + JUST_NOW_MS { asked.run = ""; asked.env = "" }
     if given.is_empty() || given == asked.root { show_asked(mut s, asked, p, 0) }
-    asked = look_up(s)
+    asked = shown
 
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
@@ -135,9 +136,10 @@ struct Asked { root: str = "", id: str = "", run: str = "", env: str = "", at: u
 
 fn show_asked(mut s: App, asked: Asked, p: Pipes, window: u64) needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
     if !asked.root.is_empty() && asked.root != s.w.root && there(asked.root) { s.ask(.OpenSpace { root: asked.root.clone() }); work(mut s, p, window) }
+    if asked.root != s.w.root { work(mut s, p, window); return }
+    if s.w.env(asked.env) is .Some(_) { update(mut s, .UseEnv { name: asked.env.clone() }) }
     if s.w.request(asked.id) is .Some(_) {
         open_request(mut s, asked.id)
-        if s.w.env(asked.env) is .Some(_) { update(mut s, .UseEnv { name: asked.env.clone() }) }
         if !asked.run.is_empty() { s.ask(.Runs { id: asked.id.clone() }); s.ask(.Past { key: asked.run.clone() }) }
     }
     work(mut s, p, window)

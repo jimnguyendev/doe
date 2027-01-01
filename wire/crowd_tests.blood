@@ -6,10 +6,10 @@ test "a crowd sends at once, and each user keeps their own cookies and connectio
         defer stop(move s)
         let c = Crowd.new(40)?
         defer { let _ = (move c).close() }
-        for u in 0..40u64 { c.send(u, crowd_get(s.at("/cookies/set?who=u$u")), .Cli, s.state)? }
+        for u in 0..40u64 { c.send(u, crowd_get(s.at("/cookies/set?who=u$u")), .Cli, s.state, false)? }
         let first = gather(mut c, 40)
         assert first.len() == 40
-        for u in 0..40u64 { c.send(u, crowd_get(s.at("/cookies")), .Cli, s.state)? }
+        for u in 0..40u64 { c.send(u, crowd_get(s.at("/cookies")), .Cli, s.state, false)? }
         for (u, out) in gather(mut c, 40) {
             assert out.run.status == 200 && said(out).contains("\"who\":\"u$u\"")
             assert out.run.timing.tcp == 0
@@ -22,9 +22,9 @@ test "a slow answer does not hold up the others, and what is left is counted" {
         let s = serve()?
         defer stop(move s)
         let c = Crowd.new(3)?
-        c.send(0, crowd_get(s.at("/delay/5000")), .Cli, s.state)?
-        c.send(1, crowd_get(s.at("/echo")), .Cli, s.state)?
-        c.send(2, crowd_get("http://127.0.0.1:1/"), .Cli, s.state)?
+        c.send(0, crowd_get(s.at("/delay/5000")), .Cli, s.state, false)?
+        c.send(1, crowd_get(s.at("/echo")), .Cli, s.state, false)?
+        c.send(2, crowd_get("http://127.0.0.1:1/"), .Cli, s.state, false)?
         let came = gather(mut c, 2)
         for (u, out) in came { assert u != 0; assert (u == 1) == (out.run.status == 200); assert (u == 2) == (out.run.error != "") }
         assert c.next(10) is .None
@@ -41,4 +41,17 @@ priv fn gather(mut c: Crowd, most: u64) -> Vec<(u64, Outcome)> needs { Sys, std.
         if out.len() == most { break }
     }
     out
+}
+
+test "a redirect to another computer is not followed when the crowd has to stay near" {
+    provide { Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Random.Live } {
+        let s = serve()?
+        defer stop(move s)
+        let c = Crowd.new(1)?
+        for (to, near, status) in [("http://far.invalid/x", true, 0u64), (s.at("/echo"), true, 200u64), ("http://127.far.invalid/x", true, 0u64)] {
+            c.send(0, crowd_get(s.at("/redirect-to?url=${encoded(to)}")), .Cli, s.state, near)?
+            for (_, out) in gather(mut c, 1) { assert out.run.status == status && (status == 200 || out.run.error.contains("which this load test may not reach")) }
+        }
+        let _ = (move c).close()
+    }
 }
