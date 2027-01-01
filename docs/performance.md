@@ -55,21 +55,39 @@ doe new big http://127.0.0.1:4711/orders.json
 | Processor time in 20 s without input | 0.01 s |
 | Size of the app, with its fonts and the command line | 14 MB |
 
-About half of it is the GPU's, for the surface of the window.
+About half of the memory is the GPU's, for the surface of the window.
 
 ```sh
 footprint $(pgrep DoeApp)
 ```
 
-Beside two other clients that are partly or wholly written in Rust, each 30 seconds after it was opened behind other windows. All processes of an app are counted. Doe had a workspace of 10 requests open, the others showed what they show on a first start.
+## Beside other clients
+
+On 1 January 2027, on the same Mac. All processes of an app are counted, with `footprint`. Every app showed what it shows on a first start, except that Doe had a workspace open.
+
+Just opened, 30 seconds later:
 
 | | Memory, three starts |
 | --- | --- |
 | GetCat 1.8.0 | 103, 49 and 50 MB |
 | Doe 0.1.0 | 77, 77 and 75 MB |
 | Yaak 2026.9.1 | 271 and 283 MB, the third start did not open |
+| Postman 12.42.3, without an account | 450, 417 and 433 MB |
 
-Doe is not the smallest one here. It has not been compared yet on large responses.
+Then one request for a file of orders, as JSON, and the body on the screen. The first number is the most that was seen, the second what was left 8 seconds later.
+
+| | 1 MB | 10 MB | 50 MB |
+| --- | --- | --- | --- |
+| Doe 0.1.0 | 117 and 111 MB | 132 and 126 MB | 175 and 169 MB |
+| GetCat 1.8.0, as it comes | | | 151 MB |
+| GetCat 1.8.0, after pressing Pretty | | | 209 and 169 MB |
+| Postman 12.42.3 | 926 and 666 MB | 2403 and 2403 MB | 4373 and 3425 MB |
+
+Postman was started three times for each size and the middle one is here. Doe and GetCat were started once for each.
+
+What is on the screen is not the same. Above 5 MB GetCat shows plain text, on one line until Pretty is pressed, without colours and without folding. Doe and Postman show colours and folding at 50 MB.
+
+GetCat is the smallest one with nothing open. Doe is the smallest one with a large response formatted.
 
 ## Load tests
 
