@@ -2,13 +2,24 @@ namespace doe.cli
 
 const LISTED_MOST: u64 = 80
 const FOUND_MOST: u64 = 30
+const LONGEST_SUMMARY: u64 = 100
+const MOST_VALUES: u64 = 12
+
+@derive(std.Json)
+struct Listed { operations: Vec<doe.core.Operation> }
 
 pub fn schema(ask: Ask, mut r: Reply)
     needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { doe.core.Problem } {
+    let word = ask.args.word(0)
+    let lower = std.text.ascii_lower_str(word)
+    if [".json", ".yaml", ".yml"].any({ x => lower.ends_with(x) }) {
+        tell_spec(ask, mut r)?
+        return
+    }
     let s = open_space(ask)?
-    let q = request_of(s, ask.args.word(0))?
+    let q = request_of(s, word)?
     let grpc = doe.core.way_of(q.method) == .Grpc
-    if !grpc && !(q.body is .GraphQL { .. }) { fail doe.core.problem("${q.id} is neither GraphQL nor GRPC. For REST, import the OpenAPI file of the server: doe import openapi.json") }
+    if !grpc && !(q.body is .GraphQL { .. }) { fail doe.core.problem("${q.id} is neither GraphQL nor GRPC. For REST, give the OpenAPI file of the server: doe schema openapi.yaml") }
     let asked = if grpc { q.clone() } else { doe.talk.asking(q) }
     if !grpc && ask.source == .Agent && s.w.env(chosen_env(s, ask)) is .Some(e) && e.careful {
         fail doe.core.problem("${e.name} is careful, and asking a GraphQL server for its schema is a POST. Ask in another environment, or ask the user to open the Schema tab in Doe.")
@@ -94,4 +105,121 @@ priv fn tell_types(ask: Ask, mut r: Reply, t: doe.proto.Types) fails { doe.core.
     }
     if lines.is_empty() { fail doe.core.problem(if ask.args.has("find") { "Nothing is named like that." } else { "This server offers no service." }) }
     tell(ask, mut r, lines)
+}
+
+priv fn tell_spec(ask: Ask, mut r: Reply) needs { std.sys.Fs } fails { doe.core.Problem } {
+    let path = ask.args.word(0)
+    let bytes = std.sys.Fs.read(path) catch { e => fail doe.core.problem("Could not read $path: ${e}") }
+    let spec = doe.core.open_spec(bytes)?
+    let full = ask.args.has("full")
+    let json = ask.args.has("json")
+    if ask.args.has("type") {
+        let wanted = ask.args.one("type")
+        let .Some(named) = spec.named(wanted, full) else { fail doe.core.problem(no_schema(spec, wanted)) }
+        if json { r.say(std.json.encode(named.clone())) } else { say_named(mut r, named, full) }
+        return
+    }
+    if ask.args.has("example") {
+        let wanted = ask.args.one("example")
+        let .Some(found) = spec.find_operation(wanted) else { fail doe.core.problem("There is no operation $wanted. Look for it with: doe schema $path --find WORDS") }
+        let one = spec.describe(found, full)
+        if json { r.say(std.json.encode(one.clone())) } else { say_operation(mut r, one, full) }
+        return
+    }
+    let words = std.text.lower(ask.args.one("find")).split(" ")
+    let found = spec.operations()
+    if ask.args.has("find") {
+        found = found.filter({ o =>
+            let text = std.text.lower("${o.path} ${o.summary} ${o.operation_id} ${std.text.join(o.tags, " ")}")
+            words.all({ w => text.contains(w) })
+        })
+    }
+    if found.is_empty() { fail doe.core.problem(if ask.args.has("find") { "Nothing is named like that." } else { "The document has no operations under paths." }) }
+    if json {
+        r.say(std.json.encode(Listed { operations: found }))
+        return
+    }
+    let lines: Vec<str> = []
+    for o in found { lines.push(operation_line(o)) }
+    tell(ask, mut r, lines)
+}
+
+priv fn no_schema(spec: doe.core.Spec, wanted: str) -> str {
+    let low = std.text.lower(wanted)
+    let near = spec.schema_names().filter({ n => std.text.lower(n).contains(low) })
+    if near.is_empty() { return "There is no schema named $wanted in this file." }
+    if near.len() > 8 { near = near.slice(0, 8) }
+    "There is no schema named $wanted. Close to it: ${std.text.join(near, ", ")}"
+}
+
+priv fn padded_method(method: str) -> str {
+    let out = method.clone()
+    while out.len() < 7 { out.push(" ") }
+    out
+}
+
+priv fn operation_line(o: doe.core.Operation) -> str {
+    if !o.elsewhere.is_empty() { return "${padded_method(o.method)} ${o.path}  in ${o.elsewhere}, not followed" }
+    let said = if o.summary.is_empty() { o.operation_id.clone() } else { o.summary.clone() }
+    if said.len() > LONGEST_SUMMARY { said = "${said[..said.floor_char_boundary(LONGEST_SUMMARY)]}…" }
+    let old = if o.deprecated { "  (deprecated)" } else { "" }
+    "${padded_method(o.method)} ${o.path}  $said$old"
+}
+
+priv fn row(name: str, kind: str, required: bool, values: Vec<str>, full: bool) -> str {
+    let out = "  $name  $kind"
+    if required { out.push("  required") }
+    if !values.is_empty() {
+        let shown = if full || values.len() <= MOST_VALUES { values.clone() } else { values.slice(0, MOST_VALUES) }
+        out.push("  one of ${std.text.join(shown, ", ")}")
+        if shown.len() < values.len() { out.push(", … ${values.len() - shown.len()} more") }
+    }
+    out
+}
+
+priv fn say_fields(mut r: Reply, fields: Vec<doe.core.Field>, hidden: u64, full: bool) {
+    for f in fields { r.say(row(f.name, f.kind, f.required, f.values, full)) }
+    if hidden > 0 { r.say("  … $hidden optional fields more; see all with --full") }
+}
+
+priv fn payload_head(word: str, p: doe.core.Payload) -> str {
+    let out = word.clone()
+    if !p.status.is_empty() { out.push(" ${p.status}") }
+    if p.mime.is_empty() && p.kind.is_empty() { out.push(", no body") }
+    if !p.mime.is_empty() { out.push("  ${p.mime}") }
+    if !p.kind.is_empty() { out.push("  ${p.kind}") }
+    if p.required { out.push("  required") }
+    out
+}
+
+priv fn say_operation(mut r: Reply, d: doe.core.Described, full: bool) {
+    r.say("${d.method} ${d.path}  ${d.summary}".trim_end())
+    let about: Vec<str> = []
+    if !d.operation_id.is_empty() { about.push("operationId ${d.operation_id}") }
+    if !d.tags.is_empty() { about.push("tags ${std.text.join(d.tags, ", ")}") }
+    if d.deprecated { about.push("deprecated") }
+    if !about.is_empty() { r.say(std.text.join(about, "  ·  ")) }
+    r.say("login: ${if d.login.is_empty() { "none declared" } else { std.text.join(d.login, "; or ") }}")
+    if !d.parameters.is_empty() {
+        r.say("\nparameters")
+        for p in d.parameters { r.say(row("${p.place} ${p.name}", p.kind, p.required, p.values, full)) }
+    }
+    if d.body is .Some(body) {
+        r.say("\n${payload_head("body", body)}")
+        say_fields(mut r, body.fields, body.hidden, full)
+        if body.trimmed { r.say("  … optional objects show only what they require; see all with --full") }
+    }
+    if d.response is .Some(response) {
+        r.say("\n${payload_head("response", response)}")
+        say_fields(mut r, response.fields, response.hidden, full)
+    }
+    if !d.errors.is_empty() { r.say("errors: ${std.text.join(d.errors, " ")}") }
+    r.say("\n# the request, for: doe set ID --file -")
+    r.say(d.toml.trim_end())
+    for line in d.notes { r.note(line) }
+}
+
+priv fn say_named(mut r: Reply, n: doe.core.Named, full: bool) {
+    r.say(row(n.name, n.kind, false, n.values, full).trim_start())
+    say_fields(mut r, n.fields, n.hidden, full)
 }

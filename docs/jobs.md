@@ -74,6 +74,6 @@ Doe answers worry with an import that reports what it could not bring, a secret 
 | 24 | Read a `dd()` of Laravel without a browser | Window, CLI |
 | 25 | Talk to a WebSocket: say something, read what comes, keep the conversation | Window, `doe send` |
 | 26 | Call a gRPC method, also a streaming one, without writing its message from memory | Window, `doe send`, `doe schema` |
-| 27 | Find out what a GraphQL or gRPC server can do, and have the query written | Window, `doe schema` |
+| 27 | Find out what a GraphQL or gRPC server or an OpenAPI file offers, and have the request written | Window for a server, `doe schema` |
 
 Left out on purpose: accounts, cloud sync, mock servers, Kafka, MQTT and SOAP. Each is a product of its own.

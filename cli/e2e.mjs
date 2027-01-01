@@ -597,6 +597,7 @@ const talks = async () => {
   has(doe(['send', 'talk/sub']), '{"errors":[{"message":"no such field"}]}')
   has(doe(['schema', 'talk/sub', '--find', 'tick']), 'Subscription.tick(times: Int = 3): Int!')
   has(doe(['schema', 'users/list'], 2), 'neither GraphQL nor GRPC', 'err')
+  openapi()
 
   doe(['new', 'talk/unary', grpc, '--call', 'shop.Echo/Unary', '-d', '{"text":"chào","stars":5}', '--expect', 'status == 200', '--expect', 'json.stars == 5'])
   has(doe(['show', 'talk/unary']), 'method = "GRPC"')
@@ -625,6 +626,91 @@ const talks = async () => {
   const load = doe(['load', 'talk', '--for', '1s'], 2)
   has(load, 'A load test sends plain requests', 'err')
   doe(['rm', 'talk/sub', 'talk/fail', 'talk/both', 'talk/file'])
+}
+
+const openapi = () => {
+  const petstore = join(here, '../core/fixtures/openapi/yaak-petstore.yaml')
+  const swagger = join(here, '../core/fixtures/openapi/bruno-swagger2.yaml')
+  const all = doe(['schema', petstore], 0, { cwd: top })
+  has(all, 'POST    /store/order  Place an order for a pet')
+  ok('a line for each operation', all.out.trim().split('\n').length === 19, all.shown)
+  const found = doe(['schema', petstore, '--find', 'order delete'])
+  ok('all the words', found.out.trim().split('\n').length === 1 && found.out.includes('DELETE  /store/order/{orderId}'), found.shown)
+  has(doe(['schema', petstore, '--find', 'zebra'], 2), 'Nothing is named like that', 'err')
+  const add = doe(['schema', petstore, '--example', 'addPet'])
+  has(add, 'POST /pet  Add a new pet to the store')
+  has(add, 'login: OAuth2 with write:pets read:pets')
+  has(add, 'body  application/json  Pet  required')
+  has(add, '  name  string  required')
+  has(add, '  photoUrls  array of string  required')
+  has(add, '  status  string  one of available, pending, sold')
+  has(add, 'response 200  application/json  Pet')
+  has(add, 'errors: 405')
+  has(add, 'url = "{{base}}/pet"')
+  ok('only what is required is in the body', !add.out.split('# the request')[1].includes('"status"'), add.shown)
+  ok('the same by method and path', doe(['schema', petstore, '--example', 'post /pet']).out === add.out)
+  const made = add.out.split('# the request, for: doe set ID --file -\n')[1]
+  doe(['set', 'pets/add', '--file', '-'], 0, { input: made })
+  has(doe(['show', 'pets/add']), '{{base}}/pet')
+  doe(['rm', 'pets'])
+  has(doe(['schema', petstore, '--example', 'getPetById']), '  path petId  integer (int64)  required')
+  has(doe(['schema', petstore, '--type', 'order']), '  status  string  one of placed, approved, delivered')
+  has(doe(['schema', petstore, '--type', 'Orde'], 2), 'Order', 'err')
+  has(doe(['schema', petstore, '--example', 'PATCH /pet'], 2), '--find', 'err')
+  has(doe(['schema', swagger, '--example', 'GET /admin/reports']), 'login: basic (username, password)')
+  has(doe(['schema', swagger, '--example', 'GET /health']), 'login: none declared')
+  const one = JSON.parse(doe(['schema', petstore, '--example', 'addPet', '--json']).out)
+  ok('one object', one.method === 'POST' && one.body.fields.some(f => f.name === 'name' && f.required) && one.toml.includes('{{base}}/pet'))
+  ok('a list as one object', JSON.parse(doe(['schema', petstore, '--json']).out).operations.length === 19)
+  has(doe(['schema', join(top, 'nothing.yaml')], 2), 'Could not read', 'err')
+
+  const far = join(top, 'far.yaml')
+  writeFileSync(far, `openapi: 3.1.0
+info: { title: Far, version: "1" }
+paths:
+  /elsewhere: { $ref: './paths.yaml#/elsewhere' }
+  /nodes:
+    post:
+      operationId: addNode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Node' }
+      responses:
+        '201': { $ref: 'https://example.com/answers.yaml#/Made' }
+components:
+  schemas:
+    Node:
+      type: object
+      required: [name, child]
+      properties:
+        name: { type: string }
+        child: { $ref: '#/components/schemas/Node' }
+        owner: { $ref: './people.yaml#/Person' }
+`)
+  has(doe(['schema', far]), '/elsewhere  in ./paths.yaml#/elsewhere, not followed')
+  const node = doe(['schema', far, '--example', 'addNode'])
+  has(node, '  child  Node (contains itself)  required')
+  has(node, '  owner  in ./people.yaml#/Person, not followed')
+  has(node, 'response 201  in https://example.com/answers.yaml#/Made, not followed')
+  const lost = join(top, 'lost.json')
+  writeFileSync(lost, JSON.stringify({ openapi: '3.0.0', paths: { '/a': { get: { parameters: [{ $ref: './common.yaml#/Page' }, { $ref: '#/components/parameters/Gone' }], responses: {} } } } }))
+  const both = doe(['schema', lost, '--example', 'GET /a'])
+  has(both, '? ?  in ./common.yaml#/Page, not followed')
+  has(both, '? ?  #/components/parameters/Gone, which is not in the file')
+  has(both, 'which is not in the file', 'err')
+
+  const form = join(top, 'form.json')
+  const address = { type: 'object', required: ['city'], properties: { city: { type: 'string', example: 'Hue' } } }
+  writeFileSync(form, JSON.stringify({ openapi: '3.0.0', servers: [{ url: 'https://ada:made-up-password@example.com' }], paths: { '/people': { post: {
+    requestBody: { content: { 'application/x-www-form-urlencoded': { encoding: { address: { style: 'deepObject' } }, schema: { type: 'object', required: ['address', 'tags'], properties: { address, tags: { type: 'array', items: { type: 'string', example: 'new' } } } } } } },
+    responses: {} } } } }))
+  const person = doe(['schema', form, '--example', 'POST /people'])
+  has(person, '"address[city]" = "Hue"')
+  has(person, 'tags = "new"')
+  has(person, 'doe env set base https://example.com', 'err')
+  ok('a password in a server address is not printed', !`${person.out}${person.err}`.includes('made-up-password'), person.shown)
 }
 
 const mcp = async () => {
@@ -669,6 +755,9 @@ const mcp = async () => {
   await use('send', { id: 'talk/echo', say: ['one'], for_ms: 300, quiet_ms: 60_000 })
   ok('an agent does not wait longer than it said', Date.now() - from < 3000)
   ok('a schema', (await use('schema', { id: 'talk/unary' })).includes('shop.Echo/Unary (Note) returns (Note)'))
+  const spec = join(here, '../core/fixtures/openapi/yaak-petstore.yaml')
+  ok('an OpenAPI file', (await use('schema', { id: spec, find: 'order place' })).includes('POST    /store/order'))
+  ok('one operation of it', (await use('schema', { id: spec, example: 'placeOrder' })).includes('url = "{{base}}/store/order"'))
   ok('run', (await use('run', { folder: 'agent' })).includes('1 sent: 1 passed'))
   const before = (await stats()).requests
   ok('careful', (await use('send', { id: 'users/create', env: 'prod' }, true)).includes('call open with id "users/create" and env "prod"'))
