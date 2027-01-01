@@ -251,6 +251,8 @@ pub struct LoadDesk {
     pub reports: Vec<doe.load.Report> = []
     pub shown: u64 = 0
     pub at: Option<u64> = .None
+    /// Just opened: nothing was typed for this target yet.
+    pub fresh: bool = false
 }
 
 /// Rows of the list on their way to another place.

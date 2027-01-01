@@ -205,7 +205,7 @@ pub fn update(mut s: App, move m: Msg) {
         .LoadGo(sure) => load_go(mut s, sure)
         .LoadNo => s.load.asking = false
         .LoadStop(key) => s.ask(.LoadStop { key: key.clone() })
-        .LoadShow(ix) => { s.load.shown = ix; s.load.at = .None }
+        .LoadShow(ix) => { s.load.shown = ix; s.load.at = .None; load_like(mut s) }
         .LoadFault(ix) => load_fault(mut s, ix)
         .LoadAt(ix) => s.load.at = ix
         .LoadReport => s.ask(.LoadReport)

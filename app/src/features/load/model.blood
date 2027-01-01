@@ -102,6 +102,22 @@ pub fn load_past(mut s: App, key: str) needs { std.sys.Fs, std.sys.Clock, std.sy
     for r in doe.load.kept(s.state, s.w.root) { if s.load.target == .Some(r.plan.target.clone()) { s.load.reports.push(r.clone()) } }
     s.load.shown = 0
     for i in 0..s.load.reports.len() { if s.load.reports[i].key == key { s.load.shown = i } }
+    if s.load.fresh || !key.is_empty() { load_like(mut s) }
+    s.load.fresh = false
+}
+
+/// Sets the test up as the one shown was, so that starting it does the same again.
+pub fn load_like(mut s: App) {
+    let .Some(r) = load_shown(s) else { return }
+    let p = r.plan
+    s.load.shape = p.shape
+    s.load.users = "${p.users}"
+    s.load.length = if p.seconds >= 60 && p.seconds % 60 == 0 { "${p.seconds / 60}m" } else { "${p.seconds}s" }
+    s.load.pause = if p.pause_ms % 1000 == 0 { "${p.pause_ms / 1000}s" } else { "${p.pause_ms}ms" }
+    s.load.p95 = "${p.p95_ms}"
+    s.load.errors = if p.errors == p.errors.floor() { "${p.errors.to_u64()}" } else { "${p.errors}" }
+    s.load.once = []
+    for id in p.once { if load_requests(s).any({ x => x.id == id }) { s.load.once.push(id.clone()) } }
 }
 
 /// Reads the test that is under way again. True while one still is.

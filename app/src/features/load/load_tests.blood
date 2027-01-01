@@ -118,3 +118,17 @@ test "many points are put together and the worst of each stretch stays" {
     assert sent == 1200 && failed == 1 && worst == 9000
     assert round_up(1) == 1 && round_up(4) == 5 && round_up(51) == 80 && round_up(8001) == 10_000
 }
+
+test "opening an earlier test sets the page up to do the same again" {
+    provide { std.sys.Host } {
+        let s = plain_app()?
+        let plan = doe.load.Plan { shape: .Climb, users: 300, seconds: 120, pause_ms: 20, p95_ms: 30, errors: 0.5 }
+        s.load.reports = [doe.load.Report { key: "b" }, doe.load.Report { key: "a", plan: plan.clone() }]
+        update(mut s, .LoadShow { ix: 1 })
+        let now = load_plan(s)
+        assert now.shape == .Climb && now.users == 300 && now.seconds == 120 && now.pause_ms == 20 && now.p95_ms == 30 && now.errors == 0.5
+        assert s.load.length == "2m" && s.load.errors == "0.5"
+        update(mut s, .LoadShow { ix: 0 })
+        assert s.load.users == "5" && s.load.errors == "1" && load_wrong(s) is .None
+    }
+}

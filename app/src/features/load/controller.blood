@@ -19,7 +19,7 @@ pub fn load_open(mut s: App, key: str) {
         s.load.shown = 0
         s.load.asking = false
         s.load.at = .None
-        if s.load.target != target { s.load.once = doe.load.logins(load_requests(s)) }
+        if s.load.target != target { s.load.once = doe.load.logins(load_requests(s)); s.load.fresh = true }
         s.load.target = target
     }
     s.load.on = true
