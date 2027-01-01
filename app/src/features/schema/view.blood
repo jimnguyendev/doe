@@ -27,7 +27,7 @@ pub fn schema_view(s: App, mut v: ui.View<Msg>, w: f32) {
     v.scroll("tree", ui.Box { h: .Fill, pad: ui.Insets { top: 4.0, bottom: 12.0 } }) { mut v =>
         for i in 0..rows.len() {
             let b = rows[i]
-            doe.blocks.branch(mut v, l, i, b.row) { act => Msg.Branch { act: match act { .Open => BranchAct.Open { key: b.key.clone() }, .Tick => .Tick { path: b.path.clone() }, .About => .About { name: b.about.clone() } } } }
+            doe.blocks.branch(mut v, l, i, b.row) { act => Msg.Branch { act: match act { .Open => BranchAct.Open { key: b.key.clone() }, .Tick => .Tick { path: b.path.clone() }, .About => .About { name: b.about.clone(), key: b.key.clone() } } } }
         }
         if rows.is_empty() { v.row("none", ui.Box { pad: ui.Insets.all(12.0) }) { mut v => doe.parts.text(mut v, l, "t", l.say("Nothing matches."), .Quiet) } }
     }

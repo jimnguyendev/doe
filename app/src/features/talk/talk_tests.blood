@@ -92,13 +92,14 @@ test "what a GraphQL server knows is chosen from, checked and moved to a WebSock
         d.say(.Branch { act: .Tick { path: ["subscription", "tick"] } })
         let .Some((query, _)) = query_of(d.s) else { assert false; return }
         assert query.contains("subscription") && query.contains("tick")
+        assert branches(d.s)[0].row.open
         assert query_trouble(d.s) is .Some((_, true)) && d.nameless().is_empty()
         d.say(.UseSocket)
         assert d.s.draft.method == "WS" && d.s.draft.url.starts_with("ws://") && query_trouble(d.s) is .None
         let wrong = "subscription {\n  nothing\n}"
         d.s.draft.body = .GraphQL { query: wrong, variables: "" }
         assert query_trouble(d.s) is .Some((why, false)) && why.starts_with("Line 2: ")
-        d.say(.Branch { act: .About { name: "Subscription" } })
+        d.say(.Branch { act: .About { name: "Subscription", key: "subscription" } })
         assert about_lines(d.s).0[0] == "type Subscription {"
     }
 }

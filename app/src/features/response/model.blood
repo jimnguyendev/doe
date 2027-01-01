@@ -8,7 +8,7 @@ pub fn show(mut s: App, run: doe.core.Run, move body: Vec<u8>) {
     if was is .Some(g) && !g.now { was = .None }
     let past: Option<doe.talk.Past> = if run.mime == doe.talk.TALK_MIME { (try doe.talk.read_past(body)).ok() } else { .None }
     let x = Shown { run: run.clone(), lines: doe.core.raw_lines([]), kind: if past is .Some(_) { .Text } else { kind_of(body, run.mime) } }
-    if past is .Some(all) { x.log = .Some(past_log(all, move body, run.size, was)) }
+    if past is .Some(all) { x.log = .Some(past_log(all, move body, was)) }
     else { x.lines = if x.kind is .Text { doe.core.lay_out(move body, run.mime) } else { doe.core.raw_lines(move body) } }
     x.head = doe.core.raw_lines(std.bytes.of_str(std.text.join(header_lines(run.response_head), "\n")))
     let sent: Option<str> = .None

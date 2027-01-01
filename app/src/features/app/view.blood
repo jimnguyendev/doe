@@ -220,7 +220,7 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
     let out: Vec<doe.parts.Item<Msg>> = []
     match s.menu {
         .None => {}
-        .Methods => for m in ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "WS", "GRPC"] { out.push(doe.parts.Item { label: m.clone(), note: match m { "WS" => "WebSocket", "GRPC" => "gRPC", _ => "" }, rule_above: m == "WS", on: s.draft.method == m, msg: .Method { name: m.clone() } }) }
+        .Methods => for m in ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "WS", "GRPC"] { out.push(doe.parts.Item { label: m.clone(), note: if m == "WS" { "WebSocket" } else { "" }, rule_above: m == "WS", on: s.draft.method == m, msg: .Method { name: m.clone() } }) }
         .Envs => {
             for e in s.w.envs { out.push(doe.parts.Item { label: e.name.clone(), note: if e.careful { l.say("careful") } else { "" }, on: s.env == e.name, msg: .UseEnv { name: e.name.clone() }, side: .Some(.ShowAt { menu: .Env { name: e.name.clone() }, x: s.menu_x, y: s.menu_y }) }) }
             if !s.env.is_empty() {

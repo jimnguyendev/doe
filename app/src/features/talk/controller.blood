@@ -221,13 +221,14 @@ pub fn sift_log(mut s: App) {
 }
 
 /// The list for a conversation from the history. `as_was` is the list it was shown in while it went on.
-pub fn past_log(past: doe.talk.Past, move document: Vec<u8>, size: u64, as_was: Option<Log>) -> Log {
-    let g = Log { gone: 0 }
+pub fn past_log(past: doe.talk.Past, move document: Vec<u8>, as_was: Option<Log>) -> Log {
+    let g = Log { gone: past.dropped }
+    if past.dropped > 0 { g.said.push(Said { from: .Note, at_us: 0, head: if past.dropped == 1 { "1 older message was not kept." } else { "${past.dropped} older messages were not kept." }, size: 0 }) }
     for o in past.said {
         let (text, _) = o.text(document)
         g.said.push(Said { from: o.from.clone(), at_us: o.at_us, head: doe.talk.head_of(text, []), size: text.len(), start: o.start, end: o.end })
     }
-    if !past.closing.is_empty() { g.said.push(Said { from: .Note, at_us: 0, head: past.closing.clone(), size }) }
+    if !past.closing.is_empty() { g.said.push(Said { from: .Note, at_us: 0, head: past.closing.clone(), size: 0 }) }
     g.document = move document
     if as_was is .Some(was) {
         g.top = was.top
@@ -235,7 +236,7 @@ pub fn past_log(past: doe.talk.Past, move document: Vec<u8>, size: u64, as_was: 
             let at = number - was.gone
             let (nth, i) = (0u64, 0u64)
             for k in 0..at { if was.said[k].from == was.said[at].from { nth += 1 } }
-            for k in 0..g.said.len() { if g.said[k].from == was.said[at].from { if i == nth { g.picked = .Some(k) }; i += 1 } }
+            for k in 0..g.said.len() { if g.said[k].from == was.said[at].from { if i == nth { g.picked = .Some(g.gone + k) }; i += 1 } }
         }
     }
     g

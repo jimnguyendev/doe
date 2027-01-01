@@ -3,7 +3,11 @@ namespace doe.app
 pub fn branch(mut s: App, act: BranchAct) {
     match act {
         .Open(key) => if s.tree.open.contains(key) { s.tree.open.retain() { k => k != key } } else { s.tree.open.push(key.clone()) }
-        .About(name) => if doe.core.way_of(s.draft.method) == .Grpc && name.contains("/") { s.tree.about = ""; call_to(mut s, name) } else { s.tree.about = if s.tree.about == name { "" } else { name.clone() } }
+        .About { name, key } => if doe.core.way_of(s.draft.method) == .Grpc && name.contains("/") { s.tree.about = ""; s.tree.row = ""; call_to(mut s, name) } else {
+            let again = s.tree.row == key
+            s.tree.about = if again { "" } else { name.clone() }
+            s.tree.row = if again { "" } else { key.clone() }
+        }
         .Tick(path) => tick(mut s, path)
     }
 }
@@ -42,8 +46,8 @@ pub fn branches(s: App) -> Vec<Branch> {
             for root in ["query", "mutation", "subscription"] {
                 let name = schema.root_of(root)
                 if name.is_empty() { continue }
-                let open = s.tree.open.contains(root) || (s.tree.open.is_empty() && root == "query")
-                out.push(Branch { row: doe.blocks.BranchRow { name: root.clone(), of: if std.text.lower(name) == root { "" } else { name.clone() }, opens: true, open, on: s.tree.about == name }, key: root.clone(), about: name.clone() })
+                let open = s.tree.open.contains(root)
+                out.push(Branch { row: doe.blocks.BranchRow { name: root.clone(), of: if std.text.lower(name) == root { "" } else { name.clone() }, opens: true, open, on: s.tree.row == root }, key: root.clone(), about: name.clone() })
                 if open { field_rows(s, schema, chosen, name, [root.clone()], mut out) }
             }
         }
@@ -74,14 +78,14 @@ priv fn one_branch(s: App, schema: doe.graph.Schema, chosen: doe.graph.Chosen, r
     let key = std.text.join(path, "/")
     let inside = match schema.kind_of(of) { .Some(.Object) | .Some(.Interface) | .Some(.Union) => true, _ => false }
     let open = inside && s.tree.open.contains(key)
-    out.push(Branch { row: doe.blocks.BranchRow { depth: path.len() - 1, opens: inside, open, on: s.tree.about == of, ..r.clone() }, key, path: path.clone(), about: of.clone() })
+    out.push(Branch { row: doe.blocks.BranchRow { depth: path.len() - 1, opens: inside, open, on: s.tree.row == key, ..r.clone() }, key, path: path.clone(), about: of.clone() })
     if open { field_rows(s, schema, chosen, of, path, mut out) }
 }
 
 priv fn found_rows(s: App, schema: doe.graph.Schema, mut out: Vec<Branch>) {
     for f in doe.graph.find(schema, s.tree.find, 200) {
         let name = if f.field_name.is_empty() { f.type_name.clone() } else { "${f.type_name}.${f.field_name}" }
-        out.push(Branch { row: doe.blocks.BranchRow { name: name.clone(), on: s.tree.about == f.type_name }, key: name, about: f.type_name.clone() })
+        out.push(Branch { row: doe.blocks.BranchRow { name: name.clone(), on: s.tree.row == name }, key: name, about: f.type_name.clone() })
     }
 }
 
@@ -96,7 +100,7 @@ priv fn call_rows(s: App, types: doe.proto.Types, mut out: Vec<Branch>) {
             rows.push(Branch { row: doe.blocks.BranchRow { name: c.name.clone(), of: line[c.name.len()..].trim().clone(), depth: 1, on: s.draft.call == path, old: c.deprecated }, key: path.clone(), about: path })
         }
         if rows.is_empty() && !words.is_empty() { continue }
-        out.push(Branch { row: doe.blocks.BranchRow { name: v.name.clone(), on: s.tree.about == v.name }, key: v.name.clone(), about: v.name.clone() })
+        out.push(Branch { row: doe.blocks.BranchRow { name: v.name.clone(), on: s.tree.row == v.name }, key: v.name.clone(), about: v.name.clone() })
         for r in rows { out.push(Branch { row: r.row.clone(), key: r.key.clone(), about: r.about.clone() }) }
     }
 }

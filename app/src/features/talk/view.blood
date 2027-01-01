@@ -27,7 +27,7 @@ pub fn log_view(s: App, mut v: ui.View<Msg>, x: Shown, g: Log, w: f32) {
                 let r = g.said[ix]
                 let way: doe.blocks.Said = match r.from { .You => .Out, .Server => .In, .Note => .Note }
                 doe.blocks.said_row(mut v, l, row, doe.blocks.SaidRow {
-                    way, time: if r.at_us == 0 && r.from == .Note { "" } else { doe.core.time_words(r.at_us) }, head: r.head.clone(), note: if r.size >= 1000 { size_words(r.size) } else { "" }, on: chosen == .Some(ix)
+                    way, time: if r.at_us == 0 && r.from == .Note { "" } else { doe.core.time_words(r.at_us) }, head: if r.from == .Note { l.say(r.head) } else { r.head.clone() }, note: if r.size >= 1000 { size_words(r.size) } else { "" }, on: chosen == .Some(ix)
                 }, w - 2.0, .PickSaid { ix: .Some(ix) }, { px, py => Msg.ShowAt { menu: .Said { ix }, x: px, y: py } })
             }
         }
@@ -122,8 +122,8 @@ priv fn message_foot(s: App, mut v: ui.View<Msg>, rows: Vec<doe.core.Pair>, stri
     } else { doe.parts.text_line(mut v, l, "t", if open { "" } else { l.say("Connect, then say it.") }, .Faint) }
     v.space()
     if !open { return }
-    if ends { doe.parts.button(mut v, l, "end", l.say("Finish sending"), doe.parts.Button { kind: .Framed }, .DoneSaying) }
-    doe.parts.button(mut v, l, "say", l.say("Send message"), doe.parts.Button { kind: .Primary, hint: s.sign("send") }, .Say)
+    if ends { doe.parts.button(mut v, l, "end", if w < 480.0 { l.say("Finish") } else { l.say("Finish sending") }, doe.parts.Button { kind: .Framed }, .DoneSaying) }
+    doe.parts.button(mut v, l, "say", if ends && w < 480.0 { l.say("Send") } else { l.say("Send message") }, doe.parts.Button { kind: .Primary, hint: s.sign("send") }, .Say)
 }
 
 priv fn message_tabs(s: App, mut v: ui.View<Msg>, rows: Vec<doe.core.Pair>, w: f32) {
