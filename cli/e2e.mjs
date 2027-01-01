@@ -82,6 +82,15 @@ const commandLine = async () => {
   doe(['cp', 'users/list', 'users/list-again'])
   doe(['rm', 'users/list-again', 'loose', 'silent'])
 
+  doe(['new', 'byid', '{{base}}/users/:id'])
+  has(doe(['send', 'byid'], 2), 'The address has :id and no value for it', 'err')
+  doe(['set', 'byid', '--path', 'id={{user_id}}'])
+  has(doe(['send', 'byid']), '"Grace"')
+  has(doe(['send', 'byid', '--path', 'id=1']), '"Ada"')
+  has(doe(['set', 'byid', '--path', 'nope=1'], 2), 'It has only :id', 'err')
+  has(doe(['show', 'byid']), '[path]\nid = "{{user_id}}"')
+  doe(['rm', 'byid'])
+
   doe(['mv', 'users/get', '--before', 'users/create'])
   const order = () => doe(['ls', 'users']).out.trim().split('\n').map(line => line.split(/ +/)[1]).join(' ')
   ok('--before puts it first', order() === 'users/get users/create users/list', order())

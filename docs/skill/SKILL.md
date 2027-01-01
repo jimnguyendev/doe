@@ -54,6 +54,8 @@ order = ["login", "create", "get"]
 
 `doe mv users/get --before users/create` (or `--after`) writes that list, also across folders.
 
+An id inside the address can be a part with a name: `url = "{{base}}/users/:id"` and a table `[path]` with `id = "{{user_id}}"`. It is encoded for you. `doe set users/get --path id=7` writes it, `doe send users/get --path id=7` is for once.
+
 Checks: `status`, `time`, `size`, `body`, `header.NAME`, `json.path` with `==` `!=` `<` `<=` `>` `>=` `contains` `matches` `exists` `missing` `is`.
 
 ## Test with scripts

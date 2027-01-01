@@ -8,6 +8,7 @@ pub fn format_request(r: Request) -> str {
     if r.url != "" { entry(mut out, "url", quoted(r.url)) }
     if r.notes != "" { entry(mut out, "notes", long_text(r.notes)) }
     if !r.expect.is_empty() { entry(mut out, "expect", list(r.expect)) }
+    write_pairs(mut out, "path", r.path)
     write_pairs(mut out, "query", r.query)
     write_pairs(mut out, "headers", r.headers)
     write_auth(mut out, r.auth)

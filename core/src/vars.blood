@@ -227,7 +227,8 @@ pub fn effective(w: Workspace, r: Request) -> Request {
         },
         _ => r.body.clone(),
     }
-    Request { query: rows_on(r.query), headers: move headers, auth: move auth, body: move body, ..r.clone() }
+    let names = path_names(r.url)
+    Request { path: rows_on(r.path).filter({ p => names.contains(p.name) }), query: rows_on(r.query), headers: move headers, auth: move auth, body: move body, ..r.clone() }
 }
 
 /// Rows that are on and not blank.
@@ -244,8 +245,8 @@ fn has_header(rows: Vec<Pair>, name: str) -> bool {
     false
 }
 
-/// The request with `f` applied to every text that may hold names, except the query rows, which
-/// are encoded on the way.
+/// The request with `f` applied to every text that may hold names, except the path and query rows,
+/// which are encoded on the way.
 fn rewrite_texts(r: Request, f: str -> str fails E) -> Request fails E {
     Request {
         url: f(r.url)?,
@@ -305,6 +306,7 @@ fn texts_of(r: Request) -> Vec<str> {
         out.push(p.name.clone())
         out.push(p.value.clone())
     }
+    for p in r.path { out.push(p.value.clone()) }
     out.append_cloned(r.expect)
     for c in r.capture { if c.on { out.push(c.value.clone()) } }
     rewrite_texts(r) { t =>
@@ -335,6 +337,7 @@ fn resolve_at(w: Workspace, r: Request, env: str, scope: Scope, now: std.time.Ti
     }
     if !absent.is_empty() { fail problem(missing_sentence(absent, env)) }
 
+    sent.url = fill_path(sent, scope, now, mut secrets) catch { Problem { message } => fail problem(mask(message, secrets)) }
     let full = rewrite_texts(sent) { t => fill_names(t, scope, now)? }?
     let asked = beyond(w.root, full, seen.used, scope.allowed)
     if !asked.is_empty() { fail problem(mask(ask_sentence(asked), secrets)) }
@@ -541,6 +544,50 @@ fn graphql_json(query: str, variables: str) -> str fails { Problem } {
 }
 
 // ---- the address
+
+/// The `:name` parts of a path, `:` included. A port has digits and never follows a slash.
+fn path_refs(url: str) -> Vec<NameRef> {
+    let out: Vec<NameRef> = []
+    let end = std.bytes.find_byte3(url, 0, url.len(), '?', '#', '#')
+    let at: u64 = 0
+    while at + 2 < end {
+        let start = at + 1
+        at += 1
+        if url.byte(start - 1) != '/' || url.byte(start) != ':' || !starts_path_name(url.byte(start + 1)) { continue }
+        at = start + 1
+        while at < end && (starts_path_name(url.byte(at)) || url.byte(at) == '-' || (url.byte(at) >= '0' && url.byte(at) <= '9')) { at += 1 }
+        out.push(NameRef { start, end: at, name: url[start + 1..at].clone() })
+    }
+    out
+}
+
+fn starts_path_name(b: u8) -> bool { (is_alnum(b) && b > '9') || b == '_' || b >= 0x80 }
+
+/// What `:name` parts an address has, each once, for showing a row for each.
+pub fn path_names(url: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in path_refs(url) { add_once(mut out, x.name) }
+    out
+}
+
+/// The address with a value in each `:name`, encoded so that it stays one part of the path.
+fn fill_path(r: Request, scope: Scope, now: std.time.Timestamp, mut secrets: Vec<str>) -> str needs { std.sys.Random, std.sys.Env } fails { Problem } {
+    let out = ""
+    let at: u64 = 0
+    for x in path_refs(r.url) {
+        let value = ""
+        for p in r.path { if p.name == x.name { value = fill_encoded(p.value, scope, now)? } }
+        if value.is_empty() { fail problem("The address has :${x.name} and no value for it. Give it one in Params, or with: doe set ${r.id} --path ${x.name}=VALUE") }
+        if looks_secret(x.name) { for p in r.path { if p.name == x.name { add_once(mut secrets, fill_names(p.value, scope, now)?) } } }
+        let plain = std.text.ascii_lower_str(value).replace("%2e", ".")
+        if plain == "." || plain == ".." { fail problem("The value of :${x.name} is $plain, which would change the path. Use another value.") }
+        out.push(r.url[at..x.start])
+        out.push(value)
+        at = x.end
+    }
+    out.push(r.url[at..])
+    out
+}
 
 fn percent(text: str) -> str {
     let out = ""

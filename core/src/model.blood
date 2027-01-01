@@ -68,6 +68,8 @@ pub struct Request {
     pub method: str = "GET"
     pub url: str = ""
     pub notes: str = ""
+    /// Values for the `:name` parts of the address.
+    pub path: Vec<Pair> = []
     pub query: Vec<Pair> = []
     pub headers: Vec<Pair> = []
     pub auth: Auth = .Inherit

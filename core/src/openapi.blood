@@ -245,7 +245,7 @@ fn var_name(name: str) -> str {
     std.text.from_utf8_lossy(out.view_of())
 }
 
-// `/users/{id}` to `{{base}}/users/{{id}}`.
+// `/users/{id}` to `{{base}}/users/:id`, or `{{id}}` where it is only a piece of a part.
 fn templated(path: str) -> str {
     let out = "{{base}}"
     let rest = path.clone()
@@ -253,7 +253,9 @@ fn templated(path: str) -> str {
         let open = rest.find("{") catch { NotFound {} => break }
         let close = rest.find_from("}", open) catch { NotFound {} => break }
         out.push(rest[0..open])
-        out.push("{{${var_name(rest[open + 1..close])}}}")
+        let name = var_name(rest[open + 1..close])
+        let whole = out.ends_with("/") && path_names("/:$name${rest[close + 1..]}").contains(name)
+        out.push(if whole { ":$name" } else { "{{$name}}" })
         rest = rest[close + 1..].clone()
     }
     out.push(rest)
@@ -275,6 +277,7 @@ fn add_operation(mut a: Api, path: str, method: str, item: std.json.Value, op: s
         url: templated(path),
         notes: text_of(op, "description"),
     }
+    for name in path_names(r.url) { r.path.push(Pair { name: name.clone(), value: "{{$name}}" }) }
     let params = parameters(a.root, item, op)
     for p in params { add_parameter(mut a, mut r, p) }
     if a.swagger { swagger_body(mut a, mut r, op, params) } else { request_body(mut a, mut r, op) }
@@ -336,6 +339,11 @@ fn add_parameter(mut a: Api, mut r: Request, p: std.json.Value) {
     }
     if place == "cookie" {
         a.skip("${r.name}: cookie parameter $name")
+        return
+    }
+    if place == "path" {
+        let given = example_text(a.root, p)
+        for i in 0..r.path.len() { if r.path[i].name == var_name(name) && !given.is_empty() { r.path[i].value = given.clone() } }
         return
     }
     if place != "query" && place != "header" { return }

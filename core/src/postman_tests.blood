@@ -77,13 +77,15 @@ test "bodies, path variables and disabled rows" {
     provide { std.sys.SystemFs } {
         let form = import_fixture("postman/yaak-params.json")?.requests[0].clone()
         assert form.query.len() == 2 && form.headers.len() == 2
-        assert !form.url.contains(":")
+        for p in form.path { assert !p.value.is_empty() && form.url.contains(":${p.name}") }
         let file = import_fixture("postman/bruno-import-binary-body-mode.json")?.requests[0].clone()
         assert file.body == .File { path: "./binary-payload.bin", mime: "" }
         assert file.query[0] == Pair { name: "X-API-KEY", value: "12345" }
         let urlencoded = import_fixture("postman/newman-esc-formdata.json")?.requests[0].clone()
         assert urlencoded.body is .Form { .. }
-        assert with_path_variables("http://h:80/u/:id/:f.json", []) == "http://h:80/u/{{id}}/{{f}}.json"
+        let one = from_postman("{\"item\":[{\"name\":\"a\",\"request\":{\"url\":{\"raw\":\"http://h:80/u/:id/:f.json?a=1\",\"variable\":[{\"key\":\"id\",\"value\":\"7\"}]}}}]}")?.requests[0].clone()
+        assert one.url == "http://h:80/u/:id/:f.json"
+        assert one.path == [Pair { name: "id", value: "7" }, Pair { name: "f", value: "{{f}}" }]
     }
 }
 

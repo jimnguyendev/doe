@@ -279,7 +279,15 @@ fn postman_url(mut r: Request, url: std.json.Value) {
         if !path.is_empty() { raw.push("/$path") }
     }
     let mark = raw.find("?") catch { NotFound {} => raw.len() }
-    r.url = with_path_variables(raw[0..mark].clone(), list_of(url, "variable"))
+    r.url = raw[0..mark].clone()
+    let values = list_of(url, "variable")
+    for name in path_names(r.url) {
+        let value = ""
+        for v in values { if text_of(v, "key") == name || text_of(v, "id") == name { value = text_of(v, "value") } }
+        // Nobody gave one, so that sending asks for it.
+        if value.is_empty() { value = "{{$name}}" }
+        r.path.push(Pair { name: name.clone(), value })
+    }
     let rows = list_of(url, "query")
     if !rows.is_empty() {
         for row in rows {
@@ -296,30 +304,6 @@ fn postman_url(mut r: Request, url: std.json.Value) {
             r.query.push(Pair { name: piece[0..eq].clone(), value: value })
         }
     }
-}
-
-// `/users/:id` takes the value Postman stored for `id`, else becomes `/users/{{id}}`.
-fn with_path_variables(url: str, variables: Vec<std.json.Value>) -> str {
-    let scheme = url.find("://") catch { NotFound {} => url.len() }
-    let from = if scheme < url.len() { scheme + 3 } else { 0 }
-    let slash = url.find_from("/", from) catch { NotFound {} => return url.clone() }
-    let segments: Vec<str> = []
-    for segment in split_owned(url[slash..]) {
-        if !segment.starts_with(":") || segment.len() < 2 {
-            segments.push(segment.clone())
-            continue
-        }
-        let end: u64 = 1
-        while end < segment.len() && (is_name(segment.byte(end)) || segment.byte(end) == '-') { end += 1 }
-        let key = segment[1..end]
-        let value = ""
-        for v in variables {
-            if text_of(v, "key") == key || text_of(v, "id") == key { value = text_of(v, "value") }
-        }
-        if value.is_empty() { value = "{{$key}}" }
-        segments.push("$value${segment[end..]}")
-    }
-    "${url[0..slash]}${std.text.join(segments, "/")}"
 }
 
 fn postman_headers(source: std.json.Value) -> Vec<Pair> {

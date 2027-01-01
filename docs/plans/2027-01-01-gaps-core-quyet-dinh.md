@@ -10,3 +10,11 @@
 | Một tên chỉ cả request lẫn thư mục trùng tên | `users/` cho thư mục | Trùng tên hiếm gặp, và hai dòng đó vốn đứng cạnh nhau |
 | Nhập file chỉ ghi `order` khi thứ tự khác bảng chữ cái | Luôn ghi | Bớt file |
 | Window và CLI cùng gọi `keep_import` | Mỗi bên tự ghi | Window đang bỏ mất biến của collection và ghi đè header của thư mục có sẵn |
+
+## Biến trong đường dẫn
+
+| Đã chọn | Phương án khác | Lý do |
+| --- | --- | --- |
+| `:id` cần giá trị trong `[path]`, thiếu thì không gửi | Tự lấy biến `id` | Giống Postman. Muốn dùng biến thì ghi `id = "{{id}}"`, và file nhập vào được ghi sẵn như vậy |
+| Giá trị `.` và `..` bị từ chối | Mã hoá thành `%2E` | libcurl và server vẫn hiểu `%2E%2E` là lên một cấp |
+| Dán curl có `/:id` thì giữ nguyên, lúc gửi sẽ hỏi giá trị | Đổi thành `%3Aid` | Lệnh kiểu này gần như luôn chép từ tài liệu API |

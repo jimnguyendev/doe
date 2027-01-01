@@ -256,3 +256,21 @@ test "only GET, HEAD and OPTIONS change nothing" {
     assert !is_write("get") && !is_write("HEAD") && !is_write("OPTIONS")
     assert is_write("POST") && is_write("DELETE") && is_write("PURGE")
 }
+
+fn path_sent(url: str, rows: Vec<Pair>) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } {
+    match try resolved_in(Request { id: "r", url: url.clone(), path: rows.clone(), auth: .None }, "dev") { .Ok(x) => x.url.clone(), .Err(p) => p.message.clone() }
+}
+
+test "a :name in the path takes its value as one part of the address" {
+    provide { std.sys.Host } {
+        assert path_names("https://h:8080/a/:id/:file.json/{{x}}/:id/x:y/:8?u=/:no") == ["id", "file"]
+        assert path_names("{{base}}:80/users") == [] && path_names(":id") == [] && path_names("") == []
+        assert path_sent("{{base}}/u/:id/:f.json?x=:id", [named("id", "a/b ?{{who}}"), named("f", "%2Fz"), named("old", "{{nowhere}}")]) == "https://api.example.com/u/a%2Fb%20%3Fdev/%2Fz.json?x=:id"
+        assert path_sent("x.test/u/:id", [Pair { name: "id", value: "1", on: false }]) == "The address has :id and no value for it. Give it one in Params, or with: doe set r --path id=VALUE"
+        assert path_sent("x.test/u/:id", [named("id", "{{nope}}")]).starts_with("nope has no value")
+        for up in ["..", ".", "%2e%2E"] { assert path_sent("x.test/u/:id", [named("id", up)]).contains("would change the path") }
+        assert resolved_in(Request { url: "x.test/:token", path: [named("token", "a b c d")], auth: .None }, "dev")?.secrets.contains("a b c d")
+        let r = Request { id: "a", url: "x/:id", path: [named("id", "7")] }
+        assert (try parse_request("a", format_request(r))) == .Ok(r)
+    }
+}
