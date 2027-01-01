@@ -32,7 +32,7 @@ priv fn frame_view(s: App, mut v: ui.View<Msg>) {
 
 priv fn strip_row(s: App, mut v: ui.View<Msg>) {
     let l = s.look
-    v.row("strip", ui.Box { h: .Fixed { pt: doe.tokens.TITLE }, align: .Center, gap: 4.0, pad: ui.Insets { left: if s.side_hidden && band(s) == 0.0 && doe.tokens.on_mac() { 76.0 } else { 0.0 }, right: frame_w(s) } }) { mut v =>
+    v.row("strip", ui.Box { h: .Fixed { pt: title_h(s) }, align: .Center, gap: 4.0, pad: ui.Insets { left: if s.side_hidden && band(s) == 0.0 && doe.tokens.on_mac() { 76.0 } else { 0.0 }, right: frame_w(s) } }) { mut v =>
         if s.side_hidden { doe.parts.icon_button(mut v, l, "side", "sidebar.left", named(s, "Show the list", "list"), false, .SideBar) }
         if s.w.root.is_empty() { v.space(); return }
         v.row("tabs", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 4.0 }) { mut v =>

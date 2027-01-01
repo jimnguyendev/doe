@@ -37,7 +37,10 @@ pub fn edge_at(s: App, edge: Edge) -> f32 {
 
 pub fn band(s: App) -> f32 { if s.theme.header.is_empty() || s.no_top { 0.0 } else { s.theme.header_h.to_f32() } }
 pub fn frame_w(s: App) -> f32 { if s.framed && band(s) == 0.0 { doe.blocks.BUTTONS_W } else { 0.0 } }
-pub fn title_y(s: App) -> f32 { band(s) + doe.tokens.TITLE }
+/// The Mac centres its three buttons in a bar of this height; names beside them stand on the same line.
+priv const MAC_BAR: f32 = 52.0
+pub fn title_h(s: App) -> f32 { if doe.tokens.on_mac() && band(s) == 0.0 { MAC_BAR } else { doe.tokens.TITLE } }
+pub fn title_y(s: App) -> f32 { band(s) + title_h(s) }
 
 pub fn panes_y(s: App) -> f32 { title_y(s) + doe.tokens.CONTROL_L + GAP }
 pub fn panes_h(s: App) -> f32 { s.h_pt - panes_y(s) - GAP }
