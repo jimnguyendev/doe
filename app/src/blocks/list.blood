@@ -50,7 +50,7 @@ pub fn entry<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, ix: u64, e: Entry, mo
             square(mut v, l, "i", e.name, e.tone)
             doe.parts.text_line(mut v, l, "n", e.name, .Body)
             if e.failed > 0 { chip(mut v, l, "f", l.say("${e.failed} failed")) }
-            v.system_symbol("c", if e.open { "chevron.down" } else { "chevron.right" }, 10.0, 8.0, ui.FACE_SEMIBOLD, .Color { color: l.faint })
+            doe.parts.icon(mut v, "c", if e.open { "chevron.down" } else { "chevron.right" }, 10.0, 8.0, ui.FACE_SEMIBOLD, l.faint)
         } else {
             if !e.act { doe.parts.method_tag(mut v, l, "m", e.method) }
             doe.parts.text_line(mut v, l, "n", e.name, if e.on { .Body } else { .Quiet })

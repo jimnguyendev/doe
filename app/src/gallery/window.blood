@@ -41,9 +41,9 @@ fn word(args: Vec<str>, name: str) -> str {
     ""
 }
 
-fn take(move s0: doe.app.App, path: str) -> bool needs { doe.art.Shelf, ui.WindowHost, std.sys.Stdio, std.sys.Fs } {
+fn take(move s0: doe.app.App, path: str) -> bool needs { doe.art.Shelf, ui.WindowHost, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let s = move s0
-    let win = ui.Window.open(s.w_pt, s.h_pt, "gallery", if s.look.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, ui.SurfaceMode.FloatingPanel { start_hidden: true })
+    let win = ui.Window.open(s.w_pt, s.h_pt, "gallery", if s.look.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, unseen())
     if !win.is_open() { return false }
     defer win.close()
     fonts(mut win, s.look)

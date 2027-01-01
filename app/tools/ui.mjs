@@ -51,6 +51,20 @@ for (const f of all.filter(f => ['components', 'blocks', 'features'].includes(la
     if (click && !away && !/hover_bg|hover_color|row_style|list_style|press/.test(above)) say(f, i, 'what can be pressed changes under the pointer: hover_bg and pressed_bg')
   })
 }
+// Icons: one place draws them, and each has a shape for the systems that have no SF Symbols.
+const shapes = new Set([...(all.find(f => f.at === 'components/icon_shapes.blood')?.text ?? '').matchAll(/^ {8}"([^"]+)" => /gm)].map(m => m[1]))
+const args = text => { const out = ['']; let deep = 0, quoted = false
+  for (const c of text) { if (c === '"') quoted = !quoted; if (!quoted) { if ('([{'.includes(c)) deep++; if (')]}'.includes(c) && deep-- === 0) break; if (c === ',' && !deep) { out.push(''); continue } } out[out.length - 1] += c }
+  return out }
+const iconAt = { icon: 2, shape: 2, symbol: 2, icon_button: 3, icon_small: 3 }
+for (const f of all) f.text.split('\n').forEach((line, i) => {
+  if (/\b(system_symbol|v\.icon)\b/.test(line) && f.at !== 'components/icon.blood') say(f, i, 'icons are drawn by doe.parts.icon')
+  const named = [...line.matchAll(/\bicon: (.*)$/g)].map(m => args(m[1])[0])
+  for (const m of line.matchAll(/(?<!fn )\b(icon_button|icon_small|icon|shape|symbol)\(mut v, (.*)$/g)) named.push(args(m[2])[iconAt[m[1]] - 1])
+  for (const n of named) for (const [, name] of (n ?? '').matchAll(/"([^"]+)"/g)) if (!shapes.has(name)) say(f, i, `"${name}" has no shape outside the Mac; add it in tools/icons.mjs`)
+})
+for (const m of (all.find(f => f.at === 'gallery/parts.blood')?.text.match(/const ICONS[^]*?\n\]/)?.[0] ?? '').matchAll(/"([^"]+)"/g)) shapes.delete(m[1])
+if (shapes.size) problems.push(`app/src/gallery/parts.blood  no picture of the icons ${[...shapes].join(', ')}`)
 // Every part is documented and looked at.
 const gallery = all.filter(f => layer(f.at) === 'gallery').map(f => f.text).join('\n')
 const parts = all.filter(f => ['components', 'blocks'].includes(layer(f.at)))

@@ -46,6 +46,27 @@ clipped(mut v, key: str, body: |mut ui.View<Msg>| -> ())
 splitter(mut v, key: str, label: str, across: bool, size: f32, moved: |f32, bool| -> Msg)
 ```
 
+### components/icon.blood
+
+Icon. A small picture beside a word, or alone in a button. All icons of the window are drawn here.
+- `name` is an SF Symbol, which is what the Mac draws. Other systems have none, so there it is the
+  shape from `icon_shapes.blood`; add yours in `tools/icons.mjs`.
+- `size` is the size of the text it stands beside, `weight` a face such as `ui.FACE_MEDIUM`.
+
+```blood
+icon(mut v, key: str, name: str, box: f32, size: f32, weight: u8, ink: ui.Color)
+shape(mut v, key: str, name: str, box: f32, size: f32, weight: u8, ink: ui.Color)
+```
+
+### components/icon_shapes.blood
+
+The icons of systems without SF Symbols, from Lucide 1.98.0. Its licence is in `art/icons/LICENSE`.
+Written by `node tools/icons.mjs`; add an icon there, not here.
+
+```blood
+
+```
+
 ### components/menu.blood
 
 Menu. Choices or actions that belong to the thing it opened from.
@@ -161,6 +182,15 @@ real when typed in, so adding never needs a button. A row can be kept without be
 
 ```blood
 pairs(mut v, l: doe.tokens.Look, key: str, rows: Vec<doe.core.Pair>, add: str, flush: bool, send: |move PairEdit| -> Msg)
+```
+
+### blocks/panel.blood
+
+What a plugin draws beside a response. It names parts, never colours or sizes, so it looks right
+in every theme and cannot pass itself off as the window.
+
+```blood
+panel_node(mut v, l: doe.tokens.Look, ix: u64, node: doe.core.PanelNode, send: |str, str| -> Msg)
 ```
 
 ### blocks/results.blood

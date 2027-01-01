@@ -46,7 +46,7 @@ priv fn field_with<Msg: std.Storable>(mut v: ui.View<Msg>, l: doe.tokens.Look, k
         if !f.icon.is_empty() {
             v.row("i", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: f.h }, align: .Center, justify: .Center }) { mut v =>
                 v.decorative()
-                v.system_symbol("s", f.icon, 16.0, 11.5, ui.FACE_MEDIUM, .Color { color: l.faint })
+                icon(mut v, "s", f.icon, 16.0, 11.5, ui.FACE_MEDIUM, l.faint)
             }
         }
     }

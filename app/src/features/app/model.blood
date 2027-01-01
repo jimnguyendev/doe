@@ -338,8 +338,8 @@ pub fn speak(mut s: App) needs { doe.art.Shelf, std.sys.Fs } {
             if own_talk(mut s, dir, code) is .Some(t) { let name = t.say("language"); s.languages.push((code.clone(), if name == "language" { code.clone() } else { name })) }
         }
     }
-    let mac = if s.language.is_empty() { doe.art.mac_language() } else { s.language.clone() }
-    let code = mac.split("-")[0].clone()
+    let set = if s.language.is_empty() { doe.art.system_language() } else { s.language.clone() }
+    let code = set.split("-")[0].clone()
     let theirs = own_talk(mut s, dir, code)
     s.look.talk = if theirs is .Some(t) { t } else if doe.art.file("$code.toml") is .Some(b) { (try doe.core.read_talk(std.text.from_utf8_lossy(b))).ok() ?? doe.core.english() } else { doe.core.english() }
 }

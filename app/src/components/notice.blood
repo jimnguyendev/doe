@@ -7,7 +7,7 @@ pub fn bar<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, words: str, b
     let tint = if bad { l.thin(l.bad, 0.12) } else { l.thin(l.live, 0.13) }
     let st = v.style(ui.Style { radius: l.corner_l(), bg: .Some(tint) })
     v.row(key, ui.Box { h: .Fixed { pt: 42.0 }, align: .Center, gap: 6.0, pad: ui.Insets { left: 12.0, right: 7.0 }, style: st }) { mut v =>
-        v.system_symbol("i", if bad { "exclamationmark.triangle" } else { "arrow.triangle.2.circlepath" }, 18.0, 12.5, ui.FACE_MEDIUM, .Color { color: if bad { l.bad } else { l.live } })
+        icon(mut v, "i", if bad { "exclamationmark.triangle" } else { "arrow.triangle.2.circlepath" }, 18.0, 12.5, ui.FACE_MEDIUM, if bad { l.bad } else { l.live })
         text_line(mut v, l, "t", words, .Body)
         actions(mut v)
     }

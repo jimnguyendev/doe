@@ -1,0 +1,37 @@
+/// Icon. A small picture beside a word, or alone in a button. All icons of the window are drawn here.
+/// - `name` is an SF Symbol, which is what the Mac draws. Other systems have none, so there it is the
+///   shape from `icon_shapes.blood`; add yours in `tools/icons.mjs`.
+/// - `size` is the size of the text it stands beside, `weight` a face such as `ui.FACE_MEDIUM`.
+namespace doe.parts
+
+pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, name: str, box: f32, size: f32, weight: u8, ink: ui.Color) {
+    if doe.tokens.on_mac() { v.system_symbol(key, name, box, size, weight, .Color { color: ink }) } else { shape(mut v, key, name, box, size, weight, ink) }
+}
+
+/// As `icon` draws it where there are no SF Symbols.
+pub fn shape<Msg>(mut v: ui.View<Msg>, key: str, name: str, box: f32, size: f32, weight: u8, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: box, h: box }) { mut c =>
+        if shape_of(name) is .Some(s) { trace(mut c, s, box, size, weight, ink) }
+    }
+}
+
+/// How thick a stroke of this face is, as a share of the text size.
+priv fn stem(weight: u8) -> f32 {
+    match weight { ui.FACE_BOLD => 0.14, ui.FACE_SEMIBOLD => 0.125, ui.FACE_MEDIUM => 0.108, _ => 0.096 }
+}
+
+priv fn trace(mut c: ui.canvas.Ctx, s: Shape, box: f32, size: f32, weight: u8, ink: ui.Color) {
+    let k = size * 1.3 * s.scale / 24.0
+    let off = box / 2.0 - 12.0 * k
+    let st = ui.canvas.StrokeStyle { width: size * stem(weight), ink, caps: ui.CAP_ROUND }
+    let n = s.strokes
+    let i: u64 = 0
+    while i < n.len() {
+        let a = point(n, i + 1, k, off)
+        if n[i] == 1.0 { c.line(a, point(n, i + 3, k, off), st); i += 5 }
+        else if n[i] == 2.0 { c.arc(a, n[i + 3] * k, n[i + 4], n[i + 5], st); i += 6 }
+        else { c.cubic_bezier(a, point(n, i + 3, k, off), point(n, i + 5, k, off), point(n, i + 7, k, off), st); i += 9 }
+    }
+}
+
+priv fn point(n: Vec<f32>, i: u64, k: f32, off: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(off + n[i] * k, off + n[i + 1] * k) }

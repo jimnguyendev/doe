@@ -17,6 +17,11 @@ fn parts(mut v: ui.View<Ev>, s: Shot) {
     }
 }
 
+const ICONS: [str; 23] = [
+    "sidebar.left", "plus", "minus", "xmark", "checkmark", "circle", "square", "ellipsis", "chevron.down", "chevron.up", "chevron.right", "magnifyingglass"
+    "square.on.square", "plus.square.on.square", "clock", "folder", "trash", "paintbrush", "photo", "tablecells", "square.and.arrow.down", "exclamationmark.triangle", "arrow.triangle.2.circlepath"
+]
+
 fn shelves(mut v: ui.View<Ev>, l: doe.tokens.Look) {
     shelf(mut v, l, "Button") { mut v =>
         doe.parts.button(mut v, l, "a", "Send", doe.parts.Button { kind: .Primary, large: true, hint: "⌘↩", min_w: 98.0 }, .Nothing)
@@ -30,6 +35,8 @@ fn shelves(mut v: ui.View<Ev>, l: doe.tokens.Look) {
         doe.parts.icon_button(mut v, l, "i", "magnifyingglass", "Find", false, .Nothing)
         doe.parts.icon_button(mut v, l, "j", "ellipsis", "More", true, .Nothing)
     }
+    shelf(mut v, l, "Icon") { mut v => for n in ICONS { doe.parts.icon(mut v, n, n, 18.0, 12.5, ui.FACE_MEDIUM, l.quiet) } }
+    shelf(mut v, l, "Elsewhere") { mut v => for n in ICONS { doe.parts.shape(mut v, n, n, 18.0, 12.5, ui.FACE_MEDIUM, l.quiet) } }
     shelf(mut v, l, "Field") { mut v =>
         doe.parts.field(mut v, l, "a", "Search", "", doe.parts.Field { hint: "Search requests", icon: "magnifyingglass" }) { move _t => Ev.Nothing }
         doe.parts.field(mut v, l, "b", "Name", "List users", doe.parts.Field {}) { move _t => Ev.Nothing }

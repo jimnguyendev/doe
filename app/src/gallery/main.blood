@@ -32,9 +32,14 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Ra
     0
 }
 
-fn shoot(move s: Shot, path: str) -> bool needs { ui.WindowHost, std.sys.Stdio } {
+/// A window nobody sees. `--1x` draws for a screen of ordinary density, where thin strokes are hardest.
+fn unseen() -> ui.SurfaceMode needs { std.sys.Env } {
+    if doe.tokens.on_mac() { .FloatingPanel { start_hidden: true } } else { .Headless { scale: if std.os.args().contains("--1x") { .Scale1x } else { .Retina2x } } }
+}
+
+fn shoot(move s: Shot, path: str) -> bool needs { ui.WindowHost, std.sys.Stdio, std.sys.Env } {
     let theme = if s.look.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
-    let win = ui.Window.open(s.w, s.h, "gallery", theme, ui.SurfaceMode.FloatingPanel { start_hidden: true })
+    let win = ui.Window.open(s.w, s.h, "gallery", theme, unseen())
     if !win.is_open() { return false }
     defer win.close()
     fonts(mut win, s.look)

@@ -1,7 +1,10 @@
 // Pictures compiled into the program, so that a theme works wherever the app is put.
+#ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
+#endif
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const uint8_t TU_TIEN[] = {
@@ -58,6 +61,7 @@ void doe_art_read(const uint8_t *name, size_t n, uint8_t *out, size_t room) {
     if (i >= 0) memcpy(out, SHELF[i].at, room < SHELF[i].size ? room : SHELF[i].size);
 }
 
+#ifdef __APPLE__
 // The first of the languages chosen in System Settings, such as "vi-VN". 0 when it does not fit.
 uint64_t doe_art_language(uint8_t *out, size_t room) {
     CFArrayRef all = CFLocaleCopyPreferredLanguages();
@@ -73,3 +77,18 @@ uint64_t doe_art_language(uint8_t *out, size_t room) {
     if (all) CFRelease(all);
     return n;
 }
+#else
+// The language of the messages, "vi-VN" for "vi_VN.UTF-8", by the order POSIX gives its variables.
+uint64_t doe_art_language(uint8_t *out, size_t room) {
+    const char *const names[] = {"LC_ALL", "LC_MESSAGES", "LANG"};
+    const char *set = "";
+    for (size_t i = 0; i < sizeof names / sizeof *names && !*set; i++) {
+        const char *v = getenv(names[i]);
+        if (v) set = v;
+    }
+    size_t n = strcspn(set, ".@");
+    if (n > room) return 0;
+    for (size_t i = 0; i < n; i++) out[i] = set[i] == '_' ? '-' : (uint8_t)set[i];
+    return n;
+}
+#endif

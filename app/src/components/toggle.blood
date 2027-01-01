@@ -14,7 +14,7 @@ pub fn check<Msg>(mut v: ui.View<Msg>, l: doe.tokens.Look, key: str, label: str,
             bg: .Some(if on { l.ink } else { ui.Color.clear() })
         })
         v.row("b", ui.Box { w: box, h: box, align: .Center, justify: .Center, style: st }) { mut v =>
-            if on { v.system_symbol("c", "checkmark", 15.0, 9.0, ui.FACE_BOLD, .Color { color: l.panel }) }
+            if on { icon(mut v, "c", "checkmark", 15.0, 9.0, ui.FACE_BOLD, l.panel) }
         }
     }
 }
