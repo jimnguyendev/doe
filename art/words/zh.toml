@@ -188,6 +188,9 @@ language = "简体中文"
 "{} cannot be written." = "无法写入 {}。"
 "{} could not be opened." = "无法打开 {}。"
 "Imported {} requests" = "已导入 {} 个请求"
+"Imported the environment {}" = "已导入环境“{}”"
+"Imported {} environments" = "已导入 {} 个环境"
+"Imported 1 request" = "已导入 1 个请求"
 
 # First run
 
