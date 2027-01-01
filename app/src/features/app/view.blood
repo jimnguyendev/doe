@@ -49,6 +49,10 @@ priv fn strip_row(s: App, mut v: ui.View<Msg>) {
         let careful = s.w.env(s.env) is .Some(e) && e.careful
         if !s.env.is_empty() { doe.parts.dot(mut v, "d", if careful { l.bad } else { l.good }) }
         doe.parts.button(mut v, l, "env", if s.env.is_empty() { l.say("No environment") } else { doe.blocks.middle_cut(s.env, 20) }, doe.parts.Button { opens: true, says: s.env.clone() }, .Show { menu: .Envs })
+        if !s.env.is_empty() {
+            let name = s.env.clone()
+            v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind { .Down { button: .Right, .. } => .Send(Msg.ShowAt { menu: .Env { name: name.clone() }, x: e.rect.x + e.x, y: e.rect.y + e.y }), _ => .Pass } }
+        }
     }
 }
 
@@ -210,7 +214,7 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
         .None => {}
         .Methods => for m in ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] { out.push(doe.parts.Item { label: m.clone(), on: s.draft.method == m, msg: .Method { name: m.clone() } }) }
         .Envs => {
-            for e in s.w.envs { out.push(doe.parts.Item { label: e.name.clone(), note: if e.careful { l.say("careful") } else { "" }, on: s.env == e.name, msg: .UseEnv { name: e.name.clone() } }) }
+            for e in s.w.envs { out.push(doe.parts.Item { label: e.name.clone(), note: if e.careful { l.say("careful") } else { "" }, on: s.env == e.name, msg: .UseEnv { name: e.name.clone() }, side: .Some(.ShowAt { menu: .Env { name: e.name.clone() }, x: s.menu_x, y: s.menu_y }) }) }
             if !s.env.is_empty() {
                 out.push(doe.parts.Item { label: l.say("No environment"), msg: .UseEnv { name: "" } })
                 out.push(doe.parts.Item { label: l.say("Edit ${s.env}"), apart: true, msg: .EnvPage { name: s.env.clone() } })
@@ -248,6 +252,12 @@ fn menu_items(s: App) -> Vec<doe.parts.Item<Msg>> {
         .PastRun(ix) => {
             out.push(item(l.say("Copy for an AI or a ticket"), .StoryOf { ix }))
             if ix != s.run { out.push(item(l.say("Compare with this run"), .CompareWith { ix })) }
+        }
+        .Env(name) => {
+            out.push(item(l.say("Edit"), .EnvPage { name: name.clone() }))
+            out.push(item(l.say("Duplicate"), .CopyEnv { name: name.clone() }))
+            if s.w.default_env != name { out.push(item(l.say("Use first"), .DefaultEnv { name: name.clone() })) }
+            out.push(doe.parts.Item { label: l.say("Delete"), bad: true, apart: true, msg: .DeleteEnv { name: name.clone() } })
         }
         .Modes => for m in MODES { if m.0 != .Panel || has_hook(s, "panel") { out.push(doe.parts.Item { label: l.say(m.1), on: s.mode == m.0, msg: .Mode { mode: m.0 } }) } }
         .Row { id, folder } => row_items(l, mut out, id, folder)

@@ -516,3 +516,40 @@ test "the tabs of a request stand still when another opens" {
         }
     }
 }
+
+test "an environment is copied, renamed, deleted and brought back, and never written over another" {
+    provide { doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let root = d.own_space()?
+        d.say(.NewEnv)
+        d.say(.Type { slot: .EnvName, text: "mine" })
+        d.say(.Pairs { table: .EnvVars, edit: .Name { ix: 0, text: "base" } })
+        d.say(.Pairs { table: .EnvVars, edit: .Value { ix: 0, text: "http://127.0.0.1" } })
+        d.say(.SaveEnv)
+        d.say(.UseEnv { name: "mine" })
+        d.say(.DefaultEnv { name: "mine" })
+        assert d.s.env == "mine" && d.s.w.default_env == "mine"
+        d.say(.CopyEnv { name: "mine" })
+        assert d.s.env_draft.name == "mine-copy" && !there("$root/env/mine-copy.toml")
+        d.say(.Type { slot: .EnvName, text: "mine" })
+        d.say(.SaveEnv)
+        assert d.s.problem == "There is already an environment named mine."
+        d.say(.Type { slot: .EnvName, text: "qa" })
+        d.say(.SaveEnv)
+        assert d.s.w.env("qa") is .Some(a) && d.s.w.env("mine") is .Some(b) && a.vars.len() == 1 && b.vars.len() == 1
+        d.say(.EnvPage { name: "mine" })
+        d.say(.Type { slot: .EnvName, text: "ours" })
+        d.say(.SaveEnv)
+        assert d.s.problem == ""
+        assert !there("$root/env/mine.toml")
+        assert d.s.env == "ours"
+        assert d.s.w.default_env == "ours"
+        d.say(.ShowAt { menu: .Env { name: "ours" }, x: 300.0, y: 30.0 })
+        assert menu_items(d.s).len() == 3 && d.nameless().is_empty()
+        d.say(.DeleteEnv { name: "ours" })
+        assert !there("$root/env/ours.toml") && d.s.env == "" && d.s.w.default_env == "" && d.s.page is .Request
+        d.say(.Undo)
+        assert there("$root/env/ours.toml") && d.s.env == "ours" && d.s.w.default_env == "ours"
+        assert doe.core.open_workspace(root)?.default_env == "ours"
+    }
+}

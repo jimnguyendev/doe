@@ -40,13 +40,15 @@ pub fn env_view(s: App, mut v: ui.View<Msg>) {
     let l = s.look
     let e = s.env_draft
     page(mut v, l, "env") { mut v =>
-        title(mut v, l, l.say("Environment name"), e.name, l.say("dev, staging, prod"), .EnvName) { mut v => doe.parts.button(mut v, l, "save", l.say("Save"), doe.parts.Button { kind: .Primary }, .SaveEnv) }
+        title(mut v, l, l.say("Environment name"), e.name, l.say("dev, staging, prod"), .EnvName) { mut v => doe.parts.button(mut v, l, "save", l.say("Save"), doe.parts.Button { kind: .Primary, hint: s.keymap.sign("save") }, .SaveEnv)
+            if !s.env_was.is_empty() { doe.parts.icon_button(mut v, l, "more", "ellipsis", l.say("More"), s.menu is .Env { .. }, .Show { menu: .Env { name: s.env_was.clone() } }) }
+        }
         v.row("careful", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 9.0 }) { mut v =>
             doe.parts.switch(mut v, l, "s", l.say("Ask before changing anything here"), e.careful, .Careful)
-            doe.parts.para(mut v, l, "t", l.say("Ask before sending anything that changes data"), .Body)
+            doe.parts.text(mut v, l, "t", l.say("Ask before sending anything that changes data"), .Body)
             v.space()
             if s.w.default_env == e.name && !e.name.is_empty() { doe.parts.text(mut v, l, "d", l.say("Used first"), .Faint) }
-            else if !s.env_was.is_empty() { doe.parts.button(mut v, l, "d", l.say("Use first"), doe.parts.Button {}, .DefaultEnv) }
+            else if !s.env_was.is_empty() { doe.parts.button(mut v, l, "d", l.say("Use first"), doe.parts.Button {}, .DefaultEnv { name: e.name.clone() }) }
         }
         part(mut v, l, "vars", l.say("Variables"), l.say("Saved in the workspace, so the team and agents see them.")) { mut v => rows_of_pairs(mut v, l, .EnvVars, e.vars, l.say("Add a variable")) }
         part(mut v, l, "secrets", l.say("Secrets"), if doe.tokens.on_mac() { l.say("Values stay in this Mac's Keychain. The workspace only keeps their names.") } else { l.say("Values stay in this computer's keyring. The workspace only keeps their names.") }) { mut v =>

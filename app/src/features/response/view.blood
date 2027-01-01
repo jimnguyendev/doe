@@ -48,21 +48,29 @@ priv fn status_row(s: App, mut v: ui.View<Msg>, x: Shown) {
     let l = s.look
     let run = x.run
     let going = is_flying(s, s.open)
+    let status = if going && !x.live { l.say("Sending") } else { l.say(status_words(run)) }
+    let who = match run.source { .App => "", .Cli => "${l.say("terminal")}, ", .Agent => if run.who.is_empty() { "${l.say("agent")}, " } else { "${run.who}, " } }
+    let when = "$who${l.say(ago_words(run.at_ms, s.now_ms))}"
+    let web = s.mode == .Body && run.mime.contains("html") && !x.live
+    // The status is never cut: the size goes first, then who sent it, which the clock still says.
+    let need = 28.0 + v.measure_text(status, l.data_strong()) + 10.0 + v.measure_text(ms_words(run.timing.total), l.body()) + (if web { 4.0 } else { 3.0 }) * (doe.tokens.CONTROL + 2.0)
+    let size_w = 10.0 + v.measure_text(size_words(run.size), l.body())
+    let when_w = 38.0 + v.measure_text(when, l.label())
+    let says_who = need + when_w <= answer_w(s)
+    let sized = need + size_w + (if says_who { when_w } else { doe.tokens.CONTROL + 2.0 }) <= answer_w(s)
     v.row("st", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets { left: 8.0 } }) { mut v =>
-        doe.parts.text(mut v, l, "s", if going && !x.live { l.say("Sending") } else { l.say(status_words(run)) }, if going && !x.live { .Strong } else if run.status == 0 || run.status >= 400 { .BadStrong } else { .GoodStrong })
+        doe.parts.text(mut v, l, "s", status, if going && !x.live { .Strong } else if run.status == 0 || run.status >= 400 { .BadStrong } else { .GoodStrong })
         if run.status > 0 && (!going || x.live) {
             doe.parts.text(mut v, l, "ms", ms_words(run.timing.total), .Quiet)
-            if answer_w(s) > 340.0 { doe.parts.text(mut v, l, "sz", size_words(run.size), .Quiet) }
+            if sized { doe.parts.text(mut v, l, "sz", size_words(run.size), .Quiet) }
         }
     }
     v.space()
     if going { doe.parts.button(mut v, l, "stop", l.say("Stop"), doe.parts.Button { icon: "stop.fill" }, .Cancel) } else {
-        let who = match run.source { .App => "", .Cli => "${l.say("terminal")}, ", .Agent => if run.who.is_empty() { "${l.say("agent")}, " } else { "${run.who}, " } }
-        let when = "$who${l.say(ago_words(run.at_ms, s.now_ms))}"
-        if answer_w(s) > 520.0 { doe.parts.button(mut v, l, "when", when, doe.parts.Button { icon: "clock", on: s.menu is .Runs }, .Show { menu: .Runs }) }
+        if says_who { doe.parts.button(mut v, l, "when", when, doe.parts.Button { icon: "clock", on: s.menu is .Runs }, .Show { menu: .Runs }) }
         else { doe.parts.icon_button(mut v, l, "when", "clock", when, s.menu is .Runs, .Show { menu: .Runs }) }
     }
-    if s.mode == .Body && x.run.mime.contains("html") && !x.live { doe.parts.icon_button(mut v, l, "web", "safari", l.say("Open in the browser"), false, .Read { act: .Browser }) }
+    if web { doe.parts.icon_button(mut v, l, "web", "safari", l.say("Open in the browser"), false, .Read { act: .Browser }) }
     doe.parts.icon_button(mut v, l, "find", "magnifyingglass", named(s, "Find in the response", "find"), s.finding, .FindOpen)
     doe.parts.icon_button(mut v, l, "copy", "square.on.square", if ordered(s.sel).is_some() { l.say("Copy the selection") } else { l.say("Copy the response") }, false, .Copy)
     doe.parts.icon_button(mut v, l, "more", "ellipsis", l.say("How the response is shown"), s.menu is .Reading, .Show { menu: .Reading })

@@ -20,7 +20,7 @@ pub fn update(mut s: App, move m: Msg) {
         .LinkNo => s.link = ""
         .Frame(act) => s.frame_asks.push(act)
         .Quit => {}
-        .Tick => { s.landed = s.landed || !s.flying.is_empty(); if !s.toast.is_empty() && s.now_ms >= s.toast_until { s.toast = "" } }
+        .Tick => { s.landed = s.landed || !s.flying.is_empty(); if !s.toast.is_empty() && s.now_ms >= s.toast_until { s.toast = ""; s.undo_env = .None } }
         .Sized { w, h } => { s.w_pt = w; s.h_pt = h }
         .Type { slot, text } => typed(mut s, slot, text)
         .Pairs { table, edit } => { if s.menu is .Pair { .. } { s.menu = .None }; with_rows(mut s, table) { mut rows => edit_pairs(mut rows, edit) } }
@@ -124,9 +124,8 @@ pub fn update(mut s: App, move m: Msg) {
             if s.undo.len() > 0 || s.undo_folders.len() > 0 { undelete(mut s) }
             for r in std.mem.replace(mut s.dropped, []) { let id = r.id.clone(); s.drafts.push(r.clone()); open_request(mut s, id) }
             if s.undo_moves.len() > 0 { let back = s.undo_moves.clone(); move_all(mut s, back) }
-            s.undo = []
-            s.undo_folders = []
-            s.undo_moves = []
+            if std.mem.replace(mut s.undo_env, .None) is .Some(gone) { s.ask(.RestoreEnv { gone }) }
+            forget_undo(mut s)
             s.toast = ""
         }
         .StartRename(id) => {
@@ -261,7 +260,9 @@ pub fn update(mut s: App, move m: Msg) {
             if ix < s.secret_texts.len() { let _ = try s.secret_texts.remove(ix) }
         }
         .SaveEnv => {
+            s.problem = ""
             if s.env_draft.name.trim().is_empty() { s.problem = "Give the environment a name first."; return }
+            if s.env_draft.name != s.env_was && s.w.env(s.env_draft.name).is_some() { s.problem = "There is already an environment named ${s.env_draft.name}."; return }
             s.ask(.SaveEnv { env: s.env_draft.clone(), was: s.env_was.clone() })
             for i in 0..s.secret_texts.len() {
                 if !s.secret_texts[i].is_empty() { s.ask(.Secret { name: s.env_draft.secrets[i].clone(), value: s.secret_texts[i].clone() }); s.secret_texts[i] = "" }
@@ -277,7 +278,18 @@ pub fn update(mut s: App, move m: Msg) {
             s.page = .Env
             s.menu = .None
         }
-        .DefaultEnv => { s.w.default_env = s.env_draft.name.clone(); s.ask(.DefaultEnv { name: s.env_draft.name.clone() }) }
+        .CopyEnv(name) => {
+            update(mut s, .EnvPage { name: name.clone() })
+            s.env_was = ""
+            s.secret_set = []
+            s.env_draft.name = free_env(s.w, "$name-copy")
+        }
+        .DeleteEnv(name) => {
+            s.menu = .None
+            if s.page is .Env { s.page = .Request }
+            s.ask(.RemoveEnv { name: name.clone() })
+        }
+        .DefaultEnv(name) => { s.menu = .None; s.w.default_env = name.clone(); s.ask(.DefaultEnv { name: name.clone() }) }
         .Yours => { s.yours = !s.yours; s.menu = .None }
         .UseTheme(ix) => if ix < s.themes.len() {
             s.theme = s.themes[ix].clone()
@@ -556,6 +568,13 @@ priv fn name_from(url: str) -> str {
     if last.is_empty() || last.contains("{{") || last.contains(":") { "New request" } else { last }
 }
 
+priv fn free_env(w: doe.core.Workspace, base: str) -> str {
+    let name = base.clone()
+    let n: u64 = 2
+    while w.env(name).is_some() { name = "$base-$n"; n += 1 }
+    name
+}
+
 pub fn free_id(w: doe.core.Workspace, base: str) -> str {
     if w.request(base) is .None { return base.clone() }
     let n: u64 = 2
@@ -613,7 +632,7 @@ priv fn close_tab(mut s: App, ix: u64) {
     let _ = try s.tabs.remove(ix)
     if !is_new(id) { s.shut.push(id.clone()); if s.shut.len() > 20 { let _ = try s.shut.remove(0) } }
     if is_new(id) {
-        for d in s.drafts { if d.id == id { s.dropped.push(d.clone()); s.undo = []; s.undo_folders = []; s.undo_moves = []; s.say("Closed a request that was not saved", true) } }
+        for d in s.drafts { if d.id == id { let gone = std.mem.replace(mut s.dropped, []); forget_undo(mut s); gone.push(d.clone()); s.dropped = gone; s.say("Closed a request that was not saved", true) } }
         s.drafts.retain() { d => d.id != id }
     }
     if s.open != id { return }
