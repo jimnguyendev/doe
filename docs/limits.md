@@ -18,8 +18,8 @@ What Doe does not do, or does not do well yet.
 
 ## Requests
 
-- OAuth2 is client credentials only. There is no sign-in page, no PKCE and no refresh.
-- No NTLM, JWT helper or OAuth 1.
+- OAuth2 gets a token with client credentials or with a name and password, and renews it. It cannot open a sign-in page. [roadmap.md](roadmap.md) says how that will work.
+- No JWT helper and no OAuth 1.
 - Cookies are kept and sent, but there is no page to look at them. A proxy and an own authority are set for each request, not once for all.
 - Stopping `doe send --stream` with Ctrl-C leaves no run in the history.
 - `doe rm` deletes at once and has no undo. What the window deletes stays in Doe's state folder for a week.
