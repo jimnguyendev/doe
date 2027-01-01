@@ -20,7 +20,7 @@ English · [简体中文](README.zh-CN.md)
 
 ## Beside Postman
 
-![Most memory used while a response is shown. With 50 MB of JSON: Doe 175 MB, Postman 4.4 GB](docs/pictures/memory.svg)
+![Most memory used while a response is shown. With 50 MB of JSON: Doe 183 MB, Postman 4.4 GB](docs/pictures/memory.svg)
 
 | | Doe | Postman |
 | --- | --- | --- |
@@ -29,7 +29,7 @@ English · [简体中文](README.zh-CN.md)
 | Where a collection lives | Text files in your repository | Their cloud, or YAML files with Native Git |
 | A folder that runs once for each row of a CSV | Free | From $9 a month |
 | The result of a run, saved from the window | Free | From $9 a month |
-| A 50 MB response | Formatted, in colour, with parts to fold and a search | The same, with 25 times the memory |
+| A 50 MB response | Formatted, in colour, with parts to fold and a search | The same, with 24 times the memory |
 
 Your collections, environments and `pm` scripts come along: `doe import shop.postman_collection.json`.
 

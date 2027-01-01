@@ -20,7 +20,7 @@
 
 ## 和 Postman 对比
 
-![显示响应时的内存峰值。50 MB 的 JSON：Doe 175 MB，Postman 4.4 GB](docs/pictures/memory.svg)
+![显示响应时的内存峰值。50 MB 的 JSON：Doe 183 MB，Postman 4.4 GB](docs/pictures/memory.svg)
 
 | | Doe | Postman |
 | --- | --- | --- |
@@ -29,7 +29,7 @@
 | 集合存在哪里 | 你仓库里的文本文件 | 他们的云端，或通过 Native Git 存为 YAML 文件 |
 | 按 CSV 的每一行运行一次文件夹 | 免费 | 每月 9 美元起 |
 | 在窗口中保存运行结果 | 免费 | 每月 9 美元起 |
-| 50 MB 的响应 | 格式化、高亮、可折叠、可搜索 | 同样可以，但内存是 Doe 的 25 倍 |
+| 50 MB 的响应 | 格式化、高亮、可折叠、可搜索 | 同样可以，但内存是 Doe 的 24 倍 |
 
 你的集合、环境和 `pm` 脚本都能带过来：`doe import shop.postman_collection.json`。
 

@@ -72,6 +72,7 @@ Just opened, 30 seconds later:
 | | Memory, three starts |
 | --- | --- |
 | GetCat 1.8.0 | 103, 49 and 50 MB |
+| Doe 0.2.0, in Silver Doe, the theme it starts with | 93, 94 and 94 MB |
 | Doe 0.1.0 | 77, 77 and 75 MB |
 | Yaak 2026.9.1 | 271 and 283 MB, the third start did not open |
 | Postman 12.42.3, without an account | 450, 417 and 433 MB |
@@ -80,6 +81,7 @@ Then one request for a file of orders, as JSON, and the body on the screen. The 
 
 | | 1 MB | 10 MB | 50 MB |
 | --- | --- | --- | --- |
+| Doe 0.2.0, in Silver Doe | 106 and 99 MB | 130 and 122 MB | 183 and 183 MB |
 | Doe 0.1.0 | 117 and 111 MB | 132 and 126 MB | 175 and 169 MB |
 | GetCat 1.8.0, as it comes | | | 151 MB |
 | GetCat 1.8.0, after pressing Pretty | | | 209 and 169 MB |
