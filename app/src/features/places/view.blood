@@ -43,7 +43,7 @@ pub fn env_view(s: App, mut v: ui.View<Msg>) {
         title(mut v, l, l.say("Environment name"), e.name, l.say("dev, staging, prod"), .EnvName) { mut v => doe.parts.button(mut v, l, "save", l.say("Save"), doe.parts.Button { kind: .Primary }, .SaveEnv) }
         v.row("careful", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 9.0 }) { mut v =>
             doe.parts.switch(mut v, l, "s", l.say("Ask before changing anything here"), e.careful, .Careful)
-            doe.parts.para(mut v, l, "t", l.say("Ask before sending anything that changes data"), .Body)
+            doe.parts.text(mut v, l, "t", l.say("Ask before sending anything that changes data"), .Body)
             v.space()
             if s.w.default_env == e.name && !e.name.is_empty() { doe.parts.text(mut v, l, "d", l.say("Used first"), .Faint) }
             else if !s.env_was.is_empty() { doe.parts.button(mut v, l, "d", l.say("Use first"), doe.parts.Button {}, .DefaultEnv) }
