@@ -197,3 +197,10 @@ When a part is missing Doe says which, and how to install it. It never falls bac
 | It refuses when the files in the folder are not those of the commit | Checking a copy of the commit | A check of other files says nothing about what is pushed, and a copy is built from the start each time |
 | `docs/` may differ, and a commit the remote already has is not checked again | Checking each push | No check reads `docs/`, and a tag or `main` mostly follows a branch that was just checked |
 | Each clone turns it on with `git config core.hooksPath tools/hooks` | Turning it on by a build | Git runs no hook of a repo by itself, and a build that changes the settings of Git is a surprise |
+
+## Money
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| Donations go through GitHub Sponsors, in `.github/FUNDING.yml` | Ko-fi, Patreon or a bank account in the README | The button stands on the page of the repository, and nobody needs another account |
+| Nothing in the app asks for money | A reminder in the window | Doe interrupts only for what the person is doing |
