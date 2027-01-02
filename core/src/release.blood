@@ -1,0 +1,67 @@
+namespace doe.core
+
+pub const VERSION: str = "0.4.0"
+pub const SOURCE: str = "https://github.com/jimnguyendev/doe"
+pub const SITE: str = "https://jimnguyendev.github.io/doe/"
+pub const BREW_LINE: str = "brew upgrade jimnguyendev/tap/doe"
+pub const WINDOWS_LINE: str = "irm https://raw.githubusercontent.com/jimnguyendev/doe/main/install.ps1 | iex"
+
+/// How a newer Doe takes the place of this one.
+@derive(std.Eq)
+pub enum Upgrade {
+    /// `place` is the variable that tells the script where this Doe is, and its value.
+    Replace { script: str, place: (str, str) }
+    /// For the person to run.
+    Command { line: str }
+    ByHand
+}
+
+/// Where the releases are. DOE_RELEASES names another place, such as a mirror.
+pub fn releases_at() -> str needs { std.sys.Env } fails { Problem } {
+    match std.sys.Env.var("DOE_RELEASES") {
+        .Some(at) if !at.is_empty() => web_address(if at.ends_with("/") { at[0..at.len() - 1].clone() } else { at.clone() })?
+        _ => "$SOURCE/releases"
+    }
+}
+
+pub fn notes_at(releases: str, version: str) -> str { "$releases/tag/v$version" }
+
+/// Numbers and dots only, because it becomes part of an address and of a command.
+pub fn is_version(text: str) -> bool {
+    let parts = text.split(".")
+    parts.len() >= 2 && parts.len() <= 4 && parts.all({ p => is_number(p) })
+}
+
+priv fn is_number(text: str) -> bool {
+    if text.is_empty() || text.len() > 6 { return false }
+    for i in 0..text.len() { if text.byte(i) < 48 || text.byte(i) > 57 { return false } }
+    true
+}
+
+pub fn is_newer(version: str, than: str) -> bool {
+    if !is_version(version) || !is_version(than) { return false }
+    let (a, b) = (version.split("."), than.split("."))
+    for i in 0..std.num.max<u64>(a.len(), b.len()) {
+        let (x, y) = (number_at(a, i), number_at(b, i))
+        if x != y { return x > y }
+    }
+    false
+}
+
+priv fn number_at(parts: Vec<str>, i: u64) -> u64 { if i < parts.len() { (try std.num.parse_u64(parts[i])).ok() ?? 0 } else { 0 } }
+
+/// `tool` is the program `doe` itself, with every link followed.
+pub fn upgrade_of(tool: str) -> Upgrade needs { std.sys.Fs } {
+    let at = slashed(tool)
+    if at.contains("/Cellar/") { return .Command { line: BREW_LINE.clone() } }
+    if before(at, "/Doe.app/Contents/Resources/doe") is .Some(apps) { return replaced_by("$apps/Doe.app/Contents/Resources/install.sh", ("DOE_APPS", apps)) }
+    if before(at, "/bin/doe") is .Some(prefix) { return replaced_by("$prefix/share/doe/update.sh", ("DOE_PREFIX", prefix)) }
+    if before(at, "/bin/doe.exe") is .Some(prefix) && has_file("$prefix/install.ps1") { return .Command { line: WINDOWS_LINE.clone() } }
+    .ByHand
+}
+
+priv fn before(path: str, end: str) -> Option<str> { if path.ends_with(end) && path.len() > end.len() { .Some(path[0..path.len() - end.len()].clone()) } else { .None } }
+
+priv fn replaced_by(script: str, place: (str, str)) -> Upgrade needs { std.sys.Fs } { if has_file(script) { .Replace { script: script.clone(), place: place.clone() } } else { .ByHand } }
+
+priv fn has_file(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.exists(path)).ok() ?? false }

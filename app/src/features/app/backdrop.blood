@@ -18,7 +18,7 @@ priv fn strip_w(s: App) -> f32 { std.num.max<f32>(STEP, std.f32.floor(s.w_pt / S
 
 pub fn hang(mut s: App, mut win: ui.Window) -> bool needs { doe.art.Shelf, ui.WindowHost, std.sys.Fs } {
     let (back, top) = (back_key(s), top_key(s))
-    let new = hang_response(mut s, mut win)
+    let new = hang_logo(mut s, mut win) || hang_response(mut s, mut win)
     if back == s.back_key && top == s.top_key { return new }
     if back != s.back_key {
         s.back_key = back.clone()
@@ -32,6 +32,14 @@ pub fn hang(mut s: App, mut win: ui.Window) -> bool needs { doe.art.Shelf, ui.Wi
         s.top_back = put_up(mut win, s.top_back, p.strip(strip_w(s), s.theme.header_h.to_f32() + HEADER_OVERLAP, FADE, s.theme.header_at))
     }
     true
+}
+
+/// Only while the page about Doe is open.
+priv fn hang_logo(mut s: App, mut win: ui.Window) -> bool needs { doe.art.Shelf, ui.WindowHost, std.sys.Fs } {
+    if s.update.about == s.update.logo.is_some() { return false }
+    let p = read_or_say(mut s, if s.update.about { "doe-icon.png" } else { "" })
+    s.update.logo = put_up(mut win, s.update.logo, p)
+    s.update.logo.is_some() == s.update.about
 }
 
 priv fn hang_response(mut s: App, mut win: ui.Window) -> bool needs { ui.WindowHost } {

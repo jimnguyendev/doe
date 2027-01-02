@@ -74,6 +74,16 @@ Can break: the file has a mistake. Doe keeps the theme it has and names the line
 
 Done when: nothing is lost without a word on real files exported by other products.
 
+## I. Get a new version
+
+1. At the first start after a workspace was opened, Doe asks whether it may look for a new version once a day. Both answers are kept, and About Doe has the switch.
+2. When there is one, a card says so: what is new, not now, or Update.
+3. Update installs it while the person works on. Open Doe again brings back the tabs and the unsaved edits.
+
+Can break: no network, a download that is not whole, an app the system does not let Doe replace. The Doe in use stays, and the card can be pressed again.
+
+Done when: a person gets the next version without a terminal, and nobody was called who had not said yes.
+
 ## Errors
 
 An error says what is wrong, then what to do. None is swallowed. Success is quiet: the result is the message.

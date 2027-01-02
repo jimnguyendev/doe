@@ -7,6 +7,8 @@ pub struct Errand {
     pub env: Option<Vec<str>> = .None
     /// The workspace and the key of the load test it runs.
     pub load: Option<(str, str)> = .None
+    /// It puts a newer Doe in the place of this one.
+    pub installs: bool = false
     pub fault: str
 }
 
@@ -19,12 +21,12 @@ pub fn no_errands() -> Errands { Errands { live: [] } }
 pub fn errands_turn(mut s: App, mut all: Errands) -> bool needs { std.sys.Process, std.sys.Clock } {
     let news = false
     for e in std.mem.replace(mut s.errands, []) {
-        let how = std.sys.SpawnOptions { stdin: .Null, stderr: if e.load is .Some(_) { .MergeStdout } else { .Null }, detached: true, ..std.sys.SpawnOptions.piped() }
+        let how = std.sys.SpawnOptions { stdin: .Null, stderr: if e.load is .Some(_) || e.installs { .MergeStdout } else { .Null }, detached: true, ..std.sys.SpawnOptions.piped() }
         let args: Vec<str> = []
         for i in 1..e.run.len() { args.push(e.run[i].clone()) }
         match try std.sys.spawn_io(std.sys.Command { args, env: e.env.clone(), ..std.sys.command(e.run[0]) }, how) {
             .Ok(child) => all.live.push(Running { child: move child, errand: e.clone(), said: std.bytes.Bytes.new() })
-            .Err(_) => { if e.load is .Some(x) { load_fell(mut s, x.1, e.fault) } else { s.problem = e.fault.clone() }; news = true }
+            .Err(_) => { if e.load is .Some(x) { load_fell(mut s, x.1, e.fault) } else if e.installs { install_ended(mut s, false, e.fault) } else { s.problem = e.fault.clone() }; news = true }
         }
     }
     let left = std.mem.take(mut all.live)
@@ -46,6 +48,7 @@ pub fn errands_turn(mut s: App, mut all: Errands) -> bool needs { std.sys.Proces
             if code != 0 && code != 1 && code != 3 { let why = std.text.from_utf8_lossy(said).trim().clone(); load_fell(mut s, x.1, if why.is_empty() { "The load test ended by itself." } else { why }) }
             continue
         }
+        if errand.installs { install_ended(mut s, code == 0, std.text.from_utf8_lossy(said)); continue }
         match errand.job {
             .None => if code != 0 { s.problem = errand.fault.clone() }
             .Some(job) => {

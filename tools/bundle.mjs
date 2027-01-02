@@ -22,6 +22,7 @@ copyFileSync(join(root, 'build/doe'), join(out, 'Resources/doe'))
 mkdirSync(join(out, 'Resources/fonts'))
 for (const f of ['OpenMono-Regular.ttf', 'OpenMono-Bold.ttf', 'OpenMono-Italic.ttf', 'OpenMono-OFL.txt']) copyFileSync(join(root, 'app/fonts', f), join(out, 'Resources/fonts', f))
 copyFileSync(join(root, 'art/brand/Doe.icns'), join(out, 'Resources/Doe.icns'))
+copyFileSync(join(root, 'install.sh'), join(out, 'Resources/install.sh'))
 mkdirSync(join(out, 'Resources/licenses'))
 for (const [from, to] of [['LICENSE', 'doe'], ['tools/linux/licenses/blood.txt', 'blood']]) copyFileSync(join(root, from), join(out, 'Resources/licenses', `${to}.txt`))
 writeFileSync(join(out, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>

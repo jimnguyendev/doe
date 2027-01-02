@@ -1,0 +1,67 @@
+namespace doe.app
+
+pub fn remember_updates(mut s: App) needs { doe.art.Shelf, std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
+    let text = read_state(s, "updates.json")
+    if !text.is_empty() { s.update.kept = (try std.json.decode<Updates>(text)).ok() ?? Updates {} }
+    s.update.unattended = doe.core.is_unattended()
+    s.update.asks = !s.update.kept.answered && !s.update.unattended && !s.recent.is_empty()
+    s.update.releases = doe.core.releases_at()?
+    s.update.upgrade = doe.core.upgrade_of(doe.art.tool_path())
+}
+
+pub fn keep_updates(s: App) needs { std.sys.Fs } fails { doe.core.Problem } { write_state(s, "updates.json", std.json.encode(s.update.kept))? }
+
+pub fn ask_newest(mut s: App, p: Pipes) needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock } fails { doe.core.Problem } {
+    if s.update.step != .Rest { return }
+    s.update.flights.push(doe.wire.start(doe.wire.newest_ask(s.update.releases), .App, "", p.into)?)
+    s.update.step = .Asking
+    s.update.fault = ""
+}
+
+pub fn updates_turn(mut s: App, p: Pipes) -> bool needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    if is_time_to_ask(s) && (try ask_newest(mut s, p)) is .Err(why) { newest_came(mut s, .Err(why)) }
+    if s.update.flights.is_empty() || !s.update.flights[0].done() { return false }
+    if (try s.update.flights.pop()).ok() is .Some(f) { newest_came(mut s, try doe.wire.newest_in(f.finish())) }
+    true
+}
+
+pub fn leave_updates(mut s: App) needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    while (try s.update.flights.pop()).ok() is .Some(f) { let _ = f.finish() }
+}
+
+pub fn install_newest(mut s: App) needs { doe.art.Shelf, std.sys.Env } {
+    s.errands.push(Errand { run: [doe.art.tool_path(), "update"], env: .Some(own_words(s)), installs: true, fault: "The program doe was not found, so nothing was installed." })
+}
+
+priv const WHEN_GONE: str = "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; shift; exec \"$@\""
+
+/// The new one starts when this one is gone, so that it finds everything written down.
+pub fn open_again(mut s: App) needs { doe.art.Shelf, std.sys.Process } fails { doe.core.Problem } {
+    let tool = doe.art.tool_path()
+    let inside = "/Contents/Resources/doe"
+    let args: Vec<str> = ["-c", WHEN_GONE.clone(), "doe", "${std.sys.Process.pid()}"]
+    if tool.ends_with(inside) { args.push("/usr/bin/open"); args.push("-n"); args.push(tool[0..tool.len() - inside.len()].clone()) } else { args.push("$tool-app") }
+    let how = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, detached: true, ..std.sys.SpawnOptions.piped() }
+    let child = std.sys.spawn_io(std.sys.Command { args, ..std.sys.command("/bin/sh") }, how) catch { _ => fail doe.core.problem("Doe could not start again. Close it and open it yourself.") }
+    match std.sys.IoChild.detach(move child) { .Ok(_) => {}, .Err(e) => { let std.sys.IoDetachError { child, .. } = move e; std.sys.IoChild.abort(move child) } }
+    s.update.leaving = true
+}
+
+/// Nothing in it says who or where the person is.
+pub fn details(s: App) -> str needs { std.sys.Process, std.sys.Fs } {
+    let how = match s.update.upgrade { .Replace { .. } => "installer", .Command { .. } => if std.os.windows() { "installer" } else { "Homebrew" }, .ByHand => "by hand" }
+    "Doe ${doe.core.VERSION}, $how\n${system_words_of()}, ${processor()}\nWindow in ${s.speaks}, theme ${s.theme.name}"
+}
+
+priv fn system_words_of() -> str needs { std.sys.Process, std.sys.Fs } {
+    if std.os.macos() {
+        let said: Option<std.sys.Output> = try std.sys.Process.run(std.sys.Command { args: ["-productVersion"], ..std.sys.command("/usr/bin/sw_vers") })
+        return if said is .Some(o) { "macOS ${o.stdout.trim()}" } else { "macOS" }
+    }
+    if (try std.sys.Fs.read("/etc/os-release")) is .Ok(b) {
+        for line in std.text.from_utf8_lossy(b).split("\n") { if line.starts_with("PRETTY_NAME=") { let parts = line.split("\""); return if parts.len() > 1 { parts[1].clone() } else { line[12..].clone() } } }
+    }
+    doe.core.system_name()
+}
+
+pub fn processor() -> str { match std.os.host_cpu() { .Aarch64 => "arm64", .X86_64 => "x86_64" } }

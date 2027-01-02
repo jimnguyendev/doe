@@ -42,6 +42,10 @@ static const uint8_t DUSK[] = {
 #embed "dusk.jpg"
 };
 
+static const uint8_t DOE_ICON[] = {
+#embed "doe-icon.png"
+};
+
 static const uint8_t VI[] = {
 #embed "words/vi.toml"
 };
@@ -60,6 +64,7 @@ static const struct { const char *name; const uint8_t *at; size_t size; } SHELF[
     {"sakura-top.jpg", SAKURA_TOP, sizeof SAKURA_TOP},
     {"dusk.jpg", DUSK, sizeof DUSK},
     {"sakura.jpg", SAKURA, sizeof SAKURA},
+    {"doe-icon.png", DOE_ICON, sizeof DOE_ICON},
     {"vi.toml", VI, sizeof VI},
     {"zh.toml", ZH, sizeof ZH},
 };

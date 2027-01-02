@@ -59,6 +59,8 @@ curl -fsSL https://raw.githubusercontent.com/jimnguyendev/doe/main/install.sh | 
 irm https://raw.githubusercontent.com/jimnguyendev/doe/main/install.ps1 | iex
 ```
 
+只有在你同意之后，Doe 才会检查新版本；只有在你点“更新”或运行 `doe update` 时才会安装。用 Homebrew 安装的，或者在 Windows 上，Doe 会给出要运行的命令。
+
 ## 开始使用
 
 从 Postman、Insomnia 或 Bruno 迁移，或者剪贴板里正好有一条 curl 命令：

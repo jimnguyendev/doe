@@ -1,0 +1,61 @@
+namespace doe.app
+
+priv const DAY_MS: u64 = 86_400_000
+const RETRY_MS: u64 = 3_600_000
+
+pub fn is_out(s: App) -> bool { doe.core.is_newer(s.update.kept.newest, doe.core.VERSION) }
+
+/// A clock that was set back counts as a day gone by.
+pub fn is_time_to_ask(s: App) -> bool {
+    let u = s.update
+    let fresh = u.kept.asked_ms <= s.now_ms && s.now_ms < u.kept.asked_ms + DAY_MS
+    let resting = s.now_ms < u.not_before_ms && u.not_before_ms <= s.now_ms + RETRY_MS
+    u.kept.daily && !u.unattended && u.step == .Rest && !fresh && !resting
+}
+
+pub fn update_act(mut s: App, act: UpdateAct) {
+    match act {
+        .About => { s.update.about = !s.update.about; s.yours = false; s.sheet = false; go_close(mut s); s.menu = .None }
+        .Ask => {
+            if !s.update.about { update_act(mut s, .About) }
+            if s.update.step == .Rest { s.ask(.AskNewest) }
+        }
+        .Daily(on) => { s.update.asks = false; s.update.kept.answered = true; s.update.kept.daily = on; s.ask(.KeepUpdates) }
+        .Install => if s.update.step == .Rest && is_out(s) {
+            if s.problem == s.update.fault { s.problem = "" }
+            s.update.fault = ""
+            s.update.step = .Installing
+            s.ask(.InstallNewest)
+        }
+        .Later => {
+            s.update.kept.passed = s.update.kept.newest.clone()
+            s.ask(.KeepUpdates)
+        }
+        .Again => s.ask(.OpenAgain)
+        .CopyLine => if s.update.upgrade is .Command(line) { s.ask(.Clip { text: line.clone() }); s.say("Copied", false) }
+        .CopyDetails => s.ask(.CopyDetails)
+        .Notes => s.ask(.OpenLink { url: doe.core.notes_at(s.update.releases, s.update.kept.newest) })
+        .Site => s.ask(.OpenLink { url: doe.core.SITE.clone() })
+        .Source => s.ask(.OpenLink { url: doe.core.SOURCE.clone() })
+        .Report => s.ask(.OpenLink { url: "${doe.core.SOURCE}/issues/new" })
+    }
+}
+
+/// `came` is the number of the newest release, or why nobody knows it.
+pub fn newest_came(mut s: App, came: Result<str, doe.core.Problem>) {
+    s.update.step = .Rest
+    match came {
+        .Ok(version) => { s.update.fault = ""; s.update.kept.newest = version.clone(); s.update.kept.asked_ms = s.now_ms; s.ask(.KeepUpdates) }
+        .Err(why) => { s.update.fault = why.message.clone(); s.update.not_before_ms = s.now_ms + RETRY_MS }
+    }
+}
+
+/// `said` is what the installer wrote.
+pub fn install_ended(mut s: App, good: bool, said: str) {
+    s.update.step = if good { .Installed } else { .Rest }
+    if good { return }
+    let lines = said.trim().split("\n")
+    let why = lines[lines.len() - 1].trim().clone()
+    s.update.fault = if why.is_empty() { "The update stopped before its end. Try it again." } else { "The update did not go through: $why" }
+    if !s.update.about { s.problem = s.update.fault.clone() }
+}

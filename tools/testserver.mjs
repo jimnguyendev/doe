@@ -211,6 +211,7 @@ async function answer(req, res) {
   const wait = ms => new Promise(next => setTimeout(next, ms))
   switch (first) {
     case 'stats': return json(res, 200, count)
+    case 'releases': return res.writeHead(302, { location: `/releases/tag/${url.pathname === '/releases/latest' ? 'v99.1.0' : 'vnext'}` }).end()
     case 'graphql': case 'ws': {
       const of = (kind, name, inner = null) => ({ kind, name, ofType: inner }), tick = { name: 'tick', args: [{ name: 'times', type: of('SCALAR', 'Int'), defaultValue: '3' }], type: of('NON_NULL', null, of('SCALAR', 'Int')) }
       const types = [...['Query', 'Subscription'].map(name => ({ kind: 'OBJECT', name, fields: [tick], interfaces: [] })), { kind: 'SCALAR', name: 'Int' }]

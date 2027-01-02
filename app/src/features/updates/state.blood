@@ -1,0 +1,39 @@
+namespace doe.app
+
+/// What is remembered between two starts.
+@derive(std.Json)
+pub struct Updates {
+    /// False until the person said whether Doe may ask by itself.
+    pub answered: bool = false
+    pub daily: bool = false
+    /// 0 when nobody was asked yet.
+    pub asked_ms: u64 = 0
+    pub newest: str = ""
+    /// The version the person does not want to hear of again.
+    pub passed: str = ""
+}
+
+@derive(std.Copy, std.Eq)
+pub enum UpdateStep { Rest, Asking, Installing, Installed }
+
+@derive(std.Copy, std.Eq)
+pub enum UpdateAct { About, Ask, Daily { on: bool }, Install, Later, Again, CopyLine, CopyDetails, Notes, Site, Source, Report }
+
+pub struct UpdateDesk {
+    /// The page about Doe is open.
+    pub about: bool = false
+    pub kept: Updates = Updates {}
+    pub step: UpdateStep = .Rest
+    pub fault: str = ""
+    pub upgrade: doe.core.Upgrade = .ByHand
+    pub releases: str = ""
+    /// Whether to ask the person about looking once a day.
+    pub asks: bool = false
+    /// An agent or a build server started this window, so it calls nobody by itself.
+    pub unattended: bool = false
+    /// After a try that failed.
+    pub not_before_ms: u64 = 0
+    pub flights: Vec<doe.wire.Flight> = []
+    pub logo: Option<doe.parts.Backdrop> = .None
+    pub leaving: bool = false
+}

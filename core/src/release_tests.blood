@@ -1,0 +1,42 @@
+namespace doe.core
+
+test "a version is newer by its numbers, not by its letters" {
+    assert is_newer("0.10.0", "0.9.0")
+    assert is_newer("1.0", "0.9.9")
+    assert is_newer("0.3.0.1", "0.3.0")
+    assert !is_newer("0.3.0", "0.3.0")
+    assert !is_newer("0.3", "0.3.0")
+    assert !is_newer("0.2.9", "0.3.0")
+}
+
+test "what is not a version never counts as newer" {
+    for text in ["", "9", "v9.0.0", "9.0.0-beta", "9.0.0;ls", "9..0", "9.0.0/../x", "9.0 ", "1.2.3.4.5", "9999999.0"] { assert !is_version(text); assert !is_newer(text, "0.3.0") }
+}
+
+test "the number in the code is the one in VERSION" {
+    provide { std.sys.Host } {
+        assert std.text.from_utf8_lossy(std.sys.Fs.read("VERSION")?).trim() == VERSION
+    }
+}
+
+test "where Doe is says how a newer one gets there" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("doe-way")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let top = slashed(std.r#test.TempDir.path(tmp))
+        std.sys.Fs.make_dir_all("$top/Doe.app/Contents/Resources")?
+        std.sys.Fs.make_dir_all("$top/share/doe")?
+        let (app, prefix) = ("$top/Doe.app/Contents/Resources", "$top/bin/doe")
+        assert upgrade_of("$app/doe") == .ByHand
+        assert upgrade_of(prefix) == .ByHand
+        std.sys.Fs.write_atomic("$app/install.sh", "")?
+        std.sys.Fs.write_atomic("$top/share/doe/update.sh", "")?
+        assert upgrade_of("$app/doe") == .Replace { script: "$app/install.sh", place: ("DOE_APPS", top.clone()) }
+        assert upgrade_of(prefix) == .Replace { script: "$top/share/doe/update.sh", place: ("DOE_PREFIX", top.clone()) }
+        assert upgrade_of("$top/bin/doe.exe") == .ByHand
+        std.sys.Fs.write_atomic("$top/install.ps1", "")?
+        assert upgrade_of("$top/bin/doe.exe") == .Command { line: WINDOWS_LINE.clone() }
+        assert upgrade_of("/opt/homebrew/Cellar/doe/0.3.0/Doe.app/Contents/Resources/doe") == .Command { line: BREW_LINE.clone() }
+        assert upgrade_of("$top/build/doe") == .ByHand
+    }
+}

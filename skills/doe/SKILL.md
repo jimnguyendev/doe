@@ -185,6 +185,7 @@ doe plugin log ID               # also: off ID, on ID
 ## Rules
 
 - Exit codes: 0 ok, 1 a check failed, 2 usage or setup, 3 nothing came back.
+- `doe update --check` says whether there is a newer Doe. `doe update` replaces the program the user works in, so give them that command instead of running it.
 - Never write a credential into a file. Name it `{{token}}` and ask the user to run `doe secret set token -e dev`. Output hides its value. A secret goes only to hosts where the user has sent it, so a first send may be refused: show the user the address and ask them to press Send in Doe once. Do not look for a way around it.
 - A careful environment (usually prod) takes no write from you, also with `--yes`. Nor can you make it ask for an OAuth2 token at a `token_url` where the user never got one: the message has the `doe allow token …` command for them. Say what the request changes and show it: `doe open users/create -e prod`. The user presses Send. Do not look for a way around it.
 - A missing `{{name}}` means nothing was sent. The message says how to set it.

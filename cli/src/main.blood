@@ -1,7 +1,5 @@
 namespace doe.cli
 
-const VERSION: str = "0.3.0"
-
 const HELP: str = """
 doe: send, check and keep HTTP requests. A workspace is a folder with doe.toml.
 
@@ -49,6 +47,7 @@ doe: send, check and keep HTTP requests. A workspace is a folder with doe.toml.
   add SOURCE [--yes]               take a look or a plugin: owner/repo[/folder][@tag] or ./folder
   share DIR                        write your look and plugins to a new folder, to push
   plugin [ls|approve ID [--yes]|on ID|off ID|log ID]
+  update [--check]                 install the newest Doe, or only say whether there is one
   mcp                              serve MCP on stdin and stdout
 
 Everywhere: -e ENV, --var NAME=VALUE, -w PATH, --json
@@ -110,6 +109,7 @@ priv fn flags_of(name: str) -> (str, str) fails { doe.core.Problem } {
         "theme" => ("from picture", "top"),
         "add" | "plugin" | "allow" => ("", "yes"),
         "share" => ("", ""),
+        "update" => ("", "check"),
         "mv" => ("before after", ""),
         "ls" | "show" | "rm" | "cp" | "secret" | "export" | "logout" => ("", ""),
         "login" => ("", "yes"),
@@ -124,7 +124,7 @@ priv fn command_line(name: str, rest: Vec<str>, mut r: Reply)
         return
     }
     if name == "version" || name == "--version" {
-        r.say("doe $VERSION")
+        r.say("doe ${doe.core.VERSION}")
         return
     }
     let (values, switches) = flags_of(name)?
@@ -179,6 +179,7 @@ pub fn command(name: str, ask: Ask, mut r: Reply)
         "add" => add(ask, mut r)?,
         "share" => share(ask, mut r)?,
         "plugin" => plugin(ask, mut r)?,
+        "update" => update(ask, mut r)?,
         _ => fail doe.core.problem("There is no command `$name`. See: doe help"),
     }
 }

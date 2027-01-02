@@ -68,6 +68,10 @@ priv fn run() -> u8 needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine,
             if crew_turn(mut s, mut crew) { r.invalidate_all() }
             if s.jobs.len() > 0 { work(mut s, p, r.window_handle(.Main)); r.invalidate_all() }
         }
+        if updates_turn(mut s, p) {
+            work(mut s, p, r.window_handle(.Main))
+            r.invalidate_all()
+        }
         if sign_turn(mut s, mut signers) {
             work(mut s, p, r.window_handle(.Main))
             r.invalidate_all()
@@ -76,6 +80,7 @@ priv fn run() -> u8 needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine,
             if errands_turn(mut s, mut errands) { r.invalidate_all() }
             if s.jobs.len() > 0 { work(mut s, p, r.window_handle(.Main)); r.invalidate_all() }
         }
+        if s.update.leaving { break }
         let none: Vec<u8> = []
         let composing = false
         let _ = r.with_window(.Main) { mut w => composing = w.ime_preedit(mut none) > 0 }
@@ -88,6 +93,7 @@ priv fn run() -> u8 needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine,
     }
     keep_session(mut s, true)
     end_talks(mut s)
+    leave_updates(mut s)
     dismiss(move crew)
     leave_errands(s, move errands)
     leave_signers(move signers)
@@ -123,6 +129,7 @@ pub fn begin(args: Vec<str>) -> App needs { doe.art.Shelf, std.sys.Fs, std.sys.E
     s.language = read_state(s, "language")
     speak(mut s)
     for l in read_state(s, "recent").split("\n") { if !l.is_empty() { s.recent.push(l.clone()) } }
+    remember_updates(mut s)?
     let edges = read_state(s, "edges").split(" ")
     if edges.len() >= 3 {
         s.side = within(part_of(edges[0], SIDE_W), 180.0, 460.0)
@@ -199,6 +206,7 @@ priv fn shell(s: App, mut sh: ui.app.Shell<Win, Msg>) {
     if !(s.focus is .None) { sh.every("focus", std.time.millis(1), .Tick) }
     if s.choosing || !s.errands.is_empty() || s.load.reports.any({ r => r.state == .Going && r.ran == 0 }) { sh.every("chooser", std.time.millis(150), .Tick) }
     if s.sign.wait.is_some() { sh.every("browser", std.time.millis(100), .Tick) }
+    if s.update.step == .Installing { sh.every("installer", std.time.millis(150), .Tick) }
     if s.plug_wait { sh.every("plugins", std.time.millis(50), .Plugged) }
     if s.now_ms < s.json_error_quiet_until_ms { sh.every("patience", std.time.millis(300), .Tick) }
     if s.toast.is_empty() && s.flying.is_empty() && s.talks.is_empty() && s.learns.is_empty() { sh.every("rest", std.time.seconds(20), .Tick) } else { sh.every("tick", std.time.seconds(1), .Tick) }

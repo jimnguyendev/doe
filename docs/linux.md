@@ -5,8 +5,8 @@
 Doe needs glibc 2.38 or later: Ubuntu 24.04, Debian 13, Fedora 39.
 
 ```sh
-tar xzf doe-0.3.0-linux-arm64.tar.gz
-sh doe-0.3.0-linux-arm64/install.sh
+tar xzf doe-0.4.0-linux-arm64.tar.gz
+sh doe-0.4.0-linux-arm64/install.sh
 ```
 
 It goes to `~/.local`, without sudo. `DOE_PREFIX=/some/folder` puts it elsewhere. When something is missing, the script names it and the command that installs it.
@@ -22,6 +22,8 @@ It goes to `~/.local`, without sudo. `DOE_PREFIX=/some/folder` puts it elsewhere
 | A window in Chinese | `fonts-noto-cjk` |
 
 In Chinese, Doe wears a font of this computer that has Chinese letters, unless the one chosen in Settings has them. In another language the letters of a response come from the chosen font only, so for Chinese, Japanese or Korean answers choose `Noto Sans Mono CJK SC` as the code font.
+
+For a new version: `doe update`, or Update in the window.
 
 To take it away: `sh ~/.local/share/doe/install.sh --uninstall`. History stays in `~/.local/state/doe` and settings in `~/.config/doe`.
 

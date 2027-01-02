@@ -187,3 +187,34 @@ With Homebrew Doe is a formula with the app inside, on a Mac too, and `doe open`
 Inside Doe a path has `/` on every system. What Windows gives with `\` is turned at the door, in `core/src/paths.blood`, so ids, history and the names of secrets do not depend on how a path was typed.
 
 When a part is missing Doe says which, and how to install it. It never falls back to something less safe without a word, such as secrets in a plain file or a plugin without walls.
+
+## New versions
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| Doe asks once whether it may look for a new version each day, at the first start after a workspace was opened | On from the start, or off until somebody finds the switch | Doe had never called anyone by itself. The first start is for the first request |
+| It reads where `releases/latest` leads, with one `HEAD` and the user agent `Doe` | The API of GitHub, or a server of ours | One number is all it needs. The API counts calls for each address, and a server of ours would know who uses Doe |
+| Never in CI, and never in a window that an agent started. `doe` itself looks only when told `doe update` | A line under every command | What a script or an agent reads does not change from one day to the next |
+| A press of Update installs, and Doe opens again on another press | Installing without a word | The Mac app is not notarized and the Windows one not signed. The sums lie beside the files, so they catch a broken download, not somebody who took over the release |
+| The installer that comes with Doe does the work, for the window and for `doe update` | A second installer in Blood | One way to check a download and put it in place |
+| A Mac app is moved aside and comes back when the new one cannot be put there | Deleting the old one first | A failed update leaves a Doe that starts |
+| With Homebrew and on Windows Doe shows the line to run | Replacing itself there too | Homebrew keeps its own list of what is installed. Windows does not let a running program be replaced |
+| A failed look by itself is said in About only, and tried again after an hour | A message in the window | Being offline is not news |
+| `DOE_RELEASES` names another place for releases | GitHub only | A company with a mirror, and the tests |
+
+## Checks before a push
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| A `pre-push` hook runs every check, side by side | Only the quick ones | Together they take about a minute, and the command line against a real server finds what the others miss |
+| On a push | On a commit | A commit may be half a thought. What others get may not |
+| It refuses when the files in the folder are not those of the commit | Checking a copy of the commit | A check of other files says nothing about what is pushed, and a copy is built from the start each time |
+| `docs/` may differ, and a commit the remote already has is not checked again | Checking each push | No check reads `docs/`, and a tag or `main` mostly follows a branch that was just checked |
+| Each clone turns it on with `git config core.hooksPath tools/hooks` | Turning it on by a build | Git runs no hook of a repo by itself, and a build that changes the settings of Git is a surprise |
+
+## Money
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| Donations go through GitHub Sponsors, in `.github/FUNDING.yml` | Ko-fi, Patreon or a bank account in the README | The button stands on the page of the repository, and nobody needs another account |
+| Nothing in the app asks for money | A reminder in the window | Doe interrupts only for what the person is doing |

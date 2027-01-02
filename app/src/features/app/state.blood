@@ -75,7 +75,7 @@ pub enum Msg {
     PickSaid { ix: Option<u64> }, StepSaid { by: i64 }, LogScroll { dy: f32 }, CopySaid { ix: u64 }, SayAgain { ix: u64 }
     Message { ix: u64 }, MessageAdd, MessageGone { ix: u64 }, MessageAtOnce { ix: u64 }, Say, DoneSaying
     Call { path: str }, Example, Learn, PickProto, AskServer, UseSocket
-    Branch { act: BranchAct }
+    Branch { act: BranchAct }, Update { act: UpdateAct }
     PasteAddress, Name { into: NamePlace, name: str }, PickBody { part: Option<u64> }
     ReachAllow, ReachNo
     SignIn, SignOut, SignStop, OpenSignIn, CopySignIn, CopyCallback
@@ -193,6 +193,7 @@ pub enum Job {
     KeepPlugins { ids: Vec<str> }
     AllowPlugin { id: str }
     OpenLink { url: str }
+    AskNewest, KeepUpdates, InstallNewest, OpenAgain, CopyDetails
     TourData, TourReport
     LoadPast { key: str }, LoadStart { sure: bool }, LoadStop { key: str }, LoadReport
     /// One run of the open request, by its key.
@@ -413,6 +414,7 @@ pub struct App {
     pub reach_sure: bool = false
     pub reach_for: ReachFor = .Send
     pub sign: SignDesk = SignDesk {}
+    pub update: UpdateDesk = UpdateDesk {}
     pub replaced: Vec<Replaced> = []
     pub menu: Menu = .None
     pub menu_x: f32 = 0.0

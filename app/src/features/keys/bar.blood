@@ -3,7 +3,7 @@ namespace doe.app
 /// "-" is a line. The first menu is the app's own.
 pub fn bar_menus() -> Vec<(str, Vec<str>)> {
     [
-        ("", ["yours", "change-keys", "-"])
+        ("", ["about", "updates", "-", "yours", "change-keys", "-"])
         ("File", ["new", "new-folder", "-", "open", "spaces", "import", "-", "environment", "edit-environment", "-", "save", "close-tab", "reopen-tab"])
         ("Edit", ["find", "find-next", "find-previous", "-", "copy-response", "copy-story", "copy-curl", "-"])
         ("View", ["list", "desk", "-", "only-request", "only-response", "edges", "-", "theme", "font", "code-font", "-", "bigger", "smaller", "usual-size", "-"])

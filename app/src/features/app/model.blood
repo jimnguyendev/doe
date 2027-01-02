@@ -131,6 +131,11 @@ priv fn do_job(mut s: App, j: Job, p: Pipes, window: u64)
         .OpenLink(url) => open_outside(mut s, url, false)?
         .Language(code) => { write_state(s, "language", code)?; speak(mut s) }
         .KeepEdges => write_state(s, "edges", "${s.side} ${s.across} ${s.down} ${s.log_share}")?
+        .AskNewest => ask_newest(mut s, p)?
+        .KeepUpdates => keep_updates(s)?
+        .InstallNewest => install_newest(mut s)
+        .OpenAgain => open_again(mut s)?
+        .CopyDetails => { let _ = ui.WindowHost.clipboard_write(window, details(s)); s.say("Copied", false) }
         .TourData => tour_data(mut s)?
         .TourReport => tour_report(mut s)?
         .LoadPast(key) => load_past(mut s, key)?

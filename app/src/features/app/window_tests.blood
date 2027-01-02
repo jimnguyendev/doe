@@ -114,7 +114,7 @@ test "everything that can be pressed has a name, in every language and every pla
             // Linux without a Chinese font stays in English and says why.
             if code == "zh" && !doe.tokens.on_mac() && han_fonts().is_empty() { assert d.s.speaks == "en" && d.s.problem.contains("fonts-noto-cjk"); d.s.problem = ""; continue }
             assert d.s.look.say("Send") == send && d.s.speaks == code
-            for go in [Msg.Open { id: "2-orders/1-create" }, .Tab { tab: .Params }, .Tab { tab: .Headers }, .Tab { tab: .Auth }, .Tab { tab: .Settings }, .Show { menu: .Methods }, .Close, .Yours, .Yours, .FolderPage { id: "2-orders" }, .EnvPage { name: "local" }, .KeySheet, .Close, .GoOpen { within: .All }, .Close, .New { folder: "" }] {
+            for go in [Msg.Open { id: "2-orders/1-create" }, .Tab { tab: .Params }, .Tab { tab: .Headers }, .Tab { tab: .Auth }, .Tab { tab: .Settings }, .Show { menu: .Methods }, .Close, .Yours, .Yours, .Update { act: .About }, .Update { act: .About }, .FolderPage { id: "2-orders" }, .EnvPage { name: "local" }, .KeySheet, .Close, .GoOpen { within: .All }, .Close, .New { folder: "" }] {
                 ui.dispatch_with(mut d.scene, mut d.s, go.clone(), draw_it, hear_it)
                 d.rest()
                 let bare = d.nameless()

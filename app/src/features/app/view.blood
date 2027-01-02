@@ -163,11 +163,13 @@ priv fn floats(s: App, mut v: ui.View<Msg>) {
     v.col("asked", ui.Box { w: .Fill, h: .Fill, align: .End, gap: GAP, pad: ui.Insets { top: panes_y(s), right: GAP } }) { mut v => asked(s, mut v) }
     v.col("told", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, gap: GAP, pad: ui.Insets { left: work_x(s), bottom: 24.0 } }) { mut v =>
         told(s, mut v)
+        update_cards(s, mut v)
         if !s.toast.is_empty() { doe.parts.toast(mut v, l, "toast", l.say(s.toast), if s.toast_undo { l.say("Undo") } else { "" }, .Undo) }
     }
     if s.yours { doe.blocks.overlay(mut v, l, "yours", work_x(s), title_y(s), false, .Yours) { mut v => yours_view(s, mut v) } }
     if s.going { go_view(s, mut v) }
     if s.sheet { sheet_view(s, mut v) }
+    if s.update.about { about_view(s, mut v) }
     if !(s.menu is .None) {
         let items = menu_items(s)
         let w: f32 = match s.menu { .Methods => 168.0, .Calls => 340.0, .Messages | .Said { .. } => 232.0, .Spaces | .Opened => 260.0, .MoveTo => 240.0, .Row { .. } | .Marked | .ListMenu | .More => 212.0, .TabMenu { .. } => 232.0, .Runs => 322.0, .Reading | .PastRun { .. } => 242.0, .Reply { .. } | .Address => 272.0, .Names { .. } | .Typed => 340.0, .Pair { .. } => 212.0, .Snippets => 220.0, _ => 190.0 }
