@@ -15,7 +15,7 @@ const file = (end, indent) => {
 
 console.log(`class Doe < Formula
   desc "API client for one developer and their agents"
-  homepage "https://jimnguyendev.github.io/doe/"
+  homepage "https://doe.oflight.dev/"
   version "${version}"
   license "Apache-2.0"
 

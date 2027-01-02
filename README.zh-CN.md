@@ -12,7 +12,7 @@
 
 [English](README.md) · 简体中文
 
-[官网（英文）](https://jimnguyendev.github.io/doe/) · [安装](#安装) · [和 Postman 对比](#和-postman-对比) · [给 agent 用](#agent-和你在同一个地方工作) · [主题](#换成你喜欢的样子) · [还缺什么](#还缺什么)
+[官网（英文）](https://doe.oflight.dev/) · [安装](#安装) · [和 Postman 对比](#和-postman-对比) · [给 agent 用](#agent-和你在同一个地方工作) · [主题](#换成你喜欢的样子) · [还缺什么](#还缺什么)
 
 ![Doe 窗口中由 agent 创建的订单，主题为银鹿](docs/pictures/window.jpg)
 

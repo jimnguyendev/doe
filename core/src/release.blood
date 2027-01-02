@@ -2,7 +2,7 @@ namespace doe.core
 
 pub const VERSION: str = "0.4.0"
 pub const SOURCE: str = "https://github.com/jimnguyendev/doe"
-pub const SITE: str = "https://jimnguyendev.github.io/doe/"
+pub const SITE: str = "https://doe.oflight.dev/"
 pub const BREW_LINE: str = "brew upgrade jimnguyendev/tap/doe"
 pub const WINDOWS_LINE: str = "irm https://raw.githubusercontent.com/jimnguyendev/doe/main/install.ps1 | iex"
 
