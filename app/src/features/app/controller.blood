@@ -18,6 +18,7 @@ pub fn update(mut s: App, move m: Msg) {
         .LinkNo => s.link = ""
         .Frame(act) => s.frame_asks.push(act)
         .Quit => {}
+        .Update(act) => update_act(mut s, act)
         .Tick => { s.on_pipe_ready = s.on_pipe_ready || !s.flying.is_empty() || !s.talks.is_empty() || !s.learns.is_empty(); if !s.toast.is_empty() && s.now_ms >= s.toast_until { s.toast = ""; s.undo_env = .None } }
         .Sized { w, h } => { s.w_pt = w; s.h_pt = h }
         .Type { slot, text } => typed(mut s, slot, text)
@@ -360,7 +361,7 @@ pub fn update(mut s: App, move m: Msg) {
         .Agent(ix) => if ix < s.agents.len() { if !s.agents[ix].load.is_empty() { let a = s.agents[ix].clone(); load_news(mut s, a.load, a.request, a.ids); return }; let id = s.agents[ix].request.clone(); if s.w.request(id) is .Some(_) { open_request(mut s, id) } }
         .UseLanguage(code) => { s.language = code.clone(); s.menu = .None; s.ask(.Language { code: code.clone() }) }
         .Act(id) => { go_close(mut s); if act_msg(s, id) is .Some(to) { update(mut s, to) } }
-        .KeySheet => { s.sheet = !s.sheet; go_close(mut s); s.menu = .None }
+        .KeySheet => { s.sheet = !s.sheet; s.update.about = false; go_close(mut s); s.menu = .None }
         .ChangeKeys => { s.sheet = false; s.ask(.ChangeKeys) }
         .UrlFocus => { s.page = .Request; s.focus = .Url }
         .CopyAll => { s.menu = .None; s.sel = .None; copy(mut s) }
@@ -737,6 +738,7 @@ priv fn name_moves(s: App, id: str, old: str, name: str) -> Vec<(str, str)> {
 
 priv fn close(mut s: App) {
     if !(s.menu is .None) { s.menu = .None; hand_back(mut s) }
+    else if s.update.about { s.update.about = false }
     else if s.sheet { s.sheet = false }
     else if s.going { go_close(mut s) }
     else if s.yours { s.yours = false }

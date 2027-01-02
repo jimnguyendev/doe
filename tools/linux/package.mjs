@@ -20,6 +20,7 @@ mkdirSync(join(out, 'bin'), { recursive: true })
 run('blood', ['build', 'doe.cli.main', '-o', join(out, 'bin/doe'), '--release'])
 run('blood', ['build', 'doe.app.main', '-o', join(out, 'bin/doe-app'), '--release'])
 for (const face of ['Regular', 'Bold', 'Italic']) put(`app/fonts/OpenMono-${face}.ttf`, `share/doe/fonts/OpenMono-${face}.ttf`)
+put('install.sh', 'share/doe/update.sh')
 put('art/brand/doe-icon.svg', 'share/icons/hicolor/scalable/apps/doe.svg')
 put('tools/linux/doe.desktop', 'share/applications/doe.desktop')
 for (const [from, to] of Object.entries({

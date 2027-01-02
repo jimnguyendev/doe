@@ -59,6 +59,8 @@ On [Windows](docs/windows.md) 10 or 11, in PowerShell. It is new there, and plug
 irm https://raw.githubusercontent.com/jimnguyendev/doe/main/install.ps1 | iex
 ```
 
+Doe looks for a new version only after you said it may, and installs one only when you press Update or run `doe update`. With Homebrew and on Windows it shows the line to run.
+
 ## Start
 
 Coming from Postman, Insomnia or Bruno, or with a curl command on the clipboard:

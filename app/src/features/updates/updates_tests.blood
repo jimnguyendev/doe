@@ -1,0 +1,106 @@
+namespace doe.app
+
+priv const HOUR: u64 = 3_600_000
+
+priv fn Sat.asked_until(mut d: Sat, done: |App| -> bool) -> bool needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } {
+    for _ in 0..600u64 {
+        let _ = updates_turn(mut d.s, d.p)
+        work(mut d.s, d.p, 0)
+        if done(d.s) { d.rest(); return true }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    false
+}
+
+priv fn Sat.start_again(mut d: Sat) needs { doe.art.Shelf, std.sys.Fs, std.sys.Env } fails { doe.core.Problem } {
+    d.s.update = UpdateDesk {}
+    remember_updates(mut d.s)?
+    d.s.update.unattended = false
+}
+
+test "About opens, closes with escape, and looks only when asked to" {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let server = d.server()?
+        defer std.sys.IoChild.abort(move server)
+        d.s.update.releases = (d.s.w.request("query") ?? doe.core.Request {}).url.replace("/ws/graphql", "/releases")
+        d.say(.Act { id: "about" })
+        assert d.s.update.about && d.s.update.step == .Rest && d.s.update.flights.is_empty()
+        d.key("escape")
+        assert !d.s.update.about
+        d.say(.Act { id: "updates" })
+        assert d.s.update.about && d.s.update.step == .Asking
+        assert d.asked_until({ s => s.update.step == .Rest })
+        assert d.s.update.kept.newest == "99.1.0" && is_out(d.s) && d.s.update.fault.is_empty()
+        d.start_again()?
+        assert d.s.update.kept.newest == "99.1.0" && !d.s.update.kept.answered
+    }
+}
+
+test "nobody is called by itself before a yes, after a no, or for an agent" {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.start_again()?
+        d.s.now_ms = 1000 * HOUR
+        assert !is_time_to_ask(d.s)
+        d.say(.Update { act: .Daily { on: true } })
+        assert is_time_to_ask(d.s) && !d.s.update.asks
+        d.s.update.unattended = true
+        assert !is_time_to_ask(d.s)
+        d.start_again()?
+        assert is_time_to_ask(d.s)
+        d.say(.Update { act: .Daily { on: false } })
+        d.start_again()?
+        assert !is_time_to_ask(d.s) && d.s.update.kept.answered && !d.s.update.asks
+    }
+}
+
+test "it looks once a day, and an hour after a try that failed" {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.start_again()?
+        d.s.update.kept.daily = true
+        d.s.now_ms = 1000 * HOUR
+        newest_came(mut d.s, .Ok(doe.core.VERSION.clone()))
+        assert !is_time_to_ask(d.s) && !is_out(d.s)
+        d.s.now_ms += 23 * HOUR
+        assert !is_time_to_ask(d.s)
+        d.s.now_ms += HOUR
+        assert is_time_to_ask(d.s)
+        newest_came(mut d.s, .Err(doe.core.problem("Nothing came back.")))
+        assert !is_time_to_ask(d.s) && d.s.problem.is_empty() && d.s.update.fault == "Nothing came back."
+        d.s.now_ms += HOUR
+        assert is_time_to_ask(d.s)
+        newest_came(mut d.s, .Ok(doe.core.VERSION.clone()))
+        d.s.now_ms -= 500 * HOUR
+        assert is_time_to_ask(d.s)
+    }
+}
+
+test "an installer that fails says why, and one that ends well offers to open Doe again" {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        d.s.update.kept.newest = "99.1.0"
+        update_act(mut d.s, .Install)
+        assert d.s.update.step == .Installing
+        update_act(mut d.s, .Install)
+        assert d.s.jobs.len() == 1
+        d.s.jobs = []
+        install_ended(mut d.s, false, "Doe 99.1.0 is out.\nThe download is not what the release says it is. Nothing was installed.\n")
+        assert d.s.update.step == .Rest && d.s.problem == "The update did not go through: The download is not what the release says it is. Nothing was installed."
+        update_act(mut d.s, .Install)
+        assert d.s.problem.is_empty() && d.s.update.step == .Installing
+        d.s.jobs = []
+        install_ended(mut d.s, true, "")
+        assert d.s.update.step == .Installed
+    }
+}
+
+test "what is copied for a report names the version and the system, and no folder" {
+    provide { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, doe.art.Shelf, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.Host } {
+        let d = desk()?
+        let text = details(d.s)
+        assert text.starts_with("Doe ${doe.core.VERSION}, ") && text.contains(processor())
+        assert !text.contains("/") && !text.contains(d.s.w.name)
+    }
+}

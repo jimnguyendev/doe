@@ -1,0 +1,51 @@
+namespace doe.cli
+
+@derive(std.Json)
+struct Newest { version: str, newest: str, newer: bool, installed: bool, command: str, notes: str }
+
+pub fn update(ask: Ask, mut r: Reply) needs { doe.wire.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    if !ask.args.words.is_empty() { fail doe.core.problem("Write it as: doe update, or doe update --check.") }
+    let releases = doe.core.releases_at()?
+    let here = own_path()?
+    let way = doe.core.upgrade_of(here)
+    let came = doe.wire.send(doe.wire.newest_ask(releases), ask.source, "")?
+    if !came.run.error.is_empty() { r.note(came.run.error); r.failing(CODE_SILENT); return }
+    let newest = doe.wire.newest_in(came)?
+    let newer = doe.core.is_newer(newest, doe.core.VERSION)
+    let notes = doe.core.notes_at(releases, newest)
+    let command = match way { .Replace { .. } => "doe update", .Command { line } => line.clone(), .ByHand => "" }
+    let json = ask.args.has("json")
+    let install = newer && !ask.args.has("check")
+    if !json {
+        r.say(if newer { "Doe $newest is out. This is ${doe.core.VERSION}." } else { "Doe ${doe.core.VERSION} is the newest." })
+        if newer { r.say("What is new: $notes") }
+    }
+    if install {
+        match way {
+            .Replace { script, place } => { let said = replaced(script, place, newest)?; if !json { r.say(said) } },
+            .Command { line } => fail doe.core.problem("This Doe is not replaced from here. Close the window of Doe, then run: $line"),
+            .ByHand => fail doe.core.problem("$here was not put there by an installer of Doe, so nothing was replaced. Download it from $notes"),
+        }
+    } else if newer && !json { r.say(if command.is_empty() { "Download it from there." } else { "Install it with: $command" }) }
+    if json { r.say(std.json.encode(Newest { version: doe.core.VERSION.clone(), newest, newer, installed: install, command, notes })) }
+}
+
+priv fn own_path() -> str needs { std.sys.Fs, std.sys.Process } fails { doe.core.Problem } {
+    let me = std.sys.Process.self_path() catch { e => fail doe.core.problem("${doe.core.system_name()} did not say where this program is: ${e}") }
+    std.sys.Fs.resolve(me) catch { e => fail doe.core.problem("$me could not be read: ${e}") }
+}
+
+/// The script that first installed Doe does it again, for the version whose number was read.
+priv fn replaced(script: str, place: (str, str), version: str) -> str needs { std.sys.Env, std.sys.Process } fails { doe.core.Problem } {
+    let env: Vec<str> = []
+    for (name, value) in std.sys.Env.vars() { if name != "DOE_VERSION" && name != "DOE_APPS" && name != "DOE_PREFIX" { env.push("$name=$value") } }
+    env.push("DOE_VERSION=$version")
+    env.push("${place.0}=${place.1}")
+    let args: Vec<str> = [script.clone()]
+    let done = std.sys.Process.run_status(std.sys.Command { args, env: .Some(env), ..std.sys.command("/bin/sh") }) catch { e => fail doe.core.problem("The installer did not start: ${e}") }
+    let why = done.stderr.trim().clone()
+    match done.status {
+        .Code(0) => done.stdout.trim().clone()
+        _ => fail doe.core.problem(if why.is_empty() { "The installer stopped, so Doe may not be replaced. Run it again: doe update" } else { doe.core.plain(why) })
+    }
+}

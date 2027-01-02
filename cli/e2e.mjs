@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import http from 'node:http'
 import net from 'node:net'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -1168,6 +1169,77 @@ const signingIn = async () => {
   rmSync(join(ws, 'sso'), { recursive: true })
 }
 
+// A release as GitHub serves one, and an installed Doe that is older than it.
+const updating = async () => {
+  const version = '99.1.0', mac = process.platform === 'darwin', work = join(top, 'release'), home = join(top, 'someone')
+  const arch = { arm64: 'arm64', x64: 'x86_64' }[process.arch]
+  const name = `doe-${version}-${mac ? `mac-${arch}.zip` : `linux-${arch}.tar.gz`}`
+  const run = (command, ...args) => { const ran = spawnSync(command, args, { encoding: 'utf8' }); if (ran.status !== 0) throw new Error(`${command}: ${ran.stderr}`) }
+  const put = (from, to) => { mkdirSync(dirname(to), { recursive: true }); copyFileSync(from, to) }
+  const write = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text) }
+  const root = join(here, '..'), script = join(root, 'install.sh')
+  const lay = (to, mark) => {
+    if (mac) { put(binary, join(to, 'Doe.app/Contents/Resources/doe')); put(script, join(to, 'Doe.app/Contents/Resources/install.sh')); write(join(to, 'Doe.app/Contents/mark'), mark); return }
+    for (const program of ['doe', 'doe-app']) put(binary, join(to, 'bin', program))
+    put(script, join(to, 'share/doe/update.sh'))
+    for (const file of ['share/doe/fonts/mark', 'share/licenses/doe/doe.txt', 'share/icons/hicolor/scalable/apps/doe.svg']) write(join(to, file), mark)
+    put(join(root, 'tools/linux/doe.desktop'), join(to, 'share/applications/doe.desktop'))
+    writeFileSync(join(to, 'install.sh'), readFileSync(join(root, 'tools/linux/install.sh'), 'utf8').replace('@ARCH@', arch))
+  }
+  const place = join(top, 'programs'), mark = join(place, mac ? 'Doe.app/Contents/mark' : 'share/doe/fonts/mark'), installed = join(place, mac ? 'Doe.app/Contents/Resources/doe' : 'bin/doe')
+  let sum = '', newest = version, asked = []
+  const github = http.createServer((req, res) => {
+    asked.push(`${req.method} ${req.url}`)
+    if (req.url === '/latest') return res.writeHead(302, { location: `http://127.0.0.1:${github.address().port}/tag/v${newest}` }).end()
+    if (req.url === `/tag/v${newest}`) return res.end()
+    if (req.url === `/download/v${version}/${name}`) return res.end(readFileSync(join(work, name)))
+    if (req.url === `/download/v${version}/SHA256SUMS`) return res.end(`${sum}  ${name}\n`)
+    res.writeHead(404).end()
+  })
+  await new Promise(done => github.listen(0, '127.0.0.1', done))
+  const releases = `http://127.0.0.1:${github.address().port}`
+  // The server lives in this process, so the program cannot be waited for with spawnSync.
+  const update = (program, args, code, more = {}) => new Promise(done => {
+    const child = spawn(program, ['update', ...args], { cwd: top, env: { ...env, HOME: home, DOE_RELEASES: releases, ...more } })
+    let out = '', err = ''
+    child.stdout.on('data', part => { out += part }); child.stderr.on('data', part => { err += part })
+    child.on('close', status => { const shown = `  $ doe update ${args.join(' ')}\n  exit ${status}\n  stdout: ${out}\n  stderr: ${err}`; ok(`exit ${code}: doe update ${args.join(' ')}`, status === code, shown); done({ out, err, shown }) })
+  })
+  mkdirSync(home)
+  const loose = join(top, 'loose', windows ? 'doe.exe' : 'doe')
+  put(binary, loose)
+
+  const told = await update(loose, ['--check'], 0)
+  has(told, `Doe ${version} is out.`); has(told, `${releases}/tag/v${version}`)
+  ok('only the number was asked for', asked.join() === 'HEAD /latest', asked.join())
+  has(await update(loose, [], 2), 'was not put there by an installer', 'err')
+  ok('the json says the same', JSON.parse((await update(loose, ['--check', '--json'], 0)).out).newer === true, '')
+  newest = '0.0.1'
+  has(await update(loose, ['--check'], 0), 'is the newest')
+  newest = 'next; rm'
+  has(await update(loose, [], 2), 'No release of Doe was found', 'err')
+  newest = version
+  await update(loose, ['--check'], 3, { DOE_RELEASES: 'http://127.0.0.1:1' })
+
+  if (!windows) {
+    mkdirSync(work)
+    lay(mac ? join(work, 'in') : join(work, `doe-${version}-linux-${arch}`), 'new')
+    if (mac) run('/usr/bin/ditto', '-c', '-k', '--keepParent', join(work, 'in/Doe.app'), join(work, name))
+    else run('tar', '-czf', join(work, name), '-C', work, `doe-${version}-linux-${arch}`)
+    lay(place, 'old')
+    sum = '0'.repeat(64)
+    has(await update(installed, [], 2), 'The download is not what the release says it is', 'err')
+    ok('a wrong sum replaces nothing', readFileSync(mark, 'utf8') === 'old', '')
+    sum = createHash('sha256').update(readFileSync(join(work, name))).digest('hex')
+    has(await update(installed, ['--check'], 0), 'Install it with: doe update')
+    ok('a check replaces nothing', readFileSync(mark, 'utf8') === 'old', '')
+    await update(installed, [], 0)
+    ok('the new one is where the old one was', readFileSync(mark, 'utf8') === 'new', '')
+    ok('what was installed still runs', spawnSync(installed, ['--version'], { encoding: 'utf8' }).stdout.startsWith('doe '), '')
+  }
+  github.close()
+}
+
 const accounts = () => [ws, join(realpathSync(top), 'shop')].map(root => `${createHash('sha256').update(root.replaceAll('\\', '/')).digest('hex').slice(0, 16)}/dev/api_token`)
 
 try {
@@ -1181,6 +1253,7 @@ try {
   await signingIn()
   await mcp()
   await sharing()
+  await updating()
 } finally {
   doe(['secret', 'rm', 'api_token'])
   for (const account of accounts()) {

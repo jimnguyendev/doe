@@ -69,6 +69,13 @@ What Doe does not do, or does not do well yet.
 - A line of Chinese is broken at a space, or where it reaches the edge. A comma or a full stop can begin a line.
 - In a narrow font such as OpenMono, Chinese letters are not exactly two columns wide, so a table drawn with spaces does not line up.
 
+## New versions
+
+- From the window and with `doe update` Doe replaces itself on a Mac and on Linux. With Homebrew and on Windows it shows the line to run.
+- The download is checked against the sums of the same release. Nothing is signed by a key of ours, so whoever could change the release could change both.
+- When an update fails, the reason of the installer is in English.
+- 0.3.0 and older do not look for a new version. Run the line from the [README](../README.md#install) once more there.
+
 ## Linux
 
 - It needs libcurl 7.87 or later, `secret-tool` for secrets and `bubblewrap` for plugins. Doe says which one is missing.

@@ -23,6 +23,8 @@ It goes to `~/.local`, without sudo. `DOE_PREFIX=/some/folder` puts it elsewhere
 
 In Chinese, Doe wears a font of this computer that has Chinese letters, unless the one chosen in Settings has them. In another language the letters of a response come from the chosen font only, so for Chinese, Japanese or Korean answers choose `Noto Sans Mono CJK SC` as the code font.
 
+For a new version: `doe update`, or Update in the window.
+
 To take it away: `sh ~/.local/share/doe/install.sh --uninstall`. History stays in `~/.local/state/doe` and settings in `~/.config/doe`.
 
 What does not work yet is in [limits.md](limits.md).

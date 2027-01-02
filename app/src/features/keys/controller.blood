@@ -8,7 +8,8 @@ pub fn act_msg(s: App, id: str) -> Option<Msg> {
     let kept = here_now && !is_new(s.open)
     let answer = here_now && s.shown is .Some(_)
     let on = match id {
-        "theme" | "font" | "code-font" | "bigger" | "smaller" | "usual-size" | "open" | "spaces" | "guide" | "yours" | "keys" | "change-keys" | "actions" | "list" => true
+        "theme" | "font" | "code-font" | "bigger" | "smaller" | "usual-size" | "open" | "spaces" | "guide" | "yours" | "keys" | "change-keys" | "actions" | "list" | "about" => true
+        "updates" => s.update.step == .Rest
         "load-test" => kept || s.page is .Folder || s.page is .Runner
         "cancel" => touring(s) || (s.page is .Runner && load_going(s) is .Some(_)) || is_flying(s, s.open)
         "save" => !s.w.root.is_empty()
@@ -72,6 +73,8 @@ pub fn act_msg(s: App, id: str) -> Option<Msg> {
         "tests" => .Some(.Mode { mode: .Tests })
         "timing" => .Some(.Mode { mode: .Timing })
         "compare" => .Some(.Mode { mode: .Compare })
+        "about" => .Some(.Update { act: .About })
+        "updates" => .Some(.Update { act: .Ask })
         "go" => .Some(.GoOpen { within: .All })
         "actions" => .Some(.GoOpen { within: .Acts })
         "theme" => .Some(.GoOpen { within: .Themes })

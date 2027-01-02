@@ -188,6 +188,20 @@ Inside Doe a path has `/` on every system. What Windows gives with `\` is turned
 
 When a part is missing Doe says which, and how to install it. It never falls back to something less safe without a word, such as secrets in a plain file or a plugin without walls.
 
+## New versions
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| Doe asks once whether it may look for a new version each day, at the first start after a workspace was opened | On from the start, or off until somebody finds the switch | Doe had never called anyone by itself. The first start is for the first request |
+| It reads where `releases/latest` leads, with one `HEAD` and the user agent `Doe` | The API of GitHub, or a server of ours | One number is all it needs. The API counts calls for each address, and a server of ours would know who uses Doe |
+| Never in CI, and never in a window that an agent started. `doe` itself looks only when told `doe update` | A line under every command | What a script or an agent reads does not change from one day to the next |
+| A press of Update installs, and Doe opens again on another press | Installing without a word | The Mac app is not notarized and the Windows one not signed. The sums lie beside the files, so they catch a broken download, not somebody who took over the release |
+| The installer that comes with Doe does the work, for the window and for `doe update` | A second installer in Blood | One way to check a download and put it in place |
+| A Mac app is moved aside and comes back when the new one cannot be put there | Deleting the old one first | A failed update leaves a Doe that starts |
+| With Homebrew and on Windows Doe shows the line to run | Replacing itself there too | Homebrew keeps its own list of what is installed. Windows does not let a running program be replaced |
+| A failed look by itself is said in About only, and tried again after an hour | A message in the window | Being offline is not news |
+| `DOE_RELEASES` names another place for releases | GitHub only | A company with a mirror, and the tests |
+
 ## Checks before a push
 
 | Chosen | Instead of | Why |

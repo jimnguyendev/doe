@@ -75,5 +75,6 @@ Doe answers worry with an import that reports what it could not bring, a secret 
 | 25 | Talk to a WebSocket: say something, read what comes, keep the conversation | Window, `doe send` |
 | 26 | Call a gRPC method, also a streaming one, without writing its message from memory | Window, `doe send`, `doe schema` |
 | 27 | Find out what a GraphQL or gRPC server or an OpenAPI file offers, and have the request written | Window for a server, `doe schema` |
+| 28 | Know that there is a new version, and get it | About Doe, `doe update` |
 
 Left out on purpose: accounts, cloud sync, mock servers, Kafka, MQTT and SOAP. Each is a product of its own.

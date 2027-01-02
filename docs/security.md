@@ -97,6 +97,19 @@ Doe keeps an agent from using Doe for such a write. It does not keep the agent f
 - Keeping the credential of prod as a secret of the careful environment means no agent reads it from a file. It does not keep an agent that passes for you from sending a request with it. Where that matters, give Doe a credential that may only read.
 - A command you type into the shell of an agent, such as `!doe send` in Claude Code, counts as the agent's.
 
+## What Doe calls by itself
+
+Nothing, until the person says yes to looking for a new version once a day. Then it sends one `HEAD` to the releases on GitHub, without a cookie, an identifier or the version in use. GitHub sees the address of the computer, as with any page.
+
+| Rule | Held by |
+| --- | --- |
+| No look before a yes, after a no, in CI or for an agent | `updates_tests`: "nobody is called by itself before a yes, after a no, or for an agent" |
+| A look asks for the number and nothing else | `cli/e2e.mjs`: "only the number was asked for" |
+| A download whose sum is wrong replaces nothing | `cli/e2e.mjs`: "a wrong sum replaces nothing" |
+| What is copied for a report names no folder and no workspace | `updates_tests`: "what is copied for a report names the version and the system, and no folder" |
+
+The sums come from the same release as the files. They say that the download is whole, not who made it.
+
 ## The agent's own settings
 
 Doe never writes to the settings of Claude Code, Codex or another agent. It shows the line that adds the MCP server, and you run it.

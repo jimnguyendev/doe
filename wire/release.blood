@@ -1,0 +1,15 @@
+namespace doe.wire
+
+/// Asks for the number of the newest release and says nothing about who asks.
+pub fn newest_ask(releases: str) -> doe.core.Ready {
+    doe.core.Ready { method: "HEAD", url: "$releases/latest", options: doe.core.Options { timeout_ms: 15_000, follow: 0, cookies: false } }
+}
+
+/// The page of the newest release is an address that ends in its number.
+pub fn newest_in(o: Outcome) -> str fails { doe.core.Problem } {
+    if !o.run.error.is_empty() { fail doe.core.problem(o.run.error) }
+    let parts = header_value(o.run.response_head, "location").split("/tag/v")
+    let version = if parts.len() == 2 { parts[1].clone() } else { "" }
+    if !doe.core.is_version(version) { fail doe.core.problem("No release of Doe was found there. It answered ${o.run.status}.") }
+    version
+}

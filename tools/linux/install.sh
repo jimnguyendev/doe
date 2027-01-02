@@ -34,6 +34,7 @@ for folder in doe/fonts licenses/doe; do
   for file in "$here/share/$folder"/*; do put "$file" "$to/share/$folder/${file##*/}" 644; done
 done
 put "$here/install.sh" "$to/share/doe/install.sh" 644
+put "$here/share/doe/update.sh" "$to/share/doe/update.sh" 644
 put "$here/share/icons/hicolor/scalable/apps/doe.svg" "$icon" 644
 mkdir -p "$(dirname "$desktop")"
 bin=$(printf '%s' "$to/bin" | sed 's/["`$]/\\\\&/g; s/%/%%/g; s/[\\&|]/\\&/g')

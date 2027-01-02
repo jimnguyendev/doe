@@ -1,0 +1,23 @@
+namespace doe.wire
+
+test "the newest release is read from where its page is" {
+    provide { Sys, std.sys.Host } {
+        let s = serve()?
+        defer stop(move s)
+        let o = s.ask(newest_ask(s.at("/releases")))?
+        assert newest_in(o)? == "99.1.0"
+        assert o.run.request_head.starts_with("HEAD /releases/latest HTTP/1.1")
+        for word in ["Cookie", "Authorization", doe.core.VERSION] { assert !o.run.request_head.contains(word) }
+    }
+}
+
+test "a place without releases is said, and never taken for a version" {
+    provide { Sys, std.sys.Host } {
+        let s = serve()?
+        defer stop(move s)
+        for path in ["/nowhere", "/status/500", "/releases/odd"] {
+            assert (try newest_in(s.ask(newest_ask(s.at(path)))?)) is .Err(why) && why.message.starts_with("No release of Doe was found there.")
+        }
+        assert (try newest_in(s.ask(newest_ask("http://127.0.0.1:1"))?)) is .Err(why) && why.message.contains("Nothing is listening")
+    }
+}

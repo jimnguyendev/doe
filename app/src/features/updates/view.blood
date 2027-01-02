@@ -1,0 +1,111 @@
+namespace doe.app
+
+priv const ABOUT_W: f32 = 460.0
+priv const ABOUT_H: f32 = 320.0
+priv const LOGO: f32 = 76.0
+/// As far in as the words of a button stand.
+priv const IN: ui.Insets = ui.Insets { left: doe.tokens.S8 }
+
+pub fn about_view(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    doe.blocks.overlay(mut v, l, "about", (s.w_pt - ABOUT_W) / 2.0, (s.h_pt - ABOUT_H) / 2.0, true, .Close) { mut v =>
+        switch_keys(s, mut v)
+        doe.parts.float(mut v, l, "about", ABOUT_W) { mut v =>
+            v.row("head", ui.Box { align: .Start, gap: 14.0 }) { mut v =>
+                if s.update.logo is .Some(p) { doe.parts.emblem(mut v, "logo", p, LOGO) }
+                v.col("t", ui.Box { w: .Fill, gap: 4.0, pad: ui.Insets { top: 10.0 } }) { mut v =>
+                    doe.parts.text(mut v, l, "n", "Doe ${doe.core.VERSION}", .Title)
+                    doe.parts.para(mut v, l, "d", l.say("An API client for one developer and their agents."), .Quiet)
+                }
+                doe.parts.icon_button(mut v, l, "x", "xmark", l.say("Close"), false, .Close)
+            }
+            doe.parts.rule(mut v, l, "r1")
+            news_row(s, mut v)
+            v.row("daily", ui.Box { h: .Fixed { pt: 30.0 }, align: .Center, pad: IN }) { mut v =>
+                doe.parts.text(mut v, l, "t", l.say("Check once a day"), .Body)
+                v.space()
+                doe.parts.switch(mut v, l, "on", l.say("Check once a day"), s.update.kept.daily, act(.Daily { on: !s.update.kept.daily }))
+            }
+            v.row("what", ui.Box { pad: IN }) { mut v => doe.parts.para(mut v, l, "t", l.say("Doe asks GitHub for the number of the newest version and sends nothing about you."), .Faint) }
+            doe.parts.rule(mut v, l, "r2")
+            v.row("links", ui.Box { gap: 4.0 }) { mut v =>
+                doe.parts.button(mut v, l, "s", l.say("Website"), doe.parts.Button {}, act(.Site))
+                doe.parts.button(mut v, l, "c", l.say("Source code"), doe.parts.Button {}, act(.Source))
+                doe.parts.button(mut v, l, "r", l.say("Report a problem"), doe.parts.Button {}, act(.Report))
+            }
+            v.row("foot", ui.Box { align: .Center, gap: 4.0 }) { mut v =>
+                doe.parts.button(mut v, l, "d", l.say("Copy version and system"), doe.parts.Button {}, act(.CopyDetails))
+                v.space()
+                doe.parts.text(mut v, l, "l", "Apache-2.0", .Faint)
+            }
+        }
+    }
+}
+
+priv fn act(a: UpdateAct) -> Msg { .Update { act: a } }
+
+priv fn news_row(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    let u = s.update
+    let (words, kind) = news_words(s)
+    v.row("news", ui.Box { min_h: 38.0, align: .Center, gap: 6.0, pad: IN }) { mut v =>
+        v.col("t", ui.Box { w: .Fill }) { mut v =>
+            v.describe_live_polite()
+            doe.parts.para(mut v, l, "t", words, kind)
+        }
+        if u.step == .Installed { doe.parts.button(mut v, l, "again", l.say("Open Doe again"), doe.parts.Button { kind: .Primary }, act(.Again)) }
+        else if u.step == .Rest && is_out(s) { upgrade_buttons(s, mut v) }
+        else { doe.parts.button(mut v, l, "ask", l.say("Check for updates"), doe.parts.Button { kind: .Framed, disabled: u.step != .Rest }, act(.Ask)) }
+    }
+}
+
+priv fn news_words(s: App) -> (str, doe.parts.Words) {
+    let l = s.look
+    let u = s.update
+    match u.step {
+        .Asking => (l.say("Asking GitHub"), .Quiet)
+        .Installing => (l.say("Installing Doe ${u.kept.newest}"), .Quiet)
+        .Installed => (l.say("Doe ${u.kept.newest} is installed."), .Good)
+        .Rest => if !u.fault.is_empty() { (l.say(u.fault), .Bad) }
+            else if is_out(s) { (l.say("Doe ${u.kept.newest} is out."), .Body) }
+            else if u.kept.asked_ms == 0 { (l.say("Not checked yet"), .Quiet) }
+            else { (l.say("No newer version. Checked ${l.say(ago_words(u.kept.asked_ms, s.now_ms))}."), .Quiet) }
+    }
+}
+
+priv fn upgrade_buttons(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    doe.parts.button(mut v, l, "notes", l.say("What is new"), doe.parts.Button {}, act(.Notes))
+    match s.update.upgrade {
+        .Replace { .. } => doe.parts.button(mut v, l, "go", l.say("Update"), doe.parts.Button { kind: .Primary }, act(.Install))
+        .Command { .. } => doe.parts.button(mut v, l, "go", l.say("Copy the command"), doe.parts.Button { kind: .Primary }, act(.CopyLine))
+        .ByHand => {}
+    }
+}
+
+pub fn update_cards(s: App, mut v: ui.View<Msg>) {
+    let l = s.look
+    let u = s.update
+    if u.about { return }
+    if u.asks {
+        doe.parts.card(mut v, l, "may check", l.say("May Doe look for a new version once a day? It asks GitHub for the number and sends nothing about you."), false) { mut v =>
+            doe.parts.button(mut v, l, "n", l.say("Do not check"), doe.parts.Button {}, act(.Daily { on: false }))
+            doe.parts.button(mut v, l, "y", l.say("Check once a day"), doe.parts.Button { kind: .Framed }, act(.Daily { on: true }))
+        }
+        return
+    }
+    if u.step == .Rest && u.kept.daily && is_out(s) && u.kept.passed != u.kept.newest {
+        let words = if u.upgrade is .Command(line) { l.say("Doe ${u.kept.newest} is out. Install it in a terminal: $line") } else { l.say("Doe ${u.kept.newest} is out.") }
+        doe.parts.card(mut v, l, "is out", words, false) { mut v =>
+            doe.parts.button(mut v, l, "n", l.say("Not now"), doe.parts.Button {}, act(.Later))
+            upgrade_buttons(s, mut v)
+        }
+    }
+    if u.step == .Installing { doe.parts.card(mut v, l, "installing", l.say("Installing Doe ${u.kept.newest}"), false) { _v => () } }
+    if u.step == .Installed && u.kept.passed != u.kept.newest {
+        doe.parts.card(mut v, l, "installed", l.say("Doe ${u.kept.newest} is installed. Open Doe again to use it."), false) { mut v =>
+            doe.parts.button(mut v, l, "n", l.say("Not now"), doe.parts.Button {}, act(.Later))
+            doe.parts.button(mut v, l, "y", l.say("Open Doe again"), doe.parts.Button { kind: .Primary }, act(.Again))
+        }
+    }
+}

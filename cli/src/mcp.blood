@@ -227,7 +227,7 @@ priv fn answer(event: mcp.Tool.Call, client: str) -> mcp.Tool.Result
 
 pub fn serve() -> u8 needs { doe.core.CredStore, doe.wire.Sys, doe.script.Engine, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     try {
-        let session = mcp.Session.new(mcp.Session.Config.new("doe", VERSION.clone()), catalog()?)?
+        let session = mcp.Session.new(mcp.Session.Config.new("doe", doe.core.VERSION.clone()), catalog()?)?
         let runner = mcp.stdio.Runner.new()
         let client_name = ""
         while runner.next(mut session)? is .Some(event) {

@@ -24,6 +24,15 @@ fn window_shots(dir: str, args: Vec<str>) -> u8 needs { doe.core.CredStore, doe.
             if args.contains("--menu") { doe.app.update(mut s, .Show { menu: .Runs }) }
             if args.contains("--go") { doe.app.update(mut s, .GoOpen { within: if args.contains("--acts") { .Acts } else if args.contains("--themes") { .Themes } else if args.contains("--fonts") { .Fonts } else { .All } }); doe.app.work(mut s, p, 0); if args.contains("--type") { doe.app.update(mut s, .Type { slot: .Go, text: word(args, "--type") }) } }
             if args.contains("--sheet") { doe.app.update(mut s, .KeySheet) }
+            if args.contains("--updates") {
+                s.update.kept = doe.app.Updates { asked_ms: s.now_ms - 7_200_000, daily: true, newest: if args.contains("--out") { "99.1.0" } else { doe.core.VERSION } }
+                s.update.upgrade = if args.contains("--brew") { .Command { line: doe.core.BREW_LINE } } else { .Replace { script: "", place: ("", "") } }
+                if args.contains("--may") { s.update.asks = true }
+                if args.contains("--wrong") { s.update.fault = "The update did not go through: The download is not what the release says it is. Nothing was installed." }
+                if args.contains("--installing") { s.update.step = .Installing }
+                if args.contains("--installed") { s.update.step = .Installed }
+            }
+            if args.contains("--about") { doe.app.update(mut s, .Update { act: .About }) }
             if args.contains("--yours") { doe.app.update(mut s, .Yours) }
             if args.contains("--guide") { doe.app.update(mut s, .Guide) }
             if args.contains("--tab-menu") { doe.app.update(mut s, .ShowAt { menu: .TabMenu { id: s.open.clone() }, x: 420.0, y: 96.0 }) }

@@ -75,7 +75,7 @@ pub fn load_start(mut s: App, sure: bool) needs { doe.art.Shelf, std.sys.Fs, std
 }
 
 /// The person presses the button, even when an agent opened the window.
-priv fn own_words(s: App) -> Vec<str> needs { std.sys.Env } {
+pub fn own_words(s: App) -> Vec<str> needs { std.sys.Env } {
     let out: Vec<str> = []
     let signs = doe.core.agent_signs()
     for (name, value) in std.sys.Env.vars() {

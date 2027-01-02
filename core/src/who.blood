@@ -4,3 +4,11 @@ namespace doe.core
 pub fn agent_signs() -> Vec<(str, str)> {
     [("CLAUDECODE", "Claude Code"), ("CODEX_SANDBOX", "Codex"), ("CURSOR_AGENT", "Cursor"), ("GEMINI_CLI", "Gemini"), ("OPENCODE", "opencode"), ("AI_AGENT", "Agent")]
 }
+
+/// An agent or a build server started this, so nobody asked Doe to call anyone.
+pub fn is_unattended() -> bool needs { std.sys.Env } {
+    for name in ["CI", "DOE_AGENT"] { if is_set(name) { return true } }
+    agent_signs().any({ x => is_set(x.0) })
+}
+
+priv fn is_set(name: str) -> bool needs { std.sys.Env } { std.sys.Env.var(name) is .Some(v) && !v.is_empty() }

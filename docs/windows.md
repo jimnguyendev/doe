@@ -14,6 +14,8 @@ It checks the download, puts Doe in `%LOCALAPPDATA%\Programs\Doe` and in the Sta
 powershell -ExecutionPolicy Bypass -File doe-0.3.0-windows-x86_64\install.ps1
 ```
 
+For a new version close Doe and run the first line again. `doe update --check` and About Doe say whether there is one.
+
 The programs are not signed. Windows may warn about a zip that came through a browser.
 
 To take it away: `powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\Doe\install.ps1" -Uninstall`.

@@ -58,6 +58,8 @@ grouped(mut v, l: doe.tokens.Look, key: str, framed: bool, body: |mut ui.View<Ms
 meter(mut v, l: doe.tokens.Look, key: str, w: f32, strong: bool)
 picture(mut v, l: doe.tokens.Look, key: str, p: Backdrop, size: ui.Size, room: ui.Size, label: str, about: str)
 ground(mut v, l: doe.tokens.Look, key: str, back: Option<Backdrop>, top: Option<Backdrop>, size: ui.Size, band: f32, body: |mut ui.View<Msg>| -> ())
+float(mut v, l: doe.tokens.Look, key: str, w: f32, body: |mut ui.View<Msg>| -> ())
+emblem(mut v, key: str, p: Backdrop, side: f32)
 clipped(mut v, key: str, body: |mut ui.View<Msg>| -> ())
 clipped_to(mut v, key: str, h: f32, body: |mut ui.View<Msg>| -> ())
 in_corner(mut v, key: str, body: |mut ui.View<Msg>| -> ())

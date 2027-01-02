@@ -83,6 +83,8 @@ pub fn acts() -> Vec<Act> {
         ("Workspace", "guide", "Getting started", ""),
         ("Workspace", "keys", "Keyboard shortcuts", "cmd+shift+/"),
         ("Workspace", "change-keys", "Change the shortcuts", ""),
+        ("Workspace", "about", "About Doe", ""),
+        ("Workspace", "updates", "Check for updates", ""),
     ] { out.push(Act { id: id.clone(), title: title.clone(), group: group.clone(), keys: keys.clone() }) }
     out
 }
