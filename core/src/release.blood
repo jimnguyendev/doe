@@ -1,6 +1,6 @@
 namespace doe.core
 
-pub const VERSION: str = "0.3.0"
+pub const VERSION: str = "0.4.0"
 pub const SOURCE: str = "https://github.com/jimnguyendev/doe"
 pub const SITE: str = "https://jimnguyendev.github.io/doe/"
 pub const BREW_LINE: str = "brew upgrade jimnguyendev/tap/doe"
