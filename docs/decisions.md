@@ -187,3 +187,13 @@ With Homebrew Doe is a formula with the app inside, on a Mac too, and `doe open`
 Inside Doe a path has `/` on every system. What Windows gives with `\` is turned at the door, in `core/src/paths.blood`, so ids, history and the names of secrets do not depend on how a path was typed.
 
 When a part is missing Doe says which, and how to install it. It never falls back to something less safe without a word, such as secrets in a plain file or a plugin without walls.
+
+## Checks before a push
+
+| Chosen | Instead of | Why |
+| --- | --- | --- |
+| A `pre-push` hook runs every check, side by side | Only the quick ones | Together they take about a minute, and the command line against a real server finds what the others miss |
+| On a push | On a commit | A commit may be half a thought. What others get may not |
+| It refuses when the files in the folder are not those of the commit | Checking a copy of the commit | A check of other files says nothing about what is pushed, and a copy is built from the start each time |
+| `docs/` may differ, and a commit the remote already has is not checked again | Checking each push | No check reads `docs/`, and a tag or `main` mostly follows a branch that was just checked |
+| Each clone turns it on with `git config core.hooksPath tools/hooks` | Turning it on by a build | Git runs no hook of a repo by itself, and a build that changes the settings of Git is a surprise |

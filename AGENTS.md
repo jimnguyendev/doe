@@ -47,6 +47,7 @@ node tools/words.mjs                      # every sentence of the window has its
 node app/tools/ui.mjs                     # the layers of the window; `docs` writes app/docs/parts.md
 blood build doe.gallery.main -o build/gallery && build/gallery DIR    # every part and screen as pictures
 node tools/testserver.mjs [PORT] [HTTPS_PORT]    # what e2e.mjs sends to; 0 takes a free port
+git config core.hooksPath tools/hooks     # once for each clone: every check runs before a push, about a minute
 ```
 
 The test server forwards what it is asked to, so it listens on this machine only. Stop it when you are done.
