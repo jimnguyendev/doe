@@ -1206,18 +1206,20 @@ const updating = async () => {
     child.on('close', status => { const shown = `  $ doe update ${args.join(' ')}\n  exit ${status}\n  stdout: ${out}\n  stderr: ${err}`; ok(`exit ${code}: doe update ${args.join(' ')}`, status === code, shown); done({ out, err, shown }) })
   })
   mkdirSync(home)
+  const loose = join(top, 'loose', windows ? 'doe.exe' : 'doe')
+  put(binary, loose)
 
-  const told = await update(binary, ['--check'], 0)
+  const told = await update(loose, ['--check'], 0)
   has(told, `Doe ${version} is out.`); has(told, `${releases}/tag/v${version}`)
   ok('only the number was asked for', asked.join() === 'HEAD /latest', asked.join())
-  has(await update(binary, [], 2), 'was not put there by an installer', 'err')
-  ok('the json says the same', JSON.parse((await update(binary, ['--check', '--json'], 0)).out).newer === true, '')
+  has(await update(loose, [], 2), 'was not put there by an installer', 'err')
+  ok('the json says the same', JSON.parse((await update(loose, ['--check', '--json'], 0)).out).newer === true, '')
   newest = '0.0.1'
-  has(await update(binary, ['--check'], 0), 'is the newest')
+  has(await update(loose, ['--check'], 0), 'is the newest')
   newest = 'next; rm'
-  has(await update(binary, [], 2), 'No release of Doe was found', 'err')
+  has(await update(loose, [], 2), 'No release of Doe was found', 'err')
   newest = version
-  await update(binary, ['--check'], 3, { DOE_RELEASES: 'http://127.0.0.1:1' })
+  await update(loose, ['--check'], 3, { DOE_RELEASES: 'http://127.0.0.1:1' })
 
   if (!windows) {
     mkdirSync(work)
